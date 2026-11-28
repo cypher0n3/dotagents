@@ -45,10 +45,10 @@ Where a skill can discover a convention from the repository it is running in, I 
 
 ## Quick Start
 
-Install [`just`](https://github.com/casey/just), [`markdownlint-cli2`](https://github.com/DavidAnson/markdownlint-cli2), and Python 3, then clone and install:
+Install [`just`](https://github.com/casey/just), [`markdownlint-cli2`](https://github.com/DavidAnson/markdownlint-cli2), and Python 3, then clone this repository and install:
 
 ```bash
-git clone https://github.com/cypher0n3/dotagents.git ~/.agents
+git clone <this-repository-url> ~/.agents
 cd ~/.agents
 just setup            # fetch the custom markdownlint rules and install the Python lint tools
 just install-dry-run  # generate the agents and review the links that would be created
@@ -73,7 +73,7 @@ Deleting the clone breaks the links and leaves Hermes pointing at a missing exte
 For Windows with PowerShell 7 or higher (`pwsh`) and GitHub Copilot in VS Code, follow the [Windows Setup Guide](WINDOWS_SETUP.md):
 
 ```powershell
-git clone https://github.com/cypher0n3/dotagents.git ~/.agents
+git clone <this-repository-url> ~/.agents
 cd ~/.agents
 
 # Run installation script (no admin rights or Developer Mode required)
