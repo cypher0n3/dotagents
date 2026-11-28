@@ -80,6 +80,7 @@ State these rules in every agy brief, or put them in the agy-only instructions f
 - Do not write one-off scratch scripts, and do not use `python3 -c`; search with `rg`, `grep`, `git grep`, `git log`, and `git show` instead.
 - Do not use `git -C`, `git checkout`, or `git restore`; `cd` into the worktree instead.
 - Run searches as a separate step rather than piping one command into `grep`.
+- Read git output directly; never redirect it into a file, and never write into a worktree other than the seat's own.
 - When a command needs approval, prefer an already-allowed command that does the same job over waiting at the prompt.
 - Search plain folders rather than glob patterns, which prompt.
 - Remove its own scratch before reporting done: temporary clones, worktrees it made, stray git pointer files, and background processes.
@@ -94,6 +95,7 @@ Count the moves from the currently highlighted line, read the screen again, and 
 - Never choose a persist, always-allow, or remember option; a rule change goes through whoever owns the shared settings file.
 - Never answer a blocked dialog for another lead's seat.
 - After declining, prompt the seat to use an already-allowed command for the same job.
+- If a seat answers a decline by trying a workaround instead, such as redirecting output into a file, decoding raw git objects with `zlib-flate`, or reaching the same data through a different tool, decline that too and close the seat; a seat that hunts for a way around a denial is not safe to leave running.
 
 Fix repeated stalls at the root (launch mode, rules, brief, trust) rather than nudging the seat each time, and route a stalled seat to its lead, not to the user.
 A stall watcher that tells the lead after about 5 minutes and declines with a "No" option after about 30 minutes, never approving, keeps unattended seats moving.
