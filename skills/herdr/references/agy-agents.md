@@ -13,7 +13,9 @@ agy needs more setup and supervision than Codex, Cursor, or Claude Code, so do e
    Do not let an agy review gate a landing; land on the normal gates whatever it finds.
 2. Pick a Gemini model.
    Do not use agy's Claude or GPT-OSS models for bulk or worker work; see [Quotas and Models](#quotas-and-models).
-3. Trust the seat's folder before the seat starts; see [Folder Trust](#folder-trust).
+3. Create the seat's worktree and confirm it is a real one: `git -C <path> rev-parse --show-toplevel` must print the path itself.
+   If `git worktree add` failed, for example because the branch is still checked out in another worktree, a plain folder left behind would start the seat inside the parent checkout.
+   Then trust the seat's folder before the seat starts; see [Folder Trust](#folder-trust).
 4. Start the seat with a Herdr name, so watchers and hang checks can find it:
    `herdr agent start <name> --kind agy --pane <pane-id> -- --mode auto` (or `--mode accept-edits`; see [Launch Mode](#launch-mode)).
    An agy pane started any other way shows a null name in `herdr agent list`, and name-based hang watches miss it.
