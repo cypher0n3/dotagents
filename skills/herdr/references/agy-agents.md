@@ -15,7 +15,7 @@ agy needs more setup and supervision than Codex, Cursor, or Claude Code, so do e
    Do not use agy's Claude or GPT-OSS models for bulk or worker work; see [Quotas and Models](#quotas-and-models).
 3. Trust the seat's folder before the seat starts; see [Folder Trust](#folder-trust).
 4. Start the seat with a Herdr name, so watchers and hang checks can find it:
-   `herdr agent start <name> --kind agy --pane <pane-id> -- --mode accept-edits`.
+   `herdr agent start <name> --kind agy --pane <pane-id> -- --mode auto` (or `--mode accept-edits`; see [Launch Mode](#launch-mode)).
    An agy pane started any other way shows a null name in `herdr agent list`, and name-based hang watches miss it.
 5. Give one complete brief in a single prompt: role, unit, worktree, allowed commands, what to write and where, the finish line to print, and the instruction to clean up its own scratch.
    agy has no custom-agent personas, so the role and limits must be in the brief.
@@ -23,10 +23,11 @@ agy needs more setup and supervision than Codex, Cursor, or Claude Code, so do e
 
 ## Launch Mode
 
-Launch every agy seat in `--mode accept-edits` at least, and resume with `agy --conversation <id> --mode accept-edits`.
-`accept-edits` approves file edits only; commands still follow the allow, ask, and deny lists.
-`agy --help` lists `--mode auto`, but an account without Auto mode prints "auto mode is not available for this account" and falls back to the default mode, which prompts for everything.
-Check the seat's first screen after launch to confirm which mode it actually got.
+Launch every agy seat in `--mode auto` where the user has approved it, or in `--mode accept-edits` at least, and resume with the same `--mode` flag after `agy --conversation <id>`.
+`auto` lets agy decide which actions need a prompt, while deny rules still apply; `accept-edits` approves file edits only, and commands still follow the allow, ask, and deny lists.
+Auto mode depends on the account: an account without it prints "auto mode is not available for this account" and falls back to the default mode, which prompts for everything.
+Check the seat's status line after launch to confirm which mode it actually got.
+Because `auto` and `accept-edits` both let a seat edit files without a prompt, a read-only seat's brief must forbid tracked edits, and the lead checks `git status` and `HEAD` in its worktree before acting on its verdict.
 `--dangerously-skip-permissions` still honors deny rules, but use it only when the user has approved unattended runs for that seat.
 
 ## Folder Trust
@@ -68,7 +69,7 @@ Rules take the forms `command(<prefix>)`, `read_file(<absolute path>)`, `write_f
 
 A running agy process never re-reads `settings.json`.
 A seat started before a rule change keeps prompting on a command the file now allows, while a fresh run executes it.
-After any rule or trust change, resume each affected seat at its next unit boundary with `agy --conversation <id> --mode accept-edits`, which keeps its context.
+After any rule or trust change, resume each affected seat at its next unit boundary with `agy --conversation <id>` and its `--mode` flag, which keeps its context.
 
 ## Seat Behavior Rules
 
