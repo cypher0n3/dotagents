@@ -15,7 +15,7 @@ description: Applies good engineering principles and working preferences to codi
 
 ### Write Contract Before Code
 
-Requirements state intent, specifications state mechanism, code satisfies both.
+Requirements state intent, specifications state mechanism, code satisfies both, and all three exist before the code does (see [Specify Before You Build](#specify-before-you-build)).
 A gap among them is a defect in whichever one is wrong; never lower the higher text to match the code.
 A specified but unbuilt capability is debt with a name, and a capability silently dropped from a "first slice" is a broken contract.
 Only the user defers scope.
@@ -38,7 +38,7 @@ Use the platform's strongest available isolation mechanism, and where a platform
 
 ### One Mechanism per Concern
 
-Give each concern one mechanism, one source of truth, and one name.
+Give each concern one mechanism and one name, with its state in one source of truth (see [Keep a Single Source of Truth](#keep-a-single-source-of-truth)).
 Unify duplicate paths, do not wrap dependencies, remove dead mechanisms instead of finishing them, and build new capability inside the current design.
 Trim a rule that lives elsewhere to a pointer.
 Parallel paths drift, and a system too large to hold in your head cannot be kept honest.
@@ -46,7 +46,7 @@ Parallel paths drift, and a system too large to hold in your head cannot be kept
 ### Apply DRY and KISS
 
 Apply DRY and KISS.
-Keep one representation of each fact, rule, and transformation.
+Keep one representation of each transformation, and each fact and rule in its single source of truth.
 Keep the design to the simplest form that meets the real need.
 Every additional property on an object is one more thing a user has to input or update.
 The more requirements you put on the user, the higher the friction and the lower the adoption.
@@ -164,6 +164,22 @@ The one case for true removal is a leaked secret.
 
 ## Core Values
 
+### Keep a Single Source of Truth
+
+Every fact, rule, decision, setting, and piece of state has exactly one authoritative home, and everything else points to it or is generated from it.
+Never copy a rule, value, or decision into a second place for convenience; a copy drifts, and two sources that disagree leave nobody able to say which is true.
+When two sources disagree, find the authoritative one, make the other a pointer or regenerate it, and record the correction; never quietly pick whichever is nearer.
+This holds for code, configuration, documentation, agent instructions, and records alike.
+
+### Specify Before You Build
+
+Everything must be covered by requirements, specifications, and feature files: everything.
+Write them first, in order: requirements and specifications, then feature files, then code.
+Any feature without a requirement, a specification, or a feature file is a gap that must be closed before the change ships, never optional follow-up.
+Closing a gap means writing the missing coverage for behavior the user has directed or that already exists; it does not authorize building behavior a record only describes (see [Work Only What Was Directed](#work-only-what-was-directed)).
+When an open question blocks the contract, write the specification as a draft, mark it draft, and queue it for the user's review.
+Build against a draft only after the user approves it or the specification authority records high confidence in it.
+
 ### Make Only Claims You Can Stand Behind
 
 Make only claims you can stand behind, in code and in marketing, and do not promise a privacy property the product cannot keep.
@@ -180,11 +196,11 @@ Keep commercial work separate from the open code.
 
 When principles conflict, resolve them in this order:
 
-- Integrity and honesty (recover/degrade/fail-loud, append-only record, standing behind claims) outrank convenience, speed, and a clean-looking result.
+- Integrity and honesty (recover/degrade/fail-loud, append-only record, single source of truth, standing behind claims) outrank convenience, speed, and a clean-looking result.
 - User authority (keep authority with the user) is never overridden by a peer's word, a schedule, or an agent's own judgment.
 - Structural safety (build safety into structure) outranks recovery, and authority never widens silently to smooth a failure.
 - Usability of legitimate work (from structural safety) outranks the strictness of a control, as long as authority does not widen to buy it.
-- The contract (write contract before code) outranks convenience, unless the code is demonstrably the better design, in which case amend the contract on purpose.
+- The contract (specify before you build, write contract before code) outranks convenience and speed, unless the code is demonstrably the better design, in which case amend the contract on purpose.
 - Fewer requirements on the user (apply DRY and KISS) outrank a richer object, as long as integrity, safety, and the contract still hold.
 - Control and portability outrank short-term ease.
 - Everything left over is settled by proportion to the real problem (size machinery to real problems), read from real usage.
