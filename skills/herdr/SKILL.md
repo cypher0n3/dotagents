@@ -78,6 +78,12 @@ Until then, hand Xorc a task with `pane run <pane-id> "<prompt>"` or `pane send-
 Xorc's transcript is on the alternate screen, so `agent read` returns the visible rows only; for a long result ask Xorc to write it to a file and reply with the path.
 Inside Xorc, `/herdr status` shows the reporter state.
 
+## Antigravity (Agy) Panes
+
+Before you dispatch, unblock, or close an agy agent, read [Antigravity (agy) Agents in Herdr](references/agy-agents.md).
+It covers folder trust, launch mode, the shared permission rules, stalled prompts, quotas, and cleanup.
+Trust the seat's folder before it starts, start it with `herdr agent start <name> --kind agy`, and never pick a persist or always-allow option in an agy dialog.
+
 ## Standard Team Workflow
 
 The user's usual multi-agent setup is a few long-lived sessions sharing one git checkout, each with one role.
