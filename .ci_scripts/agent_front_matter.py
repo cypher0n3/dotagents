@@ -1,11 +1,16 @@
 """Parse the YAML front matter of an agent source in agent_sources/.
 
 Agent sources use a small, predictable part of YAML: block mappings and block
-lists nested by indentation, inline lists such as [a, b], plain, single-quoted,
+lists nested by indentation, block lists of mappings (`- key: value` with the
+rest of the mapping indented under the first key), inline lists such as [a, b],
+plain, single-quoted,
 and double-quoted strings, integers, true and false, and comments. Anything
 else (anchors, aliases, tags, block scalars, inline mappings) is rejected with
 an error rather than guessed at, which is what lets this parser stay small and
 dependency-free.
+
+parse_yaml_document reads a whole file in the same subset, for configuration
+files that have no front matter delimiters, such as external-skills.yaml.
 """
 
 from __future__ import annotations
@@ -60,6 +65,12 @@ def strip_comment(line: str) -> str:
     return line.rstrip()
 
 
+def starts_mapping(text: str) -> bool:
+    """Return whether a list item's text is `key: value` or `key:`, opening a mapping."""
+    key, colon, rest = text.partition(":")
+    return bool(colon) and bool(KEY_PATTERN.match(key)) and (not rest or rest.startswith(" "))
+
+
 class FrontMatterParser:
     """Parse one source file's front matter into dicts, lists, and scalars."""
 
@@ -77,17 +88,22 @@ class FrontMatterParser:
 
         # The front matter sits between the opening '---\n' and the closing
         # '\n---\n'; its first line is line 2 of the file.
-        lines = self._content_lines(text[4:end], first_number=2)
+        data = self.parse_mapping_text(text[4:end], first_number=2, label="front matter")
+        body = text[end + len("\n---\n"):]
+        return data, body
+
+    def parse_mapping_text(self, block: str, first_number: int = 1, label: str = "document") -> dict[str, object]:
+        """Parse YAML subset text whose top level is a mapping; `label` names it in errors."""
+        lines = self._content_lines(block, first_number)
         if not lines:
-            raise SourceError(f"{self.where}: front matter is empty")
+            raise SourceError(f"{self.where}: {label} is empty")
         if lines[0].indent:
             raise SourceError(f"{self.where}:{lines[0].number}: top-level keys must not be indented")
 
         data, next_index = self._parse_block(lines, 0, indent=0)
         if next_index != len(lines) or not isinstance(data, dict):
-            raise SourceError(f"{self.where}: front matter must be a mapping")
-        body = text[end + len("\n---\n"):]
-        return data, body
+            raise SourceError(f"{self.where}: {label} must be a mapping")
+        return data
 
     def _content_lines(self, block: str, first_number: int) -> list[FrontMatterLine]:
         """Return the lines that carry content, skipping blank and comment-only lines."""
@@ -126,6 +142,12 @@ class FrontMatterParser:
             value = line.text[2:].strip()
             if not value:
                 raise self._error(line, "nested blocks inside a list are not supported")
+            if starts_mapping(value):
+                # `- key: value` opens a mapping whose keys sit where `key` does.
+                lines[index] = FrontMatterLine(line.number, indent + 2, value)
+                mapping, index = self._parse_mapping(lines, index, indent + 2)
+                items.append(mapping)
+                continue
             items.append(self._parse_value(value, line))
             index += 1
         return items, index
@@ -239,3 +261,8 @@ class FrontMatterParser:
 def parse_front_matter(text: str, where: str) -> tuple[dict[str, object], str]:
     """Split a source into its front matter mapping and its body; see FrontMatterParser."""
     return FrontMatterParser(where).parse(text)
+
+
+def parse_yaml_document(text: str, where: str) -> dict[str, object]:
+    """Parse a whole file in the same YAML subset; its top level must be a mapping."""
+    return FrontMatterParser(where).parse_mapping_text(text)

@@ -181,10 +181,11 @@ class LinkTestCase(unittest.TestCase):
         # A fake repository keeps the real skills/ untouched.
         self.repo = root / "repo"
         (self.repo / "scripts").mkdir(parents=True)
-        for script in ("install.sh", "install_settings.py"):
+        for script in ("install.sh", "install_settings.py", "external_skills.py"):
             shutil.copy(REPO / "scripts" / script, self.repo / "scripts" / script)
         (self.repo / ".ci_scripts").mkdir()
-        for module in GENERATOR_MODULES:
+        # external_skills.py also imports tracked_skills.py.
+        for module in (*GENERATOR_MODULES, "tracked_skills.py"):
             shutil.copy(REPO / ".ci_scripts" / module, self.repo / ".ci_scripts" / module)
         (self.repo / "agent_sources").mkdir()
         (self.repo / "agent_sources/README.md").write_text("# Agent Index\n", encoding="utf-8")

@@ -58,7 +58,8 @@ install-markdownlint:
 # Lint Markdown and apply automatic fixes, or only check under CI. Pass paths or
 # omit for the whole repo.
 # The whole-repo run skips symlinked entries in skills/, such as locally linked
-# system skills: their content is not ours, and --fix would rewrite the target.
+# system skills, and every skills/ entry git does not track, such as external
+# skills: their content is not ours, and --fix would rewrite the target.
 # It also skips generated/, which holds uncommitted output of agent_sources/.
 lint-md *PATHS:
     #!/usr/bin/env bash
@@ -79,6 +80,9 @@ lint-md *PATHS:
         while IFS= read -r link; do
             excludes+=("!${link}/**" "!${link}")
         done < <(find skills -mindepth 1 -maxdepth 1 -type l | sort)
+        while IFS= read -r entry; do
+            excludes+=("!${entry}/**" "!${entry}")
+        done < <(python3 .ci_scripts/tracked_skills.py untracked skills)
         # Generated agents are not committed; their sources in agent_sources/ are linted instead.
         excludes+=("!generated/**" "!.generated.*/**")
         markdownlint-cli2 "${fix[@]}" '**/*.md' "${excludes[@]}"
@@ -117,6 +121,7 @@ venv:
 
 # Lint every Python root: flake8 (style), pylint, xenon (per-function complexity),
 # radon (per-file maintainability), vulture (dead code), and bandit (security).
+# In skills/, only the entries git tracks are linted.
 # Uses .venv when present, else tools on PATH; run `just venv` to install them.
 lint-python:
     #!/usr/bin/env bash
@@ -133,7 +138,8 @@ lint-python:
         echo "Error: ${missing[*]} not found. Run: just venv" >&2
         exit 1
     fi
-    read -r -a roots <<< "{{ python_roots }}"
+    # skills/ entries git does not track, such as external skills, are not ours.
+    mapfile -t roots < <(python3 .ci_scripts/tracked_skills.py roots {{ python_roots }})
     failed=()
     check() {
         local name=$1
@@ -171,7 +177,8 @@ test-python:
         if [ -d "$bin" ]; then PATH="$PWD/$bin:$PATH"; fi
     done
     python3 .ci_scripts/python_quality_gate.py
-    read -r -a roots <<< "{{ python_roots }}"
+    # skills/ entries git does not track, such as external skills, are not ours.
+    mapfile -t roots < <(python3 .ci_scripts/tracked_skills.py roots {{ python_roots }})
     python3 -m compileall -q "${roots[@]}"
     cd .ci_scripts
     modules=()

@@ -1,0 +1,17 @@
+# External skills: skills from other repositories, installed into skills/ for
+# every tool by scripts/install.sh and scripts/install.ps1.
+# Copy this file to ~/.config/dotagents/external-skills.yaml, or to
+# external-skills.yaml at the repository root, which git ignores, and edit it.
+# See docs/draft_specs/external-skills.md for the rules.
+schema: 1
+sources:
+  # A folder whose immediate subfolders are skills. ~ and environment variables
+  # expand, and a relative path resolves against this file's folder.
+  - name: team
+    path: ~/src/team-skills/skills
+    # Optional: install a skill whose name is taken as team-<name> instead of skipping it.
+    prefix: team-
+    # Optional: skill names from this source not to install.
+    exclude: [scratch]
+  # Git sources (url:, with optional ref: and subdir:) are the specification's
+  # second step and are not supported yet; the installer rejects them.

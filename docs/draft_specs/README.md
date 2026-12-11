@@ -7,5 +7,7 @@ Drafts do not change current installer behavior, generated artifacts, or the [ag
 
 ## Proposals
 
-There are no open proposals.
+- [External Skills](external-skills.md) - user-configured skill folders and git repositories, listed in an untracked configuration file and installed into `skills/` for every tool.
+  Its first step, `path:` sources, is implemented.
+
 An implemented draft moves to [Specifications](../specs/README.md), as [Shared Agent Templates](../specs/shared-agent-templates.md) did, and a proposal for another project belongs in that project.

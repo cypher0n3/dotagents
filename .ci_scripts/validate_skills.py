@@ -21,6 +21,8 @@ import sys
 from dataclasses import dataclass, field
 from pathlib import Path
 
+from tracked_skills import untracked_entries
+
 FRONTMATTER_DELIMITER = "---"
 SKILL_FILENAME = "SKILL.md"
 AGENT_MANIFEST = "agents/openai.yaml"
@@ -250,8 +252,13 @@ def validate_skill(skill_dir: Path, report: Report) -> None:
 
 
 def discover_skill_dirs(skills_root: Path) -> list[Path]:
-    """Return every candidate skill directory under the skills root, sorted by name."""
-    return sorted(path for path in skills_root.iterdir() if path.is_dir())
+    """Return every candidate skill directory under the skills root, sorted by name.
+
+    Entries git does not track, such as external skills, are not this repository's
+    and are skipped.
+    """
+    untracked = set(untracked_entries(skills_root))
+    return sorted(path for path in skills_root.iterdir() if path.is_dir() and path not in untracked)
 
 
 def main(argv: list[str] | None = None) -> int:

@@ -245,6 +245,20 @@ Current compatibility boundaries are deliberate:
 Xorc's shared-configuration proposal, draft 470, is deferred; this integration does not depend on its proposed runtime adapters or configuration keys.
 [Shared Agent Templates](docs/specs/shared-agent-templates.md) specifies how each tool's agents come from the shared sources.
 
+### External Skills
+
+Skills from other repositories can be installed beside this repository's own, without forking it or committing anything.
+List their folders in `~/.config/dotagents/external-skills.yaml`, or `external-skills.yaml` at the repository root, which git ignores; [`external-skills.example.yaml`](external-skills.example.yaml) shows the format.
+Both installers link each external skill into `skills/` before linking skills into the tools, so every tool sees it.
+
+- This repository's tracked skills always win a name clash; a source with a `prefix` installs a clashing skill as a renamed copy instead of skipping it.
+- Each entry is recorded in a marked block of `.git/info/exclude`, so `git status` stays clean, and an entry the configuration no longer lists is removed on the next install.
+- The repository's checks skip every `skills/` entry git does not track.
+- External skills need Python; without it the installers skip them with a notice.
+
+Only local `path:` sources are supported so far.
+[External Skills](docs/draft_specs/external-skills.md) specifies the rules, including the `url:` sources planned next.
+
 ### Cursor CLI Configuration Location
 
 Both installers resolve Cursor's `cli-config.json` using the same directory precedence as the CLI:
@@ -277,7 +291,7 @@ Dry runs, unchanged files, and files first created by the current install produc
 - [docs/docs_standards/](docs/docs_standards/README.md) - skill, agent, and Markdown authoring standards.
 - [docs/specs/](docs/specs/README.md) - specifications for implemented designs.
 - [.ci_scripts/](.ci_scripts/README.md) - standard-library validation helpers, the agent generator, their unit tests, and the Python lint requirements.
-- [scripts/](scripts/install.sh) - the installers, and the settings step the Bash installer runs.
+- [scripts/](scripts/install.sh) - the installers, the settings step the Bash installer runs, and the external skills helper both installers run.
 - [claude/](claude/statusline-command.sh) - Claude Code configuration kept in this repository and linked into `~/.claude`.
 - [cursor/](cursor/statusline-command.sh) - Cursor CLI configuration kept in this repository and linked into `~/.cursor`.
 - [justfile](justfile) - setup, install, lint, and validation entry points.

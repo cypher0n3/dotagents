@@ -27,6 +27,8 @@ Only [Python Lint](#python-lint) needs third-party tools, and those check the co
   Without it, the check is skipped with a notice locally and is an error when the `CI` environment variable is set.
 - [`validate_doc_links.py`](validate_doc_links.py) - checks that every relative Markdown link resolves on disk and that every heading anchor it carries exists in the target document.
   External links are not fetched.
+- [`tracked_skills.py`](tracked_skills.py) - tells the `skills/` entries git tracks from those it does not, such as [external skills](../docs/draft_specs/external-skills.md), so `validate_skills.py`, `validate_skills_spec.py`, `validate_doc_links.py`, `just lint-md`, `just lint-python`, and `just test-python` check only tracked skills.
+  Outside a git clone every entry counts as tracked.
 - [`python_quality_gate.py`](python_quality_gate.py) - fails when Git tracks a Python file outside `.ci_scripts/` and `scripts/`, the roots `just lint-python` checks, so no Python file escapes the lint gates.
 
 ## Tests
@@ -35,8 +37,9 @@ Each script and module has an offline unit test beside it, named `test_<script>.
 Run them with `just test-python`, which first runs the Python quality gate and compiles every Python file, then runs every `test_*.py` in this directory except the PowerShell installer tests.
 
 The installer tests are split by topic, with shared fixtures in a support module:
-`test_install_hermes.py`, `test_install_settings.py`, `test_install_links.py`, and `test_install_xorc.py` use [`install_test_support.py`](install_test_support.py), and the `test_install_powershell_*.py` files use [`powershell_test_support.py`](powershell_test_support.py).
+`test_install_hermes.py`, `test_install_settings.py`, `test_install_links.py`, `test_install_xorc.py`, and `test_install_external.py` use [`install_test_support.py`](install_test_support.py), and the `test_install_powershell_*.py` files use [`powershell_test_support.py`](powershell_test_support.py).
 The generator tests share [`agent_test_support.py`](agent_test_support.py).
+[`test_external_skills.py`](test_external_skills.py) tests [`scripts/external_skills.py`](../scripts/external_skills.py), the helper both installers run for external skills, and `test_install_external.py` and `test_install_powershell_external.py` test each installer carrying out its plan in a fake clone.
 The herdr_send tests (`test_herdr_checks.py`, `test_herdr_runner.py`, `test_herdr_message.py`, `test_herdr_cli.py`, `test_herdr_profiles.py`, `test_herdr_queue.py`) use [`herdr_test_support.py`](herdr_test_support.py).
 
 [`smoke_todos.sh`](smoke_todos.sh) runs every task-management CLI command and flag end to end against a temporary file, then validates the result against the schema.

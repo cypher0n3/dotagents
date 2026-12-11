@@ -6,7 +6,7 @@ from __future__ import annotations
 import textwrap
 import unittest
 
-from agent_front_matter import SourceError, parse_front_matter
+from agent_front_matter import SourceError, parse_front_matter, parse_yaml_document
 
 
 class ParserTest(unittest.TestCase):
@@ -79,6 +79,36 @@ class ParserTest(unittest.TestCase):
         for front in unsupported:
             with self.subTest(front=front), self.assertRaises(SourceError):
                 parse_front_matter("---\n" + front + "---\n# T\n", "test")
+
+    def test_list_items_may_be_mappings(self) -> None:
+        data = self.parse(
+            """\
+            sources:
+              - name: team
+                path: ~/src/team  # comment
+                exclude: [scratch]
+              - name: vendor
+                url: https://example.com/v.git
+              - plain
+            """
+        )
+        expected = [
+            {"name": "team", "path": "~/src/team", "exclude": ["scratch"]},
+            {"name": "vendor", "url": "https://example.com/v.git"},
+            "plain",
+        ]
+        self.assertEqual(data["sources"], expected)
+
+    def test_list_item_mapping_rejects_bad_indentation(self) -> None:
+        for front in ("s:\n  - a: 1\n     b: 2\n", "s:\n  - a: 1\n    - b\n", "s:\n  - a: 1\n    a: 2\n"):
+            with self.subTest(front=front), self.assertRaises(SourceError):
+                self.parse(front)
+
+    def test_whole_document_without_delimiters(self) -> None:
+        self.assertEqual(parse_yaml_document("# c\nschema: 1\nsources: []\n", "cfg"), {"schema": 1, "sources": []})
+        for text in ("", "# only a comment\n", "- a\n", "  a: 1\n"):
+            with self.subTest(text=text), self.assertRaisesRegex(SourceError, "^cfg"):
+                parse_yaml_document(text, "cfg")
 
     def test_requires_front_matter(self) -> None:
         with self.assertRaises(SourceError):
