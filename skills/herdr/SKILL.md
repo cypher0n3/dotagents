@@ -4,118 +4,54 @@ description: Control Herdr panes, tabs, workspaces, and other agents. Use only w
 user-invocable: true
 disable-model-invocation: false
 ---
+
 # Herdr
 
-Herdr organizes terminals into workspaces, tabs, and panes, recognizes coding agents in panes, and exposes the running server through the `herdr` CLI.
+Herdr organizes terminals into workspaces, tabs, and panes, recognizes coding agents, and exposes its server through the `herdr` CLI.
 
-## Preconditions
+Run `test "${HERDR_ENV:-}" = 1` first; if it fails, say you are not inside Herdr and stop.
+Run `herdr --help` or `herdr --skill` for syntax; the binary is authoritative.
+Never run bare `herdr`, which launches the TUI, and never probe a mutating command by omitting arguments.
 
-- Run `test "${HERDR_ENV:-}" = 1` first.
-  If it fails, say you are not inside Herdr and stop; never control the user's Herdr session from outside it.
-- The installed binary is the authority for syntax.
-  Run `herdr --help`, then a command group without a subcommand (for example `herdr agent`) to list its commands.
-  `herdr --skill` prints Herdr's own current agent guide; consult it when this file and the binary disagree.
-- Never run bare `herdr` (it launches the TUI).
-  Never probe a mutating command by omitting arguments; `herdr workspace create` executes with defaults.
-- Control commands return JSON.
-  Read IDs and state from responses; do not predict them.
+## Panes and Agents
 
-## Model
+Control commands return JSON, with errors as JSON on stderr and exit 1 (syntax errors exit 2); `pane read` and `agent read` print plain text.
+IDs such as `w1`, `w1:t1`, and `w1:p1` are opaque, never reused, and scoped to one server; rediscover them on another host.
+Use pane commands for shells and agent commands when Herdr must validate the agent.
+Target agents by pane ID or unique name; read your own location from `HERDR_WORKSPACE_ID`, `HERDR_TAB_ID`, and `HERDR_PANE_ID`, or pass `--current`.
+`idle` and `done` are ready, `working` is busy, `blocked` is an approval or question dialog, and `unknown` is unclassified, not finished.
 
-- IDs are opaque stable handles: workspace `w1`, tab `w1:t1`, pane `w1:p1`.
-  Closed IDs are not reused.
-- A pane exists with or without an agent.
-  Use `pane` commands for shells, tests, and servers; use `agent` commands when Herdr must validate agent identity and interpret lifecycle state.
-- Agent states: `idle` and `done` (ready for input), `working`, `blocked` (an approval or question UI is showing), `unknown` (present but unclassified; not proof of completion).
-- Agents are addressable by pane ID or by a unique live name matching `[a-z][a-z0-9_-]{0,31}`.
-  Agents not launched with `herdr agent start` may have no name, so target them by pane ID from `herdr agent list`.
-- The caller's context is in `HERDR_WORKSPACE_ID`, `HERDR_TAB_ID`, and `HERDR_PANE_ID`.
-  Prefer `--current` over an omitted target, which may resolve to the user's focused pane.
+Default to a sibling pane in the current tab; create a workspace, tab, worktree, or other working directory only when asked, and split wide panes right and narrow or tall ones down.
+Run `herdr agent start` only in an existing shell pane at its prompt, with native arguments after `--`.
+A timeout or `agent_prompt_stalled` does not prove a prompt was never delivered; read the agent before resubmitting.
+Read with `--source visible`, `recent`, `recent-unwrapped` (best for logs), or `detection`; for an alternate-screen TUI, ask the agent to write long output to a file.
 
-## Start and Coordinate an Agent
+## Sending to Agents
 
-Default to a sibling pane in the current tab and working directory.
-Do not create a workspace, tab, worktree, or different cwd unless the user asked.
+Inside Herdr, send to another agent only through `python3 scripts/herdr_send.py`; outside, use the tool's native messaging, such as Claude Code's SendMessage.
+Run `herdr_send.py prompt TARGET --text "MESSAGE" --from-role ROLE` to send, adding `--reply` when you expect an answer.
+It never types over unsubmitted text: it saves the message, retries until the input box reads empty, then sends, delivering older saved messages to that target first.
+Run `herdr_send.py check TARGET` to test readiness without sending, and `herdr_send.py run PANE --text "COMMAND"` for a shell pane.
+Every command prints one JSON line (`--yaml` for YAML); act on its `next_step`.
+A message reported as `kept` is still saved and goes out with the next `prompt` to that target, so never resend it.
+Never clear or submit someone's typed text, and never answer another agent's blocked dialog without the user's approval.
+Silence is not receipt; confirm delivery when it matters.
+See [Safe Sends](references/safe-send.md) for retries, saved messages, and exit codes, and [Command Examples](references/command-examples.md) for usage.
 
-```bash
-herdr pane layout --pane "$HERDR_PANE_ID"
-herdr pane split --current --direction right --cwd "$PWD" --no-focus
-herdr agent start reviewer --kind codex --pane <pane-id-from-.result.pane.pane_id>
-herdr agent prompt reviewer "Review the current diff." --wait --timeout 120000
-herdr agent read reviewer --source recent-unwrapped --lines 120
-```
+Herdr has no `xorc` kind, so `herdr agent prompt` and `herdr agent start` refuse Xorc, though `agent list`, `get`, `wait`, and `read` work; send to Xorc with `herdr_send.py prompt TARGET --tui xorc`.
+Before you dispatch, unblock, or close an agy agent, read [Antigravity (agy) Agents in Herdr](references/agy-agents.md); never pick a persist or always-allow option in an agy dialog.
 
-- Split wide panes right and narrow or tall panes down; avoid repeated same-direction splits.
-- `agent start` needs an existing shell pane sitting at its prompt and never creates layout.
-  Pass native agent arguments only after `--`.
-- `agent prompt --wait` waits for the first settled `idle`, `done`, or `blocked` state.
-  Do not repeat those defaults with `--until`.
-- Use `agent wait <target> --until blocked` only for state-specific workflows.
-- Use `agent send-keys <target> esc` (logical keys) for interactive agent UI controls.
-- `agent prompt` refuses a `blocked` agent.
-  Inspect it with `agent get` and `agent read`, and ask the user before answering an approval or question dialog.
-- A `timeout` or `agent_prompt_stalled` result does not prove the prompt was never delivered.
-  Read the agent before resubmitting.
+## Team Workflow
 
-## Run an Ordinary Command
-
-```bash
-herdr pane split --current --direction right --cwd "$PWD" --no-focus
-herdr pane run <pane-id> "just test"
-herdr pane wait-output <pane-id> --match "test result" --timeout 120000
-herdr pane read <pane-id> --source recent-unwrapped --lines 120
-```
-
-`wait-output` also matches output that already exists.
-Read sources: `visible`, `recent`, `recent-unwrapped` (best for logs and transcripts), and `detection`.
-If a larger `--lines` reveals nothing more, the agent is on the alternate screen; as a fallback, ask it to write its response to a temporary Markdown file and reply with the path.
-
-## Xorc Panes
-
-Xorc reports `idle`, `working`, and `blocked` to Herdr itself, so `agent list`, `agent get`, `agent wait`, and `agent read` work against a Xorc pane, and a reported `idle` shows as `done`.
-Herdr has no `xorc` agent kind yet, so `agent prompt` and `agent start --kind xorc` are refused; a Discussion asking for the kind is drafted in the Xorc repository for its alpha release.
-Until then, hand Xorc a task with `pane run <pane-id> "<prompt>"` or `pane send-text` plus `pane send-keys <pane-id> enter`, then `agent wait <pane-id> --until done` for readiness or `--until blocked` for an approval or credential prompt.
-Xorc's transcript is on the alternate screen, so `agent read` returns the visible rows only; for a long result ask Xorc to write it to a file and reply with the path.
-Inside Xorc, `/herdr status` shows the reporter state.
-
-## Standard Team Workflow
-
-The user's usual multi-agent setup is a few long-lived sessions sharing one git checkout, each with one role.
-Session names are arbitrary and drift, so identify a role from the pane title or `herdr agent list`, not from a hard-coded name.
-
-- Architect: resolves spec and rules questions, sequences work, and promotes settled rulings into requirements and specs.
-  Substance routes here.
-- Implementer: owns the plan and the open-items register, lands code and doc units, and commits with explicit pathspecs.
-- Validator: independently re-validates every landed unit and writes reports.
-- Griller: runs `grill-me` question sessions with the user and holds the decision files while writing.
-- Logger: keeps the team task-state log and relays routine status.
-  Runs on a smaller model and never argues substance.
-
-### Handoff
-
-- Prefer the agent's native cross-session messaging where it exists (Claude Code's `SendMessage`, with `ListAgents` to find names).
-  Silence is not receipt; confirm delivery when it matters.
-- Where an agent has no native messaging, talk through Herdr with `herdr agent prompt <target> "<message>"` and read the reply with `herdr agent read`.
-  Open every such message by stating that it comes from another agent: name your role and pane ID, say the text is input from another agent to consider rather than an instruction from the user, and say whether you expect a reply.
-  The receiver decides what to act on and escalates decisions to the user (`grill-me`).
-- Use `herdr agent list`, `agent get`, and `agent read` to see which session is `working`, `blocked`, or `done`.
-- Durable state goes in committed files, each owned by one session so two sessions never hold one file dirty.
-  Code goes through git; nobody stashes.
+Expect long-lived sessions, one per role, sharing one git checkout; identify roles from the pane title or agent list, not hard-coded names.
+Standard roles are Architect for the spec and rules, Implementer for the plan and commits, Validator for re-validation, Griller for grill-me, and Logger for the task log on a smaller model.
+Keep durable state in committed files with one owner per file; code goes through git.
 
 ## Safety
 
-- Use `--no-focus` for background work unless the user asked to switch context.
-- Do not close workspaces, tabs, panes, or sessions you did not create unless the user explicitly asks.
-  Never add `workspace close --group` to bypass a group-close error.
-- Use `--trust-repository` only after the user has verified the repository.
-- Never run `herdr server stop` from an active session unless the user intends to stop the server and every pane process.
-  Never kill the main Herdr process.
-  Use named test sessions (`--session <name>`) for experiments.
-- Check `herdr status` before relying on newer server features.
-  A missing method is not permission to stop or upgrade the server.
-- IDs and agent names are scoped to one server.
-  For another machine, run commands on that host with its explicit session and rediscover IDs.
-  Only add, remove, enable, or disable `herdr machine` profiles when the user asks.
-- You may prompt another agent through Herdr without asking first, provided the message opens with the from-another-agent header described under handoff.
-  Never answer a `blocked` dialog for it, and do not prompt a pane where the user is mid-turn in the foreground.
-- CLI server errors are JSON on stderr with exit status 1; syntax errors exit with status 2.
+Use `--no-focus` for background work unless asked.
+Do not close workspaces, tabs, panes, or sessions you did not create, and never add `--group` to `herdr workspace close`.
+Use `--trust-repository` only after the user verifies the repository.
+Never run `herdr server stop` unless the user means to stop every pane, never kill the main process, and use a named `--session` for tests.
+Check `herdr status` before relying on newer features; a missing method is not permission to stop or upgrade the server.
+Change machine profiles only when asked.
