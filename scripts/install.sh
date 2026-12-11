@@ -52,6 +52,14 @@
 # removed. An older install that linked agents/ as a whole is migrated to a real
 # directory the same way skills are.
 #
+# External skills from other repositories, listed in an untracked
+# external-skills.yaml, are installed into skills/ before anything is linked, so
+# every tool sees them; see docs/draft_specs/external-skills.md.
+# scripts/external_skills.py plans them and this script carries out the plan:
+# a symlink per skill, or a renamed copy when a name clashes and the source has a
+# prefix. Entries are recorded in a managed block of .git/info/exclude, and only
+# entries in that block are ever removed. Without python3 the step is skipped.
+#
 # Existing paths are never replaced unless --force is given, and a symlink that
 # already points at the right place is reported as already installed. A
 # symlink that points elsewhere inside this repository, such as an agent
@@ -339,7 +347,77 @@ report_non_skill_entries() {
     fi
 }
 
+# install_external_skills
+# Carry out the plan scripts/external_skills.py prints; see the header. A failed
+# action is a warning, not an abort, and the managed block then lists exactly the
+# entries that are present afterwards, so a later install can retry or remove them.
+install_external_skills() {
+    local helper="${repo_root}/scripts/external_skills.py" plan status=0 action name value path
+    local -a installed=()
+
+    echo "External skills:"
+    if ! command -v python3 >/dev/null 2>&1; then
+        echo "  skip: python3 not found; install Python 3 to install external skills"
+        return 0
+    fi
+    plan="$(python3 "$helper" plan)" || status=$?
+    while IFS=$'\t' read -r action name value; do
+        path="${skills_dir}/${name}"
+        case "$action" in
+            warn) echo "  warning: ${name}" >&2 ;;
+            error) echo "  error: ${name}" >&2 ;;
+            ok)
+                echo "  ok: ${path} (already linked)"
+                installed+=("$name")
+                ;;
+            link | copy | remove)
+                if [ "$dry_run" -eq 1 ]; then
+                    case "$action" in
+                        link) echo "  would link: ${path} -> ${value}" ;;
+                        copy) echo "  would copy: ${value} -> ${path} (renamed)" ;;
+                        remove) echo "  would remove: ${path} (no longer configured)" ;;
+                    esac
+                    [ "$action" = "remove" ] || installed+=("$name")
+                    continue
+                fi
+                if apply_external_action "$action" "$name" "$value" "$path"; then
+                    case "$action" in
+                        link) echo "  linked: ${path} -> ${value}" ;;
+                        copy) echo "  copied: ${value} -> ${path} (renamed)" ;;
+                        remove) echo "  removed: ${path} (no longer configured)" ;;
+                    esac
+                else
+                    echo "  warning: could not ${action} ${path}; continuing" >&2
+                fi
+                if [ -e "$path" ] || [ -L "$path" ]; then installed+=("$name"); fi
+                ;;
+        esac
+    done <<< "$plan"
+
+    if [ "$status" -ne 0 ]; then
+        echo "  skip: external skills were not changed; fix the problems above and rerun" >&2
+        return 0
+    fi
+    [ "$dry_run" -eq 1 ] || python3 "$helper" write-block ${installed[@]+"${installed[@]}"}
+}
+
+# apply_external_action ACTION NAME VALUE PATH
+# Make one change from the plan; the helper copies and removes copies, so a
+# removal never follows a link inside a copy.
+apply_external_action() {
+    local helper="${repo_root}/scripts/external_skills.py"
+    case "$1" in
+        link) ln -s "$3" "$4" ;;
+        copy) python3 "$helper" copy "$2" "$3" ;;
+        remove)
+            if [ "$3" = "link" ]; then rm -f "$4"; else python3 "$helper" remove "$2"; fi
+            ;;
+    esac
+}
+
 echo "Source: ${skills_dir}"
+
+install_external_skills
 
 echo "Skill targets:"
 for target in "${per_skill_targets[@]}"; do

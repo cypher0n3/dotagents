@@ -58,6 +58,13 @@
     This does not claim that Xorc supports Windows; the step only acts where a
     Xorc configuration already exists.
 
+    External skills listed in an untracked external-skills.yaml are installed
+    into skills/ first, a symbolic link where allowed and a junction otherwise
+    for each, or a renamed copy when a name clashes and the source has a
+    prefix, and are recorded in a managed block of .git/info/exclude. The
+    rules live in scripts/external_skills.py, which needs Python; without it
+    the step is skipped. See docs/draft_specs/external-skills.md.
+
     An existing real file or directory that this repository did not create is
     never overwritten unless -Force is given.
 
@@ -920,6 +927,117 @@ function Install-SkillLinks {
     Report-StaleSkills $TargetDir
 }
 
+# Python runs the external skills helper and the agent generator.
+$python = $null
+foreach ($candidate in @(
+        @{ Name = 'py'; Args = @('-3') }
+        @{ Name = 'python3'; Args = @() }
+        @{ Name = 'python'; Args = @() })) {
+    if (Get-Command $candidate.Name -CommandType Application -ErrorAction SilentlyContinue) {
+        # The Windows Store placeholder for python exits non-zero without running anything.
+        $global:LASTEXITCODE = 0
+        & $candidate.Name @($candidate.Args) -c 'import sys; sys.exit(0 if sys.version_info >= (3, 9) else 1)' 2>$null
+        if ($LASTEXITCODE -eq 0) { $python = $candidate; break }
+    }
+}
+
+# External skills from an untracked external-skills.yaml go into skills/ before
+# anything is linked, so every tool sees them; see
+# docs/draft_specs/external-skills.md. scripts/external_skills.py plans them,
+# and this carries out the plan. Only entries the plan names are removed.
+function Invoke-ExternalHelper {
+    $global:LASTEXITCODE = 0
+    $output = & $python.Name @($python.Args) (Join-Path $repoRoot 'scripts/external_skills.py') @args
+    return [pscustomobject]@{ Lines = @($output); Status = $LASTEXITCODE }
+}
+
+# Makes one change from the plan and returns whether it succeeded. The helper
+# copies and removes copies, since Remove-Item -Recurse in Windows PowerShell 5.1
+# can follow links inside a copy.
+function Invoke-ExternalAction {
+    param([string]$Action, [string]$Name, [string]$Value, [string]$Path)
+    switch ($Action) {
+        'link' {
+            # A symbolic link where allowed, else a junction, which needs no elevation.
+            $kind = if ($IsWindows -and -not (Test-SymlinkSupport)) { 'Junction' } else { 'SymbolicLink' }
+            New-Item -ItemType $kind -Path $Path -Target $Value | Out-Null
+            return $true
+        }
+        'copy' { return (Invoke-ExternalHelper copy $Name $Value).Status -eq 0 }
+        'remove' {
+            if ($Value -ne 'link') { return (Invoke-ExternalHelper remove $Name).Status -eq 0 }
+            # Remove the reparse point without touching the target contents.
+            (Get-Item -LiteralPath $Path -Force).Delete()
+            return $true
+        }
+    }
+}
+
+# Carries out one link, copy, or remove action. A failure is a warning, not an
+# abort; returns whether skills/<name> is present afterwards, which is what the
+# managed block then records.
+function Install-ExternalSkill {
+    param([string]$Action, [string]$Name, [string]$Value)
+    $path = Join-Path $skillsDir $Name
+    if ($DryRun) {
+        switch ($Action) {
+            'link' { Write-Detail "would link: $path -> $Value" }
+            'copy' { Write-Detail "would copy: $Value -> $path (renamed)" }
+            'remove' { Write-Detail "would remove: $path (no longer configured)" }
+        }
+        return $Action -ne 'remove'
+    }
+    try {
+        $done = Invoke-ExternalAction $Action $Name $Value $path
+    } catch {
+        Write-Detail "warning: $($_.Exception.Message)"
+        $done = $false
+    }
+    if (-not $done) {
+        Write-Detail "warning: could not $Action $path; continuing"
+    } else {
+        switch ($Action) {
+            'link' { Write-Detail "linked: $path -> $Value" }
+            'copy' { Write-Detail "copied: $Value -> $path (renamed)" }
+            'remove' { Write-Detail "removed: $path (no longer configured)" }
+        }
+    }
+    return $null -ne (Get-Item -LiteralPath $path -Force -ErrorAction SilentlyContinue)
+}
+
+function Install-ExternalSkills {
+    Write-Step 'External skills:'
+    if ($null -eq $python) {
+        Write-Detail 'skip: Python 3.9 or newer not found; install it to install external skills'
+        return
+    }
+    $plan = Invoke-ExternalHelper plan
+    $installed = [System.Collections.Generic.List[string]]::new()
+    foreach ($line in $plan.Lines) {
+        $action, $name, $value = "$line" -split "`t", 3
+        switch ($action) {
+            'warn' { Write-Detail "warning: $name" }
+            'error' { Write-Detail "error: $name" }
+            'ok' {
+                Write-Detail "ok: $(Join-Path $skillsDir $name) (already linked)"
+                $installed.Add($name)
+            }
+            { $_ -in 'link', 'copy', 'remove' } {
+                if (Install-ExternalSkill $action $name $value) { $installed.Add($name) }
+            }
+        }
+    }
+    if ($plan.Status -ne 0) {
+        Write-Detail 'skip: external skills were not changed; fix the problems above and rerun'
+        return
+    }
+    if ($DryRun) { return }
+    $result = Invoke-ExternalHelper write-block @($installed)
+    if ($result.Status -ne 0) { throw 'Recording external skills in .git/info/exclude failed' }
+}
+
+Install-ExternalSkills
+
 Write-Step 'Skill targets:'
 $skillDirs = Get-ChildItem -LiteralPath $skillsDir -Directory |
     Where-Object { Test-Path -LiteralPath (Join-Path $_.FullName 'SKILL.md') -PathType Leaf }
@@ -938,18 +1056,6 @@ Get-ChildItem -LiteralPath $skillsDir -Directory |
 Write-Step 'Agent generation:'
 $agentsAvailable = $false
 $agentsSkip = $null
-$python = $null
-foreach ($candidate in @(
-        @{ Name = 'py'; Args = @('-3') }
-        @{ Name = 'python3'; Args = @() }
-        @{ Name = 'python'; Args = @() })) {
-    if (Get-Command $candidate.Name -CommandType Application -ErrorAction SilentlyContinue) {
-        # The Windows Store placeholder for python exits non-zero without running anything.
-        $global:LASTEXITCODE = 0
-        & $candidate.Name @($candidate.Args) -c 'import sys; sys.exit(0 if sys.version_info >= (3, 9) else 1)' 2>$null
-        if ($LASTEXITCODE -eq 0) { $python = $candidate; break }
-    }
-}
 if (-not (Test-Path -LiteralPath $agentSourcesDir) -or -not (Test-Path -LiteralPath $generator)) {
     $agentsSkip = "no agent sources in $agentSourcesDir"
 } elseif ($null -eq $python) {

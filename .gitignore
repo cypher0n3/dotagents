@@ -27,5 +27,6 @@ wip/
 .coverage
 
 # Local environment
+/external-skills.yaml
 .env*
 !.env.example
