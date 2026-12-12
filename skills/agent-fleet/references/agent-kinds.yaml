@@ -1,0 +1,276 @@
+# Agent Kinds Configuration
+
+# This file defines agent-kind-specific behavior for task delivery and lifecycle management.
+# Location: skills/agent-fleet/references/agent-kinds.yaml, validated against agent-kinds.schema.json.
+# Optional per-project override: agent_files/agent-kinds.yaml, merged over this file key by key.
+# Live verification of each kind is run by the verification agent, which may propose changes; accepted proposals
+# are folded into this file and the compatibility matrix. claude, codex, cursor, agy, and xorc were verified live
+# on 2026-12-11; pi was verified earlier.
+
+agent_kinds:
+  pi:
+    verified: true
+    task_commands:
+      new_precise: "/goal-direct {brief}"
+      new_draft: "/goal"
+      redirect_running: "/goal-tweak {guidance}"
+      resume_idle: "/goal-resume"
+    relaunch_command: "herdr agent start {name} --pane {pane} --kind pi -- --session {session_uuid}"
+    session_naming: "/name {name}"
+    state_field: "agent_status"
+    stall_ignore: []
+    stall_ignore_reason: "Patterns are not yet recorded; record them from a live pi pane, and until then a self-updating pi status line can hide a stall."
+    compacting: ""
+    goal_loop: true
+    delivery:
+      mode: prompt
+    session_source: "herdr agent get <name>, field session_id (UNCONFIRMED field name); fall back to the pane's resume line"
+    notes: "Verified against pi runtime. All commands tested."
+
+  claude:
+    verified: true
+    task_commands:
+      new_precise: "/goal {brief}"
+      new_draft: "/goal {brief}"
+      redirect_running: "/goal {brief}"
+      resume_idle: "/goal resume"
+    relaunch_command: "herdr agent start {name} --pane {pane} --kind claude -- --resume {session_uuid}"
+    state_field: "agent_status"
+    stall_ignore:
+      - regex: '^\s*[✻✶✳✢✽·*]\s+\S+…\s+\(\d+[smh][^)]*tokens?\)\s*$'
+        sample: "✶ Choreographing… (6s · ↓ 298 tokens)"
+        stripped: ""
+        apply: line
+      - regex: '^\s*◎ /goal active \([^)]*\)\s*$'
+        sample: "◎ /goal active (6s)"
+        stripped: ""
+        apply: line
+      - regex: '\s*·\s*esc to interrupt\s*$'
+        sample: "⏵⏵ auto mode on (shift+tab to cycle) · esc to interrupt"
+        stripped: "⏵⏵ auto mode on (shift+tab to cycle)"
+        apply: strip
+      - regex: '^\s*\[[^\]]+\].*\{[^}]+\}\s*\|\s*ctx\s+[━╌]+\s+\d+%.*$'
+        sample: "[q3-fleet-check] (master) {Haiku 5.5 · medium} | ctx ━╌╌╌╌╌╌╌╌╌ 5% | 7d 38%"
+        stripped: ""
+        apply: line
+    compacting: ""
+    goal_loop: true
+    delivery:
+      mode: prompt
+    session_source: "herdr agent_session.value; also printed on /exit as 'claude ... --resume <uuid>'"
+    interrupt_key: "Esc"
+    trust:
+      step: prompt_per_folder
+      detail: "The first start in a new folder shows a folder-trust dialog, which herdr reports as blocked; accept it at dispatch."
+      record: "~/.claude.json, the user config's projects map: projects.\"<path>\".hasTrustDialogAccepted"
+    notes: "Verified live 2026-12-11. A brief saying 'show me the plan, do not edit' only drafts. A new /goal replaces the active one and restarts the goal timer. After Esc the goal stays active, so /goal resume continues it."
+
+  codex:
+    verified: true
+    task_commands:
+      new_precise: "TASK: {brief}"
+      new_draft: "TASK: {brief}"
+      redirect_running: "TASK: {brief}"
+      resume_idle: "TASK: continue"
+    relaunch_command: "herdr agent start {name} --pane {pane} --kind codex -- resume {session_uuid}"
+    state_field: "agent_status"
+    stall_ignore:
+      - regex: '^\s*•\s+Working \(\d+[smh][^)]*esc to interrupt\)(\s*·.*)?$'
+        sample: "• Working (11s • esc to interrupt)"
+        stripped: ""
+        apply: line
+      - regex: '^\s*•\s+Working \(\d+[smh][^)]*esc to interrupt\)(\s*·.*)?$'
+        sample: "• Working (3m 12s • esc to interrupt) · 1 background terminal running · /ps to view · /stop to close"
+        stripped: ""
+        apply: line
+      - regex: '^\s*•\s+The command is still running\.\s*$'
+        sample: "• The command is still running."
+        stripped: ""
+        apply: line
+      - regex: '^\s*\S.*·\s*Context \d+% used\b.*$'
+        sample: "GPT-6.1-Sol medium · q3-fleet-check · master · Context 2% used · weekly 63% left"
+        stripped: ""
+        apply: line
+      - regex: '^\s*•\s+Messages to be submitted after next tool call.*$'
+        sample: "• Messages to be submitted after next tool call (press esc to interrupt and send immediately)"
+        stripped: ""
+        apply: line
+    compacting: ""
+    goal_loop: false
+    delivery:
+      mode: prompt
+    session_source: "agent_session is null on first start; take the uuid from the /quit line 'codex resume <uuid>' or the ~/.codex/sessions rollout file name"
+    interrupt_key: "Esc"
+    trust:
+      step: prompt_per_folder
+      detail: "The first start in a new folder asks to trust it; accept it at dispatch."
+      record: "~/.codex/config.toml, [projects.\"<path>\"] trust_level = \"trusted\""
+    notes: "Verified live 2026-12-11 with plain {brief} and continue; the fleet keeps the TASK: prefix so plain-prompt dispatches stay greppable. A mid-turn message is applied at the next tool boundary."
+
+  cursor:
+    verified: true
+    task_commands:
+      new_precise: "TASK: {brief}"
+      new_draft: "TASK: {brief}"
+      redirect_running: "TASK: {brief}"
+      resume_idle: "TASK: continue"
+    relaunch_command: "herdr agent start {name} --pane {pane} --kind cursor -- --resume={session_uuid}"
+    state_field: "agent_status"
+    stall_ignore:
+      - regex: '^\s*[⠀-⣿]{1,3}\s+[A-Z][a-z]+(\s+[a-z]+)*\s+\d+\s+tokens\s*$'
+        sample: "⠘⠤ Globbing  136 tokens"
+        stripped: ""
+        apply: line
+      - regex: '^\s*→\s+Add a follow-up\s+ctrl\+c to stop\s*$'
+        sample: "→ Add a follow-up        ctrl+c to stop"
+        stripped: ""
+        apply: line
+      - regex: '^\s*\[[^\]]+\].*\{[^}]+\}.*\|\s*models\s+\d+%\s+used.*$'
+        sample: "[q3-fleet-check] (master) {Auto} | ctx ━╌╌╌╌╌╌╌╌╌ 6% | models 10% used"
+        stripped: ""
+        apply: line
+    compacting: ""
+    goal_loop: false
+    delivery:
+      mode: prompt
+    session_source: "herdr agent_session.value (the chat id); also printed on /quit as 'agent --resume=<id>'"
+    interrupt_key: "Esc"
+    trust:
+      step: prompt_per_folder
+      detail: "The first start in a new folder shows 'Workspace Trust Required'; accept it at dispatch."
+      record: "~/.cursor/projects/<slug>/.workspace-trusted, where <slug> is the folder path without its leading slash, with slashes as hyphens"
+    blocked_pattern: '^\s*[│┃║|]?\s*▶\s*\[a\]\s*Trust this workspace'
+    detection_gaps:
+      - "The first-start Workspace Trust Required dialog is reported as idle, not blocked; blocked_pattern keys on the live '▶ [a] Trust this workspace' selector, because the dialog box stays drawn after trust is accepted."
+    notes: "Verified live 2026-12-11 with plain {brief} and continue; the fleet keeps the TASK: prefix. A message sent while running is queued as a follow-up and applied."
+
+  agy:
+    verified: true
+    task_commands:
+      new_precise: "/goal {brief}"
+      new_draft: "/goal {brief}"
+      redirect_running: "/goal-tweak {guidance}"
+      resume_idle: "/goal resume"
+    relaunch_command: "herdr agent start {name} --pane {pane} --kind agy -- --conversation={session_uuid}"
+    state_field: "agent_status"
+    stall_ignore:
+      - regex: '^\s*[⠀-⣿]\s+[A-Z][A-Za-z ]+\.\.\.\s*$'
+        sample: "⣽  Working..."
+        stripped: ""
+        apply: line
+      - regex: '^\s*Press up to edit queued messages.*$'
+        sample: "Press up to edit queued messages        auto · Gemini 4 Neon · low"
+        stripped: ""
+        apply: line
+    compacting: ""
+    goal_loop: true
+    delivery:
+      mode: prompt
+    session_source: "herdr agent_session.value (source herdr:antigravity_cli, the conversation id); also the /quit line 'agy --conversation=<id>'"
+    interrupt_key: "Esc"
+    trust:
+      step: trusted_workspaces
+      detail: "Back up ~/.gemini/antigravity-cli/settings.json, add the work folder to trustedWorkspaces at dispatch, before the seat starts (it is read only at start), log the edit, and remove the entry at close."
+      record: "~/.gemini/antigravity-cli/settings.json, trustedWorkspaces"
+    notes: "Verified live 2026-12-11. /goal-tweak is queued while a step runs, then applied. The state is briefly unknown right after start, then idle."
+
+  xorc:
+    verified: true
+    task_commands:
+      new_precise: "/goal {brief}"
+      new_draft: "{brief}"
+      redirect_running: "{guidance}"
+      resume_idle: "/goal resume"
+    relaunch_command: "XDG_DATA_HOME={seat_dir}/data XDG_STATE_HOME={seat_dir}/state xorc --approval-mode approve-for-me --backend {backend} -r {session_uuid} {workdir}"
+    state_field: "agent_status"
+    stall_ignore:
+      - regex: '^\s*[⠀-⣿🔷]\s*(?=\|\s*session:)'
+        sample: "⠴ | session: 6d997f5c | project: q3-fleet-che… | persona: default | approve-for-me | [STRM]"
+        stripped: "| session: 6d997f5c | project: q3-fleet-che… | persona: default | approve-for-me | [STRM]"
+        apply: strip
+      - regex: '\s*\[[⠀-⣿] Working\.\.\.\]'
+        sample: "I'll start by checking existing context [⠹ Working...]"
+        stripped: "I'll start by checking existing context"
+        apply: strip
+    compacting: ""
+    goal_loop: true
+    delivery:
+      mode: run
+      tui: xorc
+    session_source: "agent_session is null; take the thread id from the status line 'session: <id>' or the /quit line 'xorc --resume <uuid>'"
+    interrupt_key: "Ctrl+C once (twice within 2 s exits)"
+    launch_env: "XDG_DATA_HOME=<seat>/data XDG_STATE_HOME=<seat>/state xorc --approval-mode approve-for-me --backend <id> <workdir>; per-seat XDG dirs keep threads apart"
+    trust:
+      step: none
+      detail: "No first-run trust prompt was seen; launch with --approval-mode approve-for-me."
+    blocked_pattern: '^\s*\S?\s*\|\s*(?:session|model):.*\[GOAL BLOCK'
+    detection_gaps:
+      - "A long-lived pane can lose detection mid-session (agent_not_found)."
+      - "GOAL BLOCK is reported as done; the [GOAL ...] tag on the status line tells blocked from finished, and blocked_pattern reads it."
+      - "agent_session is null."
+    notes: "Verified live 2026-12-11. Sends go through herdr_send.py --tui xorc (pane send-text and Enter); herdr agent prompt and agent start refuse xorc. A bare /goal prints status, so a draft is a plain message such as 'Draft a plan for X; do not edit files', and plain text steers a running goal (while blocked, '/goal <text>' queues a follow-up goal instead). After a cancel the audit worker may keep retrying and refuse resume ('another goal inference cycle is active'); /goal clear stops it. A goal may end GOAL BLOCK missing_goal_audit_result. While the Pending send (FIFO) list shows, typed text and Enter can join a queued row (Ctrl+Up selects a row, Esc deletes it), and Up or Down leaves the transcript scrolled so visible reads show stale text. On a saturated model host the provider stream timeout is 5 minutes."
+
+# Field descriptions:
+#
+# verified: boolean - Whether the kind has been tested and confirmed working.
+#
+# task_commands: object - Command templates for task delivery.
+#   new_precise: Template for a new task with a precise brief.
+#   new_draft: Template for a new task where the agent drafts a plan first.
+#   redirect_running: Template for redirecting a running goal.
+#   resume_idle: Template for resuming an idle goal.
+#   Placeholders: {brief}, {guidance}
+#
+# relaunch_command: string - Template for relaunching with session continuity.
+#   Placeholders: {name}, {pane}, {session_uuid}; xorc also takes {seat_dir}, {backend}, and {workdir}.
+#
+# session_naming: string - Optional command that names the session. Placeholder: {name}
+#
+# state_field: string - Which herdr field holds the agent state.
+#
+# stall_ignore: list - Self-updating text (elapsed-time counters, spinners, token counts) removed from each line
+#   of a pane's output tail before the stall hash, so only real new output counts as progress; lines left blank
+#   are dropped. An entry is a bare regex, or a verified mapping:
+#     regex: the pattern; sample: a real pane line it was checked against; stripped: the sample after removal;
+#     apply: line (the regex matches the whole line, which is dropped) or strip (the matched suffix, inline tag,
+#     or leading spinner is removed and the rest of the line kept).
+#   An empty list falls back to the raw tail hash, and stalls may never be detected for that kind.
+#
+# interrupt_key: string - The key that interrupts a running turn.
+#
+# trust: object - First-run trust handling, an explicit kickoff and dispatch step.
+#   step: none, prompt_per_folder (accept the folder-trust prompt on the first start in a new folder), or
+#   trusted_workspaces (edit the kind's trusted list at dispatch and remove the entry at close). detail: how.
+#   record: optional, where the kind records that a folder is trusted; back up a settings file before editing it,
+#   log the edit, and undo it at close.
+#
+# blocked_pattern: regex string - Matched against the visible screen of an agent herdr reports as idle or done;
+#   a match means the agent is blocked, covering a herdr detection gap (xorc GOAL BLOCK, cursor trust dialog).
+#   Anchor it to the status row or dialog frame, so transcript text that quotes the words does not read as blocked.
+#
+# launch_env: string - How a seat of this kind must be launched, with its environment.
+#
+# detection_gaps: list of strings - Known herdr state-detection gaps for the kind.
+#
+# Override merge: a key in the project override replaces the same key in the skill default for that kind;
+#   kinds and keys absent from the override keep the skill default, and new kinds are added.
+#
+# stall_ignore_reason: string - Why stall_ignore is empty or not needed.
+#   A kind may be marked verified: true only when stall_ignore is non-empty or this reason is recorded.
+#   stall-likely is evaluated only for verified kinds.
+#
+# compacting: regex string - Matched against the pane tail to detect a compacting agent for the wake precondition.
+#   An empty string means the precondition cannot be checked for the kind, and the daemon logs compacting-unverified.
+#
+# goal_loop: boolean - Whether the kind has goal-loop commands.
+#   For false, work dispatch is a plain prompt whose first characters are the fixed prefix token TASK: so it stays greppable.
+#
+# delivery: object - How every send to this kind goes through herdr_send.py, applied by the lead and the daemon.
+#   mode: prompt or run.
+#   tui: optional TUI profile name passed to the wrapper (replaces the earlier xorc-only send_flags).
+#
+# session_source: string - Where {session_uuid} for relaunch comes from: a herdr agent get field name or a regex
+#   matched against the pane's resume line. {pane} comes from herdr agent get <name>.
+#   When the session value is absent the relaunch is refused with an Error: line and the lead escalates to the operator.
+#
+# notes: string - Implementation notes and verification status.

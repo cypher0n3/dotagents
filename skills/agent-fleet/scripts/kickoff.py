@@ -1,0 +1,20 @@
+#!/usr/bin/env python3
+"""Print live fleet state as YAML at the start of every task and after compaction."""
+
+from __future__ import annotations
+
+import importlib
+import os
+import sys
+from datetime import datetime
+from pathlib import Path
+
+# The library sits beside this script, which Python puts first on sys.path.
+herdr = importlib.import_module("agent_fleet_lib.herdr")
+hygiene = importlib.import_module("agent_fleet_lib.hygiene")
+kickoff = importlib.import_module("agent_fleet_lib.kickoff")
+
+if __name__ == "__main__":
+    sys.exit(kickoff.main(sys.argv[1:], kickoff.Io(
+        env=os.environ, cwd=Path.cwd(), herdr=herdr.Herdr(herdr.subprocess_runner), git=hygiene.git_runner,
+        now=datetime.now, out=sys.stdout, err=sys.stderr)))

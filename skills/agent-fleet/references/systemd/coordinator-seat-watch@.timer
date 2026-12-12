@@ -1,0 +1,10 @@
+# Template only: copy to $XDG_CONFIG_HOME/systemd/user/ (default ~/.config/systemd/user/); never installed by a tool.
+[Unit]
+Description=Re-arm the seat watch for fleet %i every 30 minutes
+
+[Timer]
+OnCalendar=*:0/30
+Persistent=true
+
+[Install]
+WantedBy=timers.target
