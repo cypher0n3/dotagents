@@ -9,6 +9,7 @@ import subprocess
 import tempfile
 import unittest
 
+from git_test_support import clean_git_env
 
 REPO = Path(__file__).resolve().parents[1]
 
@@ -26,7 +27,7 @@ class CursorStatuslineTests(unittest.TestCase):
             (cache / "cursor-statusline-usage.json").write_text(
                 json.dumps({"models": 12, "api": 34}), encoding="utf-8"
             )
-            env = dict(os.environ, HOME=str(home), XDG_CACHE_HOME=str(cache))
+            env = clean_git_env(dict(os.environ, HOME=str(home), XDG_CACHE_HOME=str(cache)))
             for params in (
                 {"param_summary": "(high)", "max_mode": True},
                 {"param_summary": "", "max_mode": True},

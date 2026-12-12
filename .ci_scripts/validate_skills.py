@@ -250,8 +250,11 @@ def validate_skill(skill_dir: Path, report: Report) -> None:
 
 
 def discover_skill_dirs(skills_root: Path) -> list[Path]:
-    """Return every candidate skill directory under the skills root, sorted by name."""
-    return sorted(path for path in skills_root.iterdir() if path.is_dir())
+    """Return every candidate skill directory under the skills root, sorted by name.
+
+    A directory whose name starts with `_`, such as the shared `_lib`, is not a skill.
+    """
+    return sorted(path for path in skills_root.iterdir() if path.is_dir() and not path.name.startswith("_"))
 
 
 def main(argv: list[str] | None = None) -> int:

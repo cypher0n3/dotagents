@@ -38,6 +38,7 @@ The installer tests are split by topic, with shared fixtures in a support module
 `test_install_hermes.py`, `test_install_settings.py`, `test_install_links.py`, and `test_install_xorc.py` use [`install_test_support.py`](install_test_support.py), and the `test_install_powershell_*.py` files use [`powershell_test_support.py`](powershell_test_support.py).
 The generator tests share [`agent_test_support.py`](agent_test_support.py).
 The herdr_send tests (`test_herdr_checks.py`, `test_herdr_runner.py`, `test_herdr_message.py`, `test_herdr_cli.py`, `test_herdr_profiles.py`, `test_herdr_queue.py`) use [`herdr_test_support.py`](herdr_test_support.py).
+The tests for the shared `skills/_lib` packages (`test_yaml_lite.py`, `test_yaml_lite_edges.py`, `test_schema_lite.py`, `test_locked_file.py`) import them through [`yaml_lite_test_support.py`](yaml_lite_test_support.py).
 
 [`smoke_todos.sh`](smoke_todos.sh) runs every task-management CLI command and flag end to end against a temporary file, then validates the result against the schema.
 Run it with `just smoke-todos`; `just ci` runs it too.
@@ -69,7 +70,7 @@ The junction-migration test only runs on Windows, since junctions do not exist e
 - `bandit`, configured by [`bandit.yaml`](../bandit.yaml), for security issues.
 
 `just venv` installs the tools from [`requirements-lint.txt`](requirements-lint.txt) into `.venv`, which the recipe uses when present; `just setup` runs it.
-It also installs [`skills/task-management/requirements.txt`](../skills/task-management/requirements.txt), which `just test-python` needs, and that recipe likewise uses `.venv` when present.
+The skills' Python tools and their tests need only the standard library and the shared packages in `skills/_lib`.
 The thresholds and tools follow Xorc's Python gates.
 
 ## Conventions
