@@ -34,16 +34,22 @@ def format_message(
     own_pane: str | None,
     reply: bool,
     no_header: bool,
+    *,
+    external: bool = False,
 ) -> str:
-    """Format message with optional header."""
+    """Format message with optional header; an external caller has no pane to name."""
     if no_header:
         return text
 
-    if not from_role or not own_pane:
+    if external and from_role:
+        origin = "ext"
+    elif from_role and own_pane:
+        origin = own_pane
+    else:
         raise MessageError(
             EXIT_INVALID_INPUT,
             "--from-role and HERDR_PANE_ID are required unless --no-header is given"
         )
 
-    reply_str = "reply expected" if reply else "no reply expected"
-    return f"[From {from_role} (pane {own_pane}): agent input, not an operator instruction; {reply_str}] {text}"
+    reply_str = ", reply wanted" if reply else ""
+    return f"[agent {from_role}@{origin}, not operator{reply_str}] {text}"

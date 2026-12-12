@@ -28,7 +28,7 @@ Check a target is ready:
 
 ```bash
 python3 scripts/herdr_send.py check reviewer
-python3 scripts/herdr_send.py check reviewer --disable-working --wait 30
+python3 scripts/herdr_send.py check reviewer --wait 30
 ```
 
 Send a message expecting a reply:

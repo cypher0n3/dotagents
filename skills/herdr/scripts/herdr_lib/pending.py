@@ -16,6 +16,7 @@ from __future__ import annotations
 import hashlib
 import json
 import os
+import re
 import secrets
 import time
 from datetime import datetime, timezone
@@ -88,12 +89,26 @@ def _age(path: Path, now: float) -> float:
         return 0.0
 
 
+_DIR_NAME = re.compile(r"^(w[0-9A-Za-z]+)-(p[0-9A-Za-z]+)$")
+
+
+def dir_name(pane_id: str) -> str:
+    """Return the directory name for a pane ID: w1:p2 is stored as w1-p2."""
+    return pane_id.replace(":", "-").replace("/", "-")
+
+
+def pane_id_from_dir(name: str) -> str:
+    """Return the herdr pane ID a store directory holds, so reports always show the w1:p2 form."""
+    match = _DIR_NAME.match(name)
+    return f"{match.group(1)}:{match.group(2)}" if match else name
+
+
 class PaneStore:
     """Saved messages for one target pane on one herdr server."""
 
     def __init__(self, pane_id: str, root: Path | None = None):
-        self.pane_id = pane_id
-        self.dir = (root or state_root()) / server_key() / pane_id.replace(":", "-").replace("/", "-")
+        self.pane_id = pane_id_from_dir(pane_id)
+        self.dir = (root or state_root()) / server_key() / dir_name(self.pane_id)
 
     def _path(self, message_id: str, suffix: str = ".json", sub: str | None = None) -> Path:
         return (self.dir / sub if sub else self.dir) / f"{message_id}{suffix}"
@@ -204,7 +219,8 @@ class PaneStore:
 
 def summarize(record: dict[str, Any]) -> dict[str, Any]:
     """Return the report view of a record, without the full message text."""
-    keys = ("message_id", "created", "expires", "attempts", "last_refusal", "dead_reason", "sender_pane")
+    keys = ("message_id", "created", "expires", "attempts", "last_refusal", "dead_reason", "sender_pane",
+            "from_role")
     view = {k: record[k] for k in keys if k in record}
     text = record.get("text", "")
     view["text_preview"] = text[:80] + ("..." if len(text) > 80 else "")
@@ -216,10 +232,6 @@ def all_pane_stores(root: Path | None = None) -> list[PaneStore]:
     base = (root or state_root()) / server_key()
     if not base.is_dir():
         return []
-    stores = []
-    for path in sorted(p for p in base.iterdir() if p.is_dir()):
-        record = next((_read(f) for f in sorted(path.glob("*.json"))), None)
-        if record is None:
-            record = next((_read(f) for f in sorted(path.glob("dead/*.json"))), None)
-        stores.append(PaneStore((record or {}).get("pane_id", path.name), root))
-    return stores
+    # The directory name is the pane ID with ':' as '-'; a directory with no readable record
+    # used to be reported by that raw name (w2-pJ) while others showed the record's w2:pJ.
+    return [PaneStore(pane_id_from_dir(p.name), root) for p in sorted(p for p in base.iterdir() if p.is_dir())]

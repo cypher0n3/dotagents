@@ -224,6 +224,12 @@ step 0 '"result": "sent"' prompt coder - --from-role coder <<<"Stdin message"
 step 0 'dry_run' prompt coder --text "Dry" --dry-run --from-role coder
 
 step 0 '"result": "sent"' prompt xorc_agent --text "Build" --tui xorc --no-header
+step 0 '"tier": 2' prompt xorc_agent --text "Build" --tui xorc --no-header
+export HERDR_SCREEN=busy
+step 10 'unsubmitted text' prompt coder --text "x" --raw-fallback --no-header --wait 0
+export HERDR_SCREEN=empty
+step 0 'pane_id": "w1:p2"' pending list
+step 0 '"dropped"' pending drop --target coder --all
 
 step 21 'empty' prompt coder - <<<""
 step 21 'only newlines' prompt coder --text $'\n\n'
@@ -267,7 +273,25 @@ step 10 'timeout' prompt coder --text "To drop" --wait 0 --no-header
 step 0 '"result": "dropped"' pending drop --target coder --all
 step 13 '"not_found": \["nope"\]' pending drop nope
 step 21 'needs --target' pending drop --all
+step 2 'reserved for --external-caller' prompt coder --text "Wake" --from-role leader-wake
+step 2 'no sender may claim the operator role' prompt coder --text "Hi" --from-role Operator
 export HERDR_SCREEN=empty
+
+# External callers: no HERDR_ENV or own pane, labeled by --from-role, and dropped by role.
+unset HERDR_ENV HERDR_PANE_ID
+step 2 'needs --from-role' prompt coder --text "Wake" --external-caller
+export HERDR_PANE_ID=w1:p1
+step 2 'refused inside a herdr pane' prompt coder --text "Wake" --external-caller --from-role leader-wake
+unset HERDR_PANE_ID
+step 0 'agent leader-wake@ext, not operator\] Wake' prompt coder --text "Wake" --external-caller --from-role leader-wake --dry-run
+step 0 '"text": "WAKE x"' prompt coder --text "WAKE x" --external-caller --from-role leader-wake --no-header --dry-run
+step 0 '"external_caller": true, "from_role": "leader-wake"' prompt coder --text "Wake" --external-caller --from-role leader-wake
+export HERDR_SCREEN=busy
+step 10 'timeout' prompt coder --text "WAKE stale" --external-caller --from-role leader-wake --no-header --wait 0
+step 0 '"from_role": "leader-wake"' pending list --target coder --from-role leader-wake
+step 0 '"dropped": \["[^"]+"\]' pending drop --target coder --from-role leader-wake
+step 0 '"waiting": \[\]' pending list --target coder
+export HERDR_SCREEN=empty HERDR_ENV=1 HERDR_PANE_ID=w1:p1
 
 unset HERDR_ENV
 step 14 'Not running inside Herdr' prompt coder --text "x"

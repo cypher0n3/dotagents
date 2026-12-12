@@ -1,0 +1,15 @@
+    -20; find /home/user01/projects -name
+    'AGENTS.md' 2>/dev/null | head -30 709ms
+    4ea6eeea-f315-4588-86b3-0206f0431bae
+
+ ⠘⠆ Running  4.71k tokens
+    Tip: Cursor CLI is now Grok Build! Run
+  `cursor-agent update` to switch.
+
+
+  → Add a follow-up                  ctrl+c to stop
+
+
+  1 task
+  [work] {Auto} | ctx ━╌╌╌╌╌╌╌╌╌ 8% | models 16%
+  used
