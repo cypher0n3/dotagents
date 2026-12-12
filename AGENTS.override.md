@@ -18,6 +18,7 @@
 - Put Python only under `.ci_scripts/` or `scripts/`, where `just lint-python` checks it; split a file rather than weaken a lint threshold.
 - Keep [`.gitlab-ci.yml`](./.gitlab-ci.yml) and [`.github/workflows/ci.yml`](./.github/workflows/ci.yml) in sync.
 - Do not run [`scripts/install.sh`](./scripts/install.sh) without direction; it changes symlinks in the user's home directory.
+- This repository does not use Gherkin feature files; requirements, specifications, and unit and functional tests are its acceptance layer.
 
 ## Validation
 

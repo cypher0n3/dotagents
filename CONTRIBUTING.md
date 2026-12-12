@@ -64,6 +64,8 @@ just ci
 That generates the agents from `agent_sources/`, then runs Markdown lint, internal link validation, skill frontmatter and manifest validation, agent frontmatter and index validation, Python lint, the offline unit tests, and shell lint.
 See [`.ci_scripts/README.md`](.ci_scripts/README.md) for what each validator checks.
 
+Run `just setup` once in every fresh clone or worktree: the custom markdownlint rules it fetches into `.markdownlint-rules/` and the `.venv` it creates are not committed, so a new worktree has neither and `just ci` fails its Markdown lint until they exist.
+
 Do not modify [`.markdownlint.yml`](.markdownlint.yml), [`.markdownlint-cli2.jsonc`](.markdownlint-cli2.jsonc), [`.flake8`](.flake8), [`.pylintrc`](.pylintrc), or [`bandit.yaml`](bandit.yaml), and do not add lint suppressions, to make a check pass.
 If a rule is genuinely wrong for a case, raise that as its own discussion.
 
