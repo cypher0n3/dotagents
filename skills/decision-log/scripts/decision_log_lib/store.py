@@ -1,0 +1,164 @@
+"""Locating, loading, validating, and atomically writing the decision log file."""
+
+from __future__ import annotations
+
+import contextlib
+import json
+import sys
+from collections.abc import Iterator
+from pathlib import Path
+from typing import Any
+
+from . import locked_file, schema_lite, yaml_lite
+from .cards import card_answers, card_rulings
+from .errors import DecisionLogError
+
+SCHEMA_PATH = Path(__file__).resolve().parents[2] / "assets" / "decision-log-schema.json"
+SECTIONS = ("open", "answered")
+
+
+def load(path: Path) -> dict[str, Any]:
+    """Load and validate the log; raise DecisionLogError when it is missing or invalid."""
+    try:
+        data = yaml_lite.load(path)
+    except FileNotFoundError as e:
+        raise DecisionLogError(f"File not found: {path} (run init first)") from e
+    except yaml_lite.YamlLiteError as e:
+        raise DecisionLogError(f"Cannot parse {path}: {e}") from e
+    validate(data)
+    return data
+
+
+def validate(data: Any) -> None:
+    """Raise DecisionLogError unless data matches the schema and the rules it cannot express."""
+    schema = json.loads(SCHEMA_PATH.read_text(encoding="utf-8"))
+    try:
+        schema_lite.validate(data, schema)
+    except schema_lite.SchemaValidationError as e:
+        raise DecisionLogError(f"Schema validation failed: {e}") from e
+    _check_rules(data)
+    _check_rulings(data)
+
+
+def _check_rulings(data: dict[str, Any]) -> None:
+    seen: set[int] = set()
+    for section in SECTIONS:
+        for card in data[section]:
+            for ruling in card_rulings(card):
+                _check_ruling(data, seen, ruling)
+
+
+def _check_ruling(data: dict[str, Any], seen: set[int], ruling: int) -> None:
+    if ruling in seen:
+        raise DecisionLogError(f"Duplicate ruling number: {ruling}")
+    if ruling > data["meta"]["last_ruling"]:
+        raise DecisionLogError(f"Ruling {ruling} exceeds meta.last_ruling")
+    seen.add(ruling)
+
+
+def _check_rules(data: dict[str, Any]) -> None:
+    letters: set[str] = set()
+    open_keys: set[str] = set()
+    for section in SECTIONS:
+        for card in data[section]:
+            _check_card(card, section)
+            if card["letter"] in letters:
+                raise DecisionLogError(f"Duplicate letter: {card['letter']}")
+            letters.add(card["letter"])
+            if card["status"] == "open" and "key" in card:
+                if card["key"] in open_keys:
+                    raise DecisionLogError(f"Two open cards hold key: {card['key']}")
+                open_keys.add(card["key"])
+    cards = {card["letter"]: card for section in SECTIONS for card in data[section]}
+    for card in cards.values():
+        _check_links(card, cards)
+
+
+def _check_links(card: dict[str, Any], cards: dict[str, dict[str, Any]]) -> None:
+    """Check the letters a card cites: what supersedes it, its parent, and the card it follows up."""
+    letter = card["letter"]
+    target = card.get("closed", {}).get("superseded_by")
+    if target is not None and target not in cards:
+        raise DecisionLogError(f"Card {letter} is superseded by unknown card {target}")
+    if "follows" in card and card["follows"] not in cards:
+        raise DecisionLogError(f"Card {letter} follows unknown card {card['follows']}")
+    if ("session" in card) != ("ask" in card):
+        raise DecisionLogError(f"Card {letter} must hold an ask label exactly when it is in a session")
+    if "parent" not in card:
+        return
+    parent = cards.get(card["parent"])
+    if parent is None or "parent" in parent or parent.get("session") != card.get("session"):
+        raise DecisionLogError(f"Card {letter} must have a top-level parent card in its own session")
+
+
+def _check_card(card: dict[str, Any], section: str) -> None:
+    letter, status = card["letter"], card["status"]
+    if section == "answered" and status == "open":
+        raise DecisionLogError(f"Card {letter} is archived but still open")
+    if ("answer" in card) != (status == "answered"):
+        raise DecisionLogError(f"Card {letter} must hold an answer exactly when it is answered")
+    if ("closed" in card) != (status in ("withdrawn", "superseded")):
+        raise DecisionLogError(f"Card {letter} must hold closed exactly when it is withdrawn or superseded")
+    if ("superseded_by" in card.get("closed", {})) != (status == "superseded"):
+        raise DecisionLogError(f"Card {letter} must name superseded_by exactly when it is superseded")
+    if "revisions" in card and "answer" not in card:
+        raise DecisionLogError(f"Card {letter} holds revisions but no answer")
+    _check_type(card)
+    _check_options(card)
+
+
+def _check_type(card: dict[str, Any]) -> None:
+    """A decision needs options, a recommendation, a silent default, and numbered rulings; a question needs an
+    owner and context and has no silent default."""
+    letter = card["letter"]
+    if card["type"] == "decision":
+        missing = [name for name in ("options", "recommendation", "silent_default") if name not in card]
+        if missing:
+            raise DecisionLogError(f"Decision {letter} lacks {', '.join(missing)}")
+        if any("ruling" not in answer for answer in card_answers(card)):
+            raise DecisionLogError(f"Decision {letter} has an answer without a ruling number")
+        return
+    missing = [name for name in ("owner", "context") if name not in card]
+    if missing:
+        raise DecisionLogError(f"Question {letter} lacks {', '.join(missing)}")
+    if "silent_default" in card:
+        raise DecisionLogError(f"Question {letter} has a silent default; promote it to a decision first")
+
+
+def _check_options(card: dict[str, Any]) -> None:
+    letter = card["letter"]
+    option_ids = [option["id"] for option in card.get("options", [])]
+    if "options" in card and not 2 <= len(option_ids) <= 26:
+        raise DecisionLogError(f"Card {letter} must have between 2 and 26 options")
+    if len(set(option_ids)) != len(option_ids):
+        raise DecisionLogError(f"Card {letter} repeats an option ID")
+    if "recommendation" in card and card["recommendation"]["option"] not in option_ids:
+        raise DecisionLogError(f"Card {letter} recommends an unknown option")
+    for answer in card_answers(card):
+        if "option" not in answer and "note" not in answer:
+            raise DecisionLogError(f"Card {letter} has an answer with neither option nor note")
+        if "option" in answer and answer["option"] not in option_ids:
+            raise DecisionLogError(f"Card {letter} answers with an unknown option")
+
+
+@contextlib.contextmanager
+def locked(path: Path) -> Iterator[Path]:
+    """Hold the log's exclusive lock from before a read until after the write; yield the resolved path."""
+    with contextlib.ExitStack() as stack:
+        try:
+            real = stack.enter_context(locked_file.locked(path))
+        except OSError as e:
+            raise DecisionLogError(f"Cannot lock {path}: {e}") from e
+        yield real
+
+
+def write(data: dict[str, Any], path: Path) -> None:
+    """Validate data, then replace path with it in one synced rename; raise DecisionLogError on failure."""
+    validate(data)
+    try:
+        locked_file.write_text_atomic(path, yaml_lite.dumps(data))
+    except OSError as e:
+        raise DecisionLogError(f"Cannot write {path}: {e}") from e
+    repairs = getattr(data, "yaml_repairs", [])
+    if repairs:
+        print(f"repaired {len(repairs)} inline list(s) in {path}", file=sys.stderr)
