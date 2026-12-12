@@ -28,6 +28,8 @@
         "files": {"type": "array", "items": {"type": "object", "required": ["path", "op"], "properties": {"path": {"type": "string", "minLength": 1}, "op": {"type": "string", "enum": ["create", "read", "update", "delete"]}, "renamed_to": {"type": "string"}, "reason": {"type": "string"}}}},
         "acceptance_criteria": {"type": "array", "items": {"type": "string", "minLength": 1}},
         "tags": {"type": "array", "items": {"type": "string"}, "uniqueItems": true},
+        "repos": {"type": "array", "items": {"type": "string", "minLength": 1}, "uniqueItems": true},
+        "lands_together": {"type": "boolean"},
         "due": {"type": "string", "format": "date"},
         "created": {"type": "string", "format": "date-time"},
         "completed": {"type": "string", "format": "date-time"},

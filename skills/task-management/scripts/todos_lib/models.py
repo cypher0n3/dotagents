@@ -37,6 +37,7 @@ class TaskFilters:
     status: str | None
     priority: str | None
     tag: str | None
+    repo: str | None = None
 
 
 def parse_datetime(value: Any) -> datetime | None:

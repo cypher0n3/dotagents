@@ -41,6 +41,10 @@ def _print_task_metadata(task: dict[str, Any], todo: Todo, prefix: str) -> None:
             print(f"{prefix}    - {criterion}")
     if task.get("tags"):
         print(f"{prefix}  Tags: {', '.join(task['tags'])}")
+    if task.get("repos"):
+        print(f"{prefix}  Repos: {', '.join(task['repos'])}")
+    if task.get("lands_together"):
+        print(f"{prefix}  Lands together: Yes")
     if "due" in task:
         print(f"{prefix}  Due: {task['due']}")
     if task.get("assignee", {}).get("requires_human_review"):

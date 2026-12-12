@@ -10,7 +10,7 @@ from typing import Any
 from .models import FILE_OPS, collect_all_ids
 
 _DATE_RE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
-LIST_FIELDS = ("depends_on", "tags", "acceptance_criteria")
+LIST_FIELDS = ("depends_on", "tags", "repos", "acceptance_criteria")
 # Optional scalar fields: an empty string clears them.
 CLEARABLE_FIELDS = ("description", "blocked_reason", "due", "created")
 # File-entry modifier flags (PATH=VALUE) and the entry key each one sets.
@@ -178,6 +178,17 @@ def _update_assignee(task: dict[str, Any], args: argparse.Namespace) -> list[str
     return [f"assignee={assignee['kind']}"]
 
 
+def _update_lands_together(task: dict[str, Any], lands_together: bool | None) -> list[str]:
+    """Set the lands-together marker, or remove it for False, since absent means False."""
+    if lands_together and not task.get("lands_together"):
+        task["lands_together"] = True
+        return ["lands_together=true"]
+    if lands_together is False and "lands_together" in task:
+        del task["lands_together"]
+        return ["lands_together removed"]
+    return []
+
+
 def _find_file_entry(task: dict[str, Any], path: str) -> dict[str, Any]:
     """Return the task's file entry for path."""
     for entry in task.get("files", []):
@@ -290,6 +301,7 @@ def apply_field_updates(
 
     updates.extend(_update_scalar_fields(task, args))
     updates.extend(_update_assignee(task, args))
+    updates.extend(_update_lands_together(task, _arg(args, "lands_together")))
     for field in LIST_FIELDS:
         updates.extend(_apply_list_update(task, field, args))
     updates.extend(_update_file_entries(task, args))

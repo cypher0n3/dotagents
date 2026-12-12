@@ -90,6 +90,7 @@ step 1 'YYYY-MM-DD' -- add "Bad due" --due 2026-02-30
 step 1 'cannot be combined' -- add "Conflict" --status pending --blocked-reason x
 step 1 'agent-type required' -- add "No agent type" --assignee-kind agent
 step 1 'Invalid file op' -- add "Bad op" --files 'a.py:move'
+step 0 "Added task 'pool-docs'" -- add "Tidy docs" --id pool-docs --tag pool --repo api web --lands-together
 
 # Read
 step 0 'Open todos' -- list
@@ -100,6 +101,9 @@ step 0 'Wait on vendor' -- list unassigned
 step 0 'wait' -- list --status blocked
 step 0 'design' -- list --priority critical
 step 0 'design' -- list --tag spec
+step 0 'pool-docs' -- list unassigned --tag pool
+step 0 'pool-docs' -- list --repo web
+step 0 'Lands together: Yes' -- show pool-docs
 step 0 'No todos found' -- list --status 'done'
 step 0 'src/cli.py \(create\): Entry point' -- show build-cli
 step 0 'Requires human review: Yes' -- show build-cli
@@ -137,6 +141,9 @@ step 0 'tags removed' -- update design --remove-tags core
 step 0 'acceptance_criteria added' -- update design --add-acceptance-criteria "Reviewed"
 step 0 'acceptance_criteria cleared' -- update design --clear-acceptance-criteria
 step 0 'tags cleared' -- update design --clear-tags
+step 0 'repos removed' -- update pool-docs --remove-repo web
+step 0 'repos added' -- update pool-docs --add-repos ops
+step 0 'lands_together removed' -- update pool-docs --no-lands-together
 
 # Update files
 step 0 "added file 'docs/x.md'" -- update build-cli --add-file 'docs/x.md:create'
@@ -193,6 +200,13 @@ from todos_lib import io_ops
 io_ops.validate_schema(io_ops.load_yaml(sys.argv[2]), sys.argv[3])
 ' "$SCRIPTS" "$TODOS_FILE" "$SCRIPTS/../assets/todos-schema.json"
 check "final file has no empty lists" -- no_empty_lists "$TODOS_FILE"
+check "final file round-trips through yaml_lite" -- "$PY" -c '
+import sys
+sys.path.insert(0, sys.argv[1])
+import yaml_lite
+text = open(sys.argv[2], encoding="utf-8").read()
+sys.exit(yaml_lite.dumps(yaml_lite.loads(text)) != text)
+' "$ROOT/skills/_lib" "$TODOS_FILE"
 
 echo "smoke_todos: passed=$pass failed=$fail"
 if ((fail > 0)); then
