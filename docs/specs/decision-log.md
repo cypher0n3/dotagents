@@ -1,0 +1,359 @@
+# Decision Log
+
+## Overview
+
+This specification defines the standalone `decision-log` skill: a command-line tool over one YAML file that holds the decisions an operator owes and the questions of a grill-me session, as lettered cards.
+It keeps the operator decision queue of the [agent fleet specification](agent-fleet.md#operator-decision-queue) outside the `agent-fleet` skill and outside task-management.
+Any project or agent can use it; the fleet is one user among others.
+It supports grill-me sessions fully: question cards, sessions with sub-questions and follow-ups, answer revisions with their history, and a Markdown export.
+
+The skill follows the task-management pattern: a thin entry point, `skills/decision-log/scripts/decision_log.py`, over a library package, `decision_log_lib/`, that reads and writes YAML through the shared `yaml_lite` and `schema_lite` packages described in [YAML Lite and Schema Lite](yaml-lite.md#library-location).
+The tool needs only the Python 3 standard library and the `skills/_lib` folder beside the skill, whose `locked_file` package provides the [locked writes](yaml-lite.md#locked-file-writes).
+
+Each rule below is a contract that the tests in `.ci_scripts/` check.
+
+## Storage
+
+The decision log is one YAML file.
+
+- `--file PATH` names the file.
+- Without `--file`, the environment variable `DECISION_LOG_FILE` names it.
+- Without either, inside a fleet work root, the file is the fleet's shared log, `agent_files/lead/decisions.yaml` under the work root.
+- Outside a fleet, the file is the per-user log `decision-log/decisions.yaml` under `$XDG_DATA_HOME`, which falls back to `~/.local/share` when the variable is unset or empty, as the XDG Base Directory specification defines.
+  The fleet coordinator keeps its own cards and rulings in this per-user log, never in a fleet's work root.
+
+The work root is resolved as [kickoff resolves it](agent-fleet.md#kickoff-ritual):
+
+1. When `AGENT_WORK_ROOT` is set, it is the work root, and it must hold an `agent_files/` directory; otherwise a command that needs the work root fails rather than fall back, while one whose file `--file` or `DECISION_LOG_FILE` names reads it without checking.
+2. Otherwise the work root is the nearest directory at or above the current directory that holds an `agent_files/` directory.
+3. Otherwise there is no work root, and the per-user log applies.
+
+Strict fleet mode refuses that last step.
+With `--fleet`, or with `DECISION_LOG_FLEET` set to a non-empty value, a command that finds no work root fails with exit `1` instead of using the per-user log.
+`--file` and `DECISION_LOG_FILE` still name the file in strict mode.
+The leader-wake daemon and fleet agents run in strict mode, so a missing work root is an error to report, never a silent write to a private log.
+
+The tool never uses an ad-hoc dot directory; any per-user location it needs comes from the XDG base directories with their standard fallbacks.
+The lock file sits beside the log, as [Concurrency](#concurrency) describes, so it needs no per-user location of its own, and the tool keeps no cache.
+
+`init` creates the log's parent directories when they are missing.
+Every command prints the resolved path of the file it used, so a caller can see which log it read or changed.
+
+The file is a mapping with three keys, in this order:
+
+- `meta`: a mapping with `id`, the log's identifier, an optional `title`, the `created` timestamp of the file, and `last_ruling`, the highest ruling number assigned so far, starting at `0`.
+- `open`: the list of cards that still need attention, oldest first.
+- `answered`: the list of archived cards, in the order they were archived.
+
+A card enters `open` when it is added and stays there after it is answered or closed, until `archive` moves it to `answered`.
+A resolved card left in `open` is the signal that its staleness scan has not yet run.
+The `answered` section also holds withdrawn and superseded cards, since archiving takes every resolved card.
+
+Comments and layout in the file survive every write, because the tool reads and writes through `yaml_lite`.
+The file is changed only through the tool; a hand edit that breaks the schema makes every command fail until it is fixed.
+
+### Log Identifiers
+
+Each log has an identifier, set once at `init`, so cards and rulings can be cited across logs.
+
+- An identifier is lowercase ASCII letters, digits, `.`, `_`, and `-`, starting with a letter or digit.
+- `init --log-id ID` sets it.
+- Without `--log-id`, the per-user log takes `coordinator`.
+  Any other log takes the fleet name from `LEADER_WAKE_FLEET` when set, otherwise the work root's folder name when a work root resolves, and otherwise the name of the folder holding the file.
+  A derived name is lowercased, each run of characters outside the allowed set becomes `-`, and leading and trailing `-`, `.`, and `_` are stripped; an empty result is an error that asks for `--log-id`.
+- A card is cited as `<log-id>:<letter>`, such as `alpha:C`, and a ruling as `<log-id>:<number>`, such as `alpha:12`.
+
+Every command's output names the log's identifier as `log`.
+
+## Card Schema
+
+A card is a mapping with these keys, written in this order:
+
+- `letter`: the card's identifier, one or more uppercase ASCII letters.
+- `type`: `decision` or `question`; see [Card Types](#card-types).
+- `key`: an optional idempotency key, a non-empty string; see [Idempotency Keys](#idempotency-keys).
+- `session`: optional; the name of the grill-me session the card belongs to; see [Sessions](#sessions).
+- `ask`: present exactly when `session` is; the card's place in the session's ask sequence, such as `Q7` or `Q7a`.
+- `parent`: optional; the letter of the session card this sub-question belongs to.
+- `follows`: optional; the letter of the card this one follows up.
+- `question`: what needs deciding or answering, with enough context to answer without reading anything else.
+- `context`: what the answerer needs to know; required on a question and optional on a decision.
+- `owner`: who answers: `operator`, an agent's name, or `research`; required on a question and optional on a decision.
+- `options`: two to 26 choices, each a mapping with an `id` and a `text`.
+- `recommendation`: a mapping with `option`, the `id` of the recommended choice, and `reason`, one sentence of reasoning.
+- `silent_default`: a mapping with `text`, what happens if no answer arrives, and an optional `deadline` timestamp after which that default applies.
+- `status`: one of `open`, `answered`, `withdrawn`, or `superseded`.
+- `requester`: optional; who opened the card, such as `lead` or `leader-wake`.
+- `blocks`: optional; a list of unique, non-empty identifiers of the work this card blocks, such as task-management task IDs.
+- `created`: the timestamp the card was added.
+- `answer`: present only when `status` is `answered`; see [Answers](#answers).
+- `revisions`: optional; the card's earlier answers, oldest first; see [Answer Revisions](#answer-revisions).
+- `closed`: present only when `status` is `withdrawn` or `superseded`; see [Closing a Card](#closing-a-card).
+
+Every timestamp is UTC in the form `2026-12-11T10:00:00Z`.
+
+### Card Types
+
+A `decision` is a choice the operator owes.
+It needs `options`, a `recommendation`, and a `silent_default`, and every answer it holds is an operator ruling with a ruling number.
+
+A `question` is anything asked in a grill-me session, of the operator, of an agent, or of research.
+It needs `owner` and `context`, and it may carry `options` and a `recommendation`, but it has no `silent_default`.
+A recommendation needs options and names one of them.
+A question's answer takes a ruling number only when the answer is the operator's; see [Rulings](#rulings).
+`promote` turns an open question into a decision.
+
+Both types share one file, one lock, one letter sequence, one log identifier, and the same `check` exit codes, and either can be cited as a blocker.
+
+### Sessions
+
+A session groups the cards of one grill-me session under a name, in the order they were asked.
+
+- `add --session NAME` puts a card in a session and gives it the next ask label, `Q1`, `Q2`, and so on, one more than the highest number in the session.
+- `add --parent LETTER` makes a sub-question of a top-level session card; it joins the parent's session and takes the parent's label with the next lowercase letter, `Q7a`, `Q7b`, and so on, up to 26 sub-questions.
+  A sub-question cannot have sub-questions of its own, and a `--session` given with `--parent` must name the parent's session.
+- `add --follows LETTER` records that a card follows up an earlier one; inside a session the follow-up still takes the next top-level label.
+- A card's ask label never changes.
+- A session's ask order sorts by number, then by sub-question letter, so `Q7` comes before `Q7a`, and `Q7a` before `Q8`, whatever section the cards are in.
+
+### Letters
+
+The tool assigns a card's letter; a caller never chooses one.
+
+- Letters run `A` to `Z`, then `AA`, `AB`, and so on, in the order of spreadsheet columns.
+- A new card takes the letter after the highest letter in either section, so the first card is `A`.
+- A letter is never reused within a file, because cards are never deleted and archived cards keep their letters.
+- A letter is unique across both sections; a file with a repeated letter fails validation.
+
+A letter on its own names a card for the life of the file, which is what lets a blocker ledger cite it.
+
+### Rulings
+
+An operator ruling is an answer given by the operator, and its `answer` mapping carries a ruling number so the ruling can be cited.
+
+- Every answer to a decision is an operator ruling.
+- An answer to a question is an operator ruling only when `answer --operator` states that the evidence quotes the operator; any other answer to a question, such as one from research or an agent, carries no ruling number.
+- `answer` assigns, to each operator ruling, the number `meta.last_ruling + 1` and stores it back in `meta.last_ruling` in the same write.
+- Numbers are assigned in the order answers are recorded, are never reused, and never change, including when the card is archived.
+- Only operator rulings hold a ruling number; withdrawn and superseded cards and answers that are not the operator's do not consume one.
+- A revised answer keeps its ruling number in the card's `revisions`, and the revision that replaces it takes a new number when it is an operator ruling.
+- Ruling numbers are unique across the file, current answers and revisions together, and none exceeds `meta.last_ruling`.
+
+When a project keeps a separate record repository, the ruling is also committed there, and the answer's optional `record` field cites that record, such as a commit or a file path and entry number.
+
+### Evidence
+
+A ruling stands on the operator's own words, and the tool relies on the agent recording it to quote them properly, not on any technical gate.
+
+- `answer` requires `--evidence QUOTE`, the source's words quoted verbatim (the operator's, for a ruling), `--evidence-where TEXT`, where they were given, such as a session or a channel, and `--evidence-when TIMESTAMP`, when they were given.
+  `--evidence-when` must use the UTC timestamp form, and a `--evidence-when` more than 5 minutes after the current time is refused, since evidence cannot postdate its recording.
+- The agent recording a ruling is responsible for exact quoting and accurate evidence.
+- A ruling without a verbatim quote of the operator is not an operator ruling, whatever the card says.
+
+The tool also records who recorded the answer, as audit information only; it gates nothing.
+`recorded_by.pane` is `HERDR_PANE_ID` when set, and otherwise `outside herdr`.
+`recorded_by.agent` is the agent's name when the current directory is inside an agent home, `agent_files/<name>/` under the work root with a name that does not start with `_`, and is left out otherwise.
+
+### Options
+
+Each option's `id` is an uppercase letter assigned in order, `A` for the first `--option`, `B` for the second, and so on.
+A card has between two and 26 options.
+The recommendation names one of the card's option IDs.
+
+### Answers
+
+An `answer` mapping holds:
+
+- `option`: optional; the chosen option ID.
+- `note`: optional; free text, such as an answer that picks no listed option or adds a condition.
+- `by`: optional; who answered.
+- `ruling`: the ruling number, present only on an operator ruling; see [Rulings](#rulings).
+- `record`: optional; a reference to the ruling in an external record repository.
+- `evidence`: a mapping with `quote`, `where`, and `when`; see [Evidence](#evidence).
+- `recorded_by`: a mapping with `pane` and an optional `agent`; see [Evidence](#evidence).
+- `at`: the timestamp the answer was recorded.
+
+An answer holds at least one of `option` and `note`, and an `option` must be one of the card's options.
+
+### Answer Revisions
+
+An answer can be revised without losing what it replaced.
+
+- `answer` on an answered card fails unless it passes `--revise`, and `--revise` on a card that is not answered fails.
+- A revision appends the current answer to the end of the card's `revisions` list and records the new answer in its place, with the same evidence rules as any answer.
+- Revisions are never edited or removed, so the card holds its full answer history, previous answers and their evidence included.
+- `show` prints the card with its `revisions`, and `list --ruling N` and `show --ruling N` find a card by a revised ruling as well as its current one.
+
+### Closing a Card
+
+A `closed` mapping holds:
+
+- `reason`: why the card closed without an answer.
+- `superseded_by`: present only when `status` is `superseded`; the letter of the card that replaces this one, which must exist in the file.
+- `at`: the timestamp the card closed.
+
+### Idempotency Keys
+
+A key lets an automated requester open a card once and close it later without tracking the letter.
+
+- At most one card with status `open` may hold a given key.
+- `add --key KEY` with an open card already holding that key changes nothing and reports the existing card.
+- A key on a resolved card does not block a new card with the same key, so a condition that clears and recurs opens a fresh card.
+- `close --key KEY` closes every open card holding the key.
+
+The leader-wake daemon's `stuck-input` card uses a key naming the fleet and the stuck draft, so it opens one card per stuck draft and closes that card itself once the lead's input box is empty, as the [leader-wake daemon](agent-fleet.md#leader-wake-daemon) requires.
+
+## Commands
+
+Every command accepts `--file PATH` and `--fleet`.
+Wherever a command takes a letter, it also takes a citation `<log-id>:<letter>`; wherever it takes a ruling number, it also takes `<log-id>:<number>`.
+A citation naming another log's identifier is an error.
+A command that changes the file validates the result before writing it and writes nothing when validation fails.
+
+### `init`
+
+`init [--title TEXT] [--log-id ID]` creates the file and any missing parent directories, with `meta` holding the log identifier and `last_ruling: 0`, an empty `open`, and an empty `answered`.
+It fails when the file already exists; it checks that while holding the lock, so two concurrent `init` runs create the file once.
+
+### `add`
+
+`add QUESTION [--type decision|question] [--option TEXT ...] [--recommend ID --reason TEXT] [--default TEXT [--deadline WHEN]]` opens a card; the type defaults to `decision`.
+
+- A decision needs `--option` at least twice, `--recommend`, `--reason`, and `--default`.
+- A question needs `--owner NAME` and `--context TEXT`, may take options and a recommendation, and refuses `--default`.
+- `--option` is repeated once per choice, and a card with options has between two and 26.
+- `--recommend` takes an option ID; an ID outside the card's options is an error, and `--recommend` and `--reason` go together.
+- `--deadline` needs `--default` and takes either a timestamp or a duration from now, a whole number followed by `m`, `h`, or `d`, such as `24h`.
+- `--owner NAME` and `--context TEXT` are optional on a decision.
+- `--session NAME`, `--parent LETTER`, and `--follows LETTER` place the card; see [Sessions](#sessions).
+- `--requester NAME`, `--blocks ID ...`, and `--key KEY` are optional.
+
+The output names the card's letter, its `ask` label when the new card is in a session, and whether it was created, as `created: true`, or already open under the same key, as `created: false`, in which case it names only the letter.
+
+### `promote`
+
+`promote LETTER [--option TEXT ...] [--recommend ID --reason TEXT] --default TEXT [--deadline WHEN]` turns an open question into a decision.
+The card keeps its letter, session, ask label, context, and owner; it keeps its options and recommendation unless the flags replace them, and options given without `--recommend` drop the old recommendation.
+The result must hold everything a decision needs, or nothing is written.
+`promote` refuses a card that is already a decision or is not open.
+
+### `list`
+
+`list` prints a mapping whose `cards` key holds a summary of each matching card, an empty list when none match: its letter, type, session, ask label, and owner when set, status, section, question, deadline when set, and `overdue: true` when its deadline has passed while it is open.
+
+- `--status STATUS` filters by status and may be repeated; the default is `open`, or every status when `--ruling`, `--session`, or `--key` is given, and `all` matches every status.
+- `--overdue` keeps only open cards whose deadline has passed, which is the scan for silent defaults that now apply.
+- `--key KEY` keeps only cards holding that key.
+- `--search TEXT` keeps only cards whose question, option texts, key, or answer note contain the text, ignoring case.
+  `list --status answered --search TEXT` is the lookup of recorded rulings to run before asking the operator again.
+- `--ruling N` keeps only the card holding ruling number `N`, current or revised, given as a number or a citation.
+- `--type TYPE` keeps only decisions or only questions.
+- `--session NAME` keeps only the session's cards and lists them in ask order.
+- `--search` also reads a card's context.
+
+An answered card's summary also carries, as `quote`, its evidence quote, and its `ruling` number when it has one.
+
+Without `--session`, cards from `open` come before cards from `answered`, each section in file order.
+A sub-question whose parent is also listed appears in the parent's `subquestions` list instead of at the top level.
+
+### `show`
+
+`show CITATION` prints the whole card with its section.
+The citation is a letter, `<log-id>:<letter>`, or a ruling citation `<log-id>:<number>`; `show --ruling N` also selects the card holding ruling number `N`.
+
+### `answer`
+
+`answer LETTER --evidence QUOTE --evidence-where TEXT --evidence-when TIMESTAMP [--option ID] [--note TEXT] [--by NAME] [--record REF] [--operator] [--revise]` records the answer with its evidence and recorder, assigns a ruling number to an operator ruling, and sets the status to `answered`.
+`--operator` states that the evidence quotes the operator; it makes a question's answer a ruling, and a decision's answer is a ruling with or without it.
+`--revise` replaces the answer of an answered card; see [Answer Revisions](#answer-revisions).
+The output names the letter, the status, the ruling number when one was assigned, and, after a revision, the number of `revisions`.
+It needs `--option` or `--note`, refuses an option ID the card does not have, refuses an answered card without `--revise`, and refuses a withdrawn or superseded card.
+
+### `close`
+
+`close LETTER --reason TEXT` withdraws an open card, setting its status to `withdrawn`.
+With `--superseded-by LETTER`, the status is `superseded` instead, and the replacing card must exist and differ from the closed one.
+`close --key KEY --reason TEXT` closes every open card holding the key, and closing none is a success, so a requester can repeat it safely.
+`close` refuses a card whose status is not `open`, and `--superseded-by` cannot be combined with `--key`.
+
+### `archive`
+
+`archive [LETTER ...]` moves resolved cards from `open` to the end of `answered`.
+Without letters it moves every resolved card in `open`; with letters it moves those cards and refuses any that is still open or already archived.
+
+### `export`
+
+`export --session NAME [--format markdown]` prints the session as a Markdown section titled `Resolved Questions`, ready to paste into the document the session refines; `markdown` is the only format and the default.
+
+- An intro sentence follows the title: ``The questions of session `<name>` in decision log `<log id>`, in the order they were asked.``
+- Each card gets a heading with its ask label, `###` for a top-level card and `####` for a sub-question, in ask order.
+- Under each heading, a list gives the card's citation, type, and status, the card it follows up, the question, context, owner, options with the recommended one marked, the recommendation's reason, the silent default, the decision or answer with its note, ruling citation, who answered, and the quoted evidence with where and when it was given, then every revision, oldest first, in the same form, and the reason a closed card closed.
+- The output uses lists, never tables, and puts each sentence of a text on its own line, so it passes the repository's Markdown lint when written to a `.md` file.
+- A session with no cards is an error.
+
+Unlike every other command, `export` prints Markdown, not YAML, and does not start with `file` and `log`.
+
+### `check`
+
+`check LETTER` reports whether the letter names an open decision, for a blocker ledger.
+It prints the letter, whether it exists, and its status, and exits with:
+
+- `0` when the card exists and its status is `open`.
+- `3` when the card exists and is resolved, so a blocker citing it is stale.
+- `4` when no card holds the letter.
+
+Only exits `3` and `4` mark a blocker stale.
+Exit `1` means the check itself failed, such as a missing file, a wrong log, or no work root in strict mode; the caller reports it as an error and never reads it as "no blocker".
+
+### Exit Codes
+
+Every command exits `0` on success.
+It exits `1` on an error: a missing or invalid file, no work root in strict mode, a citation for another log, an unknown letter outside `check`, a refused state change, a lock that stayed held past its timeout, or a failed write.
+It exits `2` on a usage error from the argument parser.
+Only `check` uses `3` and `4`.
+
+## Output
+
+Every command except `export` prints YAML on standard output, because the output is read by people as often as by agents.
+The output is a mapping that starts with `file`, the resolved path of the log, and `log`, its identifier.
+Errors go to standard error as one line starting with `Error:`.
+A `yaml_lite` repair of a hand-written inline list is reported on standard error when a command writes the file, as task-management does.
+
+## Concurrency
+
+Every write goes through the shared [locked file writes](yaml-lite.md#locked-file-writes).
+
+- Every command that changes the file, `init` included, holds the exclusive lock on the sidecar of the log's resolved path from before it reads the file until after the rename, so two writers never lose each other's changes and letters and ruling numbers are never reused.
+- A second writer waits for the lock, then reads the file the first writer left.
+- Where `flock` is unavailable, as on Windows, the lock is an exclusively created sidecar with a stale timeout, so the guarantee holds there too.
+- A writer that cannot take the lock within the timeout fails with exit `1` and changes nothing.
+- The new content is synced to disk in a temporary file, renamed over the log, and the directory is synced, so a crash leaves the old log or the new one, never a partial one.
+
+Readers take no lock: `list`, `show`, and `check` read whichever whole file the last rename left.
+
+## Validation Schema
+
+`skills/decision-log/assets/decision-log-schema.json` is the JSON Schema for the file, within the [schema subset](yaml-lite.md#schema-subset).
+It checks the shape and types of the file and of every card.
+
+The tool checks what the schema subset cannot express:
+
+- Letters are unique across both sections.
+- Ruling numbers are unique, and none exceeds `meta.last_ruling`.
+- At most one open card holds each key.
+- A card's `answer` appears only when it is answered, `revisions` only beside an `answer`, and `closed` only when it is withdrawn or superseded.
+- A decision holds options, a recommendation, a silent default, and a ruling number on every answer; a question holds an owner and context and no silent default.
+- A card holds an ask label exactly when it is in a session, a `parent` names a top-level card of the same session, and `follows` names a card in the file.
+- Every card in `answered` is resolved.
+- The recommendation and every answer, revisions included, name option IDs the card has.
+
+## Traceability
+
+The skill implements these parts of the agent fleet specification and requirements.
+
+- [Operator Decision Queue](agent-fleet.md#operator-decision-queue)
+- [Leader-Wake Daemon](agent-fleet.md#leader-wake-daemon)
+- [Kickoff Ritual](agent-fleet.md#kickoff-ritual)
+- [Operator Rulings](../../skills/agent-fleet/references/coordinator-interfaces.md#operator-rulings)
+- [R-FLEET-011: Operator Decision Queue](agent-fleet-requirements.md#r-fleet-011-operator-decision-queue)
+- [R-FLEET-035: Peer Messages Are Not Approval](agent-fleet-requirements.md#r-fleet-035-peer-messages-are-not-approval)

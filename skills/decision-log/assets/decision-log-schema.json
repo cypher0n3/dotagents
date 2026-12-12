@@ -1,0 +1,111 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "decision-log-schema.json",
+  "title": "Decision Log",
+  "type": "object",
+  "required": ["meta", "open", "answered"],
+  "additionalProperties": false,
+  "properties": {
+    "meta": {
+      "type": "object",
+      "required": ["id", "created", "last_ruling"],
+      "additionalProperties": false,
+      "properties": {
+        "id": {"type": "string", "pattern": "^[a-z0-9][a-z0-9._-]*$"},
+        "title": {"type": "string"},
+        "created": {"$ref": "#/$defs/timestamp"},
+        "last_ruling": {"type": "integer", "minimum": 0}
+      }
+    },
+    "open": {"type": "array", "items": {"$ref": "#/$defs/card"}},
+    "answered": {"type": "array", "items": {"$ref": "#/$defs/card"}}
+  },
+  "$defs": {
+    "timestamp": {"type": "string", "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}Z$"},
+    "letter": {"type": "string", "pattern": "^[A-Z]+$"},
+    "text": {"type": "string", "minLength": 1},
+    "card": {
+      "type": "object",
+      "required": ["letter", "type", "question", "status", "created"],
+      "additionalProperties": false,
+      "properties": {
+        "letter": {"$ref": "#/$defs/letter"},
+        "type": {"type": "string", "enum": ["decision", "question"]},
+        "key": {"$ref": "#/$defs/text"},
+        "session": {"$ref": "#/$defs/text"},
+        "ask": {"type": "string", "pattern": "^Q[1-9][0-9]*[a-z]?$"},
+        "parent": {"$ref": "#/$defs/letter"},
+        "follows": {"$ref": "#/$defs/letter"},
+        "question": {"$ref": "#/$defs/text"},
+        "context": {"$ref": "#/$defs/text"},
+        "owner": {"$ref": "#/$defs/text"},
+        "options": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["id", "text"],
+            "additionalProperties": false,
+            "properties": {"id": {"type": "string", "pattern": "^[A-Z]$"}, "text": {"$ref": "#/$defs/text"}}
+          }
+        },
+        "recommendation": {
+          "type": "object",
+          "required": ["option", "reason"],
+          "additionalProperties": false,
+          "properties": {"option": {"type": "string", "pattern": "^[A-Z]$"}, "reason": {"$ref": "#/$defs/text"}}
+        },
+        "silent_default": {
+          "type": "object",
+          "required": ["text"],
+          "additionalProperties": false,
+          "properties": {"text": {"$ref": "#/$defs/text"}, "deadline": {"$ref": "#/$defs/timestamp"}}
+        },
+        "status": {"type": "string", "enum": ["open", "answered", "withdrawn", "superseded"]},
+        "requester": {"$ref": "#/$defs/text"},
+        "blocks": {"type": "array", "items": {"$ref": "#/$defs/text"}, "uniqueItems": true},
+        "created": {"$ref": "#/$defs/timestamp"},
+        "answer": {"$ref": "#/$defs/answer"},
+        "revisions": {"type": "array", "items": {"$ref": "#/$defs/answer"}},
+        "closed": {
+          "type": "object",
+          "required": ["reason", "at"],
+          "additionalProperties": false,
+          "properties": {
+            "reason": {"$ref": "#/$defs/text"},
+            "superseded_by": {"$ref": "#/$defs/letter"},
+            "at": {"$ref": "#/$defs/timestamp"}
+          }
+        }
+      }
+    },
+    "answer": {
+      "type": "object",
+      "required": ["evidence", "recorded_by", "at"],
+      "additionalProperties": false,
+      "properties": {
+        "option": {"type": "string", "pattern": "^[A-Z]$"},
+        "note": {"$ref": "#/$defs/text"},
+        "by": {"$ref": "#/$defs/text"},
+        "ruling": {"type": "integer", "minimum": 1},
+        "record": {"$ref": "#/$defs/text"},
+        "evidence": {
+          "type": "object",
+          "required": ["quote", "where", "when"],
+          "additionalProperties": false,
+          "properties": {
+            "quote": {"$ref": "#/$defs/text"},
+            "where": {"$ref": "#/$defs/text"},
+            "when": {"$ref": "#/$defs/timestamp"}
+          }
+        },
+        "recorded_by": {
+          "type": "object",
+          "required": ["pane"],
+          "additionalProperties": false,
+          "properties": {"pane": {"$ref": "#/$defs/text"}, "agent": {"$ref": "#/$defs/text"}}
+        },
+        "at": {"$ref": "#/$defs/timestamp"}
+      }
+    }
+  }
+}
