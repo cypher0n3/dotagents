@@ -41,6 +41,13 @@ class InstallLinksTest(LinkTestCase):
         self.assertTrue((self.skills / "synced/manifest.json").is_file())
         self.assertNotIn("extra: alpha", result.stderr)
 
+    def test_underscore_library_directory_is_neither_linked_nor_reported(self) -> None:
+        (self.skills / "_lib").mkdir()
+        result = self.install()
+        self.assertNotIn("_lib", result.stderr + result.stdout)
+        for target in SKILL_TARGETS:
+            self.assertFalse((self.home / target / "_lib").exists(), target)
+
     def test_whole_directory_link_from_older_install_is_migrated(self) -> None:
         link = self.home / ".claude/skills"
         link.parent.mkdir()

@@ -162,6 +162,12 @@ class ValidateSkillsTest(unittest.TestCase):
         validate_skills.validate_skill(skill_dir, report)
         self.assertTrue(any("short_description" in error for error in report.errors))
 
+    def test_underscore_directories_are_not_skills(self) -> None:
+        write_skill(self.root, "sample-skill", VALID_SKILL)
+        (self.root / "_lib" / "yaml_lite").mkdir(parents=True)
+        self.assertEqual(validate_skills.discover_skill_dirs(self.root), [self.root / "sample-skill"])
+        self.assertEqual(validate_skills.main([str(self.root)]), 0)
+
 
 if __name__ == "__main__":
     unittest.main()
