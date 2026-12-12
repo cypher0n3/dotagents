@@ -94,9 +94,13 @@ BLOCK_SCALAR_HINT = "for multi-line text use a block scalar (`key: |` or `key: >
 
 def parse_single_quoted(text: str, line: int) -> str:
     """Parse a whole single-quoted scalar, where '' stands for one quote."""
-    inner = text[1:-1] if len(text) >= 2 and text.endswith("'") else None
-    if inner is None or "'" in inner.replace("''", ""):
+    body = text[1:].replace("''", "")
+    if "'" not in body:
         raise YamlLiteError(f"single-quoted string must close at the end of its line; {BLOCK_SCALAR_HINT}", line)
+    inner = text[1:-1]
+    if not text.endswith("'") or "'" in inner.replace("''", ""):
+        raise YamlLiteError(
+            "stray quote in a single-quoted string; write '' for a quote or drop text after the closing quote", line)
     return inner.replace("''", "'")
 
 
