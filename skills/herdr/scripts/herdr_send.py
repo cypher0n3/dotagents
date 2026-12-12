@@ -3,7 +3,9 @@
 
 from __future__ import annotations
 
+import os
 import sys
+from argparse import Namespace
 
 from herdr_lib.cli_parser import setup_arg_parser
 from herdr_lib.commands import (
@@ -17,6 +19,11 @@ from herdr_lib.commands import (
 from herdr_lib.errors import SendError
 from herdr_lib.report import render
 from herdr_lib.runner import HerdrRunner
+
+# Roles only an external caller may claim, so a pane agent cannot pose as the leader-wake daemon.
+EXTERNAL_ROLES = {"leader-wake"}
+# Role prefix no sender may claim, so no agent message can pose as the operator.
+OPERATOR_PREFIX = "operator"
 
 HANDLERS = {
     "check": run_check,
@@ -42,9 +49,39 @@ def summary_line(report: dict) -> str:
     return " ".join(parts)
 
 
+def reserved_role_error(role: str | None, external: bool) -> str | None:
+    """Refuse a reserved --from-role, compared case-insensitively: operator* always, leader-wake from a pane."""
+    folded = (role or "").casefold()
+    if folded.startswith(OPERATOR_PREFIX):
+        return f"--from-role {role} is reserved: no sender may claim the operator role"
+    if folded in EXTERNAL_ROLES and not external:
+        return f"--from-role {role} is reserved for --external-caller"
+    return None
+
+
+def validate_args(args: Namespace) -> str | None:
+    """Return a usage error the parser cannot express, or None."""
+    external = getattr(args, "external_caller", False)
+    if external and not args.from_role:
+        return "--external-caller needs --from-role"
+    if external and (os.environ.get("HERDR_ENV") == "1" or os.environ.get("HERDR_PANE_ID")):
+        return "--external-caller is refused inside a herdr pane (HERDR_ENV=1 or HERDR_PANE_ID set)"
+    role_error = reserved_role_error(args.from_role, external) if args.command == "prompt" else None
+    if role_error:
+        return role_error
+    target_flag = getattr(args, "target_flag", None)
+    if args.command == "pending" and args.target and target_flag and args.target != target_flag:
+        return "give the target once, as TARGET or --target"
+    return None
+
+
 def main() -> int:
     """Parse the command line, run the command, print its report, and return its exit code."""
-    args = setup_arg_parser().parse_args()
+    parser = setup_arg_parser()
+    args = parser.parse_args()
+    usage_error = validate_args(args)
+    if usage_error:
+        parser.error(usage_error)
     command = f"pending {args.pending_command}" if args.command == "pending" else args.command
 
     try:

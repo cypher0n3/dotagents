@@ -30,16 +30,21 @@ Read with `--source visible`, `recent`, `recent-unwrapped` (best for logs), or `
 
 Inside Herdr, send to another agent only through `python3 scripts/herdr_send.py`; outside, use the tool's native messaging, such as Claude Code's SendMessage.
 Run `herdr_send.py prompt TARGET --text "MESSAGE" --from-role ROLE` to send, adding `--reply` when you expect an answer.
+The wrapper prefixes the line with `[agent <role>@<pane>, not operator]`, adding `, reply wanted` before the `]` with `--reply`; `--from-role operator` and any `operator*` role are refused.
 It never types over unsubmitted text: it saves the message, retries until the input box reads empty, then sends, delivering older saved messages to that target first.
+Send to a `working` target as to an idle one: every supported agent queues or steers a message it receives while working, so rely on that built-in handling and never add `--disable-working` routinely or build your own queuing on top.
 Run `herdr_send.py check TARGET` to test readiness without sending, and `herdr_send.py run PANE --text "COMMAND"` for a shell pane.
 Every command prints one JSON line (`--yaml` for YAML); act on its `next_step`.
 A message reported as `kept` is still saved and goes out with the next `prompt` to that target, so never resend it.
 Never clear or submit someone's typed text, and never answer another agent's blocked dialog without the user's approval.
 Silence is not receipt; confirm delivery when it matters.
+Callers outside herdr, such as services, add `--external-caller`.
+If `prompt` refuses for `no_profile`, `unrecognized_chrome`, or `target_missing`, retry with `--tui KIND`, then with `--raw-fallback` as well; never use raw herdr sends.
 See [Safe Sends](references/safe-send.md) for retries, saved messages, and exit codes, and [Command Examples](references/command-examples.md) for usage.
 
 Herdr has no `xorc` kind, so `herdr agent prompt` and `herdr agent start` refuse Xorc, though `agent list`, `get`, `wait`, and `read` work; send to Xorc with `herdr_send.py prompt TARGET --tui xorc`.
 Before you dispatch, unblock, or close an agy agent, read [Antigravity (agy) Agents in Herdr](references/agy-agents.md); never pick a persist or always-allow option in an agy dialog.
+A script that follows pane and agent lifecycle events through herdr's socket API uses `scripts/herdr_lib/events.py`; read [Event Stream](references/event-stream.md) before using it.
 
 ## Team Workflow
 

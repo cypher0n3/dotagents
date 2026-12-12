@@ -163,7 +163,7 @@ def check_state_allowed(agent: dict[str, Any], disable_working: bool) -> None:
     if status == "working" and disable_working:
         raise SendError(
             EXIT_WORKING_REFUSED,
-            "Agent is working; refusing send (default allows working, message queues)",
+            "Agent is working and --disable-working is set; refusing send (by default the agent queues it)",
             "working",
         )
 
@@ -255,6 +255,84 @@ def find_prompt_region(lines: list[str], prompt_regex: str) -> list[str]:
     return lines[prompt_indices[-1]:]
 
 
+def _is_chrome(line: str, chrome_patterns: list[re.Pattern[str]]) -> bool:
+    """True when the line is blank or matches one of the profile's known empty shapes."""
+    return not line.strip() or any(pat.match(line) for pat in chrome_patterns)
+
+
+def _footer_model(region: list[str], end: int, footer: dict[str, str]) -> int | None:
+    """Return the index of the footer's model line ending the region at end, joining its wrapped tail if any."""
+    model, model_line = end - 1, region[end - 1]
+    if end > 2 and re.match(footer["wrap"], region[end - 1]):
+        model, model_line = end - 2, region[end - 2].rstrip() + " " + region[end - 1].strip()
+    return model if model >= 2 and re.match(footer["model"], model_line) else None
+
+
+def _strip_footer(region: list[str], profile: dict[str, Any]) -> list[str]:
+    """Drop the profile's trailing footer block and the trailing blank lines below it.
+
+    The block, from the top: an optional status row, the model line, an optional wrapped tail of the model
+    line, and an optional shortcuts line. It counts only as the last lines of the region, at least two lines
+    below the prompt row and below a blank line, so a footer-shaped line anywhere else, such as directly under
+    the prompt row, stays unknown.
+    """
+    footer = profile.get("footer")
+    if not footer:
+        return region
+    end = len(region)
+    while end > 1 and not region[end - 1].strip():
+        end -= 1
+    if "shortcuts" in footer and end > 1 and re.match(footer["shortcuts"], region[end - 1]):
+        end -= 1
+    start = _footer_model(region, end, footer) if end > 1 else None
+    if start is None:
+        return region
+    if "status" in footer and re.match(footer["status"], region[start - 1]):
+        start -= 1
+    return region[:start] if start >= 2 and not region[start - 1].strip() else region
+
+
+def input_region(lines: list[str], profile: dict[str, Any]) -> list[str]:
+    """Return the input region of a visible screen: the framed box, or the last prompt row and all below it."""
+    if "prompt_regex" in profile:
+        return find_prompt_region(lines, profile["prompt_regex"])
+    return find_input_frame(lines, profile["frame_rule_regex"])
+
+
+def unknown_lines(region: list[str], profile: dict[str, Any]) -> list[str]:
+    """Return the region's lines that are neither blank, known chrome, nor the profile's trailing footer."""
+    chrome_patterns = [re.compile(p) for p in profile["idle_chrome_patterns"]]
+    return [line for line in _strip_footer(region, profile) if not _is_chrome(line, chrome_patterns)]
+
+
+def check_lines_empty(lines: list[str], profile: dict[str, Any]) -> None:
+    """Check the input region of a visible screen holds only known empty shapes.
+
+    For a prompt-row profile, an unknown line directly below an empty prompt row, before the first known
+    chrome or blank line, is a typed continuation line and is reported as typed_text. An empty prompt row
+    whose only unknown lines sit below known chrome or a blank line is reported as unrecognized_chrome
+    (the profile does not know this status bar). Any other unknown line is typed_text.
+    """
+    input_lines = input_region(lines, profile)
+    unknown = unknown_lines(input_lines, profile)
+    if not unknown:
+        return
+    chrome_patterns = [re.compile(p) for p in profile["idle_chrome_patterns"]]
+    prompt_row_empty = "prompt_regex" in profile and all(
+        _is_chrome(line, chrome_patterns) for line in input_lines[:2])
+    if prompt_row_empty:
+        raise SendError(
+            EXIT_BUSY,
+            f"Prompt row is empty but the profile does not recognize: {unknown[0].strip()}; refusing send",
+            "unrecognized_chrome",
+        )
+    raise SendError(
+        EXIT_BUSY,
+        "Input box contains unsubmitted text; refusing send to avoid fusing with operator input",
+        "typed_text",
+    )
+
+
 def check_input_empty(
     runner: HerdrRunner,
     pane_id: str,
@@ -263,20 +341,52 @@ def check_input_empty(
 ) -> None:
     """Check input box is provably empty via visible screen parsing."""
     profile = load_tui_profile(agent_kind, tui_override)
-    lines = read_visible_screen(runner, pane_id)
-    if "prompt_regex" in profile:
-        input_lines = find_prompt_region(lines, profile["prompt_regex"])
-    else:
-        input_lines = find_input_frame(lines, profile["frame_rule_regex"])
+    check_lines_empty(read_visible_screen(runner, pane_id), profile)
 
-    idle_chrome_patterns = profile["idle_chrome_patterns"]
-    chrome_patterns = [re.compile(p) for p in idle_chrome_patterns]
 
-    for line in input_lines:
-        is_chrome = any(pat.match(line) for pat in chrome_patterns)
-        if not is_chrome and line.strip():
+# Visible signs that a pane is working, holding queued input, or showing a dialog. The raw tier
+# (tier 3) refuses on any of them, since it cannot prove the input box is empty.
+RAW_DANGER_PATTERNS = [
+    re.compile(p, re.IGNORECASE)
+    for p in (
+        r"esc to interrupt",
+        r"ctrl\+c to stop",
+        r"messages to be submitted",
+        r"queued messages?",
+        r"\bworking\.\.\.",
+        r"do you want to",
+        r"\(y/n\)",
+        r"trust (this|the) (workspace|folder|files)",
+        r"workspace trust",
+    )
+]
+
+
+def check_raw_screen(lines: list[str], tui_name: str) -> None:
+    """Refuse a raw send when the screen shows typed text the profile can identify, or a danger sign."""
+    profile = load_profiles().get(tui_name)
+    if profile:
+        try:
+            check_lines_empty(lines, profile)
+        except SendError as e:
+            if e.reason == "typed_text":
+                raise
+    for line in lines:
+        if any(pat.search(line) for pat in RAW_DANGER_PATTERNS):
             raise SendError(
                 EXIT_BUSY,
-                "Input box contains unsubmitted text; refusing send to avoid fusing with operator input",
-                "typed_text",
+                f"Raw fallback refused: the screen shows a busy or dialog sign: {line.strip()}",
+                "raw_unsafe",
             )
+
+
+def check_raw_state(agent: dict[str, Any]) -> None:
+    """Refuse a raw send to a detected agent that is working, unclassified, or not ready."""
+    status = agent.get("agent_status")
+    if status in ("working", "unknown") or agent.get("interactive_ready") is False:
+        raise SendError(
+            EXIT_WORKING_REFUSED,
+            f"Raw fallback refused: agent status is {status} (interactive_ready "
+            f"{agent.get('interactive_ready')}); the raw tier sends only to an idle agent",
+            "working" if status == "working" else "unknown_state",
+        )

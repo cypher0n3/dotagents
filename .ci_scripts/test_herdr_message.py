@@ -60,19 +60,15 @@ class FormatMessageTest(unittest.TestCase):
 
     def test_formats_with_full_header(self) -> None:
         result = format_message("Hello", "coder", "w1:p1", True, False)
-        self.assertIn("From coder", result)
-        self.assertIn("pane w1:p1", result)
-        self.assertIn("reply expected", result)
-        self.assertIn("Hello", result)
-        self.assertNotIn("\n", result)
+        self.assertEqual(result, "[agent coder@w1:p1, not operator, reply wanted] Hello")
 
     def test_formats_with_no_reply(self) -> None:
         result = format_message("Hello", "coder", "w1:p1", False, False)
-        self.assertIn("From coder", result)
-        self.assertIn("pane w1:p1", result)
-        self.assertIn("no reply expected", result)
-        self.assertIn("Hello", result)
-        self.assertNotIn("\n", result)
+        self.assertEqual(result, "[agent coder@w1:p1, not operator] Hello")
+
+    def test_formats_external_caller(self) -> None:
+        result = format_message("Hello", "leader-wake", None, False, False, external=True)
+        self.assertEqual(result, "[agent leader-wake@ext, not operator] Hello")
 
     def test_fails_when_missing_from_role(self) -> None:
         with self.assertRaises(MessageError) as ctx:
@@ -91,7 +87,7 @@ class FormatMessageTest(unittest.TestCase):
         self.assertEqual(result, "Hello")
 
     def test_formatted_output_never_contains_newline(self) -> None:
-        result = format_message("Test message", "operator", "w1:p5", True, False)
+        result = format_message("Test message", "coder", "w1:p5", True, False)
         self.assertNotIn("\n", result)
 
 

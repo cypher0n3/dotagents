@@ -1,0 +1,15 @@
+    -c 'import ruamel.yaml,jsonschema; print("ok")' 2>&1 | head -1; done; find /home/user01 -path
+    '*site-packages/ruamel*' 2>/dev/null | head -10 279ms
+    … 3 output lines hidden · ctrl+o to expand
+    == /home/user01/projects/personal/dotagents_wt1/.venv/bin/python
+    Traceback (most recent call last):
+
+ ⠰⠰ Reading  30.9k tokens
+    Tip: Cursor CLI is now Grok Build! Run `cursor-agent update` to switch.
+
+
+  → Add a follow-up                                                                             ctrl+c to stop
+
+
+  1 task
+  [work] {Auto} | ctx ━━╌╌╌╌╌╌╌╌ 22% | models 16% used

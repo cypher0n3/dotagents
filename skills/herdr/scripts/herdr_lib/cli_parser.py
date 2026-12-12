@@ -21,7 +21,7 @@ def setup_arg_parser() -> argparse.ArgumentParser:
 
     _command(sub, "check", "Run every check and send nothing", target=True, text=False)
     _command(
-        sub, "prompt", "Save the message, then send it via herdr agent prompt (pane run for xorc) once the "
+        sub, "prompt", "Save the message, then send it via herdr agent prompt (pane run with --tui) once the "
         "input box is empty; older saved messages for the target go first", target=True, text=True,
     )
     run = _command(sub, "run", "Send to a shell pane via herdr pane run", target=False, text=True)
@@ -43,6 +43,8 @@ def _pending(sub: argparse._SubParsersAction[argparse.ArgumentParser]) -> None:
     listing = actions.add_parser("list", help="List waiting and dead messages", description="List waiting and dead "
                                  "messages; expired ones move to dead first")
     listing.add_argument("target", nargs="?", help="Agent name or pane ID (default: every target)")
+    listing.add_argument("--target", dest="target_flag", help="Same as TARGET")
+    _from_role_filter(listing)
     _output_flag(listing)
 
     drop = actions.add_parser("drop", help="Drop waiting messages so they are never sent",
@@ -50,7 +52,12 @@ def _pending(sub: argparse._SubParsersAction[argparse.ArgumentParser]) -> None:
     drop.add_argument("message_ids", nargs="*", help="Message IDs to drop")
     drop.add_argument("--target", help="Agent name or pane ID")
     drop.add_argument("--all", action="store_true", help="Drop every waiting message for --target")
+    _from_role_filter(drop)
     _output_flag(drop)
+
+
+def _from_role_filter(cmd: argparse.ArgumentParser) -> None:
+    cmd.add_argument("--from-role", help="Only messages saved with this sender role (drop needs --target)")
 
 
 def _command(
@@ -75,7 +82,8 @@ def _command(
         cmd.add_argument(
             "--disable-working",
             action="store_true",
-            help="Refuse working state (default allows working and queues message)",
+            help="Rare opt-in: refuse a working target (exit 12). Not for routine use; by default a working "
+                 "target is sent to and the agent queues or steers the message itself",
         )
 
     if text:
@@ -95,6 +103,18 @@ def _command(
             "--no-header",
             action="store_true",
             help="Suppress header (for slash commands that must be first)",
+        )
+        cmd.add_argument(
+            "--external-caller",
+            action="store_true",
+            help="Run outside any herdr pane (skips the HERDR_ENV check); needs --from-role",
+        )
+        cmd.add_argument(
+            "--raw-fallback",
+            action="store_true",
+            help="Tier 3: when the checks refuse only for a profile or detection reason (no_profile, "
+            "unrecognized_chrome, target_missing for a pane ID), send via pane run after the raw checks; "
+            "use only after tiers 1 and 2 refused",
         )
 
     if target:
