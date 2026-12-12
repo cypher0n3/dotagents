@@ -89,11 +89,14 @@ def check_plain(text: str, line: int) -> None:
         raise YamlLiteError("a plain value may not contain ': '; quote it", line)
 
 
+BLOCK_SCALAR_HINT = "for multi-line text use a block scalar (`key: |` or `key: >-`)"
+
+
 def parse_single_quoted(text: str, line: int) -> str:
     """Parse a whole single-quoted scalar, where '' stands for one quote."""
     inner = text[1:-1] if len(text) >= 2 and text.endswith("'") else None
     if inner is None or "'" in inner.replace("''", ""):
-        raise YamlLiteError("single-quoted string must close at the end of its line", line)
+        raise YamlLiteError(f"single-quoted string must close at the end of its line; {BLOCK_SCALAR_HINT}", line)
     return inner.replace("''", "'")
 
 
@@ -113,7 +116,7 @@ def parse_double_quoted(text: str, line: int) -> str:
             continue
         out.append(char)
         index += 1
-    raise YamlLiteError("double-quoted string must close at the end of its line", line)
+    raise YamlLiteError(f"double-quoted string must close at the end of its line; {BLOCK_SCALAR_HINT}", line)
 
 
 def _escape(text: str, index: int, line: int) -> tuple[str, int]:

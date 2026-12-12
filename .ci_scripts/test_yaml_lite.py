@@ -204,6 +204,8 @@ class RejectionTest(unittest.TestCase):
         "a: 'x' y\n": (1, "single-quoted"),
         "a: \"x\" y\n": (1, "after closing quote"),
         "a: \"x\n": (1, "double-quoted"),
+        "a: \"x\n  y\"\n": (1, "use a block scalar (`key: |` or `key: >-`)"),
+        "a: 'x\n  y'\n": (1, "use a block scalar (`key: |` or `key: >-`)"),
         "a: \"\\q\"\n": (1, "escape"),
         "a: 1\na: 2\n": (2, "duplicate"),
         "1: x\n": (1, "not a string"),
