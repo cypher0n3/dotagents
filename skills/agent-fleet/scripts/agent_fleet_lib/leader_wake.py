@@ -1,0 +1,106 @@
+"""leader-wake: the daemon's command line, run as leader-wake@<fleet>.service (spec: Leader-Wake Daemon)."""
+
+from __future__ import annotations
+
+import argparse
+import contextlib
+import signal
+from collections.abc import Callable, Iterator, Mapping
+from dataclasses import dataclass, field
+from pathlib import Path
+from typing import TextIO
+
+from . import lockfile, sender
+from .daemon import Daemon, Deps, StopFlag, load_profiles
+from .errors import ConfigFatal, FleetError
+from .herdr import Herdr, Runner
+from .names import require_fleet
+from .paths import DECISION_LOG, HERDR_SEND, agents_root, config_dir, resolve_tool, state_dir
+from .policy import PolicyStore
+
+INSTANCE_LOCK = "daemon"
+STOP_SIGNALS = (signal.SIGTERM, signal.SIGINT)
+
+
+@dataclass
+class Io:
+    """Process edges for the daemon, injected so tests run offline with a fake clock."""
+
+    env: Mapping[str, str]
+    home: Path
+    herdr_run: Runner
+    proc: sender.ProcRunner
+    now: Callable[[], float]
+    sleep: Callable[[float], None]
+    err: TextIO
+    stop: StopFlag = field(default_factory=StopFlag)
+
+
+def build_daemon(fleet: str, io: Io, root: Path | None = None) -> Daemon:
+    """Resolve every tool path once and build the daemon; a missing tool is configuration-fatal (R-FLEET-024)."""
+    tools = agents_root(io.env, io.home, root)
+    herdr_send = resolve_tool(tools, *HERDR_SEND)
+    decision_log = resolve_tool(tools, *DECISION_LOG)
+    deps = Deps(herdr=Herdr(io.herdr_run), gate=sender.Gate(herdr_send, io.proc),
+                decisions=sender.DecisionLog(decision_log, io.proc, io.env), profiles=load_profiles(herdr_send),
+                now=io.now, sleep=io.sleep, env=io.env, stop=io.stop)
+    return Daemon(fleet, PolicyStore(config_dir(io.env, io.home, fleet)), state_dir(io.env, io.home, fleet), deps)
+
+
+def single_instance(directory: Path) -> contextlib.AbstractContextManager[None]:
+    """Hold <directory>/daemon.lock for the daemon's lifetime; a second instance is configuration-fatal."""
+    return lockfile.single_instance(
+        directory / INSTANCE_LOCK,
+        lambda reason: ConfigFatal(f"another leader-wake daemon already runs this fleet: {reason}"))
+
+
+@contextlib.contextmanager
+def stop_signals(stop: StopFlag) -> Iterator[None]:
+    """Let SIGTERM and SIGINT only request a stop while the daemon runs, then restore the previous handlers."""
+    def request(signum: int, _frame: object) -> None:
+        stop.request(signal.Signals(signum).name)
+
+    previous = {signum: signal.signal(signum, request) for signum in STOP_SIGNALS}
+    try:
+        yield
+    finally:
+        for signum, handler in previous.items():
+            signal.signal(signum, handler)
+
+
+def serve(daemon: Daemon, max_ticks: int | None) -> None:
+    """Run the daemon as the fleet's one instance until max_ticks or a stop signal, which it logs and saves."""
+    stop = daemon.deps.stop
+    with single_instance(daemon.state_path.parent), stop_signals(stop):
+        daemon.run(max_ticks)
+        if stop:
+            daemon.stop(stop.reason)
+
+
+def parse_args(argv: list[str]) -> argparse.Namespace:
+    parser = argparse.ArgumentParser(prog="leader_wake.py", description="Wake the fleet's leads when they "
+                                     "should act.")
+    parser.add_argument("--fleet", help="Fleet name (default: $LEADER_WAKE_FLEET)")
+    parser.add_argument("--agents-root", type=Path,
+                        help="Root holding skills/herdr and skills/decision-log (default: $AGENTS_HOME, else this "
+                             "checkout when it holds them, else ~/.agents)")
+    return parser.parse_args(argv)
+
+
+def main(argv: list[str], io: Io, max_ticks: int | None = None) -> int:
+    """Run the daemon; exit 78 on a configuration-fatal error so systemd does not restart it, 0 on a stop signal."""
+    args = parse_args(argv)
+    try:
+        fleet = require_fleet(args.fleet, io.env)
+    except FleetError as error:
+        print(f"Error: {error}", file=io.err)
+        return ConfigFatal.exit_code
+    try:
+        serve(build_daemon(fleet, io, args.agents_root), max_ticks)
+    except FleetError as error:
+        print(f"Error: {error}", file=io.err)
+        return error.exit_code
+    except OSError as error:
+        print(f"Error: {error}", file=io.err)
+        return 1
+    return 0

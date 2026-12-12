@@ -1,0 +1,205 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Agent Kinds",
+  "description": "Schema for references/agent-kinds.yaml merged with the optional agent_files/agent-kinds.yaml override. The rules a JSON Schema subset cannot state (a verified kind needs stall_ignore or stall_ignore_reason, run delivery needs tui, goal_loop false commands start with TASK:, regexes compile) are checked by agent_fleet_lib.kinds.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "agent_kinds"
+  ],
+  "properties": {
+    "agent_kinds": {
+      "type": "object",
+      "additionalProperties": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "verified",
+          "task_commands",
+          "relaunch_command",
+          "state_field",
+          "stall_ignore",
+          "compacting",
+          "goal_loop",
+          "delivery",
+          "session_source",
+          "notes"
+        ],
+        "properties": {
+          "verified": {
+            "type": "boolean",
+            "description": "Whether live verification confirmed the kind."
+          },
+          "task_commands": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "new_precise",
+              "new_draft",
+              "redirect_running",
+              "resume_idle"
+            ],
+            "properties": {
+              "new_precise": {
+                "type": "string",
+                "minLength": 1
+              },
+              "new_draft": {
+                "type": "string",
+                "minLength": 1
+              },
+              "redirect_running": {
+                "type": "string",
+                "minLength": 1
+              },
+              "resume_idle": {
+                "type": "string",
+                "minLength": 1
+              }
+            }
+          },
+          "relaunch_command": {
+            "type": "string",
+            "minLength": 1
+          },
+          "session_naming": {
+            "type": "string",
+            "description": "Command that names the session, with {name}."
+          },
+          "state_field": {
+            "type": "string",
+            "minLength": 1
+          },
+          "stall_ignore": {
+            "type": "array",
+            "description": "Self-updating text removed from each tail line before the stall hash: a bare regex, or a verified entry with a sample line and the expected result.",
+            "items": {
+              "oneOf": [
+                {
+                  "type": "string",
+                  "minLength": 1
+                },
+                {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": [
+                    "regex",
+                    "sample",
+                    "stripped",
+                    "apply"
+                  ],
+                  "properties": {
+                    "regex": {
+                      "type": "string",
+                      "minLength": 1
+                    },
+                    "sample": {
+                      "type": "string",
+                      "minLength": 1,
+                      "description": "A real pane line the regex was verified against."
+                    },
+                    "stripped": {
+                      "type": "string",
+                      "description": "The sample after every match is removed and trailing space trimmed; empty when the whole line goes."
+                    },
+                    "apply": {
+                      "enum": [
+                        "line",
+                        "strip"
+                      ],
+                      "description": "line: the regex matches a whole line, which is dropped. strip: the match (a suffix, an inline tag, or a leading spinner) is removed and the rest of the line kept."
+                    }
+                  }
+                }
+              ]
+            }
+          },
+          "stall_ignore_reason": {
+            "type": "string"
+          },
+          "compacting": {
+            "type": "string"
+          },
+          "goal_loop": {
+            "type": "boolean"
+          },
+          "delivery": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "mode"
+            ],
+            "properties": {
+              "mode": {
+                "enum": [
+                  "prompt",
+                  "run"
+                ]
+              },
+              "tui": {
+                "type": "string",
+                "minLength": 1
+              }
+            }
+          },
+          "session_source": {
+            "type": "string"
+          },
+          "notes": {
+            "type": "string"
+          },
+          "interrupt_key": {
+            "type": "string",
+            "minLength": 1,
+            "description": "The key that interrupts a running turn."
+          },
+          "blocked_pattern": {
+            "type": "string",
+            "minLength": 1,
+            "description": "Regex over the visible screen; a match while herdr reports idle or done means the agent is blocked."
+          },
+          "launch_env": {
+            "type": "string",
+            "minLength": 1,
+            "description": "How a seat of this kind must be launched, with its environment."
+          },
+          "trust": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "step",
+              "detail"
+            ],
+            "description": "First-run trust handling, an explicit kickoff and dispatch step.",
+            "properties": {
+              "step": {
+                "enum": [
+                  "none",
+                  "prompt_per_folder",
+                  "trusted_workspaces"
+                ]
+              },
+              "detail": {
+                "type": "string",
+                "minLength": 1
+              },
+              "record": {
+                "type": "string",
+                "minLength": 1,
+                "description": "Where the kind records that a folder is trusted."
+              }
+            }
+          },
+          "detection_gaps": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "minLength": 1
+            },
+            "description": "Known herdr state-detection gaps for the kind."
+          }
+        }
+      }
+    }
+  }
+}

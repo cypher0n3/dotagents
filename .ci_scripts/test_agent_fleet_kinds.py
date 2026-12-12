@@ -1,0 +1,323 @@
+#!/usr/bin/env python3
+"""Tests for the agent-kinds data, its schema, the project override merge, and the work-root and path helpers."""
+
+from __future__ import annotations
+
+import importlib
+import re
+import tempfile
+import unittest
+from pathlib import Path
+from unittest import mock
+
+from agent_fleet_test_support import SKILL, lib, make_work_root
+
+kinds = lib("kinds")
+screen = lib("screen")
+errors = lib("errors")
+workroot = lib("workroot")
+paths = lib("paths")
+names = lib("names")
+yamlio = lib("yamlio")
+
+
+def valid_kind(**changes: object) -> dict:
+    spec = {
+        "verified": False, "task_commands": {"new_precise": "/goal {brief}", "new_draft": "/goal",
+                                             "redirect_running": "/goal {brief}", "resume_idle": "/goal"},
+        "relaunch_command": "x {session_uuid}", "state_field": "agent_status", "stall_ignore": [],
+        "compacting": "", "goal_loop": True, "delivery": {"mode": "prompt"}, "session_source": "s", "notes": "n",
+    }
+    spec.update(changes)
+    return spec
+
+
+class ShippedDataTests(unittest.TestCase):
+    def test_skill_default_validates_and_has_every_kind(self) -> None:
+        loaded = kinds.load_kinds(None)
+        self.assertEqual(sorted(loaded), ["agy", "claude", "codex", "cursor", "pi", "xorc"])
+        self.assertTrue(all(spec["verified"] for spec in loaded.values()))
+
+    def test_non_goal_loop_kinds_dispatch_with_task_prefix(self) -> None:
+        for spec in kinds.load_kinds(None).values():
+            if not spec["goal_loop"]:
+                self.assertTrue(all(c.startswith("TASK:") for c in spec["task_commands"].values()))
+
+    def test_every_verified_stall_ignore_regex_strips_its_sample(self) -> None:
+        checked = 0
+        for name, spec in kinds.load_kinds(None).items():
+            for entry in spec["stall_ignore"]:
+                if isinstance(entry, str):
+                    continue
+                with self.subTest(kind=name, regex=entry["regex"]):
+                    result = screen.strip_self_updating([entry["sample"]], [entry["regex"]])
+                    self.assertEqual(result, [entry["stripped"]] if entry["stripped"] else [])
+                    self.assertEqual(entry["apply"] == "line", entry["stripped"] == "")
+                    checked += 1
+        self.assertEqual(checked, 16)
+
+    def test_q3_corrections_are_recorded(self) -> None:
+        loaded = kinds.load_kinds(None)
+        self.assertEqual(loaded["xorc"]["task_commands"], {"new_precise": "/goal {brief}", "new_draft": "{brief}",
+                                                           "redirect_running": "{guidance}",
+                                                           "resume_idle": "/goal resume"})
+        self.assertIn("--resume {session_uuid}", loaded["claude"]["relaunch_command"])
+        self.assertIn("-- resume {session_uuid}", loaded["codex"]["relaunch_command"])
+        self.assertIn("--resume={session_uuid}", loaded["cursor"]["relaunch_command"])
+        self.assertIn("--conversation={session_uuid}", loaded["agy"]["relaunch_command"])
+        self.assertIn("-r {session_uuid}", loaded["xorc"]["relaunch_command"])
+        self.assertEqual({name: spec.get("interrupt_key", "")[:6] for name, spec in loaded.items() if name != "pi"},
+                         {"claude": "Esc", "codex": "Esc", "cursor": "Esc", "agy": "Esc", "xorc": "Ctrl+C"})
+        self.assertEqual({name: spec["trust"]["step"] for name, spec in loaded.items() if "trust" in spec},
+                         {"claude": "prompt_per_folder", "codex": "prompt_per_folder", "cursor": "prompt_per_folder",
+                          "agy": "trusted_workspaces", "xorc": "none"})
+        self.assertIn("XDG_DATA_HOME", loaded["xorc"]["launch_env"])
+
+    def test_blocked_patterns_catch_the_herdr_detection_gaps(self) -> None:
+        loaded = kinds.load_kinds(None)
+        status = "⠴ | session: 6d997f5c | project: x | [GOAL BLOCK missing_goal_audit_result]"
+        self.assertRegex(status, loaded["xorc"]["blocked_pattern"])
+        self.assertNotRegex("| session: 6d997f5c | [GOAL DONE]", loaded["xorc"]["blocked_pattern"])
+        self.assertRegex("  │  ▶ [a] Trust this workspace        │", loaded["cursor"]["blocked_pattern"])
+
+    def test_cursor_trust_box_left_on_screen_after_accept_is_not_blocked(self) -> None:
+        pattern = kinds.load_kinds(None)["cursor"]["blocked_pattern"]
+        after_accept = [
+            "  │  ⚠ Workspace Trust Required    │",
+            "  │    [a] Trust this workspace     │",
+            "  │  ⏳ Trusting workspace...         │",
+            "  → Add a follow-up        ctrl+c to stop",
+        ]
+        self.assertFalse(any(re.search(pattern, line) for line in after_accept))
+
+    def test_xorc_goal_block_on_a_wrapped_status_bar(self) -> None:
+        pattern = kinds.load_kinds(None)["xorc"]["blocked_pattern"]
+        first = "🔷| session: f2f41a8d | project: demo2 | persona: default | approve-for-me | [REDY]"
+        second = "  | model: default qwen4-35b@strata | title: Create xorc.txt | [GOAL BLOCK]"
+        self.assertTrue(any(re.search(pattern, line) for line in (first, second)))
+        self.assertNotRegex("  | model: default qwen4-35b@strata | title: x | [GOAL DONE]", pattern)
+
+    def test_blocked_patterns_ignore_transcript_text_that_quotes_them(self) -> None:
+        loaded = kinds.load_kinds(None)
+        self.assertNotRegex("The xorc tag [GOAL BLOCK missing_goal_audit_result] means it stopped",
+                            loaded["xorc"]["blocked_pattern"])
+        self.assertNotRegex("Cursor shows ▶ [a] Trust this workspace on first start",
+                            loaded["cursor"]["blocked_pattern"])
+
+    def test_codex_working_line_hashes_the_same_as_it_counts_up(self) -> None:
+        patterns = kinds.ignore_patterns(kinds.load_kinds(None)["codex"])
+        suffix = " · 1 background terminal running · /ps to view · /stop to close"
+        early = ["output line", f"• Working (3m 12s • esc to interrupt){suffix}", "• The command is still running."]
+        later = ["output line", f"• Working (3m 42s • esc to interrupt){suffix}"]
+        self.assertEqual(screen.stall_hash(early, patterns), screen.stall_hash(later, patterns))
+        self.assertNotEqual(screen.stall_hash(early, patterns), screen.stall_hash(["new output", *later], patterns))
+
+    def test_ignore_patterns_accepts_both_entry_forms(self) -> None:
+        spec = {"stall_ignore": ["a", {"regex": "b", "sample": "b", "stripped": "", "apply": "line"}]}
+        self.assertEqual(kinds.ignore_patterns(spec), ["a", "b"])
+        self.assertEqual(kinds.ignore_patterns({}), [])
+
+    def test_bad_blocked_pattern_fails(self) -> None:
+        with self.assertRaises(errors.FleetError):
+            kinds.validate_kinds({"agent_kinds": {"a": valid_kind(blocked_pattern="(")}})
+
+    def test_schema_is_shipped_beside_the_data(self) -> None:
+        self.assertTrue((SKILL / "references" / "agent-kinds.schema.json").is_file())
+
+
+class ValidationTests(unittest.TestCase):
+    def assert_invalid(self, spec: dict, fragment: str) -> None:
+        with self.assertRaises(errors.FleetError) as caught:
+            kinds.validate_kinds({"agent_kinds": {"k": spec}})
+        self.assertIn(fragment, str(caught.exception))
+
+    def test_valid_kind_passes(self) -> None:
+        kinds.validate_kinds({"agent_kinds": {"k": valid_kind()}})
+
+    def test_verified_without_patterns_or_reason_fails(self) -> None:
+        self.assert_invalid(valid_kind(verified=True), "verified needs")
+
+    def test_verified_with_reason_or_patterns_passes(self) -> None:
+        kinds.validate_kinds({"agent_kinds": {"a": valid_kind(verified=True, stall_ignore_reason="none"),
+                                              "b": valid_kind(verified=True, stall_ignore=["\\d+s"])}})
+
+    def test_run_delivery_needs_tui(self) -> None:
+        self.assert_invalid(valid_kind(delivery={"mode": "run"}), "needs a tui")
+
+    def test_goal_loop_false_needs_task_prefix(self) -> None:
+        self.assert_invalid(valid_kind(goal_loop=False), "must start with TASK:")
+
+    def test_bad_regex_fails(self) -> None:
+        self.assert_invalid(valid_kind(compacting="("), "invalid regex")
+
+    def test_schema_violation_fails(self) -> None:
+        self.assert_invalid(valid_kind(delivery={"mode": "teleport"}), "agent kinds")
+
+    def test_unknown_key_fails(self) -> None:
+        self.assert_invalid(valid_kind(colour="red"), "additional property")
+
+
+class OverrideTests(unittest.TestCase):
+    def setUp(self) -> None:
+        self.tmp = tempfile.TemporaryDirectory()
+        self.root = make_work_root(Path(self.tmp.name))
+        self.override = self.root / "agent_files" / "agent-kinds.yaml"
+
+    def tearDown(self) -> None:
+        self.tmp.cleanup()
+
+    def test_override_replaces_one_key_and_keeps_the_rest(self) -> None:
+        self.override.write_text("agent_kinds:\n  claude:\n    compacting: 'Compacting'\n", encoding="utf-8")
+        loaded = kinds.load_kinds(self.root)
+        self.assertEqual(loaded["claude"]["compacting"], "Compacting")
+        self.assertEqual(loaded["claude"]["state_field"], "agent_status")
+        self.assertEqual(loaded["pi"], kinds.load_kinds(None)["pi"])
+
+    def test_override_adds_a_new_kind(self) -> None:
+        text = yamlio.dump_yaml({"agent_kinds": {"mine": valid_kind()}})
+        self.override.write_text(text, encoding="utf-8")
+        self.assertIn("mine", kinds.load_kinds(self.root))
+
+    def test_override_that_breaks_a_rule_fails(self) -> None:
+        self.override.write_text("agent_kinds:\n  codex:\n    stall_ignore: []\n", encoding="utf-8")
+        with self.assertRaises(errors.FleetError):
+            kinds.load_kinds(self.root)
+
+    def test_override_kind_must_be_a_mapping(self) -> None:
+        self.override.write_text("agent_kinds:\n  codex: plain\n", encoding="utf-8")
+        with self.assertRaises(errors.FleetError):
+            kinds.load_kinds(self.root)
+
+    def test_override_section_must_be_a_mapping(self) -> None:
+        self.override.write_text("agent_kinds:\n  - codex\n", encoding="utf-8")
+        with self.assertRaises(errors.FleetError):
+            kinds.load_kinds(self.root)
+
+    def test_missing_override_uses_the_default(self) -> None:
+        self.assertEqual(kinds.load_kinds(self.root), kinds.load_kinds(None))
+
+
+class WorkRootTests(unittest.TestCase):
+    def setUp(self) -> None:
+        self.tmp = tempfile.TemporaryDirectory()
+        self.root = make_work_root(Path(self.tmp.name))
+
+    def tearDown(self) -> None:
+        self.tmp.cleanup()
+
+    def test_env_wins_over_walk_up(self) -> None:
+        other = make_work_root(Path(self.tmp.name) / "other")
+        found = workroot.resolve_work_root({"AGENT_WORK_ROOT": str(other)}, self.root / "agent_files" / "coder")
+        self.assertEqual(found, other.resolve())
+
+    def test_env_without_agent_files_fails(self) -> None:
+        with self.assertRaises(errors.FleetError):
+            workroot.resolve_work_root({"AGENT_WORK_ROOT": self.tmp.name}, self.root)
+
+    def test_walk_up_from_home_and_from_repo_checkout(self) -> None:
+        checkout = self.root / "repos" / "app" / "src"
+        checkout.mkdir(parents=True)
+        for start in (self.root / "agent_files" / "coder", checkout):
+            self.assertEqual(workroot.resolve_work_root({}, start), self.root.resolve())
+
+    def test_failure_names_both_sources(self) -> None:
+        with self.assertRaises(errors.FleetError) as caught:
+            workroot.resolve_work_root({}, Path(self.tmp.name))
+        self.assertIn("AGENT_WORK_ROOT", str(caught.exception))
+        self.assertIn("agent_files/", str(caught.exception))
+
+
+class PathAndNameTests(unittest.TestCase):
+    def test_installed_tool_and_resolution(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            with self.assertRaises(errors.ConfigFatal) as caught:
+                paths.resolve_tool(root, "herdr", "herdr_send.py")
+            self.assertEqual(caught.exception.exit_code, 78)
+            tool = paths.installed_tool(root, "herdr", "herdr_send.py")
+            self.assertEqual(tool, root / "skills" / "herdr" / "scripts" / "herdr_send.py")
+            tool.parent.mkdir(parents=True)
+            tool.write_text("", encoding="utf-8")
+            self.assertEqual(paths.resolve_tool(root, "herdr", "herdr_send.py"), tool.resolve())
+
+    def test_agents_root_order(self) -> None:
+        home = Path("/h")
+        self.assertEqual(paths.agents_root({"AGENTS_HOME": "/a"}, home, Path("/o")), Path("/o"))
+        self.assertEqual(paths.agents_root({"AGENTS_HOME": "/a"}, home), Path("/a"))
+        self.assertEqual(paths.agents_root({}, home), SKILL.parent.parent)
+        with tempfile.TemporaryDirectory() as tmp, mock.patch.object(paths, "OWN_ROOT", Path(tmp)):
+            self.assertEqual(paths.agents_root({"AGENTS_HOME": ""}, home), Path("/h/.agents"))
+
+    def test_xdg_dirs(self) -> None:
+        home = Path("/h")
+        self.assertEqual(paths.config_dir({}, home, "f"), Path("/h/.config/leader-wake/f"))
+        self.assertEqual(paths.state_dir({}, home, "f"), Path("/h/.local/state/leader-wake/f"))
+        env = {"XDG_CONFIG_HOME": "/c", "XDG_STATE_HOME": "/s"}
+        self.assertEqual(paths.config_dir(env, home, "f"), Path("/c/leader-wake/f"))
+        self.assertEqual(paths.state_dir(env, home, "f"), Path("/s/leader-wake/f"))
+
+    def test_names(self) -> None:
+        for good in ("lead", "a", "coder-1", "x_y"):
+            self.assertTrue(names.is_safe_name(good))
+        for bad in ("", "Lead", "1a", "a b", "a;rm", "a" * 33):
+            self.assertFalse(names.is_safe_name(bad))
+        self.assertEqual(names.require_name("fleet", "ok"), "ok")
+        with self.assertRaises(errors.FleetError):
+            names.require_name("fleet", "Bad")
+
+    def test_fleet_from_flag_or_environment(self) -> None:
+        self.assertEqual(names.require_fleet("a", {"LEADER_WAKE_FLEET": "b"}), "a")
+        self.assertEqual(names.require_fleet(None, {"LEADER_WAKE_FLEET": "b"}), "b")
+        with self.assertRaisesRegex(errors.FleetError, "pass --fleet or set LEADER_WAKE_FLEET"):
+            names.require_fleet(None, {})
+        with self.assertRaisesRegex(errors.FleetError, "must match"):
+            names.require_fleet("Bad", {})
+
+
+class PackageTests(unittest.TestCase):
+    def test_reimport_keeps_one_lib_path_entry(self) -> None:
+        package = importlib.import_module("agent_fleet_lib")
+        herdr_entries = package.sys.path.count(str(package._HERDR_SCRIPTS))
+        importlib.reload(package)
+        self.assertEqual(package.sys.path.count(str(package._LIB)), 1)
+        self.assertGreaterEqual(herdr_entries, 1)
+        self.assertEqual(package.sys.path.count(str(package._HERDR_SCRIPTS)), herdr_entries)
+
+
+class YamlIoTests(unittest.TestCase):
+    def setUp(self) -> None:
+        self.tmp = tempfile.TemporaryDirectory()
+        self.dir = Path(self.tmp.name)
+
+    def tearDown(self) -> None:
+        self.tmp.cleanup()
+
+    def test_atomic_write_and_load_round_trip(self) -> None:
+        path = self.dir / "sub" / "x.yaml"
+        yamlio.atomic_write(path, yamlio.dump_yaml({"a": [1, 2]}))
+        self.assertEqual(yamlio.plain(yamlio.load_mapping(path)), {"a": [1, 2]})
+
+    def test_load_errors(self) -> None:
+        (self.dir / "bad.yaml").write_text("a: [1\n", encoding="utf-8")
+        (self.dir / "list.yaml").write_text("- 1\n", encoding="utf-8")
+        (self.dir / "empty.yaml").write_text("", encoding="utf-8")
+        (self.dir / "bad.json").write_text("{", encoding="utf-8")
+        (self.dir / "list.json").write_text("[]", encoding="utf-8")
+        self.assertEqual(yamlio.load_mapping(self.dir / "empty.yaml"), {})
+        for call, name in ((yamlio.load_mapping, "missing.yaml"), (yamlio.load_mapping, "bad.yaml"),
+                           (yamlio.load_mapping, "list.yaml"), (yamlio.load_json, "missing.json"),
+                           (yamlio.load_json, "bad.json"), (yamlio.load_json, "list.json")):
+            with self.assertRaises(errors.FleetError):
+                call(self.dir / name)
+
+    def test_atomic_write_failure_cleans_up(self) -> None:
+        target = self.dir / "dir_target"
+        target.mkdir()
+        (target / "child").write_text("x", encoding="utf-8")
+        with self.assertRaises(errors.FleetError):
+            yamlio.atomic_write(target, "text")
+        self.assertEqual([p.name for p in self.dir.iterdir() if p.name.startswith(".")], [])
+
+
+if __name__ == "__main__":
+    unittest.main()

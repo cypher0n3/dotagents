@@ -1,0 +1,17 @@
+# Template only: copy to $XDG_CONFIG_HOME/systemd/user/ (default ~/.config/systemd/user/); never installed by a tool.
+# One instance per fleet: leader-wake@<fleet>.service reads $XDG_CONFIG_HOME/leader-wake/<fleet>/policy.yaml.
+[Unit]
+Description=leader-wake daemon for fleet %i
+After=herdr.service
+Wants=herdr.service
+
+[Service]
+Type=simple
+ExecStart=/usr/bin/env python3 %h/.agents/skills/agent-fleet/scripts/leader_wake.py --fleet %i
+Restart=on-failure
+RestartSec=30
+# Exit status 78 is a configuration-fatal stop: fix the cause from the journal, then start the unit again.
+RestartPreventExitStatus=78
+
+[Install]
+WantedBy=default.target

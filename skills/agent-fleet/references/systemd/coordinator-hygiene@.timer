@@ -1,0 +1,10 @@
+# Template only: copy to $XDG_CONFIG_HOME/systemd/user/ (default ~/.config/systemd/user/); never installed by a tool.
+[Unit]
+Description=Hourly repository hygiene count for fleet %i
+
+[Timer]
+OnCalendar=hourly
+Persistent=true
+
+[Install]
+WantedBy=timers.target

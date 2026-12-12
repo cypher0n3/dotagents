@@ -1,0 +1,23 @@
+"""Library behind the agent-fleet tools: kickoff, leader-wake, its policy CLI, and the coordinator tools."""
+
+import importlib
+import sys
+from pathlib import Path
+
+# The shared yaml_lite and schema_lite packages live in skills/_lib. Resolving
+# this file follows an installed skill link back into the repository, where
+# _lib sits beside the skill.
+_LIB = Path(__file__).resolve().parents[3] / "_lib"
+# The herdr event-stream client and the safe-send screen checks live in the herdr skill's herdr_lib,
+# found the same way beside this skill.
+_HERDR_SCRIPTS = _LIB.parent / "herdr" / "scripts"
+for _path in (_LIB, _HERDR_SCRIPTS):
+    if str(_path) not in sys.path:
+        sys.path.insert(0, str(_path))
+
+yaml_lite = importlib.import_module("yaml_lite")
+schema_lite = importlib.import_module("schema_lite")
+locked_file = importlib.import_module("locked_file")
+herdr_events = importlib.import_module("herdr_lib.events")
+herdr_checks = importlib.import_module("herdr_lib.checks")
+herdr_errors = importlib.import_module("herdr_lib.errors")

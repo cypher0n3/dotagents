@@ -1,0 +1,397 @@
+# Leader-Wake Policy Schema
+
+# This is a JSON Schema document written in YAML.
+# It is seeded as policy.schema.json beside the policy and enforced by the in-repository validator.
+# Location of the policy it describes: ~/.config/leader-wake/<fleet>/policy.yaml
+# Validation runs at write time (leader-wake-policy set), at daemon start, and on every hot reload;
+# an invalid reload keeps the last good policy and is recorded in wake_log.yaml.
+#
+# Supported keywords (this list is the validator subset; the validator rejects a schema using any other keyword):
+#   $schema, title, description, default: annotations, never enforced; defaults are applied by the reader.
+#   type: object, string, integer, boolean, or array.
+#   properties, required (an array of names), additionalProperties (a boolean).
+#   items (a single schema), minimum (integers only), enum.
+
+$schema: https://json-schema.org/draft/2020-12/schema
+title: Leader-Wake Policy
+type: object
+additionalProperties: false
+required:
+  - leads
+  - work
+  - gates
+  - stall
+  - prompting
+  - evergreen
+  - log
+  - hang_watch
+  - tick_seconds
+properties:
+  leads:
+    type: array
+    description: The leads this instance serves, one entry per lead (a one-lead fleet has one entry, and the daemon rejects an empty list).
+    items:
+      type: object
+      required:
+        - name
+        - work_area
+        - inbox
+        - workspace_id
+        - worker_workspace_id
+      properties:
+        name:
+          type: string
+          description: Lead agent name, matching [a-z][a-z0-9_-]{0,31}.
+        work_area:
+          type: string
+          description: Absolute path to this lead's project work root containing agent_files/.
+        inbox:
+          type: string
+          description: Absolute path of the lead's inbox directory, where wake files are written (normally agent_files/_inbox/<lead> under its work_area).
+        workspace_id:
+          type: string
+          description: Herdr workspace ID where the lead runs.
+        worker_workspace_id:
+          type: string
+          description: Herdr workspace ID where this lead's worker agents run; seat-watch maps a new seat in this workspace to this lead.
+  work:
+    type: object
+    required:
+      - todos
+      - statuses
+      - assignee_kinds
+    properties:
+      todos:
+        type: string
+        description: Path to todos.yaml relative to each lead's work_area.
+      statuses:
+        type: array
+        items:
+          type: string
+        default:
+          - pending
+          - in_progress
+        description: Task statuses that count as actionable work; blocked never counts and is read only by board-blocked.
+      assignee_kinds:
+        type: array
+        items:
+          type: string
+        default:
+          - agent
+        description: Assignee kinds whose tasks count as actionable work.
+  gates:
+    type: object
+    required:
+      - min_other_agents_working
+      - running_review_max_agents
+    properties:
+      min_other_agents_working:
+        type: integer
+        minimum: 0
+        description: Minimum worker agents (not counting the lead) that should be running when pending actionable work exists.
+      running_review_max_agents:
+        type: integer
+        minimum: 0
+        description: Maximum worker agents running before running-review stops firing.
+  stall:
+    type: object
+    required:
+      - seconds
+      - hash_lines
+      - evidence_lines
+    properties:
+      seconds:
+        type: integer
+        minimum: 60
+        default: 1800
+        description: Seconds of unchanged output tail before stall-likely fires.
+      hash_lines:
+        type: integer
+        minimum: 1
+        description: Number of tail lines to hash for stall detection, after removing the agent kind's stall_ignore patterns from agent-kinds data.
+      evidence_lines:
+        type: integer
+        minimum: 1
+        description: Number of tail lines to include as evidence in the wake file.
+  prompting:
+    type: object
+    required:
+      - cooldown_seconds
+      - max_prompts_per_hour
+      - backlog_review_seconds
+      - duty_seconds
+      - review_seconds
+      - stuck_input_ticks
+      - wake_file_ttl_seconds
+      - wake_file_retention_days
+    properties:
+      cooldown_seconds:
+        type: integer
+        minimum: 0
+        description: Minimum seconds between prompts to the lead.
+      max_prompts_per_hour:
+        type: integer
+        minimum: 1
+        description: Maximum prompts delivered to lead in any rolling hour.
+      backlog_review_seconds:
+        type: integer
+        minimum: 60
+        description: Seconds between backlog-review prompts when no actionable work exists.
+      duty_seconds:
+        type: integer
+        minimum: 60
+        description: Seconds between hourly-duties checklist appends.
+      review_seconds:
+        type: integer
+        minimum: 60
+        description: Seconds between running-review prompts.
+      stuck_input_ticks:
+        type: integer
+        minimum: 1
+        description: Consecutive ticks with the same unsubmitted lead input before the stuck-input operator signal fires.
+      wake_file_ttl_seconds:
+        type: integer
+        minimum: 60
+        default: 3600
+        description: Seconds after which an unread leader-wake file in the lead's inbox is moved to read/.
+      wake_file_retention_days:
+        type: integer
+        minimum: 1
+        default: 7
+        description: Days a leader-wake file stays in read/ before the daemon deletes it.
+  evergreen:
+    type: object
+    required:
+      - min_units
+    properties:
+      min_units:
+        type: integer
+        minimum: 0
+        default: 3
+        description: Minimum unstarted evergreen pool tasks (open tasks tagged pool with no assignee); the daemon warns when the count is below it.
+  log:
+    type: object
+    required:
+      - max_entries
+    properties:
+      max_entries:
+        type: integer
+        minimum: 100
+        default: 2000
+        description: Entries in wake_log.yaml before it rotates to wake_log.1.yaml.
+  hang_watch:
+    type: object
+    required:
+      - file
+      - min_minutes_between_wakes
+    properties:
+      file:
+        type: string
+        default: hang_watch.yaml
+        description: Hang watch list keyed by lead, relative to the policy directory; edited only through leader-wake-policy watch, which backs it up first.
+      min_minutes_between_wakes:
+        type: integer
+        minimum: 1
+        default: 30
+        description: At most one hang-watch wake per lead per this many minutes; reasons for all of a lead's watched agents are batched into it.
+      miss_ticks:
+        type: integer
+        minimum: 1
+        default: 3
+        description: The list holds only name-to-lead mappings; every name is checked against the live herdr listing each tick, a miss is flagged in wake_log.yaml, and the name is dropped through the writer after this many consecutive misses.
+  backups:
+    type: object
+    properties:
+      keep:
+        type: integer
+        minimum: 1
+        default: 10
+        description: Number of timestamped backups (hang_watch.yaml.bak-*, rotated event logs) kept; older ones are deleted by the writer.
+  coordinator:
+    type: object
+    description: Present only in a coordinator wake instance; the coordinator is woken on the duty schedule and reads the results of the timed tools.
+    required:
+      - name
+      - inbox
+      - operator_inbox
+      - urgent_push
+      - hygiene
+    properties:
+      name:
+        type: string
+        description: Coordinator agent name, matching [a-z][a-z0-9_-]{0,31}.
+      inbox:
+        type: string
+        description: Absolute path of the coordinator's inbox, where duty wake files are written.
+      operator_inbox:
+        type: string
+        description: Absolute path of the operator's primary durable inbox, where decision requests and status notes go.
+      urgent_push:
+        type: array
+        items:
+          type: string
+        description: Command and arguments, run without a shell, for an urgent push to the operator; used only for a real emergency; an empty list disables it.
+      budget:
+        type: object
+        description: Budget pace percentages; the whole object and each key are optional, and a missing key takes its default.
+        properties:
+          over_pace_percent:
+            type: integer
+            minimum: 0
+            default: 5
+            description: Usage above the straight-line mark by more than this percent flags a pool over-pace and escalates the same hour.
+          behind_pace_percent:
+            type: integer
+            minimum: 0
+            default: 15
+            description: Usage below the straight-line mark by more than this percent flags a pool behind-pace.
+          small_adjustment_max_percent:
+            type: integer
+            minimum: 0
+            default: 2
+            description: A change to a pool's target up to this percent is the coordinator's call; larger changes, money, and hard caps go to the operator.
+      hygiene:
+        type: object
+        required:
+          - branch_cap
+          - worktree_cap
+        properties:
+          branch_cap:
+            type: integer
+            minimum: 1
+            description: Branches per repository above which repo-hygiene sets the over-cap flag.
+          worktree_cap:
+            type: integer
+            minimum: 1
+            description: Worktrees per repository above which repo-hygiene sets the over-cap flag.
+      event_log:
+        type: object
+        properties:
+          max_entries:
+            type: integer
+            minimum: 100
+            default: 2000
+            description: Entries in the coordinator event log before it rotates to a timestamped file; rotations beyond backups.keep are deleted.
+  schedule:
+    type: object
+    description: Duty schedule of a coordinator wake instance; each timed tool runs from a systemd user timer and writes its result file, and the daemon wakes the coordinator on the schedule.
+    properties:
+      quiet_hours:
+        type: object
+        required:
+          - start
+          - end
+        properties:
+          start:
+            type: string
+            description: Local time HH:MM at which quiet hours begin; only problems are sent during them.
+          end:
+            type: string
+            description: Local time HH:MM at which quiet hours end.
+      duties:
+        type: array
+        items:
+          type: object
+          required:
+            - name
+            - result_file
+            - max_age_minutes
+          properties:
+            name:
+              type: string
+              description: Duty name, for example pace-check, hygiene-count, early-reset-check, or status-note.
+            every_minutes:
+              type: integer
+              minimum: 1
+              description: Period of the duty; use either this or at.
+            at:
+              type: array
+              items:
+                type: string
+              description: Fixed local times HH:MM of the duty, for example the three daily status notes.
+            result_file:
+              type: string
+              description: Result file the timed tool writes under the XDG state path, which the coordinator only reads.
+            max_age_minutes:
+              type: integer
+              minimum: 1
+              description: A result file older than this is a missed run, logged as missed in wake_log.yaml and reported in the next wake file.
+  tick_seconds:
+    type: integer
+    minimum: 10
+    description: Seconds between daemon ticks.
+  prompt:
+    type: object
+    description: Optional overrides for the wake file; each key defaults to an empty string, and an empty value means no text, so the wake file carries a one-line pointer to the lead's AGENTS.md "Handling a WAKE" section instead; multi-line values are set with leader-wake-policy set <key> --file <path>.
+    properties:
+      header:
+        type: string
+        default: ""
+        description: Extra first line above the fixed WAKE line, with a {reasons} placeholder.
+      verify_line:
+        type: string
+        default: ""
+        description: Verification instruction written in place of the verify pointer line.
+      hourly_duties:
+        type: string
+        default: ""
+        description: Hourly duties checklist written in place of the pointer line when hourly-duties fires.
+      running_review:
+        type: string
+        default: ""
+        description: Running review recipe written in place of the pointer line when running-review fires.
+      board_blocked:
+        type: string
+        default: ""
+        description: Instruction written after the board-blocked items in place of the pointer line.
+
+# Example policy:
+#
+# Location: ~/.config/leader-wake/<fleet>/policy.yaml
+# leads:
+#   - name: lead
+#     work_area: /home/user/projects/example
+#     inbox: /home/user/projects/example/agent_files/_inbox/lead
+#     workspace_id: w1
+#     worker_workspace_id: w1
+# work:
+#   todos: agent_files/_todos/todos.yaml
+#   statuses:
+#     - pending
+#     - in_progress
+#   assignee_kinds:
+#     - agent
+# gates:
+#   min_other_agents_working: 3
+#   running_review_max_agents: 3
+# evergreen:
+#   min_units: 3
+# stall:
+#   seconds: 1800
+#   hash_lines: 20
+#   evidence_lines: 6
+# prompting:
+#   cooldown_seconds: 300
+#   max_prompts_per_hour: 6
+#   backlog_review_seconds: 21600
+#   duty_seconds: 3600
+#   review_seconds: 3600
+#   stuck_input_ticks: 2
+#   wake_file_ttl_seconds: 3600
+#   wake_file_retention_days: 7
+# log:
+#   max_entries: 2000
+# hang_watch:
+#   file: hang_watch.yaml
+#   min_minutes_between_wakes: 30
+#   miss_ticks: 3
+# backups:
+#   keep: 10
+# tick_seconds: 600
+# prompt:
+#   # Optional overrides, empty by default; the fixed instructions live in the lead's AGENTS.md "Handling a WAKE".
+#   header: ''
+#   verify_line: ''
+#   hourly_duties: ''
+#   running_review: ''
+#   board_blocked: ''

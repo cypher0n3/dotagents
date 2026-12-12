@@ -1,0 +1,176 @@
+"""Shared helpers for the agent-fleet tests: the library on sys.path, temporary trees, and fakes."""
+
+from __future__ import annotations
+
+import contextlib
+import importlib
+import io
+import json
+import os
+import runpy
+import subprocess
+import sys
+from pathlib import Path
+from unittest import mock
+
+from git_test_support import clean_git_env
+
+SKILL = Path(__file__).resolve().parent.parent / "skills" / "agent-fleet"
+SCRIPTS = SKILL / "scripts"
+if str(SCRIPTS) not in sys.path:
+    sys.path.insert(0, str(SCRIPTS))
+
+
+def lib(name: str):
+    """Import and return agent_fleet_lib.<name>."""
+    return importlib.import_module(f"agent_fleet_lib.{name}")
+
+
+def script(name: str):
+    """Import and return a thin entry-point script from the skill's scripts directory."""
+    return importlib.import_module(name)
+
+
+def make_work_root(base: Path, agents: tuple[str, ...] = ("lead", "coder")) -> Path:
+    """Create a work root with agent homes, inboxes, and an empty board under base."""
+    root = base / "work"
+    for name in agents:
+        (root / "agent_files" / name).mkdir(parents=True)
+        (root / "agent_files" / "_inbox" / name / "read").mkdir(parents=True)
+    (root / "agent_files" / "_todos").mkdir(parents=True)
+    (root / "agent_files" / "_todos" / "todos.yaml").write_text("todos: []\n", encoding="utf-8")
+    (root / "repos").mkdir()
+    return root
+
+
+class FakeHerdrRun:
+    """A herdr runner that answers by argv prefix; a value that is an Exception is raised."""
+
+    def __init__(self, answers: dict[tuple[str, ...], object] | None = None) -> None:
+        self.answers: dict[tuple[str, ...], object] = dict(answers or {})
+        self.calls: list[list[str]] = []
+
+    def __call__(self, argv: list[str]) -> str:
+        self.calls.append(list(argv))
+        for size in range(len(argv), 0, -1):
+            answer = self.answers.get(tuple(argv[:size]))
+            if answer is None:
+                continue
+            if isinstance(answer, Exception):
+                raise answer
+            if callable(answer):
+                return str(answer(argv))
+            return str(answer)
+        raise lib("herdr").HerdrUnavailable(f"no fake answer for {argv}")
+
+
+def agent_list_json(*agents: dict) -> str:
+    """Return `herdr agent list` JSON for the given agent records."""
+    return json.dumps({"result": {"agents": list(agents)}})
+
+
+def agent(pane: str, name: str, kind: str = "pi", status: str = "idle", **extra: object) -> dict:
+    """Return one herdr agent record."""
+    return {"pane_id": pane, "name": name, "agent": kind, "agent_status": status, **extra}
+
+
+def git(*argv: str, cwd: Path) -> None:
+    """Run git quietly in cwd for test setup, ignoring any inherited GIT_* variable."""
+    subprocess.run(["git", "-C", str(cwd), *argv], cwd=cwd, env=clean_git_env(), check=True, capture_output=True)
+
+
+def make_repo(path: Path, branches: int = 1) -> Path:
+    """Create a git repository with one commit and extra branches."""
+    path.mkdir(parents=True)
+    git("init", "-q", "-b", "main", cwd=path)
+    git("-c", "user.email=t@t", "-c", "user.name=t", "commit", "-q", "--allow-empty", "-m", "init", cwd=path)
+    for index in range(1, branches):
+        git("branch", f"b{index}", cwd=path)
+    return path
+
+
+def run_script(name: str, argv: list[str], env: dict[str, str], cwd: Path) -> tuple[int, str, str]:
+    """Run a skill script as __main__ in-process; return its exit code, stdout, and stderr."""
+    out, err = io.StringIO(), io.StringIO()
+    with mock.patch.object(sys, "argv", [name, *argv]), mock.patch.dict(os.environ, env, clear=True), \
+            contextlib.chdir(cwd), contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+        try:
+            runpy.run_path(str(SCRIPTS / name), run_name="__main__")
+            code = 0
+        except SystemExit as stop:
+            code = int(stop.code or 0)
+    return code, out.getvalue(), err.getvalue()
+
+
+RULE = "─" * 30
+EMPTY_PI_SCREEN = f"working output\n{RULE}\n> \n{RULE}\n"
+
+
+class FleetWorld:
+    """An offline herdr server, herdr_send gate, decision log, and clock for the leader-wake daemon tests."""
+
+    def __init__(self, base: Path) -> None:
+        self.base = base
+        self.home = base / "home"
+        self.clock = 1_800_000_000.0
+        self.agents: list[dict] = []
+        self.tails: dict[str, str] = {}
+        self.screens: dict[str, str] = {}
+        self.panes: set[str] = set()
+        self.dead_screens: set[str] = set()
+        self.herdr_down = False
+        self.send_results: list[tuple[int, dict]] = []
+        self.calls: list[list[str]] = []
+        self.envs: list[dict | None] = []
+        self.proc_codes: dict[str, int] = {}
+        self.slept: list[float] = []
+        self.env = {"HOME": str(self.home), "XDG_CONFIG_HOME": str(base / "cfg"),
+                    "XDG_STATE_HOME": str(base / "state"), "AGENTS_HOME": str(self.home / ".agents")}
+        for skill, tool in (("herdr", "herdr_send.py"), ("decision-log", "decision_log.py")):
+            path = self.home / ".agents" / "skills" / skill / "scripts" / tool
+            path.parent.mkdir(parents=True)
+            path.write_text("", encoding="utf-8")
+        assets = self.home / ".agents" / "skills" / "herdr" / "assets"
+        assets.mkdir()
+        real = Path(__file__).resolve().parent.parent / "skills" / "herdr" / "assets" / "tui-profiles.json"
+        (assets / "tui-profiles.json").write_text(real.read_text(encoding="utf-8"), encoding="utf-8")
+
+    def now(self) -> float:
+        return self.clock
+
+    def sleep(self, seconds: float) -> None:
+        self.slept.append(seconds)
+        self.clock += seconds
+
+    def herdr_run(self, argv: list[str]) -> str:
+        herdr = lib("herdr")
+        if self.herdr_down:
+            raise herdr.HerdrUnavailable("connection refused")
+        if argv[:2] == ["agent", "list"]:
+            return agent_list_json(*self.agents)
+        if argv[:2] == ["pane", "list"]:
+            return json.dumps({"result": {"panes": [{"pane_id": pane} for pane in sorted(self.panes)]}})
+        if argv[:2] == ["pane", "read"] and argv[3:5] == ["--source", "visible"]:
+            if argv[2] in self.dead_screens:
+                raise herdr.HerdrUnavailable(f"cannot read {argv[2]}")
+            return self.screens.get(argv[2], EMPTY_PI_SCREEN)
+        if argv[:2] == ["pane", "read"]:
+            if argv[2] not in self.tails:
+                raise herdr.HerdrUnavailable(f"no pane {argv[2]}")
+            return self.tails[argv[2]]
+        raise herdr.HerdrUnavailable(f"unexpected herdr call {argv}")
+
+    def proc(self, argv: list[str], env: dict | None) -> tuple[int, str, str]:
+        self.calls.append(list(argv))
+        self.envs.append(dict(env) if env is not None else None)
+        command = argv[2] if len(argv) > 2 else ""
+        if command == "prompt":
+            code, report = self.send_results.pop(0) if self.send_results else (0, {"result": "sent", "tier": "1"})
+            return code, json.dumps(report) + "\n", "Error: refused\n" if code else ""
+        return self.proc_codes.get(command, 0), "letter: A\n", ""
+
+    def prompts(self) -> list[list[str]]:
+        return [call for call in self.calls if call[2:3] == ["prompt"]]
+
+    def advance(self, seconds: float) -> None:
+        self.clock += seconds

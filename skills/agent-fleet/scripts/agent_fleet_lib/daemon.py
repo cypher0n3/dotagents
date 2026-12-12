@@ -1,0 +1,250 @@
+"""The leader-wake daemon: start checks, hot reload, herdr backoff, and the per-lead tick loop."""
+
+from __future__ import annotations
+
+import json
+import time
+from collections.abc import Callable, Mapping
+from dataclasses import dataclass, field
+from pathlib import Path
+
+from . import coordinator_tick, eventlog, lead_tick, sender
+from .degraded import DegradedStates
+from .errors import ConfigFatal, FleetError
+from .herdr import Herdr, HerdrUnavailable, seats
+from .kinds import load_kinds
+from .lockfile import locked
+from .policy import PolicyStore, require_valid
+from .wakefile import tidy_inbox, utc_iso
+from .wakelog import Entry, WakeLog
+from .watchlist import load_watch
+from .yamlio import atomic_write, dump_yaml, load_mapping, plain_mapping
+
+STATE_FILE = "state.yaml"
+COMPONENT = "leader-wake"
+HERDR_DOWN = "herdr unreachable, backing off"
+MAX_BACKOFF = 3600
+STOP_POLL_SECONDS = 0.5
+
+
+class StopFlag:
+    """A stop request: a signal handler only sets it, and the daemon checks it between leads and while it sleeps."""
+
+    def __init__(self) -> None:
+        self.reason = ""
+
+    def request(self, reason: str) -> None:
+        """Record the first stop reason; a later request changes nothing."""
+        self.reason = self.reason or reason
+
+    def __bool__(self) -> bool:
+        return bool(self.reason)
+
+    def wait(self, seconds: float) -> None:
+        """Sleep up to seconds, returning within STOP_POLL_SECONDS of a stop request."""
+        deadline = time.monotonic() + seconds
+        while not self and time.monotonic() < deadline:
+            time.sleep(min(STOP_POLL_SECONDS, max(deadline - time.monotonic(), 0)))
+
+
+@dataclass
+class Deps:
+    """The daemon's edges, injected so tests use fakes and a fake clock."""
+
+    herdr: Herdr
+    gate: sender.Gate
+    decisions: sender.DecisionLog
+    profiles: dict
+    now: Callable[[], float]
+    sleep: Callable[[float], None]
+    env: Mapping[str, str]
+    stop: StopFlag = field(default_factory=StopFlag)
+
+
+class Daemon:
+    """One fleet's daemon instance; state and log live under its XDG state directory."""
+
+    def __init__(self, fleet: str, store: PolicyStore, state_dir: Path, deps: Deps) -> None:
+        self.fleet = fleet
+        self.store = store
+        self.state_path = state_dir / STATE_FILE
+        self.deps = deps
+        self.policy: dict = {}
+        self.state: dict = {}
+        self.log = WakeLog(state_dir, 2000)
+        self.event_log = state_dir / eventlog.EVENT_LOG
+        self.degraded = DegradedStates(self.event_log, self._event)
+        self.backoff = 0.0
+        self.need_sweep = True
+        self.reload_error = ""
+        self.noted: set[str] = set()
+        self.degraded_warnings: list[str] = []
+
+    def start(self) -> None:
+        """Validate the policy and load state; any failure is configuration-fatal (Q8)."""
+        try:
+            self.policy = self.store.load_valid()
+            self.state = plain_mapping(load_mapping(self.state_path)) if self.state_path.is_file() else {}
+        except FleetError as error:
+            raise ConfigFatal(str(error)) from error
+        self.state.setdefault("leads", {})
+        self.log.max_entries = self.policy["log"]["max_entries"]
+
+    def _event(self, text: str) -> None:
+        eventlog.append(self.event_log, text, self.deps.now(), eventlog.limits(self.policy))
+
+    def _record_state(self, change: Callable[..., None], *args: str) -> None:
+        """Apply a degraded-state change; an event log that cannot be written is an error entry, never a stop."""
+        try:
+            change(*args)
+        except FleetError as error:
+            self.log.append(self._entry("error", f"degraded state not recorded in the event log: {error}"))
+
+    def _entry(self, decision: str, reason: str, lead: str = "") -> Entry:
+        return Entry(time=utc_iso(self.deps.now()), decision=decision, lead=lead, skip_reason=reason)
+
+    def reload(self) -> None:
+        """Hot-reload the policy; keep the last good one on an invalid edit and reset a changed lead's state."""
+        try:
+            policy = require_valid(self.store.load(), str(self.store.policy_path))
+        except FleetError as error:
+            if str(error) != self.reload_error:
+                self.reload_error = str(error)
+                self.log.append(self._entry("error", f"policy reload rejected, keeping the last good policy: {error}"))
+            return
+        self.reload_error = ""
+        self.policy = policy
+        self.log.max_entries = policy["log"]["max_entries"]
+        current = {lead["name"]: lead["work_area"] for lead in policy["leads"]}
+        leads = self.state["leads"]
+        for name in list(leads):
+            if current.get(name) != leads[name].get("work_area"):
+                del leads[name]
+        for name, work_area in current.items():
+            leads.setdefault(name, {"work_area": work_area})
+
+    def _read_fleet(self) -> list | None:
+        """Read herdr; on failure enter or extend the backoff and return None."""
+        try:
+            agents = self.deps.herdr.agents()
+        except HerdrUnavailable as error:
+            self.backoff = min(max(self.backoff * 2, self.policy["tick_seconds"]), MAX_BACKOFF)
+            self.need_sweep = True
+            self._record_state(self.degraded.enter, COMPONENT, HERDR_DOWN, str(error))
+            self.log.append(self._entry("skip", f"herdr-unreachable: {error}; next try in {self.backoff:g}s"))
+            return None
+        if self.backoff:
+            self._reset_baselines()
+        self.backoff = 0.0
+        self._record_state(self.degraded.leave, COMPONENT, HERDR_DOWN)
+        return agents
+
+    def _reset_baselines(self) -> None:
+        """Restart every unchanged-output clock so herdr downtime is never read as a stall."""
+        now = self.deps.now()
+        for record in self.state["leads"].values():
+            for agent in (record.get("agents") or {}).values():
+                agent["since"] = now
+
+    def _sweep(self) -> None:
+        """Drop saved leader-wake messages and tidy wake files for every lead (startup and after recovery)."""
+        prompting = self.policy["prompting"]
+        for lead in self.policy["leads"]:
+            self.deps.gate.sweep(lead["name"])
+            tidy_inbox(Path(lead["inbox"]), self.deps.now(), prompting["wake_file_ttl_seconds"],
+                       prompting["wake_file_retention_days"], False)
+        self.need_sweep = False
+
+    def _context(self, agents: list, kinds: dict) -> lead_tick.Context:
+        now = self.deps.now()
+        watch_path = self.store.hang_watch_path(self.policy)
+        reserved = frozenset(lead["name"] for lead in self.policy["leads"]) | frozenset(
+            [self.policy["coordinator"]["name"]] if "coordinator" in self.policy else [])
+        return lead_tick.Context(
+            fleet=self.fleet, policy=self.policy, kinds=kinds, seats=seats(agents, kinds), watch=load_watch(watch_path),
+            reserved=reserved, herdr=self.deps.herdr, gate=self.deps.gate, decisions=self.deps.decisions,
+            profiles=self.deps.profiles, watch_path=watch_path, now=now, time=utc_iso(now), degraded=self.degraded,
+            degraded_warnings=self.degraded_warnings, noted=self.noted)
+
+    def tick(self) -> None:
+        """Run one tick: reload, read the fleet, run every lead and the coordinator duties, save state."""
+        self.reload()
+        agents = self._read_fleet()
+        if agents is None:
+            return
+        if self.need_sweep:
+            self._sweep()
+        self.degraded_warnings = self._degraded_warnings()
+        try:
+            for lead in self.policy["leads"]:
+                if self.deps.stop:
+                    return
+                for entry in self._lead_entries(lead, agents):
+                    self.log.append(entry)
+            if "coordinator" in self.policy and not self.deps.stop:
+                for entry in self._coordinator_entries(agents):
+                    self.log.append(entry)
+        finally:
+            self._save_state()
+
+    def _degraded_warnings(self) -> list[str]:
+        """Return this tick's wake-file warnings for every active degraded state, read once from the event log."""
+        try:
+            return self.degraded.warnings()
+        except FleetError as error:
+            return [f"degraded states unreadable: {error}"]
+
+    def _save_state(self) -> None:
+        """Write state.yaml, so the wake stamps already recorded this tick survive even a fatal exit."""
+        with locked(self.state_path):
+            atomic_write(self.state_path, dump_yaml(self.state))
+
+    def _lead_entries(self, lead: dict, agents: list) -> list[Entry]:
+        record = self.state["leads"].setdefault(lead["name"], {"work_area": lead["work_area"]})
+        try:
+            kinds = load_kinds(Path(lead["work_area"]))
+            ctx = self._context(agents, kinds)
+        except FleetError as error:
+            return [self._entry("error", str(error), lead["name"])]
+        return lead_tick.run_lead(ctx, lead, record)
+
+    def _coordinator_entries(self, agents: list) -> list[Entry]:
+        """Run the coordinator duties; a FleetError is an error entry, as for a lead, and ConfigFatal still stops."""
+        try:
+            return coordinator_tick.run(self._context(agents, load_kinds(None)), self.state, self.deps.env)
+        except ConfigFatal:
+            raise
+        except FleetError as error:
+            return [self._entry("error", str(error), self.policy["coordinator"]["name"])]
+
+    def stop(self, why: str) -> None:
+        """Log that the daemon is stopping and save its state, if it got far enough to load any."""
+        self.log.append(self._entry("skip", f"stopping: {why}"))
+        if self.state:
+            self._save_state()
+
+    def run(self, max_ticks: int | None = None) -> None:
+        """Start, then tick forever (or max_ticks times), sleeping tick_seconds or the herdr backoff.
+
+        A stop request ends the run before the next lead or tick; the send under way finishes first.
+        """
+        if self.deps.stop:
+            return
+        self.start()
+        self.reload()
+        count = 0
+        while not self.deps.stop and (max_ticks is None or count < max_ticks):
+            self.tick()
+            count += 1
+            if not self.deps.stop:
+                self.deps.sleep(self.backoff or self.policy["tick_seconds"])
+
+
+def load_profiles(herdr_send: Path) -> dict:
+    """Return the herdr skill's TUI profiles from assets/tui-profiles.json beside its scripts directory."""
+    path = herdr_send.parent.parent / "assets" / "tui-profiles.json"
+    try:
+        profiles = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError) as error:
+        raise ConfigFatal(f"cannot read herdr TUI profiles {path}: {error}") from error
+    return profiles
