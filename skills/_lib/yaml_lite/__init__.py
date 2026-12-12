@@ -1,0 +1,40 @@
+"""Round-trip reading and writing of the YAML subset in docs/specs/yaml-lite.md, standard library only."""
+
+from __future__ import annotations
+
+from pathlib import Path
+
+from .emitter import emit_document
+from .nodes import CommentedMap, CommentedSeq, YamlLiteError
+from .parser import Parser
+
+__all__ = ["CommentedMap", "CommentedSeq", "YamlLiteError", "dump", "dumps", "load", "loads"]
+
+
+def loads(text: str) -> object:
+    """Parse YAML text; return a CommentedMap or CommentedSeq, or None for an empty document.
+
+    A leading byte order mark is dropped, and CRLF line ends are read as LF and remembered
+    on the root, so dumps writes them back.
+    """
+    text = text.removeprefix("\ufeff")
+    newline = "\r\n" if "\r\n" in text else "\n"
+    root = Parser(text.replace("\r\n", "\n")).parse()
+    if root is not None:
+        root.yaml_newline = newline  # type: ignore[union-attr]
+    return root
+
+
+def dumps(data: object) -> str:
+    """Return data as YAML text, keeping any comments, style, and line ends it was loaded with."""
+    return emit_document(data)
+
+
+def load(path: Path | str) -> object:
+    """Parse the YAML file at path."""
+    return loads(Path(path).read_text(encoding="utf-8-sig", newline=""))
+
+
+def dump(data: object, path: Path | str) -> None:
+    """Write data to path as YAML, exactly as dumps returns it and without a byte order mark."""
+    Path(path).write_text(dumps(data), encoding="utf-8", newline="")
