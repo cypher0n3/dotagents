@@ -13,7 +13,7 @@ todos:
     status: done
     assignee:
       kind: human
-      name: G. Andre Vaillancourt
+      name: Example Person
     files:
       - path: skills/task-management/assets/todos-schema.json
         op: create

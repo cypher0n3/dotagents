@@ -5,10 +5,12 @@ from pathlib import Path
 
 from .models import ASSIGNEE_KINDS, FILE_OPS, PRIORITIES, STATUSES
 
+# (flag, help label, singular alias or None) for each list field.
 _LIST_FIELDS = (
-    ("depends-on", "dependency task IDs"),
-    ("tags", "tags"),
-    ("acceptance-criteria", "acceptance criteria"),
+    ("depends-on", "dependency task IDs", None),
+    ("tags", "tags", "tag"),
+    ("repos", "repository names", "repo"),
+    ("acceptance-criteria", "acceptance criteria", None),
 )
 _FILE_SPEC = f"'PATH:OP', OP one of {'/'.join(FILE_OPS)}"
 
@@ -29,7 +31,8 @@ def setup_arg_parser() -> argparse.ArgumentParser:
                      help="Filter by assignee kind")
     lst.add_argument("--status", choices=STATUSES, help="Filter by status, including done or cancelled")
     lst.add_argument("--priority", choices=PRIORITIES, help="Filter by priority")
-    lst.add_argument("--tag", help="Filter by tag")
+    lst.add_argument("--tag", help="Filter by tag, e.g. pool for evergreen pool tasks")
+    lst.add_argument("--repo", help="Filter by a repository the task touches")
 
     _command(sub, "show", "Show a task with all fields and subtasks", task_id=True, dry_run=False)
 
@@ -95,15 +98,18 @@ def _add_field_args(cmd: argparse.ArgumentParser, update: bool) -> None:
     cmd.add_argument("--agent-type", help="Agent type (required for an agent assignee)")
     cmd.add_argument("--requires-human-review", action=argparse.BooleanOptionalAction,
                      help="Whether an agent task requires human review")
+    cmd.add_argument("--lands-together", action=argparse.BooleanOptionalAction,
+                     help="Whether a multi-repo task's changes land together under one gate")
 
-    for flag, label in _LIST_FIELDS:
+    for flag, label, alias in _LIST_FIELDS:
         dest = "add_" + flag.replace("-", "_")
         if update:
-            cmd.add_argument(f"--add-{flag}", dest=dest, nargs="+", help=f"Add {label}")
-            cmd.add_argument(f"--remove-{flag}", nargs="+", help=f"Remove {label}")
+            cmd.add_argument(*_names("add", flag, alias), dest=dest, nargs="+", help=f"Add {label}")
+            cmd.add_argument(*_names("remove", flag, alias), dest="remove_" + flag.replace("-", "_"),
+                             nargs="+", help=f"Remove {label}")
             cmd.add_argument(f"--clear-{flag}", action="store_true", help=f"Clear all {label}")
         else:
-            cmd.add_argument(f"--{flag}", dest=dest, nargs="+", help=f"List of {label}")
+            cmd.add_argument(*_names("", flag, alias), dest=dest, nargs="+", help=f"List of {label}")
 
     if update:
         cmd.add_argument("--clear-priority", action="store_true", help="Remove the priority")
@@ -118,3 +124,9 @@ def _add_field_args(cmd: argparse.ArgumentParser, update: bool) -> None:
                      help="Set a file entry's reason (empty TEXT clears)")
     cmd.add_argument("--file-renamed-to", action="append", metavar="PATH=NEW",
                      help="Set a file entry's renamed_to path (empty NEW clears)")
+
+
+def _names(verb: str, flag: str, alias: str | None) -> list[str]:
+    """Return the option strings for a list-field flag, e.g. --add-tags and --add-tag."""
+    prefix = f"--{verb}-" if verb else "--"
+    return [prefix + flag] + ([prefix + alias] if alias else [])

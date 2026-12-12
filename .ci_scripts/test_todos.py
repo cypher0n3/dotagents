@@ -373,7 +373,9 @@ class CleanTodosTest(unittest.TestCase):
         self.assertIn("# Meta section comment", cleaned)
         self.assertIn("# Inline comment in meta", cleaned)
         self.assertIn("# Todos section comment", cleaned)
-        self.assertIn("# First todo comment", cleaned)
+        # A comment above a task belongs to it and leaves with it.
+        self.assertNotIn("# First todo comment", cleaned)
+        self.assertIn("# Second todo comment\n  - id: task-2", cleaned)
         self.assertNotIn("task-1", cleaned)
         self.assertIn("task-2", cleaned)
 

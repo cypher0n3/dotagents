@@ -4,10 +4,10 @@
 import argparse
 import contextlib
 import importlib
-import importlib.util
 import io
 import os
 import runpy
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -383,7 +383,7 @@ class WriteFailureTest(CliTestCase):
 
     def test_atomic_write_failure_keeps_original(self) -> None:
         err = io.StringIO()
-        with mock.patch.object(io_ops, "dump_yaml", side_effect=OSError("disk full")), contextlib.redirect_stderr(err):
+        with mock.patch("os.replace", side_effect=OSError("disk full")), contextlib.redirect_stderr(err):
             self.assertEqual(io_ops.write_data(self.data(), self.path), 1)
         self.assertIn("disk full", err.getvalue())
         self.assertEqual(self.path.read_text(encoding="utf-8"), FIXTURE)
@@ -394,19 +394,17 @@ class WriteFailureTest(CliTestCase):
         self.assertEqual(self.data()["todos"], [{"id": "x"}])
 
 
-class MissingDependencyTest(unittest.TestCase):
-    """Test the messages shown when a required package is missing."""
+class StandardLibraryOnlyTest(unittest.TestCase):
+    """The CLI runs with third-party YAML and schema packages unavailable."""
 
-    def test_missing_packages_exit_with_install_hint(self) -> None:
-        for missing in ("ruamel.yaml", "jsonschema"):
-            io_ops_path = SCRIPTS / "todos_lib" / "io_ops.py"
-            spec = importlib.util.spec_from_file_location(f"io_ops_probe_{missing}", io_ops_path)
-            module = importlib.util.module_from_spec(spec)
-            err = io.StringIO()
-            with mock.patch.dict(sys.modules, {missing: None}), contextlib.redirect_stderr(err):
-                with self.assertRaises(SystemExit):
-                    spec.loader.exec_module(module)
-            self.assertIn(f"{missing} is required", err.getvalue())
+    def test_cli_runs_without_third_party_packages(self) -> None:
+        blocker = "import sys; sys.modules.update({'ruamel': None, 'ruamel.yaml': None, 'jsonschema': None}); "
+        script = str(SCRIPTS / "todos.py")
+        runner = f"import runpy; sys.argv = ['todos.py', '--help']; runpy.run_path({script!r}, run_name='__main__')"
+        result = subprocess.run([sys.executable, "-I", "-c", blocker + runner],
+                                capture_output=True, text=True, check=False)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("init", result.stdout)
 
 
 class HelperTest(unittest.TestCase):
