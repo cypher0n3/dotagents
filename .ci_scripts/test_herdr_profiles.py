@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 import unittest
+from pathlib import Path
 
 from herdr_test_support import FakeRunner
 
@@ -12,6 +13,19 @@ from herdr_lib.errors import SendError
 from herdr_lib.exit_codes import EXIT_BUSY
 
 RULE = "─" * 60
+
+# Raw herdr captures (the last 15 lines of `herdr pane read --source visible`, live E2E run, Dec 2026).
+FIXTURES = Path(__file__).parent / "fixtures" / "herdr_screens"
+
+
+# Live Cursor captures while working (round 9, Dec 2026): a task row above the status bar, and a wrapped status bar.
+CURSOR_R9 = ("cursor_working_task_row_113cols", "cursor_working_task_row_56cols", "cursor_working_no_task_row_56cols")
+
+
+def fixture(name: str) -> str:
+    """Return one captured screen."""
+    return (FIXTURES / f"{name}.txt").read_text(encoding="utf-8")
+
 
 CLAUDE_TITLED = "\n".join([
     "✻ Worked for 30s",
@@ -148,6 +162,62 @@ class ProfileTest(unittest.TestCase):
     def test_codex_transcript_prompt_above_uses_last_row(self) -> None:
         self.assert_busy("› earlier message\n" + CODEX_IDLE.replace("› Ask Codex to do anything", "› typed"), "codex")
         check("› earlier message\nreply text\n" + CODEX_IDLE, "codex")
+
+
+class CapturedScreenTest(unittest.TestCase):
+    """Live captures the profiles once misread (R8)."""
+
+    assert_busy = ProfileTest.assert_busy
+
+    def test_pi_working_with_empty_box_is_empty(self) -> None:
+        check(fixture("a_pi_working"), "pi")
+
+    def test_pi_working_with_text_in_the_real_box_is_busy(self) -> None:
+        screen = fixture("a_pi_working")
+        working = next(line for line in screen.splitlines() if " Working " in line)
+        self.assert_busy(screen.replace(working + "\n\n", working + "\n> half typed\n"), "pi")
+
+    def test_pi_idle_is_empty(self) -> None:
+        check(fixture("b_pi_idle"), "pi")
+
+    def test_codex_wrapped_footer_is_empty(self) -> None:
+        check(fixture("c_codex_57cols_idle"), "codex")
+        check(fixture("c2_codex_57cols_working"), "codex")
+
+    def assert_typed(self, screen: str, kind: str, reason: str = "typed_text") -> None:
+        """Assert the screen is refused as busy for the given reason, typed text by default."""
+        with self.assertRaises(SendError) as ctx:
+            check(screen, kind)
+        self.assertEqual(ctx.exception.exit_code, EXIT_BUSY)
+        self.assertEqual(ctx.exception.reason, reason)
+
+    def test_codex_narrow_typed_text_is_busy(self) -> None:
+        for name in ("c_codex_57cols_idle", "c2_codex_57cols_working"):
+            self.assert_typed(fixture(name).replace("Ask Codex to do anything", "run the tests"), "codex")
+            # Below the footer with an empty prompt row, an unknown wrap line is chrome the profile does not know.
+            self.assert_typed(fixture(name).replace("  left\n", "  left alone\n"), "codex", "unrecognized_chrome")
+
+    def test_codex_wrap_tail_directly_under_the_prompt_row_is_typed(self) -> None:
+        for tail in ("left", "5% left"):
+            screen = fixture("c_codex_57cols_idle").replace("› Ask Codex to do anything\n", f"›\n  {tail}\n")
+            self.assert_typed(screen, "codex")
+
+    def test_codex_footer_shapes_away_from_the_trailing_block_are_typed(self) -> None:
+        under_prompt = ["›", "  gpt-5 high · Context 5% used", "  left"]
+        stacked = ["› ", "  gpt-5.1 high · Context 9% used · ~/x", "  5% left", "",
+                   "  gpt-5 high · Context 5% used", "  left"]
+        for screen in (under_prompt, stacked):
+            self.assert_typed("\n".join(screen), "codex")
+
+    def test_cursor_working_task_row_and_wrapped_footer_are_empty(self) -> None:
+        for name in CURSOR_R9:
+            check(fixture(name), "cursor")
+
+    def test_cursor_footer_shapes_away_from_the_trailing_block_are_typed(self) -> None:
+        footer = "  [work] {Auto} | ctx ━╌╌╌ 8% | models 16% used"
+        self.assert_typed("  →\n  2 tasks\n", "cursor")
+        self.assert_typed("\n".join(["  →", "  1 task", footer, "", footer]), "cursor")
+        self.assert_typed("\n".join(["  →", footer.removesuffix(" used"), "  used"]), "cursor")
 
 
 if __name__ == "__main__":

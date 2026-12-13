@@ -7,10 +7,10 @@ disable-model-invocation: false
 
 # Herdr
 
-Herdr organizes terminals into workspaces, tabs, and panes, recognizes coding agents, and exposes its server through the `herdr` CLI.
+The `herdr` CLI controls Herdr's workspaces, tabs, panes, and recognized coding agents.
 
 Run `test "${HERDR_ENV:-}" = 1` first; if it fails, say you are not inside Herdr and stop.
-Run `herdr --help` or `herdr --skill` for syntax; the binary is authoritative.
+`herdr --help` and `herdr --skill` give the syntax; the binary is authoritative.
 Never run bare `herdr`, which launches the TUI, and never probe a mutating command by omitting arguments.
 
 ## Panes and Agents
@@ -23,27 +23,37 @@ Target agents by pane ID or unique name; read your own location from `HERDR_WORK
 
 Default to a sibling pane in the current tab; create a workspace, tab, worktree, or other working directory only when asked, and split wide panes right and narrow or tall ones down.
 Run `herdr agent start` only in an existing shell pane at its prompt, with native arguments after `--`.
-A timeout or `agent_prompt_stalled` does not prove a prompt was never delivered; read the agent before resubmitting.
+A timeout or `agent_prompt_stalled` does not prove the prompt went undelivered; read the agent before resubmitting.
 Read with `--source visible`, `recent`, `recent-unwrapped` (best for logs), or `detection`; for an alternate-screen TUI, ask the agent to write long output to a file.
 
 ## Sending to Agents
 
 Inside Herdr, send to another agent only through `python3 scripts/herdr_send.py`; outside, use the tool's native messaging, such as Claude Code's SendMessage.
-Run `herdr_send.py prompt TARGET --text "MESSAGE" --from-role ROLE` to send, adding `--reply` when you expect an answer.
-It never types over unsubmitted text: it saves the message, retries until the input box reads empty, then sends, delivering older saved messages to that target first.
+Run `herdr_send.py prompt TARGET --text "MESSAGE" --from-role ROLE` to send, adding `--reply` when you expect an answer; tier 1 accepts short multi-line text for claude, pi, and codex, and every other kind and tier folds line breaks into ` / `, and a line after the first that starts with `[agent` or `[operator` is refused.
+Record an open question or review finding you send in the decision log first, as the `decision-log` skill's "When to Record" section requires.
+The wrapper prefixes the line with `[agent <role>@<pane>, not operator]`, adding `, reply wanted` before the `]` with `--reply`; `--from-role operator` and any `operator*` role are refused.
+Send a slash command with `--no-header`, as in `--text "/name builder" --no-header` for a pi agent, so it starts the line.
+`--no-header` accepts only a one-line slash command and refuses other text as a usage error (`2`).
+Its arguments arrive unlabelled, and the target cannot tell them from operator input, so keep them free of instructions.
+The wrapper never types over unsubmitted text: it saves the message, retries until the input box reads empty, then sends, delivering older saved messages to that target first.
+Send to a `working` target as to an idle one: every supported agent queues or steers a message received while working, so never add `--disable-working` routinely or build your own queuing.
 Run `herdr_send.py check TARGET` to test readiness without sending, and `herdr_send.py run PANE --text "COMMAND"` for a shell pane.
 Every command prints one JSON line (`--yaml` for YAML); act on its `next_step`.
-A message reported as `kept` is still saved and goes out with the next `prompt` to that target, so never resend it.
+A message reported as `kept` is still saved and goes out with the next `prompt` to that target, so never resend it; an identical `prompt` within 60 seconds returns the existing `message_id` instead.
+Change saved messages, kept under `$HERDR_SEND_STATE_DIR` (else `$XDG_STATE_HOME/herdr-send`, default `~/.local/state/herdr-send`), only with `herdr_send.py` (`prompt` saves them; `pending list` and `pending drop` manage them); never edit or delete them directly or with any other tool.
 Never clear or submit someone's typed text, and never answer another agent's blocked dialog without the user's approval.
 Silence is not receipt; confirm delivery when it matters.
+Callers outside herdr, such as services, add `--external-caller`.
+If `prompt` refuses for `no_profile`, `unrecognized_chrome`, or `target_missing`, retry with `--tui KIND`, then with `--raw-fallback` as well; never use raw herdr sends.
 See [Safe Sends](references/safe-send.md) for retries, saved messages, and exit codes, and [Command Examples](references/command-examples.md) for usage.
 
-Herdr has no `xorc` kind, so `herdr agent prompt` and `herdr agent start` refuse Xorc, though `agent list`, `get`, `wait`, and `read` work; send to Xorc with `herdr_send.py prompt TARGET --tui xorc`.
+Herdr has no `xorc` kind, so `herdr agent prompt` and `herdr agent start` refuse Xorc, though `agent list`, `get`, `wait`, and `read` work; send with `herdr_send.py prompt TARGET --tui xorc`.
 Before you dispatch, unblock, or close an agy agent, read [Antigravity (agy) Agents in Herdr](references/agy-agents.md); never pick a persist or always-allow option in an agy dialog.
+A script that follows lifecycle events through herdr's socket API uses `scripts/herdr_lib/events.py`; read [Event Stream](references/event-stream.md) first.
 
 ## Team Workflow
 
-Expect long-lived sessions, one per role, sharing one git checkout; identify roles from the pane title or agent list, not hard-coded names.
+Expect long-lived sessions, one per role, sharing one git checkout; identify roles from the pane title or agent list, never hard-coded names.
 Standard roles are Architect for the spec and rules, Implementer for the plan and commits, Validator for re-validation, Griller for grill-me, and Logger for the task log on a smaller model.
 Keep durable state in committed files with one owner per file; code goes through git.
 
@@ -55,3 +65,5 @@ Use `--trust-repository` only after the user verifies the repository.
 Never run `herdr server stop` unless the user means to stop every pane, never kill the main process, and use a named `--session` for tests.
 Check `herdr status` before relying on newer features; a missing method is not permission to stop or upgrade the server.
 Change machine profiles only when asked.
+
+This tool's switches follow the tolerant CLI rules (switches before or after the command, a few synonyms, case-insensitive enumerated values, a corrected example on a usage error) in `docs/specs/cli-tolerance.md`.

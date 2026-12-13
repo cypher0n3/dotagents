@@ -1,0 +1,15 @@
+    Globbed "**/meta.md" in .
+    Globbed "**/.github/copilot-instructions.md"
+    in .
+    Globbed "**/hourly*" in .
+
+ ⠘⠤ Globbing  200 tokens
+    Tip: Cursor CLI is now Grok Build! Run
+  `cursor-agent update` to switch.
+
+
+  → Add a follow-up                  ctrl+c to stop
+
+
+  [work] {Auto} | ctx ━╌╌╌╌╌╌╌╌╌ 6% | models 16%
+  used

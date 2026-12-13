@@ -3,8 +3,8 @@
 ## Overview
 
 Read this before you dispatch, supervise, unblock, or close an Antigravity CLI (`agy`) agent in Herdr.
-Each section below is a problem that has stopped agy seats in practice, with the remedy that works.
-agy needs more setup and supervision than Codex, Cursor, or Claude Code, so do every step in the dispatch checklist before the seat starts rather than fixing stalls one at a time afterwards.
+Each section is a problem that has stopped agy seats, with the remedy that works.
+agy needs more setup and supervision than Codex, Cursor, or Claude Code, so finish the dispatch checklist before the seat starts rather than fixing stalls afterwards.
 
 ## Dispatch Checklist
 
@@ -14,22 +14,21 @@ agy needs more setup and supervision than Codex, Cursor, or Claude Code, so do e
 2. Pick a Gemini model.
    Do not use agy's Claude or GPT-OSS models for bulk or worker work; see [Quotas and Models](#quotas-and-models).
 3. Create the seat's worktree and confirm it is a real one: `git -C <path> rev-parse --show-toplevel` must print the path itself.
-   If `git worktree add` failed, for example because the branch is still checked out in another worktree, a plain folder left behind would start the seat inside the parent checkout.
+   A failed `git worktree add` (for example, the branch is still checked out in another worktree) can leave a plain folder that starts the seat inside the parent checkout.
    Then trust the seat's folder before the seat starts; see [Folder Trust](#folder-trust).
 4. Start the seat with a Herdr name, so watchers and hang checks can find it:
    `herdr agent start <name> --kind agy --pane <pane-id> -- --mode auto` (or `--mode accept-edits`; see [Launch Mode](#launch-mode)).
-   An agy pane started any other way shows a null name in `herdr agent list`, and name-based hang watches miss it.
+   An agy pane started any other way shows a null name in `herdr agent list`, so name-based hang watches miss it.
 5. Give one complete brief in a single prompt: role, unit, worktree, allowed commands, what to write and where, the finish line to print, and the instruction to clean up its own scratch.
    agy has no custom-agent personas, so the role and limits must be in the brief.
-6. Tell whoever watches for hung seats the seat's name, and remove it from that list when the seat closes.
+6. Tell whoever watches for hung seats the seat's name, and have it removed from the watch list when the seat closes (see the `agent-fleet` skill).
 
 ## Launch Mode
 
 Launch every agy seat in `--mode auto` where the user has approved it, or in `--mode accept-edits` at least, and resume with the same `--mode` flag after `agy --conversation <id>`.
 `auto` lets agy decide which actions need a prompt, while deny rules still apply; `accept-edits` approves file edits only, and commands still follow the allow, ask, and deny lists.
-Auto mode depends on the account: an account without it prints "auto mode is not available for this account" and falls back to the default mode, which prompts for everything.
-Check the seat's status line after launch to confirm which mode it actually got.
-Because `auto` and `accept-edits` both let a seat edit files without a prompt, a read-only seat's brief must forbid tracked edits, and the lead checks `git status` and `HEAD` in its worktree before acting on its verdict.
+An account without auto mode prints "auto mode is not available for this account" and falls back to the default mode, which prompts for everything; check the seat's status line after launch to confirm the mode it got.
+Both modes let a seat edit files without a prompt, so a read-only seat's brief must forbid tracked edits, and the lead checks `git status` and `HEAD` in its worktree before acting on its verdict.
 `--dangerously-skip-permissions` still honors deny rules, but use it only when the user has approved unattended runs for that seat.
 
 ## Folder Trust
@@ -75,8 +74,8 @@ After any rule or trust change, resume each affected seat at its next unit bound
 
 ## Seat Behavior Rules
 
-agy wanders off its allowed commands more than other agents, and each detour becomes a prompt that stalls the seat.
-State these rules in every agy brief, or put them in the agy-only instructions file agy loads; see [Instructions agy Loads](#instructions-agy-loads):
+agy strays from its allowed commands more than other agents, and each detour becomes a prompt that stalls the seat.
+State these rules in every agy brief, or in the agy-only instructions file agy loads; see [Instructions agy Loads](#instructions-agy-loads):
 
 - Run one plain command per tool call, with no `&&`, `;`, or `|` chains.
 - Do not write one-off scratch scripts, and do not use `python3 -c`; search with `rg`, `grep`, `git grep`, `git log`, and `git show` instead.
@@ -99,7 +98,7 @@ Count the moves from the currently highlighted line, read the screen again, and 
 - After declining, prompt the seat to use an already-allowed command for the same job.
 - If a seat answers a decline by trying a workaround instead, such as redirecting output into a file, decoding raw git objects with `zlib-flate`, or reaching the same data through a different tool, decline that too and close the seat; a seat that hunts for a way around a denial is not safe to leave running.
 
-Fix repeated stalls at the root (launch mode, rules, brief, trust) rather than nudging the seat each time, and route a stalled seat to its lead, not to the user.
+Fix repeated stalls at the root (launch mode, rules, brief, trust) instead of nudging the seat, and route a stalled seat to its lead, not to the user.
 A stall watcher that tells the lead after about 5 minutes and declines with a "No" option after about 30 minutes, never approving, keeps unattended seats moving.
 
 ## Quotas and Models
@@ -132,8 +131,8 @@ agy has separate quota pools: a Gemini pool, and a pool shared by its Claude and
 
 ## Supervision and Cleanup
 
-- Check agy seats more often than other workers; the lead that dispatched them babysits them.
-- Close an agy seat when its unit is done rather than keeping it idle, because idle seats still hold memory; reopen it when the next unit is ready.
-- When an agy seat closes: remove its trust entry, remove its worktree once its work is landed, and take it off the hang-watch list.
+- The lead that dispatched agy seats checks them more often than other workers.
+- Close an agy seat when its unit is done, because idle seats still hold memory; reopen it for the next unit.
+- When an agy seat closes: remove its trust entry, remove its worktree once its work is landed, and remove it from the hang watch list as the `agent-fleet` skill describes.
 - Audit regularly by reading agy transcripts for commands that no rule covers, that were denied, or that chained or wrapped commands, and fix the briefs before adding rules.
 - If the shared settings file changes without a logged change, someone picked a persist option; compare it with the reviewed copy, restore it, and find the seat.

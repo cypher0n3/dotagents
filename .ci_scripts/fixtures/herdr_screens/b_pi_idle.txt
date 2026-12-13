@@ -1,0 +1,15 @@
+ metallic warning. Then, a shape emerged: the dark, hulking silhouette of a freighter, drifting dangerously
+ close to the jagged, unseen teeth of the reef. Elias held his breath, his eyes straining against the gloom. The
+ light swept, catching the rusted hull, a desperate signal of stay away. For a tense minute, the ship struggled
+ against the current, then slowly, agonizingly, it veered toward the open sea.
+
+ As dawn bled a pale, bruised grey into the sky, the storm retreated, leaving only a salt-crusted silence. Elias
+ sat on the gallery, watching the tide ebb. The duty was heavy, but the light was his only voice, and the sea,
+ his only friend.
+
+─────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+
+─────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+/tmp/claude-1000/-home-user01-projects/b17eda92-d056-44d6-9f53-e3578c9f9120/scratchpad/fx8/work
+↑13k ↓1.4k 42.9%/33k (auto)                                                      (ollama-bb1) gemma4:26b • medium
+ctx 43%

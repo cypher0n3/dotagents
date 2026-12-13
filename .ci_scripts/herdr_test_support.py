@@ -8,6 +8,10 @@ import time
 from pathlib import Path
 from typing import Any
 
+import scratch_env
+
+scratch_env.isolate()
+
 SCRIPTS = Path(__file__).parent.parent / "skills" / "herdr" / "scripts"
 sys.path.insert(0, str(SCRIPTS))
 

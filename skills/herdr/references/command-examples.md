@@ -28,7 +28,7 @@ Check a target is ready:
 
 ```bash
 python3 scripts/herdr_send.py check reviewer
-python3 scripts/herdr_send.py check reviewer --disable-working --wait 30
+python3 scripts/herdr_send.py check reviewer --wait 30
 ```
 
 Send a message expecting a reply:
@@ -40,8 +40,8 @@ python3 scripts/herdr_send.py prompt reviewer \
   --reply
 ```
 
-The default wait is 180 seconds; pass `--wait 600` to wait longer or `--wait 0` for one attempt.
-A result such as `{"result": "timeout", "last_refusal": {"reason": "typed_text", ...}, "message_id": "...", ...}` means someone kept text in the input box; the message stays saved and the next `prompt` to that target delivers it first.
+The default wait is 180 seconds; `--wait 600` waits longer and `--wait 0` makes one attempt.
+A `timeout` result such as `{"result": "timeout", "last_refusal": {"reason": "typed_text", ...}, "message_id": "...", ...}` means someone kept text in the input box; the message stays saved and the next `prompt` to that target delivers it first.
 
 List and cancel saved messages:
 
@@ -51,7 +51,7 @@ python3 scripts/herdr_send.py pending drop 20261125T231502123456Z-7f3a9c
 python3 scripts/herdr_send.py pending drop --target reviewer --all
 ```
 
-Send a slash command without header:
+Send a slash command without header, here pi's `/goal-direct` task command; `--no-header` accepts only a one-line slash command:
 
 ```bash
 echo "/goal-direct Fix the auth bug" | \

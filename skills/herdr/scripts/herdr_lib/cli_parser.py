@@ -3,15 +3,24 @@
 from __future__ import annotations
 
 import argparse
+import sys
 from pathlib import Path
 
+from . import cli_tolerance
 from .backoff import DEFAULT_PROMPT_WAIT
 from .checks import load_profiles
 
+TolerantParser = cli_tolerance.TolerantParser
 
-def setup_arg_parser() -> argparse.ArgumentParser:
+
+def _free_text(value: str) -> str:
+    """Read an escaped line break in --text as a line break."""
+    return cli_tolerance.read_escaped_breaks("--text", value, sys.stderr)
+
+
+def setup_arg_parser() -> TolerantParser:
     """Set up argument parser with all subcommands."""
-    parser = argparse.ArgumentParser(
+    parser = TolerantParser(
         description="Fail-closed safe-send gate for herdr agent messaging",
         epilog="Run 'herdr_send.py COMMAND --help' for detailed command usage.",
     )
@@ -21,7 +30,7 @@ def setup_arg_parser() -> argparse.ArgumentParser:
 
     _command(sub, "check", "Run every check and send nothing", target=True, text=False)
     _command(
-        sub, "prompt", "Save the message, then send it via herdr agent prompt (pane run for xorc) once the "
+        sub, "prompt", "Save the message, then send it via herdr agent prompt (pane run with --tui) once the "
         "input box is empty; older saved messages for the target go first", target=True, text=True,
     )
     run = _command(sub, "run", "Send to a shell pane via herdr pane run", target=False, text=True)
@@ -40,17 +49,37 @@ def _pending(sub: argparse._SubParsersAction[argparse.ArgumentParser]) -> None:
     group = sub.add_parser("pending", help="List or drop saved messages", description="List or drop saved messages")
     actions = group.add_subparsers(dest="pending_command", required=True, help="Pending action")
 
-    listing = actions.add_parser("list", help="List waiting and dead messages", description="List waiting and dead "
-                                 "messages; expired ones move to dead first")
+    role = {"--role": "--from-role"}
+    listing = actions.add_parser("list", synonyms=role, help="List waiting and dead messages",
+                                 description="List waiting and dead messages; expired ones move to dead first")
     listing.add_argument("target", nargs="?", help="Agent name or pane ID (default: every target)")
+    listing.add_argument("--target", dest="target_flag", help="Same as TARGET")
+    _from_role_filter(listing)
     _output_flag(listing)
 
-    drop = actions.add_parser("drop", help="Drop waiting messages so they are never sent",
+    drop = actions.add_parser("drop", synonyms=role, help="Drop waiting messages so they are never sent",
                               description="Drop waiting messages so they are never sent")
     drop.add_argument("message_ids", nargs="*", help="Message IDs to drop")
     drop.add_argument("--target", help="Agent name or pane ID")
     drop.add_argument("--all", action="store_true", help="Drop every waiting message for --target")
+    _from_role_filter(drop)
     _output_flag(drop)
+
+
+def _from_role_filter(cmd: argparse.ArgumentParser) -> None:
+    cmd.add_argument("--from-role", help="Only messages saved with this sender role (drop needs --target)")
+
+
+def _synonyms(name: str, target: bool, text: bool) -> dict[str, str]:
+    """Return the command's synonym table from docs/specs/cli-tolerance.md, herdr_send.py section."""
+    synonyms = {"--profile": "--tui"}
+    if text:
+        synonyms.update({"--message": "--text", "--msg": "--text", "--text-file": "--file"})
+    if target:
+        synonyms.update({"--timeout": "--wait", "--kind": "--expect-kind"})
+    if name == "prompt":
+        synonyms["--role"] = "--from-role"
+    return synonyms
 
 
 def _command(
@@ -61,7 +90,7 @@ def _command(
     text: bool,
 ) -> argparse.ArgumentParser:
     """Add a subcommand with shared options."""
-    cmd = sub.add_parser(name, help=help_text, description=help_text)
+    cmd = sub.add_parser(name, help=help_text, description=help_text, synonyms=_synonyms(name, target, text))
 
     tui_choices = list(load_profiles().keys())
 
@@ -75,12 +104,13 @@ def _command(
         cmd.add_argument(
             "--disable-working",
             action="store_true",
-            help="Refuse working state (default allows working and queues message)",
+            help="Rare opt-in: refuse a working target (exit 12). Not for routine use; by default a working "
+                 "target is sent to and the agent queues or steers the message itself",
         )
 
     if text:
         group = cmd.add_mutually_exclusive_group(required=True)
-        group.add_argument("--text", help="Message text")
+        group.add_argument("--text", type=_free_text, help="Message text; \\n is read as a line break")
         group.add_argument("--file", type=Path, help="Read message from file")
         group.add_argument("-", dest="stdin", action="store_true", help="Read from stdin")
 
@@ -95,6 +125,18 @@ def _command(
             "--no-header",
             action="store_true",
             help="Suppress header (for slash commands that must be first)",
+        )
+        cmd.add_argument(
+            "--external-caller",
+            action="store_true",
+            help="Run outside any herdr pane (skips the HERDR_ENV check); needs --from-role",
+        )
+        cmd.add_argument(
+            "--raw-fallback",
+            action="store_true",
+            help="Tier 3: when the checks refuse only for a profile or detection reason (no_profile, "
+            "unrecognized_chrome, target_missing for a pane ID), send via pane run after the raw checks; "
+            "use only after tiers 1 and 2 refused",
         )
 
     if target:

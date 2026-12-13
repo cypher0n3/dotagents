@@ -5,7 +5,7 @@ Layout under the state root (HERDR_SEND_STATE_DIR, else $XDG_STATE_HOME/herdr-se
 
     <server>/<pane>/<id>.json        waiting for delivery
     <server>/<pane>/<id>.sending     claimed by one sender (atomic rename) while it sends
-    <server>/<pane>/sent/<id>.json   delivered; read once by the original sender
+    <server>/<pane>/sent/<id>.json   delivered; kept for SENT_KEEP so a repeated prompt can find it
     <server>/<pane>/dead/<id>.json   never sent (expired, pane gone, interrupted, failed, or dropped)
 
 Files are JSON because the scripts are stdlib-only; `pending list --yaml` shows them as YAML.
@@ -16,6 +16,7 @@ from __future__ import annotations
 import hashlib
 import json
 import os
+import re
 import secrets
 import time
 from datetime import datetime, timezone
@@ -26,6 +27,10 @@ MIN_TTL = 1800.0
 SENDING_STALE = 60.0
 SENT_KEEP = 3600.0
 DEAD_KEEP = 7 * 86400.0
+# A repeated identical prompt within this many seconds is not saved again (spec: cli-tolerance.md, Retried Commands).
+REPEAT_WINDOW = 60.0
+# A message shorter than this, after the header, is never treated as a repeat, so a second "OK" is sent.
+MIN_REPEAT_LENGTH = 20
 
 
 def state_root() -> Path:
@@ -88,12 +93,26 @@ def _age(path: Path, now: float) -> float:
         return 0.0
 
 
+_DIR_NAME = re.compile(r"^(w[0-9A-Za-z]+)-(p[0-9A-Za-z]+)$")
+
+
+def dir_name(pane_id: str) -> str:
+    """Return the directory name for a pane ID: w1:p2 is stored as w1-p2."""
+    return pane_id.replace(":", "-").replace("/", "-")
+
+
+def pane_id_from_dir(name: str) -> str:
+    """Return the herdr pane ID a store directory holds, so reports always show the w1:p2 form."""
+    match = _DIR_NAME.match(name)
+    return f"{match.group(1)}:{match.group(2)}" if match else name
+
+
 class PaneStore:
     """Saved messages for one target pane on one herdr server."""
 
     def __init__(self, pane_id: str, root: Path | None = None):
-        self.pane_id = pane_id
-        self.dir = (root or state_root()) / server_key() / pane_id.replace(":", "-").replace("/", "-")
+        self.pane_id = pane_id_from_dir(pane_id)
+        self.dir = (root or state_root()) / server_key() / dir_name(self.pane_id)
 
     def _path(self, message_id: str, suffix: str = ".json", sub: str | None = None) -> Path:
         return (self.dir / sub if sub else self.dir) / f"{message_id}{suffix}"
@@ -141,13 +160,22 @@ class PaneStore:
         _write(self._path(message_id, sub="sent"), record)
         src.unlink(missing_ok=True)
 
-    def take_sent(self, message_id: str) -> dict[str, Any] | None:
-        """Read and remove the delivery record for a message another sender delivered."""
-        path = self._path(message_id, sub="sent")
-        record = _read(path)
-        if record is not None:
-            path.unlink(missing_ok=True)
-        return record
+    def sent(self, message_id: str) -> dict[str, Any] | None:
+        """Return the delivery record of a message; it stays until the sweep of delivered records."""
+        return _read(self._path(message_id, sub="sent"))
+
+    def recent(self, text: str, from_role: str | None, now: float) -> dict[str, Any] | None:
+        """Return a waiting record created, or a delivered record delivered, within REPEAT_WINDOW with the same
+        text and from_role; a delivered one has delivered_at set."""
+        sent_dir = self.dir / "sent"
+        delivered = [r for r in (_read(p) for p in sorted(sent_dir.glob("*.json"))) if r] if sent_dir.is_dir() else []
+        candidates = [(r, "created") for r in self.waiting()] + [(r, "delivered_at") for r in delivered]
+        for record, stamp in candidates:
+            when = record.get(stamp)
+            if (record.get("text") == text and record.get("from_role") == from_role and when
+                    and now - datetime.fromisoformat(when).timestamp() <= REPEAT_WINDOW):
+                return record
+        return None
 
     def kill(self, message_id: str, reason: str, suffix: str = ".json") -> dict[str, Any] | None:
         """Move a message to dead/ with a reason; it is never sent."""
@@ -204,7 +232,8 @@ class PaneStore:
 
 def summarize(record: dict[str, Any]) -> dict[str, Any]:
     """Return the report view of a record, without the full message text."""
-    keys = ("message_id", "created", "expires", "attempts", "last_refusal", "dead_reason", "sender_pane")
+    keys = ("message_id", "created", "expires", "attempts", "last_refusal", "dead_reason", "sender_pane",
+            "from_role")
     view = {k: record[k] for k in keys if k in record}
     text = record.get("text", "")
     view["text_preview"] = text[:80] + ("..." if len(text) > 80 else "")
@@ -216,10 +245,6 @@ def all_pane_stores(root: Path | None = None) -> list[PaneStore]:
     base = (root or state_root()) / server_key()
     if not base.is_dir():
         return []
-    stores = []
-    for path in sorted(p for p in base.iterdir() if p.is_dir()):
-        record = next((_read(f) for f in sorted(path.glob("*.json"))), None)
-        if record is None:
-            record = next((_read(f) for f in sorted(path.glob("dead/*.json"))), None)
-        stores.append(PaneStore((record or {}).get("pane_id", path.name), root))
-    return stores
+    # The directory name is the pane ID with ':' as '-'; a directory with no readable record
+    # used to be reported by that raw name (w2-pJ) while others showed the record's w2:pJ.
+    return [PaneStore(pane_id_from_dir(p.name), root) for p in sorted(p for p in base.iterdir() if p.is_dir())]
