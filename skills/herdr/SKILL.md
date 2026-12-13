@@ -28,7 +28,8 @@ Read with `--source visible`, `recent`, `recent-unwrapped` (best for logs), or `
 
 ## Sending to Agents
 
-Inside Herdr, send to another agent only through `python3 scripts/herdr_send.py`; outside, use the tool's native messaging, such as Claude Code's SendMessage.
+Message another agent through its native agent-to-agent channel when both sides support it, starting with the standard header line `[agent <role>@<pane id>, not operator]`.
+Use `python3 scripts/herdr_send.py` when the target has no such channel or for a send across agent kinds; never type into a pane with raw `herdr agent prompt`, `send-text`, or `herdr pane run`.
 Run `herdr_send.py prompt TARGET --text "MESSAGE" --from-role ROLE` to send, adding `--reply` when you expect an answer; tier 1 accepts short multi-line text for claude, pi, and codex, and every other kind and tier folds line breaks into ` / `, and a line after the first that starts with `[agent` or `[operator` is refused.
 Record an open question or review finding you send in the decision log first, as the `decision-log` skill's "When to Record" section requires.
 The wrapper prefixes the line with `[agent <role>@<pane>, not operator]`, adding `, reply wanted` before the `]` with `--reply`; `--from-role operator` and any `operator*` role are refused.
