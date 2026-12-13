@@ -44,6 +44,7 @@ class UnitTemplateTests(unittest.TestCase):
         self.assertEqual(unit["Unit"]["After"], "herdr.service")
         self.assertEqual(unit["Service"]["Restart"], "on-failure")
         self.assertEqual(unit["Service"]["RestartPreventExitStatus"], "78")
+        self.assertEqual(unit["Service"]["Environment"], "DBUS_SESSION_BUS_ADDRESS=unix:path=%t/bus")
         self.assertNotIn("HERDR_ENV", (UNITS / "leader-wake@.service").read_text(encoding="utf-8"))
 
     def test_hygiene_unit_treats_over_cap_as_success(self) -> None:
@@ -68,6 +69,24 @@ class KillGroupTests(unittest.TestCase):
             bounded._kill_group(proc)
         killpg.assert_called_once()
         proc.kill.assert_not_called()
+
+
+class NoIdleSingleHomeTest(unittest.TestCase):
+    """R-FLEET-047: the full "No idleness" wording lives once, in the skill; everything else carries the short form."""
+
+    RULE_LINE = "A lead or coordinator never ends a wake idle with nothing in motion."
+
+    def test_full_rule_lives_once_in_the_skill(self) -> None:
+        repo = SKILL.parent.parent
+        homes = [path.relative_to(repo).as_posix()
+                 for root in (repo / "skills", repo / "agent_sources", repo / "docs")
+                 for path in sorted(root.rglob("*")) if path.is_file() and "__pycache__" not in path.parts
+                 for _ in range(path.read_text(encoding="utf-8", errors="ignore").count(self.RULE_LINE))]
+        self.assertEqual(homes, ["skills/agent-fleet/SKILL.md"])
+
+    def test_example_agents_md_carries_the_short_form(self) -> None:
+        text = (SKILL / "references" / "example-agents-md.md").read_text(encoding="utf-8")
+        self.assertIn(lib("wakefile").NO_IDLE, text)
 
 
 if __name__ == "__main__":

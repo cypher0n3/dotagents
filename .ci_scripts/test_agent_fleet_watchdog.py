@@ -1,0 +1,409 @@
+#!/usr/bin/env python3
+"""Tests for the outside watchdog, its scheduler units, and the herdr unit info in status (R-FLEET-061)."""
+
+from __future__ import annotations
+
+import configparser
+import io
+import plistlib
+import unittest
+from pathlib import Path
+
+from agent_fleet_test_support import SKILL, FakeNotifyHost, lib, run_script
+from test_agent_fleet_daemon import DaemonCase
+
+watchdog = lib("watchdog")
+units = lib("units")
+eventlog = lib("eventlog")
+wakefile = lib("wakefile")
+yamlio = lib("yamlio")
+leader_wake = lib("leader_wake")
+policy_mod = lib("policy")
+
+TICK = 600
+
+
+class FakeUnits:
+    """systemctl answers by verb; records every argv and refuses any verb that changes state."""
+
+    def __init__(self) -> None:
+        self.enabled = "enabled"
+        self.active = "active"
+        self.calls: list[list[str]] = []
+
+    def __call__(self, argv: list[str]) -> tuple[int, str, str]:
+        self.calls.append(list(argv))
+        verb = argv[2]
+        if argv[:2] != ["systemctl", "--user"] or verb not in ("is-enabled", "is-active"):
+            raise AssertionError(f"state-changing or unknown scheduler call: {argv}")
+        if argv[3] == "herdr.service":
+            return 3, "inactive\n", ""
+        return 0, (self.enabled if verb == "is-enabled" else self.active) + "\n", ""
+
+
+class WatchdogCase(DaemonCase):
+    def setUp(self) -> None:
+        super().setUp()
+        self.units = FakeUnits()
+        self.notify = FakeNotifyHost(commands=("notify-send",), bus=True)
+        self.inbox = Path(self.tmp.name) / "operator"
+        self.policy["operator_inbox"] = str(self.inbox)
+        self.write_policy()
+        self.beat(0)
+
+    def beat(self, age: float) -> None:
+        self.state.mkdir(parents=True, exist_ok=True)
+        (self.state / "state.yaml").write_text(
+            yamlio.dump_yaml({"heartbeat": wakefile.utc_iso(self.world.clock - age), "leads": {}}), encoding="utf-8")
+
+    def herdr_skips(self, since: float) -> None:
+        entries = [{"time": wakefile.utc_iso(self.world.clock - since), "decision": "wake", "lead": "lead"}]
+        for back in range(int(since), -1, -120):
+            entries.append({"time": wakefile.utc_iso(self.world.clock - back), "decision": "skip",
+                            "skip_reason": "herdr-unreachable: refused; next try in 600s"})
+        (self.state / "wake_log.yaml").write_text(yamlio.dump_yaml(entries), encoding="utf-8")
+
+    def check(self, system: str = "Linux") -> tuple[int, dict]:
+        out, err = io.StringIO(), io.StringIO()
+        code = watchdog.main(["--fleet", "alpha"], watchdog.Io(
+            env=self.world.env, home=self.world.home, now=self.world.now, system=system, units=self.units,
+            proc=self.world.proc, notify_host=self.notify.host(), out=out, err=err))
+        self.err = err.getvalue()
+        return code, yamlio.plain(yamlio.yaml_lite.loads(out.getvalue())) if out.getvalue() else {}
+
+    def alerts(self, closed: bool = False) -> list[Path]:
+        pattern = "*.closed" if closed else "*.md"
+        return sorted(self.inbox.glob(pattern)) if self.inbox.is_dir() else []
+
+    def lines(self) -> list[str]:
+        path = self.state / eventlog.EVENT_LOG
+        return [line.split(" ", 1)[1] for line in eventlog.entries(path.read_text(encoding="utf-8"))] \
+            if path.is_file() else []
+
+
+class EpisodeTests(WatchdogCase):
+    def test_fresh_daemon_exits_0_and_writes_nothing(self) -> None:
+        code, report = self.check()
+        self.assertEqual(code, 0)
+        self.assertEqual(report["actions"], [])
+        self.assertEqual(self.alerts(), [])
+        self.assertEqual(self.notify.runs, [])
+
+    def test_stale_heartbeat_episode_opens_once_then_recovers(self) -> None:
+        self.beat(2 * TICK + 1)
+        code, report = self.check()
+        self.assertEqual(code, 3)
+        self.assertEqual(report["actions"], ["opened daemon-stale:alpha"])
+        [alert] = self.alerts()
+        self.assertTrue(alert.name.startswith("daemon-stale_alpha_"))
+        text = alert.read_text(encoding="utf-8")
+        self.assertTrue(text.startswith("Key: daemon-stale:alpha\n"))
+        self.assertIn("1201s old", text)
+        self.assertIn("leader-wake@alpha.service enabled, active", text)
+        for _ in range(3):
+            self.assertEqual(self.check()[0], 3)
+        self.assertEqual(len(self.alerts()), 1)
+        self.assertEqual(len(self.notify.runs), 1)
+        self.beat(0)
+        code, report = self.check()
+        self.assertEqual((code, report["actions"]), (0, ["closed daemon-stale:alpha"]))
+        self.assertEqual(self.alerts(), [])
+        [closed] = self.alerts(closed=True)
+        self.assertRegex(closed.read_text(encoding="utf-8"), r"\nRECOVERED \d{8}T\d{6}Z\n$")
+        self.assertIn("RECOVERED leader-wake: heartbeat", self.lines())
+        self.assertEqual([line for line in self.lines() if line.startswith("NOTIFY")],
+                         ["NOTIFY daemon-stale:alpha sent", "NOTIFY daemon-stale:alpha sent"])
+        self.assertEqual(self.notify.runs[-1][-2], "leader-wake alpha: recovered")
+        self.beat(3 * TICK)
+        self.check()
+        self.assertEqual(len(self.alerts()), 1)
+
+    def test_absent_heartbeat_is_stale(self) -> None:
+        (self.state / "state.yaml").unlink()
+        self.assertEqual(self.check()[0], 3)
+        self.assertIn("absent or unreadable", self.alerts()[0].read_text(encoding="utf-8"))
+
+    def test_enabled_but_not_running_is_down_and_exempt_from_quiet_hours(self) -> None:
+        self.units.active = "failed"
+        self.policy["notify"] = {"quiet_hours": {"start": "00:00", "end": "23:59"}}
+        self.write_policy()
+        self.assertEqual(self.check()[0], 3)
+        self.assertEqual(self.lines()[-1], "NOTIFY daemon-stale:alpha sent")
+
+    def test_stale_heartbeat_alone_respects_quiet_hours(self) -> None:
+        self.beat(5 * TICK)
+        self.policy["notify"] = {"quiet_hours": {"start": "00:00", "end": "23:59"}}
+        self.write_policy()
+        self.check()
+        self.assertEqual(self.lines()[-1], "NOTIFY daemon-stale:alpha skipped: quiet-hours")
+        self.assertEqual(self.notify.runs, [])
+
+    def test_disabled_and_stopped_daemon_with_fresh_heartbeat_is_not_down(self) -> None:
+        self.units.enabled, self.units.active = "disabled", "inactive"
+        self.assertEqual(self.check()[0], 0)
+
+    def test_herdr_unreachable_for_a_window_alerts_once_and_recovers(self) -> None:
+        self.herdr_skips(300)
+        self.assertEqual(self.check()[1]["actions"], [])
+        self.herdr_skips(600)
+        code, report = self.check()
+        self.assertEqual((code, report["actions"]), (3, ["opened herdr-unreachable:alpha"]))
+        self.assertTrue(self.alerts()[0].read_text(encoding="utf-8").startswith("Key: herdr-unreachable:alpha\n"))
+        self.check()
+        self.assertEqual(len(self.alerts()), 1)
+        entries = yamlio.plain(yamlio.load_yaml(self.state / "wake_log.yaml"))
+        entries.append({"time": wakefile.utc_iso(self.world.clock), "decision": "wake", "lead": "lead"})
+        (self.state / "wake_log.yaml").write_text(yamlio.dump_yaml(entries), encoding="utf-8")
+        code, report = self.check()
+        self.assertEqual((code, report["actions"]), (0, ["closed herdr-unreachable:alpha"]))
+        self.assertNotIn("RECOVERED leader-wake: heartbeat", self.lines())
+
+    def test_herdr_outage_while_daemon_is_off_is_not_carded(self) -> None:
+        self.units.enabled, self.units.active = "disabled", "inactive"
+        self.herdr_skips(1200)
+        self.beat(5 * TICK)
+        self.assertEqual(self.check()[1]["actions"], ["opened daemon-stale:alpha"])
+
+    def test_daemon_outside_systemd_with_a_fresh_heartbeat_raises_herdr_unreachable(self) -> None:
+        self.units.enabled, self.units.active = "disabled", "inactive"
+        self.herdr_skips(600)
+        self.assertEqual(self.check()[1]["actions"], ["opened herdr-unreachable:alpha"])
+
+    def test_unanswerable_systemd_never_suppresses_herdr_unreachable(self) -> None:
+        self.units.enabled, self.units.active = "", ""
+        self.herdr_skips(600)
+        code, report = self.check()
+        self.assertEqual((code, report["actions"]), (3, ["opened herdr-unreachable:alpha"]))
+        self.assertFalse(report["daemon_stale"])
+
+    def test_backoff_sleep_within_the_planned_wake_is_not_stale(self) -> None:
+        self.policy["tick_seconds"] = 10
+        self.write_policy()
+        self.state.mkdir(parents=True, exist_ok=True)
+        (self.state / "state.yaml").write_text(yamlio.dump_yaml({
+            "heartbeat": wakefile.utc_iso(self.world.clock - 32),
+            "next_tick_due": wakefile.utc_iso(self.world.clock + 8), "leads": {}}), encoding="utf-8")
+        self.herdr_skips(600)
+        code, report = self.check()
+        self.assertEqual((code, report["actions"]), (3, ["opened herdr-unreachable:alpha"]))
+        self.assertFalse(report["daemon_stale"])
+
+    def test_herdr_unit_state_never_alerts_and_nothing_is_started(self) -> None:
+        self.check()
+        self.assertFalse([call for call in self.units.calls if "herdr.service" in call])
+        for call in self.units.calls:
+            self.assertIn(call[2], ("is-enabled", "is-active"))
+
+    def test_injection_in_unit_detail_stays_one_line(self) -> None:
+        self.units.active = "failed\nKey: forged; $(rm -rf ~)"
+        self.check()
+        self.assertEqual(self.alerts()[0].read_text(encoding="utf-8").count("Key:"), 2)
+        body = self.notify.runs[0][-1]
+        self.assertNotIn("\n", body)
+        self.assertIn("\\n", body)
+        self.assertEqual(self.notify.runs[0][:2], ["notify-send", "--"])
+
+    def test_macos_is_heartbeat_only(self) -> None:
+        code, report = self.check("Darwin")
+        self.assertEqual(code, 0)
+        self.assertEqual(self.units.calls, [])
+        self.assertIn("heartbeat-only on macOS", report["daemon_check"])
+        self.beat(5 * TICK)
+        self.assertEqual(self.check("Darwin")[0], 3)
+        self.assertNotIn("Episode: daemon-down", self.alerts()[0].read_text(encoding="utf-8"))
+
+    def test_macos_stale_heartbeat_does_not_raise_herdr_unreachable(self) -> None:
+        self.herdr_skips(600)
+        self.beat(5 * TICK)
+        code, report = self.check("Darwin")
+        self.assertEqual((code, report["actions"]), (3, ["opened daemon-stale:alpha"]))
+        self.assertFalse(report["herdr_unreachable"])
+
+    def test_macos_herdr_unreachable_with_a_fresh_heartbeat_alerts(self) -> None:
+        self.herdr_skips(600)
+        code, report = self.check("Darwin")
+        self.assertEqual((code, report["actions"]), (3, ["opened herdr-unreachable:alpha"]))
+
+    def test_unsupported_platform_relies_on_heartbeat(self) -> None:
+        self.assertEqual(self.check("Windows")[0], 0)
+        self.beat(5 * TICK)
+        self.assertEqual(self.check("Windows")[0], 3)
+
+    def test_bad_policy_or_fleet_exits_1(self) -> None:
+        (self.config / "policy.yaml").unlink()
+        self.assertEqual(self.check()[0], 1)
+        self.assertIn("Error:", self.err)
+
+
+class ReviewFixTests(WatchdogCase):
+    def quiet(self) -> None:
+        self.policy["notify"] = {"quiet_hours": {"start": "00:00", "end": "23:59"}}
+        self.write_policy()
+
+    def test_stale_heartbeat_recovery_follows_quiet_hours(self) -> None:
+        self.quiet()
+        self.beat(5 * TICK)
+        self.check()
+        self.beat(0)
+        self.check()
+        self.assertEqual(self.lines()[-1], "NOTIFY daemon-stale:alpha skipped: quiet-hours")
+        self.assertEqual(self.notify.runs, [])
+
+    def test_daemon_down_recovery_is_exempt(self) -> None:
+        self.quiet()
+        self.units.active = "failed"
+        self.check()
+        self.assertIn("Episode: daemon-down\n", self.alerts()[0].read_text(encoding="utf-8"))
+        self.units.active = "active"
+        self.check()
+        self.assertEqual(self.lines()[-1], "NOTIFY daemon-stale:alpha sent")
+        self.assertEqual(self.notify.runs[-1][-2], "leader-wake alpha: recovered")
+
+    def test_herdr_recovery_is_exempt(self) -> None:
+        self.quiet()
+        self.herdr_skips(600)
+        self.check()
+        entries = yamlio.plain(yamlio.load_yaml(self.state / "wake_log.yaml"))
+        entries.append({"time": wakefile.utc_iso(self.world.clock), "decision": "wake", "lead": "lead"})
+        (self.state / "wake_log.yaml").write_text(yamlio.dump_yaml(entries), encoding="utf-8")
+        self.check()
+        self.assertEqual(self.lines()[-1], "NOTIFY herdr-unreachable:alpha sent")
+        self.assertEqual(len(self.notify.runs), 2)
+
+    def test_corrupt_alert_file_stays_open_notes_once_and_closes(self) -> None:
+        self.inbox.mkdir(parents=True)
+        bad = self.inbox / "daemon-stale_alpha_20270101T000000Z.md"
+        bad.write_bytes(b"\xff\xfe garbage \x80\n")
+        self.beat(5 * TICK)
+        for _ in range(2):
+            code, report = self.check()
+            self.assertEqual((code, report["actions"]), (3, []))
+        degraded_lines = [line for line in self.lines() if line.startswith("DEGRADED")]
+        self.assertEqual(len(degraded_lines), 1)
+        self.assertIn("leader-wake-watchdog: alert file unparseable", degraded_lines[0])
+        self.beat(0)
+        code, report = self.check()
+        self.assertEqual((code, report["actions"]), (0, ["closed daemon-stale:alpha"]))
+        closed = self.alerts(closed=True)[0].read_bytes()
+        self.assertTrue(closed.startswith(b"\xff\xfe garbage"))
+        self.assertIn("RECOVERED leader-wake-watchdog: alert file unparseable", self.lines())
+
+
+class FallbackTests(WatchdogCase):
+    def setUp(self) -> None:
+        super().setUp()
+        del self.policy["operator_inbox"]
+        self.write_policy()
+
+    def card_log(self, keys: list[str]) -> None:
+        path = self.root / "agent_files" / "lead" / "decisions.yaml"
+        path.write_text(yamlio.dump_yaml({"open": [{"letter": "A", "key": key, "status": "open"} for key in keys]}),
+                        encoding="utf-8")
+
+    def test_coordinator_operator_inbox_serves(self) -> None:
+        self.policy["coordinator"] = {"name": "coord", "inbox": str(self.inbox), "operator_inbox": str(self.inbox),
+                                      "urgent_push": [], "budget": {"over_pace_percent": 10,
+                                                                    "behind_pace_percent": 10,
+                                                                    "small_adjustment_max_percent": 5},
+                                      "hygiene": {"branch_cap": 20, "worktree_cap": 20}}
+        self.write_policy()
+        self.beat(5 * TICK)
+        self.check()
+        self.assertEqual(len(self.alerts()), 1)
+
+    def test_first_lead_decision_log_card_opens_and_closes(self) -> None:
+        self.beat(5 * TICK)
+        self.assertEqual(self.check()[1]["actions"], ["opened daemon-stale:alpha"])
+        add = self.world.calls[-1]
+        self.assertEqual(add[2:4], ["add", "--fleet"])
+        self.assertEqual(add[add.index("--key") + 1], "daemon-stale:alpha")
+        self.assertEqual(self.world.envs[-1]["AGENT_WORK_ROOT"], str(self.root))
+        self.card_log(["daemon-stale:alpha"])
+        self.check()
+        self.assertEqual(len([c for c in self.world.calls if c[2] == "add"]), 1)
+        self.beat(0)
+        self.assertEqual(self.check()[1]["actions"], ["closed daemon-stale:alpha"])
+        self.assertEqual(self.world.calls[-1][2:5], ["close", "--fleet", "--key"])
+
+    def test_card_recovery_of_herdr_unreachable_is_exempt(self) -> None:
+        self.policy["notify"] = {"quiet_hours": {"start": "00:00", "end": "23:59"}}
+        self.write_policy()
+        self.card_log(["herdr-unreachable:alpha"])
+        self.assertEqual(self.check()[1]["actions"], ["closed herdr-unreachable:alpha"])
+        self.assertEqual(self.lines()[-1], "NOTIFY herdr-unreachable:alpha sent")
+        self.assertEqual(self.notify.runs[-1][-2], "leader-wake alpha: recovered")
+
+    def test_card_recovery_of_daemon_stale_follows_quiet_hours(self) -> None:
+        self.policy["notify"] = {"quiet_hours": {"start": "00:00", "end": "23:59"}}
+        self.write_policy()
+        self.card_log(["daemon-stale:alpha"])
+        self.check()
+        self.assertEqual(self.lines()[-1], "NOTIFY daemon-stale:alpha skipped: quiet-hours")
+
+    def test_decision_log_failure_is_reported_and_not_notified(self) -> None:
+        self.world.proc_codes["add"] = 2
+        self.beat(5 * TICK)
+        self.assertTrue(self.check()[1]["actions"][0].startswith("error daemon-stale:alpha: decision-log exited 2"))
+        self.assertEqual(self.notify.runs, [])
+        self.card_log(["daemon-stale:alpha"])
+        self.world.proc_codes["close"] = 4
+        self.beat(0)
+        self.assertTrue(self.check()[1]["actions"][0].startswith("error daemon-stale:alpha: decision-log exited 4"))
+
+
+class StatusHerdrUnitTests(DaemonCase):
+    def test_herdr_unit_state_is_information(self) -> None:
+        streams = self.io()
+        streams.out, streams.units, streams.system = io.StringIO(), FakeUnits(), "Linux"
+        leader_wake.main(["status", "--fleet", "alpha"], streams)
+        self.assertEqual(yamlio.plain(yamlio.yaml_lite.loads(streams.out.getvalue()))["herdr_unit"], "inactive")
+        self.assertEqual(units.herdr_unit_info("Darwin", FakeUnits()), "not checked")
+        self.assertNotIn("daemon_check", yamlio.plain(yamlio.yaml_lite.loads(streams.out.getvalue())))
+
+    def test_macos_status_notes_heartbeat_only(self) -> None:
+        streams = self.io()
+        streams.out, streams.units, streams.system = io.StringIO(), FakeUnits(), "Darwin"
+        leader_wake.main(["status", "--fleet", "alpha"], streams)
+        report = yamlio.plain(yamlio.yaml_lite.loads(streams.out.getvalue()))
+        self.assertIn("daemon-down check is skipped", report["daemon_check"])
+
+
+class SchedulerTemplateTests(unittest.TestCase):
+    def test_systemd_timer_and_service(self) -> None:
+        parser = configparser.ConfigParser(interpolation=None, strict=True)
+        parser.optionxform = str
+        parser.read(SKILL / "references" / "systemd" / "leader-wake-watchdog@.timer")
+        self.assertEqual(parser["Timer"]["OnCalendar"], "*:0/5")
+        service = configparser.ConfigParser(interpolation=None, strict=True)
+        service.optionxform = str
+        service.read(SKILL / "references" / "systemd" / "leader-wake-watchdog@.service")
+        self.assertEqual(service["Service"]["Type"], "oneshot")
+        self.assertEqual(service["Service"]["Environment"], "DBUS_SESSION_BUS_ADDRESS=unix:path=%t/bus")
+        self.assertNotIn("Restart", service["Service"])
+
+    def test_launchd_plist(self) -> None:
+        with open(SKILL / "references" / "launchd" / "leader-wake-watchdog.plist", "rb") as handle:
+            plist = plistlib.load(handle)
+        self.assertEqual(plist["StartInterval"], 300)
+        self.assertEqual(plist["ProgramArguments"][-2:], ["--fleet", "FLEET"])
+        self.assertTrue(plist["ProgramArguments"][2].endswith("/scripts/leader_wake_watchdog.py"))
+        self.assertTrue((SKILL / "scripts" / "leader_wake_watchdog.py").is_file())
+
+
+class ScriptTests(unittest.TestCase):
+    def test_entry_point_needs_a_fleet(self) -> None:
+        code, _, err = run_script("leader_wake_watchdog.py", [], {"HOME": "/nonexistent"}, Path.cwd())
+        self.assertEqual(code, 1)
+        self.assertIn("no fleet name", err)
+
+    def test_real_runner_reports_a_missing_command(self) -> None:
+        self.assertEqual(units.real_runner(["/nonexistent/systemctl-missing"])[0], 127)
+
+    def test_policy_operator_inbox_must_be_absolute(self) -> None:
+        policy = dict(policy_mod.DEFAULT_POLICY, leads=[policy_mod.new_lead("work_area", "/srv/x")],
+                      operator_inbox="relative")
+        self.assertTrue(policy_mod.policy_errors(policy))
+
+
+if __name__ == "__main__":
+    unittest.main()
