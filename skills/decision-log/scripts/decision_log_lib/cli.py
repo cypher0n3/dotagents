@@ -1,0 +1,372 @@
+"""Argument parsing and command dispatch for decision_log.py."""
+
+from __future__ import annotations
+
+import argparse
+import os
+import sys
+from collections.abc import Callable
+from dataclasses import dataclass, field
+from datetime import datetime, timezone
+from pathlib import Path
+from typing import Any
+
+from . import answers, cards, cli_tolerance, export, file_repair, repair, store, yaml_lite
+from .errors import ArgumentError, DecisionLogError
+from .location import Context, check_log_id
+
+TolerantParser = cli_tolerance.TolerantParser
+fold_letter = cli_tolerance.fold_letter
+
+# The synonym tables of docs/specs/cli-tolerance.md, decision_log.py section.
+_CHOICE_SYNONYMS = {"--choice": "--option", "--why": "--reason", "--recommendation": "--recommend",
+                    "--silent-default": "--default", "--due": "--deadline"}
+_ANSWER_SYNONYMS = {"--choice": "--option", "--chosen": "--option", "--quote": "--evidence", "--words": "--evidence",
+                    "--where": "--evidence-where", "--when": "--evidence-when", "--comment": "--note",
+                    "--answered-by": "--by", "--ref": "--record"}
+_UTC_FORM = "YYYY-MM-DDTHH:MM:SSZ"
+
+
+def _free_text(switch: str) -> Callable[[str], str]:
+    """Return the type of a free-text switch, which reads an escaped line break as a line break."""
+    return lambda value: cli_tolerance.read_escaped_breaks(switch, value, sys.stderr)
+
+
+def build_parser() -> TolerantParser:
+    """Return the parser for every decision-log command."""
+    common = argparse.ArgumentParser(add_help=False)
+    common.add_argument("--file", type=Path, help="Decision log path (default: see SKILL.md)")
+    common.add_argument("--config", help="Fleet configuration file (default: $AGENT_FLEET_CONFIG, else discovered)")
+    common.add_argument("--fleet", action="store_true", help="Fail instead of using the per-user log outside a fleet")
+    parser = TolerantParser(prog="decision_log.py", description="Keep a YAML log of lettered operator decisions.",
+                            synonyms={"--path": "--file", "--log-file": "--file"})
+    sub = parser.add_subparsers(dest="command", required=True)
+
+    init = sub.add_parser("init", parents=[common], help="Create the decision log")
+    init.add_argument("--title")
+    init.add_argument("--log-id", help="The log's identifier (default: the fleet or folder name, or coordinator)")
+
+    add = sub.add_parser("add", parents=[common], help="Open a decision or question card",
+                         synonyms={**_CHOICE_SYNONYMS, "--asker": "--requester"})
+    add.add_argument("question", type=_free_text("QUESTION"))
+    add.add_argument("--type", choices=cards.TYPES, default="decision", help="Default: decision")
+    _add_choice_flags(add)
+    add.add_argument("--owner", help="Who answers a question: operator, an agent name, or research")
+    add.add_argument("--context", type=_free_text("--context"),
+                     help="What the answerer needs to know; required for a question")
+    add.add_argument("--session", help="The grill-me session the card belongs to")
+    add.add_argument("--parent", type=fold_letter, help="Letter of the session card this sub-question belongs to")
+    add.add_argument("--follows", type=fold_letter, help="Letter of the card this one follows up")
+    add.add_argument("--requester")
+    add.add_argument("--blocks", nargs="+", default=[], help="IDs of the work this card blocks")
+    add.add_argument("--key", help="Idempotency key: an open card with this key is reported, not duplicated")
+
+    listing = sub.add_parser("list", parents=[common], help="List card summaries",
+                             synonyms={"--query": "--search", "--state": "--status"})
+    listing.add_argument("--status", action="append", choices=[*cards.STATUSES, "all"],
+                         help="Default: open, or every status with --ruling, --session, or --key")
+    listing.add_argument("--overdue", action="store_true", help="Only open cards past their deadline")
+    listing.add_argument("--key")
+    listing.add_argument("--search", help="Case-insensitive text in question, options, key, or answer note")
+    listing.add_argument("--ruling", help="A ruling number or <log-id>:<number>")
+    listing.add_argument("--type", choices=cards.TYPES)
+    listing.add_argument("--session", help="Only this session's cards, in ask order")
+
+    show = sub.add_parser("show", parents=[common], help="Show one card")
+    target = show.add_mutually_exclusive_group(required=True)
+    target.add_argument("citation", nargs="?", type=fold_letter,
+                        help="A letter, <log-id>:<letter>, or <log-id>:<ruling>")
+    target.add_argument("--ruling", help="A ruling number or <log-id>:<number>")
+
+    answer = sub.add_parser("answer", parents=[common], help="Record the operator's answer",
+                            synonyms=_ANSWER_SYNONYMS)
+    answer.add_argument("letter", type=fold_letter)
+    answer.add_argument("--evidence", required=True, type=_free_text("--evidence"),
+                        help="The operator's words, quoted verbatim")
+    answer.add_argument("--evidence-where", help="Where the words were given, such as a session "
+                        "(default: herdr pane $HERDR_PANE_ID)")
+    answer.add_argument("--evidence-when", metavar="TIMESTAMP",
+                        help=f"When they were given, normalised to {_UTC_FORM} (default: now)")
+    answer.add_argument("--option", help="The chosen option's letter or text; one the card lacks is added")
+    answer.add_argument("--option-text", type=_free_text("--option-text"), help="The text of an option the answer adds")
+    answer.add_argument("--note", type=_free_text("--note"))
+    answer.add_argument("--by")
+    answer.add_argument("--record", help="Reference to the ruling in an external record repository")
+    answer.add_argument("--operator", action="store_true",
+                        help="The evidence quotes the operator, so a question's answer is a numbered ruling")
+    answer.add_argument("--revise", action="store_true", help="Replace an answer, keeping the old one in history")
+
+    promote = sub.add_parser("promote", parents=[common], help="Turn an open question into a decision",
+                             synonyms=_CHOICE_SYNONYMS)
+    promote.add_argument("letter", type=fold_letter)
+    _add_choice_flags(promote)
+
+    exporting = sub.add_parser("export", parents=[common], help="Print a session as a Resolved Questions section")
+    exporting.add_argument("--session", required=True)
+    exporting.add_argument("--format", choices=["markdown"], default="markdown")
+
+    close = sub.add_parser("close", parents=[common], help="Withdraw or supersede open cards",
+                           synonyms={"--why": "--reason", "--replaced-by": "--superseded-by"})
+    which = close.add_mutually_exclusive_group(required=True)
+    which.add_argument("letter", nargs="?", type=fold_letter)
+    which.add_argument("--key")
+    close.add_argument("--reason", required=True, type=_free_text("--reason"))
+    close.add_argument("--superseded-by", type=fold_letter)
+
+    archive = sub.add_parser("archive", parents=[common], help="Move resolved cards to the answered section")
+    archive.add_argument("letters", nargs="*", type=fold_letter)
+
+    check = sub.add_parser("check", parents=[common], help="Exit 0 if open, 3 if resolved, 4 if missing")
+    check.add_argument("letter", type=fold_letter)
+    return parser
+
+
+def _add_choice_flags(parser: TolerantParser) -> None:
+    parser.add_argument("--option", action="append", default=[], help="A choice; repeat for each, at least twice")
+    parser.add_argument("--recommend", help="The recommended option's letter or text, such as A")
+    parser.add_argument("--reason", type=_free_text("--reason"), help="One sentence on why")
+    parser.add_argument("--default", help="What happens if no answer arrives; decisions only")
+    parser.add_argument("--deadline", metavar="TIMESTAMP",
+                        help="When the silent default applies: a timestamp or a duration such as 24h")
+
+
+def _choices(args: argparse.Namespace) -> cards.Choices:
+    return cards.Choices(options=args.option, recommend=args.recommend, reason=args.reason, default=args.default,
+                         deadline=args.deadline)
+
+
+@dataclass
+class Run:
+    """One command's parsed arguments, log path, context, and clock."""
+
+    args: argparse.Namespace
+    path: Path
+    context: Context
+    now: datetime
+    notes: list[str] = field(default_factory=list)
+
+    def emit(self, data: dict[str, Any], body: dict[str, Any]) -> None:
+        """Print body after the resolved file path and the log id."""
+        print(yaml_lite.dumps({"file": str(self.path.resolve()), "log": data["meta"]["id"], **body}), end="")
+
+    def mutate(self, change: Callable[[dict[str, Any]], dict[str, Any]]) -> None:
+        """Load the log under the lock, apply change, write it, and print change's result."""
+        with store.locked(self.path):
+            data = store.load(self.path)
+            body = change(data)
+            if body.get("created") is not False:
+                store.write(data, self.path)
+        for note in self.notes:
+            cli_tolerance.note_fix(sys.stderr, note)
+        self.emit(data, body)
+
+
+def _init(run: Run) -> int:
+    log_id = check_log_id(run.args.log_id) if run.args.log_id else run.context.default_log_id(run.path)
+    try:
+        run.path.parent.mkdir(parents=True, exist_ok=True)
+    except OSError as e:
+        raise DecisionLogError(f"Cannot create {run.path.parent}: {e}") from e
+    meta: dict[str, Any] = {"id": log_id}
+    if run.args.title is not None:
+        meta["title"] = run.args.title
+    meta["created"] = cards.timestamp(run.now)
+    meta["last_ruling"] = 0
+    data = {"meta": meta, "open": [], "answered": []}
+    with store.locked(run.path):
+        if run.path.exists():
+            raise DecisionLogError(f"File already exists: {run.path}")
+        store.write(data, run.path)
+    run.emit(data, {"created": True})
+    return 0
+
+
+def _add(run: Run) -> int:
+    args = run.args
+    new = cards.NewCard(
+        question=args.question, choices=_choices(args), type=args.type, owner=args.owner, context=args.context,
+        placement=cards.Placement(session=args.session, parent=args.parent, follows=args.follows),
+        requester=args.requester, blocks=args.blocks, key=args.key,
+    )
+
+    def change(data: dict[str, Any]) -> dict[str, Any]:
+        new.placement.parent = cards.cited_letter(data, args.parent) if args.parent else None
+        new.placement.follows = cards.cited_letter(data, args.follows) if args.follows else None
+        return cards.add_card(data, new, run.now, run.notes)
+
+    run.mutate(change)
+    return 0
+
+
+def _promote(run: Run) -> int:
+    def change(data: dict[str, Any]) -> dict[str, Any]:
+        card = cards.promote_card(data, cards.cited_letter(data, run.args.letter), _choices(run.args), run.now,
+                                  run.notes)
+        return {"letter": card["letter"], "type": card["type"]}
+
+    run.mutate(change)
+    return 0
+
+
+def _ruling_number(data: dict[str, Any], text: str | None) -> int | None:
+    if text is None:
+        return None
+    kind, value = cards.parse_citation(text, data["meta"]["id"])
+    if kind != "ruling":
+        raise ArgumentError(f"{text} is not a ruling number")
+    return int(value)
+
+
+def _list(run: Run) -> int:
+    args = run.args
+    data = store.load(run.path)
+    filters = {"statuses": args.status, "overdue": args.overdue, "key": args.key,
+               "search": args.search, "ruling": _ruling_number(data, args.ruling), "type": args.type,
+               "session": args.session}
+    run.emit(data, {"cards": cards.list_cards(data, filters, run.now)})
+    return 0
+
+
+def _show(run: Run) -> int:
+    data = store.load(run.path)
+    if run.args.ruling is not None:
+        section, card = cards.find_ruling(data, _ruling_number(data, run.args.ruling))
+    else:
+        section, card = cards.find_cited(data, run.args.citation)
+    run.emit(data, {"section": section, "card": card})
+    return 0
+
+
+def _answer(run: Run) -> int:
+    args = run.args
+    answer = answers.Answer(
+        evidence={"quote": args.evidence, "where": args.evidence_where, "when": args.evidence_when},
+        recorded_by=run.context.recorded_by(), option=args.option, option_text=args.option_text, note=args.note,
+        by=args.by, record=args.record, operator=args.operator, revise=args.revise)
+
+    def change(data: dict[str, Any]) -> dict[str, Any]:
+        card = answers.answer_card(data, cards.cited_letter(data, args.letter), answer, run.now, run.notes)
+        result = {"letter": card["letter"], "status": card["status"]}
+        if "ruling" in card["answer"]:
+            result["ruling"] = card["answer"]["ruling"]
+        if args.revise:
+            result["revisions"] = len(card["revisions"])
+        return result
+
+    run.mutate(change)
+    return 0
+
+
+def _close(run: Run) -> int:
+    args = run.args
+    if args.key is not None:
+        run.mutate(lambda data: {"closed": cards.close_by_key(data, args.key, args.reason, run.now)})
+        return 0
+
+    def change(data: dict[str, Any]) -> dict[str, Any]:
+        replacement = cards.cited_letter(data, args.superseded_by) if args.superseded_by else None
+        card = cards.close_card(data, cards.cited_letter(data, args.letter), args.reason, replacement, run.now)
+        return {"closed": [card["letter"]], "status": card["status"]}
+
+    run.mutate(change)
+    return 0
+
+
+def _archive(run: Run) -> int:
+    def change(data: dict[str, Any]) -> dict[str, Any]:
+        letters = [cards.cited_letter(data, letter) for letter in run.args.letters]
+        return {"archived": cards.archive_cards(data, letters)}
+
+    run.mutate(change)
+    return 0
+
+
+def _check(run: Run) -> int:
+    data = store.load(run.path)
+    report, code = cards.check_card(data, cards.cited_letter(data, run.args.letter))
+    run.emit(data, report)
+    return code
+
+
+def _export(run: Run) -> int:
+    print(export.export_session(store.load(run.path), run.args.session), end="")
+    return 0
+
+
+_HANDLERS = {
+    "init": _init, "add": _add, "list": _list, "show": _show, "answer": _answer,
+    "close": _close, "archive": _archive, "check": _check, "promote": _promote, "export": _export,
+}
+
+
+def _normalise_timestamp(parser: TolerantParser, args: argparse.Namespace, switch: str) -> None:
+    """Replace a timestamp switch's value with its canonical UTC form, or report a usage error (exit 1)."""
+    dest = switch[2:].replace("-", "_")
+    text = getattr(args, dest)
+    moment = cli_tolerance.parse_timestamp(text)
+    if moment is None:
+        parser.error(f"argument {switch}: invalid timestamp {text!r}: use a timestamp such as {_UTC_FORM}", 1)
+    value = cards.timestamp(moment)
+    if value != text:
+        cli_tolerance.note_default(sys.stderr, switch, value)
+        setattr(args, dest, value)
+
+
+def _default_evidence(parser: TolerantParser, args: argparse.Namespace, now: datetime) -> None:
+    """Fill --evidence-when from the clock and --evidence-where from $HERDR_PANE_ID when they were omitted."""
+    if args.evidence_where is None:
+        pane = os.environ.get("HERDR_PANE_ID")
+        if not pane:
+            parser.error("the following arguments are required: --evidence-where")
+        args.evidence_where = f"herdr pane {pane}"
+        cli_tolerance.note_default(sys.stderr, "--evidence-where", args.evidence_where)
+    if args.evidence_when is None:
+        args.evidence_when = cards.timestamp(now)
+        cli_tolerance.note_default(sys.stderr, "--evidence-when", args.evidence_when)
+    else:
+        _normalise_timestamp(parser, args, "--evidence-when")
+
+
+def _check_arguments(parser: TolerantParser, args: argparse.Namespace, now: datetime) -> None:
+    """Report the argument errors the parser cannot express, keeping their exit code 1, and fill defaults."""
+    if args.command == "answer":
+        _default_evidence(parser, args, now)
+    if args.command in ("add", "promote") and args.deadline is not None and not cards.is_duration(args.deadline):
+        _normalise_timestamp(parser, args, "--deadline")
+    if args.command == "add" and args.type == "question":
+        missing = [switch for switch, value in (("--owner", args.owner), ("--context", args.context)) if not value]
+        if missing:
+            parser.error(f"the following arguments are required: {', '.join(missing)}", 1)
+    if args.command == "close" and args.key is not None and args.superseded_by is not None:
+        parser.error("--superseded-by needs a letter, not --key", 1)
+
+
+def _correct_vector(vector: list[str], switch: str, value: str) -> None:
+    """Put value in place of the last value given to switch, so the usage example shows the correction."""
+    index = max(i for i, word in enumerate(vector) if word == switch)
+    vector[index + 1] = value
+
+
+def main(argv: list[str] | None = None, now: datetime | None = None) -> int:
+    """Run one command and return its exit code."""
+    parser = build_parser()
+    args = cli_tolerance.parse(parser, argv)
+    now = now or datetime.now(timezone.utc)
+    _check_arguments(parser, args, now)
+    context = Context(os.environ, Path.cwd(), strict=args.fleet or bool(os.environ.get("DECISION_LOG_FLEET")),
+                      config_file=args.config)
+    try:
+        run = Run(args, context.log_path(args.file), context, now)
+        if args.command != "init" and run.path.is_file():
+            file_repair.load_repaired(run.path, repair.KIND, "decision_log", sys.stderr)
+        return _HANDLERS[args.command](run)
+    except file_repair.RepairError as e:
+        print(f"Error: {e}", file=sys.stderr)
+        return 1
+    except DecisionLogError as e:
+        if isinstance(e, ArgumentError):
+            if e.fix is not None:
+                _correct_vector(parser.vector, *e.fix)
+            parser.error(str(e), 1)
+        print(f"Error: {e}", file=sys.stderr)
+        return 1

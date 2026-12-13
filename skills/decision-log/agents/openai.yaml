@@ -1,0 +1,4 @@
+interface:
+  display_name: "Decision Log"
+  short_description: "Keep lettered operator decision cards with silent defaults and numbered rulings"
+  default_prompt: "Use $decision-log to open, answer, check, and archive operator decision cards in a YAML decision log."
