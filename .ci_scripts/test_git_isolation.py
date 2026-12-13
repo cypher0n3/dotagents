@@ -44,8 +44,9 @@ class GitIsolationTests(unittest.TestCase):
             self.assertEqual(result.returncode, 0, result.stderr)
             self.assertEqual(snapshot(sentinel), before)
 
-    def test_clean_git_env_drops_only_git_variables(self) -> None:
-        self.assertEqual(clean_git_env({"GIT_DIR": "x", "GIT_WORK_TREE": "y", "HOME": "h"}), {"HOME": "h"})
+    def test_clean_git_env_drops_git_variables_and_user_config(self) -> None:
+        self.assertEqual(clean_git_env({"GIT_DIR": "x", "GIT_WORK_TREE": "y", "HOME": "h"}),
+                         {"HOME": "h", "GIT_CONFIG_GLOBAL": os.devnull, "GIT_CONFIG_NOSYSTEM": "1"})
 
 
 if __name__ == "__main__":

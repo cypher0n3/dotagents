@@ -16,7 +16,7 @@ class TolerantParser(argparse.ArgumentParser):
     """An ArgumentParser that folds choices and reports usage errors with a corrected example."""
 
     def __init__(self, *args: Any, synonyms: Mapping[str, str] | None = None, **kwargs: Any) -> None:
-        super().__init__(*args, **kwargs)
+        super().__init__(*args, **{**kwargs, "allow_abbrev": False})
         self.synonyms = dict(synonyms or {})
         # Set by parse: the root parser, and on it the rewritten vector that usage errors quote.
         self.root: TolerantParser = self

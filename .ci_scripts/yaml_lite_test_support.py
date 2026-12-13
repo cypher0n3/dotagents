@@ -7,6 +7,10 @@ import sys
 from pathlib import Path
 from types import ModuleType
 
+import scratch_env
+
+scratch_env.isolate()
+
 REPO = Path(__file__).resolve().parent.parent
 LIB = REPO / "skills" / "_lib"
 

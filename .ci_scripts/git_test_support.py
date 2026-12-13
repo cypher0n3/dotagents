@@ -8,9 +8,11 @@ from unittest import mock
 
 
 def clean_git_env(base: Mapping[str, str] | None = None) -> dict[str, str]:
-    """Return a copy of base (default os.environ) without any GIT_* variable."""
+    """Return a copy of base (default os.environ) without any inherited GIT_* variable, and with git reading no
+    global or system configuration, so a user's settings such as commit signing never reach a test."""
     source = os.environ if base is None else base
-    return {key: value for key, value in source.items() if not key.startswith("GIT_")}
+    env = {key: value for key, value in source.items() if not key.startswith("GIT_")}
+    return {**env, "GIT_CONFIG_GLOBAL": os.devnull, "GIT_CONFIG_NOSYSTEM": "1"}
 
 
 def scrubbed_os_environ() -> mock._patch_dict:

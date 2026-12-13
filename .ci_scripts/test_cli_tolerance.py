@@ -143,15 +143,17 @@ class RewriteTests(unittest.TestCase):
         argv = ["answer", "--evidence", "e", "--", "--choice"]
         self.assertEqual(self.assert_vector(argv, argv).letter, "--choice")
 
-    def test_ambiguous_abbreviation_is_an_error_naming_candidates(self) -> None:
-        with self.assertRaises(Stopped) as stopped:
-            run(["answer", "a", "--evidence", "e", "--evidence-w", "x"])
-        err = stopped.exception.err
-        self.assertIn("could match --evidence-where, --evidence-when", err)
-        self.assertIn("Example: tool.py answer a --evidence e <--evidence-where|--evidence-when> x", err)
+    def test_a_switch_prefix_is_unrecognised_and_dropped_from_the_example(self) -> None:
+        for prefix in ("--evidence-w", "--opt"):
+            with self.subTest(prefix=prefix):
+                with self.assertRaises(Stopped) as stopped:
+                    run(["answer", "a", "--evidence", "e", prefix, "x"])
+                err = stopped.exception.err
+                self.assertIn(f"unrecognized arguments: {prefix} x", err)
+                self.assertIn("Example: tool.py answer a --evidence e\n", err)
 
-    def test_unique_abbreviation_is_argparse_s(self) -> None:
-        self.assertEqual(run(["answer", "a", "--opt", "b", "--evidence", "e"])[0].option, "B")
+    def test_every_parser_turns_abbreviation_off(self) -> None:
+        self.assertTrue(all(not level.allow_abbrev for level in cli_tolerance.parser.tree(build())))
 
 
 class FoldTests(unittest.TestCase):
@@ -181,6 +183,54 @@ class FoldTests(unittest.TestCase):
                               ("12", "12"), ("", ""), ("é", "é"), ("a-b", "a-b")):
             with self.subTest(given=given):
                 self.assertEqual(cli_tolerance.fold_letter(given), folded)
+
+
+class NoteTests(unittest.TestCase):
+    """Every fix is reported as a Note: line, and an input left unchanged is not."""
+
+    def notes(self, argv: list[str]) -> list[str]:
+        err = io.StringIO()
+        with contextlib.redirect_stderr(err):
+            cli_tolerance.parse(build(), argv)
+        return err.getvalue().splitlines()
+
+    def test_command_synonym_relocation_and_fold_notes(self) -> None:
+        self.assertEqual(self.notes(["ANSWER", "C", "--choice", "b", "--evidence", "e"]),
+                         ["Note: read ANSWER as command answer", "Note: read --choice as --option",
+                          "Note: read b as B"])
+        self.assertEqual(self.notes(["answer", "C", "--evidence", "e", "--verbose"]),
+                         ["Note: moved --verbose to the start"])
+        self.assertEqual(self.notes(["answer", "C", "--verbose", "--evidence", "e", "--verbose"]),
+                         ["Note: collapsed repeated --verbose into one", "Note: moved --verbose to the start"])
+        self.assertEqual(self.notes(["watch", "--role", "r", "add", "n"]),
+                         ["Note: read --role as --from-role", "Note: moved --from-role to after add"])
+        self.assertEqual(self.notes(["list", "--state", "OPEN"]),
+                         ["Note: read --state as --status", "Note: read OPEN as open"])
+
+    def test_unchanged_input_has_no_note(self) -> None:
+        self.assertEqual(self.notes(["--verbose", "answer", "C", "--option", "B", "--evidence", "e"]), [])
+        self.assertEqual(self.notes(["list", "--status", "open"]), [])
+
+    def test_note_fix(self) -> None:
+        stream = io.StringIO()
+        cli_tolerance.note_fix(stream, "read b as B")
+        self.assertEqual(stream.getvalue(), "Note: read b as B\n")
+
+
+class LineBreakTests(unittest.TestCase):
+    def test_escaped_breaks_are_read_and_reported_once(self) -> None:
+        for given, expected, noted in (("a\\nb\\nc", "a\nb\nc", True), ("a\\\\nb", "a\\\\nb", False),
+                                       ("plain", "plain", False), ("a\nb", "a\nb", False)):
+            with self.subTest(given=given):
+                stream = io.StringIO()
+                self.assertEqual(cli_tolerance.read_escaped_breaks("--note", given, stream), expected)
+                self.assertEqual(stream.getvalue(), "Note: read \\n in --note as a line break\n" if noted else "")
+
+    def test_fold_breaks(self) -> None:
+        for given, expected in (("a\nb", "a / b"), ("a \r\n\n\t b", "a / b"), ("\n a\n", "a"),
+                                ("  a  ", "  a  "), ("a\rb", "a / b"), ("\n\n", "")):
+            with self.subTest(given=given):
+                self.assertEqual(cli_tolerance.fold_breaks(given), expected)
 
 
 class TimestampTests(unittest.TestCase):
@@ -220,6 +270,7 @@ class ExampleTests(unittest.TestCase):
     def test_usage_message_and_example_in_order(self) -> None:
         err = self.stopped(["answer", "a"])
         lines = err.splitlines()
+        self.assertEqual(lines.pop(0), "Note: read a as A")
         self.assertTrue(lines[0].startswith("usage: tool.py answer"))
         self.assertIn("tool.py answer: error: the following arguments are required: --evidence", err)
         self.assertEqual(lines[-1], "Example: tool.py answer a --evidence <EVIDENCE>")

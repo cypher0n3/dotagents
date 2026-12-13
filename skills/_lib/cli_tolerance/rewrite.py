@@ -2,10 +2,12 @@
 
 from __future__ import annotations
 
+import sys
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING
 
 from .example import is_switch, metavar_placeholder
+from .values import note_fix
 
 if TYPE_CHECKING:
     from .parser import TolerantParser
@@ -23,6 +25,7 @@ class _Token:
     values: list[str] = field(default_factory=list)
     moved_to: int | None = None
     dropped: bool = False
+    given: str = ""
 
     def words(self) -> list[str]:
         if self.inline is not None:
@@ -34,13 +37,26 @@ class _Token:
 
 
 def rewrite(root: TolerantParser, levels: list[TolerantParser], head: list[str]) -> list[str]:
-    """Return head rewritten; a relocated switch given twice with different values is a usage error."""
+    """Return head rewritten, reporting each replacement; a relocated switch given twice with different values is a
+    usage error."""
     path, tokens = scan(root, levels, head)
     for token in tokens:
+        if token.command and token.given != token.text:
+            note_fix(sys.stderr, f"read {token.given} as command {token.text}")
         if token.switch and not path[-1].declares(token.text):
-            token.text = path[-1].synonyms.get(token.text) or root.synonyms.get(token.text) or token.text
+            given = token.text
+            token.text = path[-1].synonyms.get(given) or root.synonyms.get(given) or given
+            if token.text != given:
+                note_fix(sys.stderr, f"read {given} as {token.text}")
     root.vector = _join(tokens)
     _relocate(path, levels, tokens)
+    commands = [token.text for token in tokens if token.command]
+    for name in dict.fromkeys(token.text for token in tokens if token.dropped):
+        note_fix(sys.stderr, f"collapsed repeated {name} into one")
+    for token in tokens:
+        if token.moved_to is not None and not token.dropped:
+            position = f"after {commands[token.moved_to - 1]}" if token.moved_to else "the start"
+            note_fix(sys.stderr, f"moved {token.text} to {position}")
     return _join(tokens)
 
 
@@ -65,7 +81,7 @@ def scan(root: TolerantParser, levels: list[TolerantParser],
             descending = False
             tokens.append(_Token(word, len(path) - 1))
             continue
-        tokens.append(_Token(command, len(path), command=True))
+        tokens.append(_Token(command, len(path), command=True, given=word))
         path.append(path[-1].subcommands()[command])
     return path, tokens
 

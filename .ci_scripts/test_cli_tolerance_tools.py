@@ -45,7 +45,7 @@ class DecisionLogTableTests(unittest.TestCase):
     def test_add_and_promote_synonyms(self) -> None:
         for base in (["add", "Q"], ["promote", "a"]):
             self.check([([*base, "--choice", "x", "--choice", "y"], "option", ["x", "y"]),
-                        ([*base, "--why", "w"], "reason", "w"), ([*base, "--recommendation", "b"], "recommend", "B"),
+                        ([*base, "--why", "w"], "reason", "w"), ([*base, "--recommendation", "b"], "recommend", "b"),
                         ([*base, "--silent-default", "d"], "default", "d"),
                         ([*base, "--due", "24h"], "deadline", "24h")])
         self.check([(["add", "Q", "--asker", "lead"], "requester", "lead")])
@@ -54,7 +54,7 @@ class DecisionLogTableTests(unittest.TestCase):
 
     def test_answer_synonyms(self) -> None:
         base = ["answer", "a", "--evidence", "e"]
-        self.check([([*base, "--choice", "b"], "option", "B"), ([*base, "--chosen", "b"], "option", "B"),
+        self.check([([*base, "--choice", "b"], "option", "b"), ([*base, "--chosen", "b"], "option", "b"),
                     (["answer", "a", "--quote", "q"], "evidence", "q"),
                     (["answer", "a", "--words", "q"], "evidence", "q"),
                     ([*base, "--where", "w"], "evidence_where", "w"), ([*base, "--when", "t"], "evidence_when", "t"),
@@ -89,8 +89,10 @@ class DecisionLogDefaultTests(LogTestCase):
         os.environ["HERDR_PANE_ID"] = "p_9"
         code, _, err = self.run_cli("answer", "a", "--choice", "a", "--evidence", "Go.")
         self.assertEqual(code, 0, err)
-        self.assertEqual(err, "Note: defaulted --evidence-where to herdr pane p_9\n"
-                              "Note: defaulted --evidence-when to 2026-12-11T10:00:00Z\n")
+        self.assertEqual(err, "Note: read --choice as --option\nNote: read a as A\n"
+                              "Note: defaulted --evidence-where to herdr pane p_9\n"
+                              "Note: defaulted --evidence-when to 2026-12-11T10:00:00Z\n"
+                              "Note: read a as option A\n")
         answer = self.ok("show", "A")["card"]["answer"]
         self.assertEqual(answer["evidence"],
                          {"quote": "Go.", "where": "herdr pane p_9", "when": "2026-12-11T10:00:00Z"})
@@ -109,12 +111,13 @@ class DecisionLogDefaultTests(LogTestCase):
         code, _, err = self.run_cli("answer", "A", "--option", "A", "--evidence", "Go.", "--where", "chat",
                                     "--when", "2026-12-11 04:59-05:00")
         self.assertEqual(code, 0, err)
-        self.assertEqual(err, "Note: defaulted --evidence-when to 2026-12-11T09:59:00Z\n")
+        self.assertEqual(err, "Note: read --where as --evidence-where\nNote: read --when as --evidence-when\n"
+                              "Note: defaulted --evidence-when to 2026-12-11T09:59:00Z\n")
         self.assertEqual(self.ok("show", "A")["card"]["answer"]["evidence"]["when"], "2026-12-11T09:59:00Z")
 
     def test_canonical_timestamp_has_no_note(self) -> None:
-        code, _, err = self.run_cli("answer", "A", "--option", "A", "--evidence", "Go.", "--where", "chat",
-                                    "--when", "2026-12-11T09:59:00Z")
+        code, _, err = self.run_cli("answer", "A", "--option", "A", "--evidence", "Go.", "--evidence-where", "chat",
+                                    "--evidence-when", "2026-12-11T09:59:00Z")
         self.assertEqual((code, err), (0, ""))
 
     def test_future_rule_applies_to_the_normalised_value(self) -> None:
@@ -125,7 +128,8 @@ class DecisionLogDefaultTests(LogTestCase):
         code, out, err = self.run_cli("add", "Q", "--option", "L", "--option", "R", "--recommend", "a", "--why", "r",
                                       "--default", "d", "--due", "2026-12-20 10:00")
         self.assertEqual(code, 0, err)
-        self.assertEqual(err, "Note: defaulted --deadline to 2026-12-20T10:00:00Z\n")
+        self.assertEqual(err, "Note: read --why as --reason\nNote: read --due as --deadline\n"
+                              "Note: defaulted --deadline to 2026-12-20T10:00:00Z\nNote: read a as option A\n")
         letter = yaml_lite.loads(out)["letter"]
         self.assertEqual(self.ok("show", letter)["card"]["silent_default"]["deadline"], "2026-12-20T10:00:00Z")
 

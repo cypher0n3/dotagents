@@ -11,7 +11,6 @@ if TYPE_CHECKING:
     from .parser import TolerantParser
 
 _REJECTED = re.compile(r"argument (?P<name>\S+): (?:invalid|ambiguous choice)")
-_AMBIGUOUS = re.compile(r"ambiguous option: (?P<option>\S+) could match (?P<matches>.+)")
 _QUOTED = re.compile(r"'([^']*)'")
 _UNRECOGNISED = "unrecognized arguments: "
 _REQUIRED = "the following arguments are required: "
@@ -33,7 +32,6 @@ def build_example(path: list[TolerantParser], message: str) -> str:
     if message.startswith(_UNRECOGNISED):
         words = _drop_unrecognised(words, set(message[len(_UNRECOGNISED):].split()))
     _replace_rejected(path, message, words)
-    _replace_ambiguous(message, words)
     if message.startswith(_REQUIRED):
         words.extend(_missing(path, message[len(_REQUIRED):].split(", ")))
     commands = _Placeholder("<" + "|".join(root.subcommands()) + ">")
@@ -97,15 +95,6 @@ def _replace_rejected(path: list[TolerantParser], message: str, words: list[str]
         else:
             words[index + 1:index + 2] = [placeholder]
         return
-
-
-def _replace_ambiguous(message: str, words: list[str]) -> None:
-    match = _AMBIGUOUS.match(message)
-    if match is None or match["option"] not in words:
-        return
-    _, equals, value = match["option"].partition("=")
-    candidates = "<" + "|".join(match["matches"].split(", ")) + ">"
-    words[words.index(match["option"])] = _Placeholder(candidates + (f"={shlex.quote(value)}" if equals else ""))
 
 
 def _missing(path: list[TolerantParser], names: list[str]) -> list[str]:

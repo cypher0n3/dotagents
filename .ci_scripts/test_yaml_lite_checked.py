@@ -3,6 +3,8 @@
 
 from __future__ import annotations
 
+import hashlib
+import os
 import subprocess
 import sys
 import tempfile
@@ -38,12 +40,30 @@ class DumpCheckedTest(unittest.TestCase):
         self.path = self.root / "todos.yaml"
 
     def good(self) -> Path:
-        return self.root / "todos.yaml.good"
+        return yaml_lite.checked.good_path(self.path)
+
+    def test_the_good_copy_lives_in_the_state_directory_named_by_the_path_hash(self) -> None:
+        digest = hashlib.sha256(str(self.path.resolve()).encode()).hexdigest()[:12]
+        with mock.patch.dict(os.environ, {"XDG_STATE_HOME": str(self.root / "state")}):
+            self.assertEqual(self.good(), self.root / "state" / "agent-tool-good" / f"{digest}-todos.yaml")
+            yaml_lite.dump_checked({"n": 1}, self.path)
+            self.assertEqual(yaml_lite.load(self.good()), {"n": 1})
+        with mock.patch.dict(os.environ, {"XDG_STATE_HOME": "", "HOME": str(self.root)}):
+            self.assertEqual(self.good().parent, self.root / ".local" / "state" / "agent-tool-good")
+        self.assertEqual(sorted(p.name for p in self.root.iterdir()), ["state", "todos.yaml"])
 
     def test_first_write_creates_the_file_and_its_good_copy(self) -> None:
         yaml_lite.dump_checked({"todos": [{"id": "a"}]}, self.path)
         self.assertEqual(yaml_lite.load(self.path), {"todos": [{"id": "a"}]})
         self.assertEqual(self.good().read_text(encoding="utf-8"), self.path.read_text(encoding="utf-8"))
+
+    def test_a_legacy_good_copy_is_read_when_the_new_one_is_missing_and_deleted_by_the_next_write(self) -> None:
+        legacy = self.root / "todos.yaml.good"
+        legacy.write_text("n: 0\n", encoding="utf-8")
+        self.assertEqual(yaml_lite.checked.readable_good_path(self.path), legacy)
+        yaml_lite.dump_checked({"n": 1}, self.path)
+        self.assertFalse(legacy.exists())
+        self.assertEqual(yaml_lite.checked.readable_good_path(self.path), self.good())
 
     def test_the_good_copy_is_the_newest_write(self) -> None:
         yaml_lite.dump_checked({"n": 1}, self.path)
@@ -61,7 +81,7 @@ class DumpCheckedTest(unittest.TestCase):
                 yaml_lite.dump_checked({"n": 2}, self.path)
         self.assertEqual(yaml_lite.load(self.path), {"n": 1})
         self.assertEqual(yaml_lite.load(self.good()), {"n": 1})
-        self.assertEqual(sorted(p.name for p in self.root.iterdir()), ["todos.yaml", "todos.yaml.good"])
+        self.assertEqual(sorted(p.name for p in self.root.iterdir()), ["todos.yaml"])
 
     def test_a_temporary_file_that_does_not_parse_is_refused(self) -> None:
         with mock.patch.object(yaml_lite.checked, "loads", side_effect=yaml_lite.YamlLiteError("bad")):

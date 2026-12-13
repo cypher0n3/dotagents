@@ -112,7 +112,7 @@ class FleetDefaultTests(unittest.TestCase):
                     code, err = self.run_tool(name, argv, dict(NO_XDG_ENV))
                     self.assertEqual(code, 1, err)
                     self.assertIn(BAD_NAME, err)
-                    self.assertNotIn("Note:", err)
+                    self.assertNotIn("Note: defaulted", err)
 
     def test_fleet_from_the_environment_is_reported(self) -> None:
         for name, (_, _, rest) in self.tools().items():

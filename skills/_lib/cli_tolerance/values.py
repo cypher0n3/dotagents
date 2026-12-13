@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import argparse
 import re
+import sys
 from collections.abc import Callable, Sequence
 from datetime import datetime, timedelta, timezone
 from typing import Any, TextIO
@@ -22,16 +23,22 @@ def fold_choice(choices: Sequence[Any]) -> Callable[[str], Any]:
         if len(matches) > 1:
             raise argparse.ArgumentTypeError(
                 f"ambiguous choice: {value!r} could match {', '.join(repr(match) for match in matches)}")
-        return matches[0] if matches else value
+        if not matches:
+            return value
+        note_fix(sys.stderr, f"read {value} as {matches[0]}")
+        return matches[0]
     return fold
 
 
 def fold_letter(value: str) -> str:
     """Upper-case a value of ASCII letters, or the letters after the last `:` of `<prefix>:<letters>`."""
     prefix, separator, letters = value.rpartition(":")
-    if letters.isascii() and letters.isalpha():
-        return prefix + separator + letters.upper()
-    return value
+    if not (letters.isascii() and letters.isalpha()):
+        return value
+    folded = prefix + separator + letters.upper()
+    if folded != value:
+        note_fix(sys.stderr, f"read {value} as {folded}")
+    return folded
 
 
 def parse_timestamp(text: str) -> datetime | None:
@@ -71,3 +78,27 @@ def _offset(match: re.Match[str]) -> timedelta:
 def note_default(stream: TextIO, switch: str, value: object) -> None:
     """Write the one line that reports a defaulted or normalised switch value."""
     print(f"Note: defaulted {switch} to {value}", file=stream)
+
+
+def note_fix(stream: TextIO, text: str) -> None:
+    """Write the one line that reports any other fix of the caller's input."""
+    print(f"Note: {text}", file=stream)
+
+
+_ESCAPED_BREAK = re.compile(r"(?<!\\)\\n")
+_BREAK_RUN = re.compile(r"[ \t]*[\r\n][\r\n \t]*")
+
+
+def read_escaped_breaks(switch: str, value: str, stream: TextIO) -> str:
+    """Return value with each unescaped backslash-n read as a line feed, reporting the fix once."""
+    converted = _ESCAPED_BREAK.sub("\n", value)
+    if converted != value:
+        note_fix(stream, f"read \\n in {switch} as a line break")
+    return converted
+
+
+def fold_breaks(value: str) -> str:
+    """Return value with each run of line breaks, and the spaces and tabs beside it, replaced by ` / `."""
+    def separator(match: re.Match[str]) -> str:
+        return "" if not match.start() or match.end() == len(value) else " / "
+    return _BREAK_RUN.sub(separator, value)
