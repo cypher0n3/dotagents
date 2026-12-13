@@ -34,9 +34,9 @@ Model a per-agent `AGENTS.md` on `references/example-agents-md.md`.
 
 ## Sending
 
-Send to another agent only through `python3 ~/.agents/skills/herdr/scripts/herdr_send.py`, never raw `herdr agent prompt`, `send-text`, or `herdr pane run`.
+Choose the channel by the herdr skill's "Sending to Agents" rule: native agent-to-agent messaging first, else `python3 ~/.agents/skills/herdr/scripts/herdr_send.py`; log each native message (target, time, topic) in the event log.
 Send with `herdr_send.py prompt <target>` (tier 1), then `prompt <target> --tui <kind>` (tier 2) for a kind with a delivery profile; the herdr skill's safe-send reference lists the header, the reserved roles, and the exit codes.
-Use `--raw-fallback` (tier 3) only as a deliberate manual step, and prefer native agent messaging where both sides support it; the wrapper covers pane sends.
+Use `--raw-fallback` (tier 3) only as a deliberate manual step.
 Put long or structured content in `<target's inbox>/<date>-<sender>-<topic>.md` (by default `agent_files/_inbox/<target>/`), then send the one line `REPORT: <path>`; short multi-line text may be sent on tier 1.
 Every message must land submitted.
 
