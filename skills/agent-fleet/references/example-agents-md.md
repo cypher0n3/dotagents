@@ -205,13 +205,16 @@ Focus is on keeping agents busy with dispatchable work and escalating only true 
 4. Dispatch ungated work to idle agents.
 5. Ledger remaining items with specific existing blockers, checking each operator letter with `decision-log check --fleet <letter>` (exit 0 open, 3 resolved, 4 missing, 1 error; only 3 and 4 mark a blocker stale).
 6. If fewer than `gates.min_other_agents_working` (default 3) agents run and this wake dispatched nothing, raise the alarm.
-7. Update task board after all actions.
+7. No idleness (agent-fleet skill rule): refill the board from directed sources, queue labeled notional work on local seats or within a cloud allowance, or record a blocked card and escalate, in this wake.
+8. Update task board after all actions.
 
 ## Handling a WAKE
 
 The leader-wake daemon types `WAKE <path>: <reasons>` and writes the details to that file under `agent_files/_inbox/lead/`.
 The file names the reasons, any alarm, the evidence, the board-blocked items, and any warnings, and points each section back here.
 Read the file, act, then move it to `read/`.
+The line after `WAKE:` is `Wake id: <wake id>`; acknowledge it with `python3 ~/.agents/skills/agent-fleet/scripts/event_log.py append "ACK <your name> wake=<wake id>"`, which is never counted as an outcome.
+A wake id seen twice is one wake, because the daemon resends an id after an ambiguous send.
 
 - Verify before acting: the tool only detected conditions.
   Mine the live board and pool before writing any ledger.
@@ -220,6 +223,7 @@ Read the file, act, then move it to `read/`.
 - Running review: for each running agent, skim its goal and recent output.
   Redirect an off-track goal per `agent-kinds.yaml`.
   Nudge a long-running agent toward its next concrete step without rewriting its task.
+- Backlog review and no-idle violation: No idleness (agent-fleet skill rule): refill the board from directed sources, queue labeled notional work on local seats or within a cloud allowance, or record a blocked card and escalate, in this wake.
 - Hourly duties: skim the panes and sweep paused goals, dispatch with preflight, keep within the worker caps per backend, clean up scratch, and refresh the todo-board statuses.
 
 ## Dispatch Procedure

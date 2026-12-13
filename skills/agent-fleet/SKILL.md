@@ -66,12 +66,20 @@ Send explicit GO-pings at resource caps, never silent holds.
 Run a blocker-staleness scan whenever an operator answer lands.
 Keep at least `evergreen.min_units` unstarted pool tasks, refilling from gated parents and from "should also" notes in reports.
 
+**No idleness.**
+A lead or coordinator never ends a wake idle with nothing in motion.
+When the board has no actionable work, in the same wake, refill it from directed sources, queue notional work on local-inference seats within their lane limits, or on cloud seats within an operator budget allowance, or record a `blocked: need direction` card and escalate.
+Notional work stays labeled, lands where it can be discarded without unwinding anything, and yields at once to directed work.
+Never invent directed work, and never run notional work on a cloud-backed seat outside an operator allowance or grant.
+
 ## Leader-Wake Daemon
 
 Install the daemon by hand as `leader-wake@<fleet>.service`: copy the templates in `references/systemd/` to `$XDG_CONFIG_HOME/systemd/user/` per `references/leader-wake-setup.md`, and start it by hand, because no tool installs or enables a unit.
 The daemon is `python3 ~/.agents/skills/agent-fleet/scripts/leader_wake.py --fleet <fleet>`, and it sends tier 1, or tier 2 when the lead's kind has delivery mode `run`, and never `--raw-fallback`.
 The fleet name comes from `--fleet` or `LEADER_WAKE_FLEET`; start a new lead with `leader_wake_policy.py set leads.0.work_area <absolute path>`, which derives the rest.
 Edit its policy at `$XDG_CONFIG_HOME/leader-wake/<fleet>/policy.yaml` only with `python3 ~/.agents/skills/agent-fleet/scripts/leader_wake_policy.py` (`show`, `get`, `set`, `prompt`, `check`), and edit the hang watch list beside it only with its `watch add`, `watch remove`, and `watch show` commands.
+Mark local-inference seats in the policy's `seats.local` with `leader_wake_policy.py local add --backend <name> --name-pattern <glob>` (`local list` and `local remove <index>` too), and keep the backend registry at `backends.registry` (default `backends.yaml` beside the policy) in the form of `references/backend-registry-schema.yaml` and `references/backend-registry-example.yaml`; check it with `leader_wake_policy.py backends check` and print it with `backends show`.
+Stay within your fleet's lane limit on each backend from the `Backends:` section of a review wake, since nothing enforces it, and ask through the decision log for more.
 Read a wake by opening the file named in the `WAKE <path>: <reasons>` ping, with the path relative to your work root, act on it per the "Handling a WAKE" section of your `AGENTS.md`, then move it to `_inbox/<name>/read/`.
 Send the names of the agents you dispatch so the hang watch covers them, and rename the entry when you relaunch one.
 A watch entry is a seat, not a unit: remove it only when the seat closes, never on landing.

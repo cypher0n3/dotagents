@@ -51,6 +51,7 @@ The `todos` path is relative to each lead's `work_area`.
 The `prompt` keys are optional overrides for the wake file and default to empty strings.
 An empty key writes no text: the wake file carries a one-line pointer such as `Running review: see AGENTS.md "Handling a WAKE".`, and the fixed instructions live in the lead's `AGENTS.md` (see [`example-agents-md.md`](./example-agents-md.md)).
 A set key is written in place of its pointer line, and `header` adds a first line above `WAKE: <reasons>`.
+The `backlog-review` and `running-review` pointer lines, and the `no-idle-violation` section that `prompt.no_idle_violation` overrides, carry the short form of the skill's "No idleness" rule.
 Multi-line override text is set from a file, one key at a time, with `python3 ~/.agents/skills/agent-fleet/scripts/leader_wake_policy.py set <key> --file <path>`, for example `python3 ~/.agents/skills/agent-fleet/scripts/leader_wake_policy.py set prompt.running_review --file running_review.txt`.
 The values end up in the policy file in this shape and are written into the wake file, never into the one-line ping:
 
@@ -62,6 +63,7 @@ prompt:
   running_review: |
     Skim each running agent's goal and recent output, and redirect an off-track goal.
   board_blocked: ''
+  no_idle_violation: ''
 work:
   statuses:
     - pending
@@ -117,6 +119,30 @@ Reload systemd user configuration:
 ```bash
 systemctl --user daemon-reload
 ```
+
+### Install the Outside Watchdog
+
+The watchdog checks the daemon from outside it, every 5 minutes, and is installed beside the daemon's unit.
+Like that unit, it is copied by the operator and is not started or enabled by any tool.
+On Linux, copy the systemd user template service and timer, then enable the timer when you choose:
+
+```bash
+cp ~/.agents/skills/agent-fleet/references/systemd/leader-wake-watchdog@.service ~/.config/systemd/user/
+cp ~/.agents/skills/agent-fleet/references/systemd/leader-wake-watchdog@.timer ~/.config/systemd/user/
+systemctl --user daemon-reload
+systemctl --user enable --now leader-wake-watchdog@<fleet>.timer
+```
+
+On macOS, copy `references/launchd/leader-wake-watchdog.plist` to `~/Library/LaunchAgents/leader-wake-watchdog.<fleet>.plist`, replace `FLEET` and `HOME`, and load it with `launchctl bootstrap gui/$(id -u)` when you choose.
+No launchd unit ships for the daemon, so on macOS the watchdog is heartbeat-only and skips the daemon-down check, which its output and `leader_wake.py status` note as `daemon_check`.
+
+Each run reads `state.yaml`, `wake_log.yaml`, and the daemon unit's state.
+It raises one alert per episode when the heartbeat is older than its stale threshold, absent, or unreadable, or when the daemon is enabled but not running (`daemon-stale:<fleet>`), and when the daemon is running, enabled, or showing a fresh heartbeat and its herdr calls have failed for one outcome window (`herdr-unreachable:<fleet>`).
+The stale threshold is the daemon's planned sleep, `tick_seconds` or its herdr backoff, which it records as `next_tick_due`, plus one tick interval, capped at one hour plus one tick.
+The alert is a file `<key with _>_<stamp>.md` starting with `Key: <key>` in the policy's `operator_inbox`, else `coordinator.operator_inbox`, else a keyed card in the first lead's decision log.
+On recovery it appends `RECOVERED <stamp>`, renames the file to end in `.closed`, and sends a recovered notification.
+Herdr's own unit state never raises an alert; `leader_wake.py status` shows it as `herdr_unit`.
+The watchdog never starts, stops, restarts, or signals the daemon or herdr, and exits 0 when healthy, 3 when any alert is open, and 1 on a bad fleet name or policy.
 
 ### Send Tiers
 
@@ -190,6 +216,29 @@ Follow live logs:
 journalctl --user -f -u leader-wake@<fleet>.service
 ```
 
+Check the daemon's heartbeat, which it records in `state.yaml` at the end of every completed tick, a tick that ends in a skip included:
+
+```bash
+python3 ~/.agents/skills/agent-fleet/scripts/leader_wake.py status --fleet <fleet>
+```
+
+It prints YAML with `heartbeat`, `age_seconds`, `tick_seconds`, and `stale`, and exits 0 when the heartbeat is no older than its stale threshold, 3 when it is older, absent, or unreadable, and 1 on a malformed fleet name or a bad policy.
+A daemon that resumes after a longer gap puts `heartbeat-stale: <age_seconds>` in that tick's `wake_log.yaml` entries and under `Warnings:` in its wake files.
+
+### Desktop Notifications
+
+The daemon sends one desktop notification for each operator card or alert it raises, and one when a missing-lead episode ends.
+It uses `notify-send` on a freedesktop desktop (KDE Plasma, GNOME, Hyprland with mako), `osascript` on macOS, and a toast through `powershell.exe` under WSL.
+The unit template sets `DBUS_SESSION_BUS_ADDRESS=unix:path=%t/bus` so a user service can reach the session bus.
+Set `notify.desktop` to `auto` (the default), `on`, or `off`, `notify.urgency` to `low`, `normal`, or `critical`, and `notify.quiet_hours` to local `start` and `end` times:
+
+```bash
+python3 ~/.agents/skills/agent-fleet/scripts/leader_wake_policy.py set notify.desktop auto
+```
+
+Each result is an event-log line, `NOTIFY <key> sent`, `NOTIFY <key> failed: <detail>`, or `NOTIFY <key> skipped: <reason>`.
+`leader_wake.py status` shows under `notify` the resolved mode, why `auto` resolved to off, and any active notifier degraded state.
+
 ### Reading Wake Files
 
 Each delivered wake is a file at `agent_files/_inbox/<lead>/<timestamp>-wake.md`, announced to the lead by the one-line ping `WAKE <path>: <reason>, <reason>`, where the path is relative to the lead's work root.
@@ -248,6 +297,12 @@ Get a specific key:
 ```bash
 python3 ~/.agents/skills/agent-fleet/scripts/leader_wake_policy.py get gates.min_other_agents_working
 ```
+
+### Upgrade Note: No Idleness
+
+The default wake prompts now carry the short form of the skill's "No idleness" rule, and kickoff seeds new leads with it.
+An existing policy keeps its old text in every `prompt.*` key it already sets, until that key is cleared with `python3 ~/.agents/skills/agent-fleet/scripts/leader_wake_policy.py set prompt.<key> ''`.
+Run `python3 ~/.agents/skills/agent-fleet/scripts/leader_wake_policy.py prompt` to see the text a wake file now carries.
 
 ### Stopping the Service
 
