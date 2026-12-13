@@ -111,3 +111,6 @@ While working on a skill, run the quick checks below that cover it; run `just ci
 - `just lint-md skills/<skill-name>/SKILL.md` applies Markdown fixes and reports what it cannot fix.
 - `just validate-skills-spec` runs the upstream [skills-ref](https://github.com/agentskills/agentskills) validator, accepting the client fields `validate-skills` allows; it skips with a notice when the validator is not installed, and fails in CI.
 - `just ci` runs every check that CI runs.
+
+`just validate-skills`, `just validate-skills-spec`, and `just lint-md` skip, with one warning line each, any `skills/` entry that is a symlink resolving outside the repository or a dangling one, since another tool manages it.
+They also ignore `skills/synced/`, the synced-skill cache Claude Code can leave untracked there.

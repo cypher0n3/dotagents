@@ -22,6 +22,11 @@
         link. A _-prefixed entry such as _lib is a shared library, neither
         linked nor reported. A link to a skill that no longer exists is reported and left in
         place.
+      - A skills/ entry that is a link resolving outside this clone, or a
+        dangling one, belongs to another tool (Omarchy manages omarchy-* links
+        there) and is skipped with a warning. Those entries are listed in a
+        marked block in the clone's git exclude file, rewritten on every
+        install; no line outside the block is touched.
       - Single-file targets use a hard link on the same volume, which also needs
         no elevation. When the clone and the home directory are on different
         volumes (a hard link is impossible there) the file is copied instead.
@@ -921,8 +926,114 @@ function Install-SkillLinks {
     Report-StaleSkills $TargetDir
 }
 
+# Path with every symbolic link or junction along it resolved, like readlink -f.
+# A dangling final link resolves to the missing path it names.
+function Resolve-RealPath {
+    param([Parameter(Mandatory)][string]$Path, [int]$Depth = 0)
+    if ($Depth -gt 40) { throw "Too many levels of links resolving $Path" }
+    $full = [IO.Path]::GetFullPath($Path)
+    $current = [IO.Path]::GetPathRoot($full)
+    $parts = $full.Substring($current.Length).Split([char[]]@('\', '/'), [StringSplitOptions]::RemoveEmptyEntries)
+    foreach ($part in $parts) {
+        $next = Join-Path $current $part
+        $info = [IO.DirectoryInfo]::new($next)
+        if ($info.LinkTarget) {
+            $target = [IO.Path]::GetFullPath($info.LinkTarget, $current)
+            $next = Resolve-RealPath $target ($Depth + 1)
+        }
+        $current = $next
+    }
+    return $current.TrimEnd('\', '/')
+}
+
+$repoReal = Resolve-RealPath $repoRoot
+
+# Why a skills/ entry is a link another tool manages, or $null when it is not:
+# a link that dangles or fully resolves outside this clone's real path, the
+# same test install.sh makes with readlink -f.
+function Get-ExternalLinkReason {
+    param([Parameter(Mandatory)]$Item)
+    if (-not $Item.LinkType) { return $null }
+    # A looping link cannot be resolved; like readlink -f, treat it as dangling.
+    try { $real = Resolve-RealPath $Item.FullName } catch { return 'dangling link' }
+    if (-not (Test-Path -LiteralPath $real)) { return 'dangling link' }
+    $comparison = if ($IsWindows) { [StringComparison]::OrdinalIgnoreCase } else { [StringComparison]::Ordinal }
+    if ($real.StartsWith($repoReal + [IO.Path]::DirectorySeparatorChar, $comparison)) { return $null }
+    if (-not (Test-Path -LiteralPath (Join-Path $real 'SKILL.md') -PathType Leaf)) {
+        return 'external link without SKILL.md'
+    }
+    return 'external link'
+}
+
+# Rewrite the marked block in the clone's git exclude file so it lists exactly
+# the given external skill links. Lines outside the block are kept as they are.
+function Sync-ExternalSkillExcludes {
+    param([string[]]$Names)
+    if (-not (Get-Command git -CommandType Application -ErrorAction SilentlyContinue)) { return }
+    $global:LASTEXITCODE = 0
+    $excludeFile = & git -C $repoRoot rev-parse --git-path info/exclude 2>$null
+    if ($LASTEXITCODE -ne 0 -or [string]::IsNullOrEmpty($excludeFile)) { return }
+    $excludeFile = [IO.Path]::GetFullPath($excludeFile, $repoRoot)
+    # Worktrees share one exclude file, so each checkout keys its block by its
+    # real top-level path; an unkeyed block from an earlier install is removed.
+    $legacyBegin = '# >>> dotagents external skill links'
+    $legacyEnd = '# <<< dotagents external skill links'
+    $begin = "${legacyBegin}: $repoReal"
+    $end = "${legacyEnd}: $repoReal"
+    $old = @()
+    if (Test-Path -LiteralPath $excludeFile -PathType Leaf) { $old = @(Get-Content -LiteralPath $excludeFile) }
+    $kept = [Collections.Generic.List[string]]::new()
+    $held = [Collections.Generic.List[string]]::new()
+    $closing = $null
+    # A keyed block whose checkout path no longer exists was left by a moved or deleted clone.
+    $prefix = "${legacyBegin}: "
+    foreach ($line in $old) {
+        $stale = $false
+        if ($line.StartsWith($prefix, [StringComparison]::Ordinal)) {
+            $keyed = $line.Substring($prefix.Length)
+            $stale = -not ([IO.Directory]::Exists($keyed) -or [IO.File]::Exists($keyed))
+        }
+        if ($null -eq $closing -and ($line -ceq $begin -or $line -ceq $legacyBegin -or $stale)) {
+            $closing = $legacyEnd + $line.Substring($legacyBegin.Length)
+            $held.Clear()
+            continue
+        }
+        if ($null -ne $closing -and $line -ceq $closing) { $closing = $null; continue }
+        if ($null -ne $closing) { $held.Add($line) } else { $kept.Add($line) }
+    }
+    if ($null -ne $closing) {
+        # A begin marker without its end marker: drop it and keep every line after it.
+        [Console]::Error.WriteLine('  warning: git exclude block has no end marker; kept the lines after it')
+        $kept.AddRange($held)
+    }
+    if ($Names.Count -gt 0) {
+        $kept.Add($begin)
+        foreach ($name in $Names) { $kept.Add("/skills/$name") }
+        $kept.Add($end)
+    }
+    if (($kept -join "`n") -ceq ($old -join "`n")) { return }
+    if ($DryRun) {
+        Write-Detail "would update the external skill link block in $excludeFile"
+        return
+    }
+    New-Item -ItemType Directory -Force -Path ([IO.Path]::GetDirectoryName($excludeFile)) | Out-Null
+    $text = if ($kept.Count -gt 0) { ($kept -join "`n") + "`n" } else { '' }
+    [IO.File]::WriteAllText($excludeFile, $text)
+    Write-Detail "updated the external skill link block in $excludeFile ($($Names.Count) entries)"
+}
+
+$externalSkillNames = @()
+foreach ($entry in (Get-ChildItem -LiteralPath $skillsDir -Force | Sort-Object Name)) {
+    $reason = Get-ExternalLinkReason $entry
+    if ($null -eq $reason) { continue }
+    [Console]::Error.WriteLine("  warning: skipping skills/$($entry.Name): $reason -> $(Get-LinkTarget $entry)")
+    $externalSkillNames += $entry.Name
+}
+Sync-ExternalSkillExcludes $externalSkillNames
+
 Write-Step 'Skill targets:'
 $skillDirs = Get-ChildItem -LiteralPath $skillsDir -Directory |
+    Where-Object { $externalSkillNames -notcontains $_.Name } |
     Where-Object { Test-Path -LiteralPath (Join-Path $_.FullName 'SKILL.md') -PathType Leaf }
 foreach ($target in $perSkillTargets) {
     Install-SkillLinks $target
@@ -932,6 +1043,7 @@ foreach ($target in $perSkillTargets) {
 # whose name starts with _, such as the shared _lib, is not a skill and is not reported.
 Get-ChildItem -LiteralPath $skillsDir -Directory |
     Where-Object { -not $_.Name.StartsWith('_') } |
+    Where-Object { $externalSkillNames -notcontains $_.Name } |
     Where-Object { -not (Test-Path -LiteralPath (Join-Path $_.FullName 'SKILL.md') -PathType Leaf) } |
     ForEach-Object { Write-Detail "note: non-skill directory left in place: $($_.Name)" }
 

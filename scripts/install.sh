@@ -44,6 +44,12 @@
 # entry such as _lib is a shared library, neither linked nor reported. Links to skills
 # that no longer exist are reported rather than removed.
 #
+# A skills/ entry that is a symlink resolving outside this repository, or a
+# dangling one, belongs to another tool (Omarchy manages omarchy-* links here)
+# and is skipped with a warning. Those entries are listed in a marked block in
+# this clone's git exclude file so they never show as untracked; the block is
+# rewritten on every install, and no line outside it is touched.
+#
 # The agents are linked one file at a time for the same reason:
 # ~/.claude/agents is usually a real directory that already holds agents
 # Claude Code or the user put there, and a link_one on the directory
@@ -61,6 +67,7 @@
 set -euo pipefail
 
 repo_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+repo_real="$(cd "$repo_root" && pwd -P)"
 skills_dir="${repo_root}/skills"
 agents_file="${repo_root}/AGENTS.md"
 generated_dir="${repo_root}/generated"
@@ -303,6 +310,127 @@ report_stale_skills() {
     fi
 }
 
+# is_external_skill_link <path>
+# Succeed when path is a symlink that dangles or resolves outside this repository.
+is_external_skill_link() {
+    local entry="$1" resolved
+    [ -L "$entry" ] || return 1
+    [ -e "$entry" ] || return 0
+    resolved="$(readlink -f "$entry")"
+    case "$resolved" in
+        "$repo_real"/*) return 1 ;;
+    esac
+    return 0
+}
+
+# report_external_skill_links
+# Warn once per skills/ entry that is skipped because another tool manages it.
+report_external_skill_links() {
+    local entry name
+    for entry in "$skills_dir"/*; do
+        is_external_skill_link "$entry" || continue
+        name="$(basename "$entry")"
+        if [ ! -e "$entry" ]; then
+            echo "  warning: skipping skills/${name}: dangling link -> $(readlink "$entry")" >&2
+        elif [ ! -f "${entry}/SKILL.md" ]; then
+            echo "  warning: skipping skills/${name}: external link without SKILL.md -> $(readlink "$entry")" >&2
+        else
+            echo "  warning: skipping skills/${name}: external link -> $(readlink "$entry")" >&2
+        fi
+    done
+}
+
+# Worktrees share one exclude file, so each checkout keys its own block by its
+# real top-level path. An unkeyed block from an earlier install is removed.
+exclude_legacy_begin="# >>> dotagents external skill links"
+exclude_legacy_end="# <<< dotagents external skill links"
+exclude_begin="${exclude_legacy_begin}: ${repo_real}"
+exclude_end="${exclude_legacy_end}: ${repo_real}"
+
+# stale_exclude_begins
+# Print, from stdin, the begin markers of keyed blocks whose checkout path no
+# longer exists, as a moved or deleted clone leaves behind.
+stale_exclude_begins() {
+    local line path
+    while IFS= read -r line; do
+        case "$line" in
+            "${exclude_legacy_begin}: "*)
+                path="${line#"${exclude_legacy_begin}: "}"
+                if [ ! -e "$path" ]; then
+                    printf '%s\n' "$line"
+                fi
+                ;;
+        esac
+    done
+}
+
+# strip_exclude_block <stale_begins>
+# Copy stdin to stdout without this checkout's block, a legacy unkeyed one, or
+# the stale blocks whose begin markers are given one per line. A begin marker
+# without its end marker is dropped with a warning, and every line after it is kept.
+strip_exclude_block() {
+    # ENVIRON passes the markers verbatim; awk -v would expand backslashes in the path.
+    EXCLUDE_BEGIN="$exclude_begin" EXCLUDE_LEGACY_BEGIN="$exclude_legacy_begin" \
+        EXCLUDE_LEGACY_END="$exclude_legacy_end" EXCLUDE_STALE="$1" awk '
+        BEGIN {
+            legacy_begin = ENVIRON["EXCLUDE_LEGACY_BEGIN"]; legacy_end = ENVIRON["EXCLUDE_LEGACY_END"]
+            strip[ENVIRON["EXCLUDE_BEGIN"]] = 1; strip[legacy_begin] = 1
+            count = split(ENVIRON["EXCLUDE_STALE"], stale, "\n")
+            for (i = 1; i <= count; i++) if (stale[i] != "") strip[stale[i]] = 1
+        }
+        !inside && ($0 in strip) {
+            inside = 1; closing = legacy_end substr($0, length(legacy_begin) + 1); held = 0; next
+        }
+        inside && $0 == closing { inside = 0; next }
+        inside { buffer[++held] = $0; next }
+        { print }
+        END {
+            if (inside) {
+                print "  warning: git exclude block has no end marker; kept the lines after it" > "/dev/stderr"
+                for (i = 1; i <= held; i++) print buffer[i]
+            }
+        }'
+}
+
+# sync_external_skill_excludes
+# Rewrite the marked block in this clone's git exclude file so it lists exactly
+# the current external skill links. Lines outside the block are kept as they are.
+sync_external_skill_excludes() {
+    local exclude_file entry new_content old_content=""
+    local -a entries=()
+
+    command -v git >/dev/null 2>&1 || return 0
+    exclude_file="$(git -C "$repo_root" rev-parse --git-path info/exclude 2>/dev/null)" || return 0
+    case "$exclude_file" in
+        /*) ;;
+        *) exclude_file="${repo_root}/${exclude_file}" ;;
+    esac
+    for entry in "$skills_dir"/*; do
+        if is_external_skill_link "$entry"; then
+            entries+=("/skills/$(basename "$entry")")
+        fi
+    done
+    if [ -f "$exclude_file" ]; then
+        old_content="$(cat "$exclude_file")"
+    fi
+    new_content="$(printf '%s\n' "$old_content" |
+        strip_exclude_block "$(printf '%s\n' "$old_content" | stale_exclude_begins)")"
+    if [ "${#entries[@]}" -gt 0 ]; then
+        [ -z "$new_content" ] || new_content+=$'\n'
+        new_content+="$(printf '%s\n' "$exclude_begin" "${entries[@]}" "$exclude_end")"
+    fi
+    if [ "$new_content" = "$old_content" ]; then
+        return 0
+    fi
+    if [ "$dry_run" -eq 1 ]; then
+        echo "  would update the external skill link block in ${exclude_file}"
+        return 0
+    fi
+    mkdir -p "$(dirname "$exclude_file")"
+    printf '%s\n' "$new_content" >"$exclude_file"
+    echo "  updated the external skill link block in ${exclude_file} (${#entries[@]} entr(ies))"
+}
+
 # link_skills <target_dir>
 link_skills() {
     local target="$1" skill_path skill_name
@@ -314,6 +442,7 @@ link_skills() {
     fi
     for skill_path in "$skills_dir"/*/; do
         [ -f "${skill_path}SKILL.md" ] || continue
+        is_external_skill_link "${skill_path%/}" && continue
         skill_name="$(basename "$skill_path")"
         link_one "${skills_dir}/${skill_name}" "${target}/${skill_name}"
     done
@@ -332,6 +461,7 @@ report_non_skill_entries() {
 
     for entry in "$skills_dir"/*/; do
         case "$(basename "$entry")" in _*) continue ;; esac
+        is_external_skill_link "${entry%/}" && continue
         [ -f "${entry}SKILL.md" ] || extra+=("$(basename "$entry")")
     done
 
@@ -344,6 +474,8 @@ report_non_skill_entries() {
 }
 
 echo "Source: ${skills_dir}"
+report_external_skill_links
+sync_external_skill_excludes
 
 echo "Skill targets:"
 for target in "${per_skill_targets[@]}"; do
