@@ -6,8 +6,8 @@ description: Preserves every material detail when promoting drafts, design notes
 
 ## Promotion Principle
 
-Treat promotion as a traceable semantic migration, not a summarization exercise.
-Preserve meaning and specificity even when reorganizing, deduplicating, or rewriting source material.
+Treat promotion as a traceable semantic migration, not a summary.
+Preserve meaning and specificity when reorganizing, deduplicating, or rewriting.
 
 ## Establish Authority and Scope
 
@@ -21,8 +21,7 @@ Preserve meaning and specificity even when reorganizing, deduplicating, or rewri
 
 ## Build a Promotion Ledger
 
-Create a working ledger before making canonical edits.
-Use a table, checklist, or other inspectable format appropriate to the repository and task size.
+Create an inspectable working ledger (checklist or similar, sized to the task) before making canonical edits.
 
 Break the source into independently meaningful details, including:
 
@@ -44,9 +43,9 @@ For each detail, record:
 - The reason and authority for any disposition other than carried.
 - Its verification status.
 
-Do not use an omitted, miscellaneous, or implicitly covered disposition.
+Never use an omitted, miscellaneous, or implicitly covered disposition.
 Map duplicate details to the same canonical target and mark them consolidated.
-Treat unresolved details as deferred work with an explicit destination or blocker, not as permission to drop them.
+Unresolved details are deferred work with an explicit destination or blocker, not permission to drop them.
 
 ## Classify Content by Canonical Layer
 
@@ -59,7 +58,7 @@ When local rules do not decide placement, use these defaults:
 - Put executable acceptance examples in feature files or the repository's acceptance-test layer.
 - Put unresolved exploration and temporary sequencing in non-canonical working documents.
 
-Preserve a single canonical source of truth for each fact.
+Keep a single canonical source of truth for each fact.
 Replace duplicated canonical prose with links only after confirming that the linked target carries the full meaning.
 Never make a canonical document depend on a draft or temporary working document.
 
@@ -82,13 +81,12 @@ If authority is unclear and the choice changes observable behavior or obligation
 
 ## Perform Independent Coverage Audits
 
-Do not validate only by rereading the edited target.
-Perform all of these passes against the preserved source and the final diff.
+Do not validate by rereading the edited target alone.
+Run all of these passes against the preserved source and the final diff.
 
 ### Audit Source to Canonical Coverage
 
-Walk every ledger entry and locate its final canonical expression.
-Verify semantic equivalence, including qualifiers, negative cases, and obligation strength.
+Locate each ledger entry's final canonical expression and verify semantic equivalence, including qualifiers, negative cases, and obligation strength.
 Require zero unmapped entries.
 
 ### Audit Canonical Provenance
@@ -120,4 +118,4 @@ Do not declare promotion complete until:
 - The final report lists sources, canonical destinations, material reconciliations, explicit deferrals or rejections, and validation results.
 
 Report preserved details and resolved conflicts concretely.
-Never use a small diff, cleaner prose, or the existence of new canonical text as evidence that the promotion was lossless.
+A small diff, cleaner prose, or new canonical text is never evidence of a lossless promotion.

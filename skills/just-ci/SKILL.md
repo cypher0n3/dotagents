@@ -14,7 +14,7 @@ Report which checks you ran and their results.
 
 ## Before Merge
 
-Run the full gate when the change is ready to land, or when the task or repository rules ask; one passing run covers a batch landing together.
+Run the full gate when the change is ready to land or the task or repository rules ask; one passing run covers a batch landing together.
 The full gate is the first the repository has of `just ci`, its `make` equivalent, or the checks its CI configuration or contributing guide runs; say which you used.
 With none, run the full test suite and configured linters, and report that there is no single gate rather than inventing one.
 Run it as its own shell call, read its exit status, and fix every issue it reports, whatever caused it.

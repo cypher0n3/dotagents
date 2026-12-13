@@ -7,9 +7,9 @@ description: Applies repository-specific requirements standards to requirement d
 ## Discover the Requirements System
 
 Before editing, find and read the repository's agent instructions, source-of-truth hierarchy, requirements index, authoring standards, domain registry, identifier rules, templates, lint configuration, and representative nearby requirements.
-Treat those sources as authoritative over this skill's general guidance.
+Those sources outrank this skill's general guidance.
 
-Determine the following without assuming fixed names or locations:
+Determine these without assuming names or locations:
 
 - The canonical requirements root and file organization.
 - The distinction between requirements, specifications, design notes, and tests.
@@ -25,8 +25,7 @@ Ask for direction when repository sources conflict or when the requested change 
 
 - State what outcome, behavior, or constraint is required.
 - Keep implementation choices out of requirements when the repository assigns design details to specifications.
-- Make each requirement atomic, testable, unambiguous, and stable.
-- Prefer one independently verifiable obligation per requirement entry.
+- Make each requirement atomic (one independently verifiable obligation per entry), testable, unambiguous, and stable.
 - Identify the actor, conditions, required behavior, and observable outcome when they are not otherwise clear.
 - Use the repository's normative vocabulary consistently.
 - Avoid vague qualifiers such as "appropriate," "reasonable," or "as needed" unless they are objectively defined.
@@ -50,5 +49,5 @@ Call out contradictions between requirements, specifications, tests, and impleme
 ## Validate the Result
 
 Run the repository-provided formatter, documentation linter, identifier validator, link checker, and traceability checks relevant to the changed files.
-Prefer project task-runner commands over invoking underlying scripts directly.
+Prefer project task-runner commands over the underlying scripts.
 Report commands run, failures encountered, and checks that could not be performed.

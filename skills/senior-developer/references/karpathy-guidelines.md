@@ -1,7 +1,7 @@
 # Lines Adapted From the Karpathy Guidelines
 
 This note is for people reading or forking the skill.
-It is deliberately kept out of `SKILL.md`, because everything in that file is loaded into the model's context on every invocation and this history is not something the model needs in order to follow the rules.
+It stays out of `SKILL.md` because that file is loaded into the model's context on every invocation, and the model does not need this history to follow the rules.
 
 ## Source
 
@@ -10,7 +10,7 @@ That project distils [Andrej Karpathy's observations](https://x.com/karpathy/sta
 
 ## What Was Adopted
 
-Most of that guidance was already here, in `senior-developer` and `engineering-principles`, so only the parts that were missing were taken:
+Most of that guidance was already in `senior-developer` and `engineering-principles`, so only the missing parts were taken:
 
 - The "Before Coding" section: state assumptions, name competing readings instead of picking one silently, say when a simpler approach exists, and turn a task into a check that can fail.
 - The rule that every changed line must trace to the request.

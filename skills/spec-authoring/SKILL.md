@@ -7,9 +7,9 @@ description: Applies repository-specific technical-specification standards to de
 ## Discover the Specification Contract
 
 Before editing, find and read the repository's agent instructions, source-of-truth hierarchy, specification index, authoring and Markdown standards, identifier or domain registry, templates, lint configuration, and representative nearby specifications.
-Treat repository rules as authoritative over this skill's general guidance.
+Repository rules outrank this skill's general guidance.
 
-Determine the following without assuming fixed names or locations:
+Determine these without assuming names or locations:
 
 - Canonical and draft specification roots.
 - Specification identifier, anchor, heading, and numbering rules.
@@ -30,7 +30,7 @@ Ask for direction when source documents conflict or when the user has not author
 - Define return values and failure semantics explicitly.
 - Keep terminology language-neutral unless the specification is intentionally language-specific.
 - Keep code samples minimal and use them to clarify signatures, schemas, or wire formats rather than replace contract prose.
-- Maintain one source of truth for each contract and link to it from related material.
+- Keep one source of truth per contract and link to it.
 - Avoid introducing normative requirement obligations in specifications when repository policy reserves them for requirements.
 - Preserve compatibility constraints and edge cases from source requirements and existing contracts.
 
@@ -52,10 +52,10 @@ Report gaps rather than silently modifying requirements or guessing the intended
 
 Confirm that another engineer could implement the behavior without inferring unstated decisions.
 Look especially for omitted boundary conditions, ambiguous defaults, partial failure behavior, retry semantics, idempotency, ordering, cancellation, data ownership, migration behavior, and compatibility guarantees.
-Keep the specification internally consistent and free of duplicated obligations.
+Keep it internally consistent, with no duplicated obligations.
 
 ## Validate the Result
 
 Run the repository-provided formatter, Markdown linter, identifier and anchor validators, link checker, traceability checks, and documentation build relevant to the changed files.
-Prefer project task-runner commands over invoking underlying scripts directly.
+Prefer project task-runner commands over the underlying scripts.
 Report commands run, failures encountered, and checks that could not be performed.

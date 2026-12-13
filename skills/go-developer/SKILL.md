@@ -5,13 +5,12 @@ description: Applies modern Go semantics, type safety, and secure secret handlin
 # Go Developer (Modern Go)
 
 Target the latest stable Go release unless the project's `go.mod` pins an older one.
-Confirm the toolchain in use with `go version` and check the release notes before relying on a recent language or standard-library feature.
+Confirm the toolchain with `go version` and check the release notes before relying on a recent language or standard-library feature.
 
 ## Prefer Generics Over `interface{}`
 
-- Use type parameters instead of `interface{}` (or `any` as a type) when the same logic applies to multiple concrete types.
-- Reserve `any` for true heterogeneous data (e.g. JSON unmarshaling, plugin payloads).
-  Do not use it to avoid defining a proper type or constraint.
+- Use type parameters instead of `interface{}` or `any` when the same logic applies to multiple concrete types.
+- Reserve `any` for truly heterogeneous data (e.g. JSON unmarshaling, plugin payloads), never to avoid defining a type or constraint.
 
 ### Preferred Generic Form
 
@@ -38,7 +37,7 @@ func First(s []interface{}) (interface{}, bool) { ... }
 ## Type Parameters and Constraints
 
 - Define small, purpose-built constraints; use `any` only when no constraint applies.
-- Use the stdlib `slices`, `maps`, and `cmp` packages instead of hand-rolled loops where they improve clarity.
+- Prefer stdlib `slices`, `maps`, `cmp`, and (where helpful) `iter` over hand-rolled loops and third-party collections.
 - Use a **generic type alias** (declared with `=`) to name an existing generic type without creating a new identity:
 
 ```go
@@ -56,10 +55,9 @@ type UserID string  // distinct from string; use ~string in a constraint to acce
 
 - **Define interfaces at the consumer**, not at the implementer.
   Keep them small (one to three methods).
-- Prefer **accept interfaces, return structs**: callers depend on behavior; return concrete types for clarity and evolution.
+- **Accept interfaces, return structs**: callers depend on behavior; concrete returns aid clarity and evolution.
 - Do not introduce interfaces "for testing" before there is a second implementation or a clear boundary (e.g. I/O).
-  Use small interfaces when a dependency is injected.
-- For **heterogeneous collections** where behavior varies by type, prefer generics or a small interface with a clear contract over `interface{}`.
+- For heterogeneous collections, prefer generics or a small interface over `interface{}`.
 
 ## Values and Pointers
 
@@ -68,7 +66,7 @@ type UserID string  // distinct from string; use ~string in a constraint to acce
 - Prefer **value receivers** unless the method must mutate the receiver or the struct is large.
   Consistency within a type matters more than a single large copy.
 - Do not take a pointer to pass a slice, map, or string to avoid copying; they are reference-like.
-  Copy the slice header only when needed (e.g. append and reassign).
+  Pass by value unless the callee must reassign the slice or map itself.
 
 ## Errors
 
@@ -76,14 +74,14 @@ type UserID string  // distinct from string; use ~string in a constraint to acce
 - Prefer **typed errors**: define error types (structs implementing `error`, with `Unwrap() error` when wrapping) so callers can use `errors.As` to extract and handle specific cases with context.
   Use sentinel errors only when a single global identity check with no extra data is sufficient.
 - Return errors; do not log and return a new error unless the log is a side effect the caller cannot perform.
-  Let the caller decide logging.
+  The caller decides logging.
 
 ## Slices and Maps
 
-- Prefer `len(s) == 0` over comparing to `nil` when checking for "no elements"; treat nil and empty as equivalent for "no elements" in APIs.
+- Check "no elements" with `len(s) == 0`, and treat nil and empty as equivalent in APIs.
 - **Preallocate** when the final size is known: `make([]T, 0, n)`.
 - Prefer `slices.Clone`, `slices.Concat`, and `maps.Clone` over manual copying when they match the intent.
-- For iteration, consider range-over-func iterators and the `iter` package helpers such as `slices.All` where they simplify code; do not force iterator style where a simple `for` is clearer.
+- Use range-over-func iterators and `iter` helpers such as `slices.All` only where they simplify code; a simple `for` is fine otherwise.
 
 ## Secret Handling With `secret.Do`
 
@@ -97,8 +95,8 @@ type UserID string  // distinct from string; use ~string in a constraint to acce
 - Keep secret creation, transformation, comparison, serialization, and consumption inside the callback.
   Do not return secret-bearing buffers or closures from it, because that defeats the protected lifetime.
 - The unsupported-build fallback may invoke the callback directly, but it does **not** replace best-effort secure erasure.
-  Prefer mutable byte buffers over strings for secrets and explicitly zero secret-bearing buffers before releasing them.
-- Never log secrets, include them in errors, or retain unnecessary copies, regardless of `secret.Do` availability.
+  Prefer mutable byte buffers over strings for secrets, and zero them before releasing them.
+- Never log secrets, include them in errors, or retain unnecessary copies, with or without `secret.Do`.
 - Test that the wrapper invokes its callback in every build mode; when CI can enable the experiment, test the `runtime/secret` build-tag path too.
 
 ### Supported Build Wrapper
@@ -153,25 +151,11 @@ secretutil.RunWithSecret(func() {
 ## Standard Library and Modules
 
 - Use **module-aware** builds only; set the `go` directive in `go.mod` to the oldest release that provides every language and standard-library feature the module uses, and verify that claim against the release notes rather than from memory.
-- Prefer `slices`, `maps`, `cmp`, and (where helpful) `iter` over hand-written loops and third-party collections for simple cases.
 - Do not use deprecated stdlib APIs; check release notes when upgrading.
 
-## Anti-Patterns to Avoid
+## Other Anti-Patterns
 
-- **Bare `interface{}` / `any`** when a type parameter or a small interface would express the contract.
 - **Reflection** for polymorphism that generics or interfaces can express.
-- **Pointer to slice/map** just to pass them; pass by value unless you need to reassign the slice/map itself in the callee.
-- **Init-side effects**: avoid `init()` that mutates global state or registers handlers; use explicit setup in `main` or tests.
-- **Over-genericizing**: do not add type parameters "for flexibility" when there is only one concrete type today; add them when you have two or more concrete types or a clear constraint.
-- **Unprotected secret handling**: do not bypass the shared `secret.Do` compatibility wrapper on systems that support `runtime/secret`, and do not omit best-effort buffer erasure on fallback systems.
-
-## Quick Reference
-
-- **Reusable container/algorithm over multiple types:** generics with a constraint
-- **"Any type" with no operations:** `any` only when truly heterogeneous
-- **Ordering or comparison:** `cmp.Ordered`, `cmp.Less`, or custom constraint
-- **Slice utilities:** `slices` (Contains, Clone, Sort, etc.)
-- **Map utilities:** `maps` (Clone, Keys, Values, etc.)
-- **Error handling:** typed errors + `errors.As`; wrap with `%w`; use sentinels only when identity-without-context is enough
-- **Secret-bearing code:** shared build-tagged wrapper that calls `secret.Do` when supported; explicit buffer erasure in every build
-- **Optional value:** `T` + `bool`, or a small `Result[T]` type; avoid `*T` for "optional" unless nil is meaningful
+- **`init()`** that mutates global state or registers handlers; use explicit setup in `main` or tests.
+- **Over-genericizing**: add type parameters at two or more concrete types or a clear constraint, not "for flexibility".
+- **`*T` for an optional value** unless nil is meaningful; use `T` plus `bool`, or a small `Result[T]`.

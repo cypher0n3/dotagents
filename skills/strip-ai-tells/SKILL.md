@@ -8,34 +8,28 @@ user-invocable: true
 ## When to Use
 
 The user wants prose that reads as human-written.
-Typical phrasings are "strip the AI tells", "de-AI this", "make this sound less like AI", "remove the em dashes", "this reads like ChatGPT wrote it", "humanize this draft", and "reads like an AI note to self".
+Typical phrasings: "strip the AI tells", "de-AI this", "make this sound less like AI", "remove the em dashes", "this reads like ChatGPT wrote it", "humanize this draft", and "reads like an AI note to self".
 
-This is not a full proofread, so grammar and ordinary punctuation stay out of scope.
+This is not a full proofread: grammar and ordinary punctuation are out of scope.
 Typos and misnamed people, organizations, products, and acronyms are in scope.
 
 ## Scope
 
-Work on the whole document by default.
-When the user has selected or named a section, restrict to it and say which range.
-
-Leave quoted or copied material alone unless the user asked for a full sweep.
-Say which sections you skipped and why.
+Work on the whole document, or only the section the user selected or named (say which range).
+Leave quoted or copied material alone unless the user asked for a full sweep, and say which sections you skipped and why.
 
 ## Make the Edits Reviewable
 
-Turn on the editor's change tracking or revision mode before the first edit, when the environment has one.
-Say in one line that you turned it on.
-Never turn it off during the rewrite.
-
-Make the edits silently only when the user asks.
+Turn on the editor's change tracking before the first edit, when the environment has one, say so in one line, and never turn it off during the rewrite.
+Edit silently only when the user asks.
 A plain file under version control needs no extra step.
 Read [Word and Office JS Mechanics](references/word-office-js.md) when the document is open in Word or when writing the file directly.
 
 ## Inventory Before Editing
 
 Count each pattern in scope before changing anything.
-Note names, typos, and figures in the same pass; [Check Names and Typos](#check-names-and-typos) and [Deliverable Defaults](#deliverable-defaults) cover them.
-Do not re-read the document; the text is usually already in context.
+Note names, typos, and figures in the same pass ([Check Names and Typos](#check-names-and-typos), [Deliverable Defaults](#deliverable-defaults)).
+Do not re-read the document; it is usually already in context.
 
 ### Punctuation and Glyphs
 
@@ -88,31 +82,25 @@ Stop when you have a per-pattern count.
 
 ## Rewrite
 
-Work section by section.
-Make one edit per changed phrase, and batch related phrases only when there are many.
+Work section by section, one edit per changed phrase; batch related phrases only when there are many.
 
 Recast each em dash and colon splice by what the join is doing.
 Use a period when the halves stand alone, parentheses for an aside, a comma for apposition, and "by" or "which" for a gerund tail.
 Leave a colon the inventory calls legitimate.
 
-Vary the replacement.
-If "rather than" or ", so" carries every contrast, half the sentences now share a rhythm.
+Vary the replacement: if "rather than" or ", so" carries every contrast, half the sentences share a rhythm.
 Rotate through subordination, two sentences, or dropping the contrast.
 Replacing every join with the same mark is its own tell.
 
-Keep the replaced span minimal.
-Change what needs changing plus enough neighbors to make the match unique.
-Editors cap the length of a search string, so a long paragraph needs a distinctive fragment, never the whole thing.
+Keep the replaced span minimal: what needs changing plus enough neighbors to make the match unique.
+Editors cap search-string length, so match a long paragraph on a distinctive fragment.
 
-Preserve meaning.
-Dropping "deliberately" is fine.
-Dropping the clause it modified is not.
+Preserve meaning: dropping "deliberately" is fine, dropping the clause it modified is not.
 
-Spell symbols out as words that match the rest of the document, such as "eight times per day" or "at least 1,000".
+Spell symbols out as words that match the document, such as "eight times per day" or "at least 1,000".
 An arrow inside a file path can become `>`.
 
-Never type list bullets or heading numbers into replacement text.
-The document's list and heading formatting generates them, so a typed one doubles the marker.
+Never type list bullets or heading numbers into replacement text; the document's formatting generates them, so a typed one doubles the marker.
 
 Drop mid-sentence bold on emphasis phrases.
 
@@ -128,9 +116,8 @@ The list may record, per entry, known wrong forms that must never appear.
 Search for each "never" form by full name, surname alone, and initials.
 
 Ask about each name missing from the list or using an expansion the list does not give.
-Correct directly only when the text is a plain spelling variant of a canonical entry or a "never" form mapping to exactly one entry.
-Ask about everything else.
-With no canonical list, ask only about names the flags below catch: a second spelling, a look-alike acronym, or a transcription artifact.
+Correct directly only a plain spelling variant of a canonical entry or a "never" form mapping to exactly one entry; ask about everything else.
+With no canonical list, ask only about names the flags below catch.
 
 - Ask one at a time, in document order, showing exact text, location, surrounding words, and closest list entry.
 - Offer to accept it, remove and reword (writing "TBD" where a name is still needed), or change to the closest entry or user's correction.
@@ -146,7 +133,7 @@ With no canonical list, ask only about names the flags below catch: a second spe
 - Missing or invented owners: an action, risk, decision, or quote with no owner or date, credited to someone the source does not name, or, in a handoff document, not saying which party carries it out.
   Write "TBD" where the source names no one, and never assign an owner yourself.
 
-Fix misspellings, doubled words, and wrong-word substitutions such as their and there directly.
+Fix misspellings, doubled words, and wrong-word substitutions (their/there) directly.
 Leave intentional terms, product spellings, and quoted material alone.
 
 Stop when every name is on the canonical list (when there is one), asked about, or flagged, and no typo remains.
@@ -155,12 +142,11 @@ Stop when every name is on the canonical list (when there is one), asked about, 
 
 Apply these when the document is a deliverable and the user has not said otherwise.
 
-Credit actions to the group the document already uses, not to a named person.
-Leave a person named when naming people is already that document's practice.
+Credit actions to the group the document already uses, not a named person, unless naming people is already that document's practice.
 An identifier containing a name stays as-is.
 Use the bare group name, not group plus role.
 
-Keep the voice active, concise, and high information density, and keep rewrites light.
+Keep the voice active, concise, and information-dense, and keep rewrites light.
 
 Run these checks, and flag what they find unless the item says to fix it.
 
@@ -178,8 +164,7 @@ Run these checks, and flag what they find unless the item says to fix it.
 Replacing a span inherits the formatting at the start of the range and flattens whatever was inside.
 Check each batch before moving on.
 
-Replacing text starting inside a bold run makes the whole insertion bold.
-Clear bold on the portion that should not carry it.
+Replacing text that starts inside a bold run makes the whole insertion bold; clear bold where it does not belong.
 
 Inline monospace tokens inside a replaced span come back in the body font.
 Find each token, compare its font against a surviving instance, and restore it.
@@ -198,11 +183,9 @@ Stop when reading the batch back shows the same fonts, weights, and fills.
 
 ## Re-Scan Until a Pass Finds Nothing
 
-Re-run the inventory over the rewritten text, including phrases you introduced, especially ", so", "which", colons, and "by".
-Include names, typos, and figures.
-Fix what the pass turns up, then run it again.
-Stop when a complete pass produces zero findings, not after a fixed number of rounds.
-Two passes is the usual minimum.
+Re-run the inventory over the rewritten text, including phrases you introduced (especially ", so", "which", colons, "by"), names, typos, and figures.
+Fix what it finds and run it again.
+Stop when a complete pass produces zero findings; two passes is the usual minimum.
 
 ## Verify, and Verify the Verifier
 
