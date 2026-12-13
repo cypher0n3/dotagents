@@ -38,7 +38,8 @@ The installer tests are split by topic, with shared fixtures in a support module
 `test_install_hermes.py`, `test_install_settings.py`, `test_install_links.py`, and `test_install_xorc.py` use [`install_test_support.py`](install_test_support.py), and the `test_install_powershell_*.py` files use [`powershell_test_support.py`](powershell_test_support.py).
 The generator tests share [`agent_test_support.py`](agent_test_support.py).
 The herdr_send tests (`test_herdr_checks.py`, `test_herdr_runner.py`, `test_herdr_message.py`, `test_herdr_cli.py`, `test_herdr_profiles.py`, `test_herdr_queue.py`) use [`herdr_test_support.py`](herdr_test_support.py).
-The tests for the shared `skills/_lib` packages (`test_yaml_lite.py`, `test_yaml_lite_edges.py`, `test_schema_lite.py`, `test_locked_file.py`, `test_fleet_config.py`) import them through [`yaml_lite_test_support.py`](yaml_lite_test_support.py).
+The tests for the shared `skills/_lib` packages (`test_yaml_lite.py`, `test_yaml_lite_edges.py`, `test_schema_lite.py`, `test_locked_file.py`, `test_fleet_config.py`, `test_cli_tolerance.py`) import them through [`yaml_lite_test_support.py`](yaml_lite_test_support.py).
+The tolerant command-line tables of each skill tool are tested in `test_cli_tolerance_tools.py`, for `decision_log.py`, `herdr_send.py`, and `todos.py`, and in `test_cli_tolerance_fleet.py`, for the agent-fleet tools.
 
 [`smoke_todos.sh`](smoke_todos.sh) runs every task-management CLI command and flag end to end against a temporary file, then validates the result against the schema.
 Run it with `just smoke-todos`; `just ci` runs it too.
