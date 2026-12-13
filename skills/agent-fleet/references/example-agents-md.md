@@ -3,6 +3,7 @@
 ## Overview
 
 Each agent home directory contains its own AGENTS.md with agent-specific instructions.
+The paths in this example use the default layout; with a configured `fleet-config.yaml`, substitute the configured agent homes and inboxes.
 The runtime auto-loads the AGENTS.md from the agent's launch cwd, so briefs need not repeat standing instructions.
 
 ## Standard Structure
@@ -118,7 +119,7 @@ Focus is on writing correct, tested code that meets the documented requirements.
 2. Run narrow lint gate: `just lint-md` for docs, `just lint-python` for code.
 3. Commit changes with clear message: imperative subject, explicit pathspec.
 4. Write completion report to `../_inbox/lead/<date>-implementer-<task-id>.md`.
-   All relative paths in this example are relative to the agent home, `agent_files/implementer/`.
+   All relative paths in this example are relative to the agent home, `agent_files/implementer/` in the default layout.
 5. Run `python3 ~/.agents/skills/task-management/scripts/todos.py update TASK_ID --status done --file ../_todos/todos.yaml`.
 6. Run `python3 ~/.agents/skills/herdr/scripts/herdr_send.py prompt lead --text "REPORT: ../_inbox/lead/<date>-implementer-<task-id>.md" --from-role implementer`.
 

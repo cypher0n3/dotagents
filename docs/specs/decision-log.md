@@ -18,14 +18,15 @@ The decision log is one YAML file.
 
 - `--file PATH` names the file.
 - Without `--file`, the environment variable `DECISION_LOG_FILE` names it.
-- Without either, inside a fleet work root, the file is the fleet's shared log, `agent_files/lead/decisions.yaml` under the work root.
+- Without either, inside a fleet work root, the file is the fleet's shared log, `{root}/lead/decisions.yaml` under the work root, where `root` comes from the [fleet configuration](fleet-config.md) and defaults to `agent_files`.
 - Outside a fleet, the file is the per-user log `decision-log/decisions.yaml` under `$XDG_DATA_HOME`, which falls back to `~/.local/share` when the variable is unset or empty, as the XDG Base Directory specification defines.
   The fleet coordinator keeps its own cards and rulings in this per-user log, never in a fleet's work root.
 
+The fleet configuration is read through the shared reader of [Fleet Configuration and Agent File Layout](fleet-config.md#shared-reader), with the same `--config` flag, `AGENT_FLEET_CONFIG` variable, user-wide file, and precedence, so `root` may come from any of them.
 The work root is resolved as [kickoff resolves it](agent-fleet.md#kickoff-ritual):
 
-1. When `AGENT_WORK_ROOT` is set, it is the work root, and it must hold an `agent_files/` directory; otherwise a command that needs the work root fails rather than fall back, while one whose file `--file` or `DECISION_LOG_FILE` names reads it without checking.
-2. Otherwise the work root is the nearest directory at or above the current directory that holds an `agent_files/` directory.
+1. When `AGENT_WORK_ROOT` is set, it is the work root, and it must hold the configured root directory (`agent_files/` by default); otherwise a command that needs the work root fails rather than fall back, while one whose file `--file` or `DECISION_LOG_FILE` names reads it without checking.
+2. Otherwise the work root is the first directory at or above the current directory that holds `fleet-config.yaml` or `agent_files/fleet-config.yaml`, or when none does, the nearest one that holds the root directory.
 3. Otherwise there is no work root, and the per-user log applies.
 
 Strict fleet mode refuses that last step.
@@ -152,7 +153,7 @@ A ruling stands on the operator's own words, and the tool relies on the agent re
 
 The tool also records who recorded the answer, as audit information only; it gates nothing.
 `recorded_by.pane` is `HERDR_PANE_ID` when set, and otherwise `outside herdr`.
-`recorded_by.agent` is the agent's name when the current directory is inside an agent home, `agent_files/<name>/` under the work root with a name that does not start with `_`, and is left out otherwise.
+`recorded_by.agent` is the agent's name when the current directory is inside an agent home, the directory part of the configured agents file template (by default `agent_files/<name>/`) under the work root, with a name that does not start with `_`, and is left out otherwise.
 
 ### Options
 
@@ -354,6 +355,9 @@ The skill implements these parts of the agent fleet specification and requiremen
 - [Operator Decision Queue](agent-fleet.md#operator-decision-queue)
 - [Leader-Wake Daemon](agent-fleet.md#leader-wake-daemon)
 - [Kickoff Ritual](agent-fleet.md#kickoff-ritual)
+- [Fleet Configuration and Agent File Layout](fleet-config.md)
+- [R-FLEET-074: Decision Log Follows the Layout](agent-fleet-requirements.md#r-fleet-074-decision-log-follows-the-layout)
+- [R-FLEET-075: Agent Identity Follows the Layout](agent-fleet-requirements.md#r-fleet-075-agent-identity-follows-the-layout)
 - [Operator Rulings](../../skills/agent-fleet/references/coordinator-interfaces.md#operator-rulings)
 - [R-FLEET-011: Operator Decision Queue](agent-fleet-requirements.md#r-fleet-011-operator-decision-queue)
 - [R-FLEET-035: Peer Messages Are Not Approval](agent-fleet-requirements.md#r-fleet-035-peer-messages-are-not-approval)

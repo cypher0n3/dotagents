@@ -15,9 +15,9 @@ The policy lives at `$XDG_CONFIG_HOME/leader-wake/<fleet>/policy.yaml` (default 
 The daemon's `state.yaml`, `wake_log.yaml`, `event_log.yaml`, and the default result files live under `$XDG_STATE_HOME/leader-wake/<fleet>/` (default `~/.local/state`).
 
 Use `leader_wake_policy.py` to seed the initial policy.
-A new lead must start with its work area, an absolute path, which derives the name, the first of `lead`, `lead2`, `lead3`, and so on that no lead uses, the inbox (`<work_area>/agent_files/_inbox/<name>`), and the `workspace_id` and `worker_workspace_id`, both the first of `w1`, `w2`, and so on that no lead uses.
+A new lead must start with its work area, an absolute path, which derives the name, the first of `lead`, `lead2`, `lead3`, and so on that no lead uses, the inbox (the work area's configured `layout.inbox`, by default `<work_area>/agent_files/_inbox/<name>`), and the `workspace_id` and `worker_workspace_id`, both the first of `w1`, `w2`, and so on that no lead uses.
 No two leads may share a `worker_workspace_id`.
-Renaming the lead with `set leads.0.name <name>` moves an inbox still at the derived default to `<work_area>/agent_files/_inbox/<name>`; an inbox set by hand is kept.
+Renaming the lead with `set leads.0.name <name>` moves an inbox still at the derived default to the newly resolved inbox of that name; an inbox set by hand is kept.
 Then set the remaining keys; set a derived `leads.0.*` key afterward only to override it:
 
 ```bash
@@ -241,7 +241,7 @@ Each result is an event-log line, `NOTIFY <key> sent`, `NOTIFY <key> failed: <de
 
 ### Reading Wake Files
 
-Each delivered wake is a file at `agent_files/_inbox/<lead>/<timestamp>-wake.md`, announced to the lead by the one-line ping `WAKE <path>: <reason>, <reason>`, where the path is relative to the lead's work root.
+Each delivered wake is a file at `<lead's inbox>/<timestamp>-wake.md` (by default `agent_files/_inbox/<lead>/`), announced to the lead by the one-line ping `WAKE <path>: <reason>, <reason>`, where the path is relative to the lead's work root.
 The daemon sends the ping with `--no-header`, since the reserved `leader-wake` role and the `WAKE` prefix identify it, and the saved message still records the role, so the sweep by role still drops it.
 The daemon still sweeps wake files with the old `-leader-wake-wake.md` suffix, since they also end in `-wake.md`.
 The lead moves it to `_inbox/<lead>/read/` when drained.
@@ -263,7 +263,7 @@ A pool-low warning in an entry means fewer than `evergreen.min_units` unstarted 
 
 When a lead's input box holds the same unsubmitted draft for `prompting.stuck_input_ticks` ticks, the daemon calls `decision_log.py add --fleet <fleet> --key leader-wake:<fleet>:<lead>:stuck-input:<hash>`, and `close --fleet <fleet> --key ...` when the draft clears.
 It sets `AGENT_WORK_ROOT` to the lead's work area for both calls, so they never fall back to the per-user log.
-When the work area has no fleet log (`agent_files/lead/decisions.yaml`) yet, the daemon first runs `decision_log.py init --fleet` once and logs it as `decision-log-init`; if that fails, it logs an error that names the command to run by hand.
+When the work area has no fleet log (`{root}/lead/decisions.yaml`, by default `agent_files/lead/decisions.yaml`) yet, the daemon first runs `decision_log.py init --fleet` once and logs it as `decision-log-init`; if that fails, it logs an error that names the command to run by hand.
 A card closed because the draft changed says so in its reason, and a new card tracks the new draft; a card closed because the box emptied says the box is empty again.
 
 ### Reading the Event Log

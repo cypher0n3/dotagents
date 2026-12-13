@@ -7,13 +7,13 @@ The system builds on `skills/herdr/scripts/herdr_send.py` for safe sends and `sk
 The `agent-fleet` skill covers fleet setup, the leader-wake daemon, the kickoff ritual, and the dispatch protocol.
 The operator decision queue is kept with the standalone `decision-log` skill, which the [Decision Log](decision-log.md) specification defines; this specification depends on it without defining it.
 
-Traces To: R-FLEET-001 through R-FLEET-041 and R-FLEET-044 through R-FLEET-066 in [Agent Fleet Coordination Requirements](agent-fleet-requirements.md)
+Traces To: R-FLEET-001 through R-FLEET-041 and R-FLEET-044 through R-FLEET-076 in [Agent Fleet Coordination Requirements](agent-fleet-requirements.md)
 
 ## Directory Layout
 
-Traces To: R-FLEET-002, R-FLEET-003, R-FLEET-004, R-FLEET-006, R-FLEET-010, R-FLEET-011, R-FLEET-019, R-FLEET-028
+Traces To: R-FLEET-002, R-FLEET-003, R-FLEET-004, R-FLEET-006, R-FLEET-010, R-FLEET-011, R-FLEET-019, R-FLEET-028, R-FLEET-067, R-FLEET-068
 
-A project work area using the agent fleet system organizes files as:
+A project work area using the agent fleet system organizes files as follows, with the built-in defaults of the [Fleet Configuration and Agent File Layout](#fleet-configuration-and-agent-file-layout) section; a project can move agent homes and inboxes there:
 
 ```text
 <work-root>/
@@ -25,7 +25,7 @@ A project work area using the agent fleet system organizes files as:
     _todos/todos.yaml             task board (THE work source, including evergreen pool tasks, managed by task-management CLI)
     _inbox/<target>/              inbox for file drops, one directory per agent
       read/                       drained inbox items
-    agent-kinds.yaml              optional per-project agent-kinds override (merged key by key)
+    fleet-config.yaml             optional per-project fleet configuration (root, layout, kinds)
     lead/
       dispatch-protocol.md        standing dispatch mechanics for lead
 ```
@@ -41,14 +41,22 @@ Briefs carry only current state plus task; doctrine lives in AGENTS.md files and
 The system deliberately does NOT create or maintain `fleet.yaml`, `fleet.py`, roster files, or cached pane maps:
 
 - Liveness comes from `herdr agent list` and `herdr agent get`, read live.
-- Work comes from `agent_files/_todos/todos.yaml`, managed by `skills/task-management`.
+- Work comes from the task board (default `{root}/_todos/todos.yaml`, so `agent_files/_todos/todos.yaml`), managed by `skills/task-management`.
 - Doctrine comes from AGENTS.md files, skill references, and `dispatch-protocol.md`.
 - Repository inventory comes from the declared `repos/<name>/` checkouts (see Multi-Repo Fleets).
 - Pane addressing comes from herdr session names and pane IDs.
 
 The `AGENT_WORK_ROOT` environment variable specifies the project work root.
-Tools resolve the work root in this order: `AGENT_WORK_ROOT` when set, since an explicit setting beats inference, otherwise the nearest `agent_files/` found by walking up from cwd (which works from agent homes and from inside `repos/<name>/` checkouts), otherwise an error naming both.
+Tools resolve the work root in this order: `AGENT_WORK_ROOT` when set, since an explicit setting beats inference, otherwise the directory the fleet configuration discovery finds by walking up from cwd (which works from agent homes and from inside `repos/<name>/` checkouts), otherwise an error naming both.
+With no fleet configuration anywhere, discovery finds the nearest directory holding `agent_files/`, as before.
 Nested work roots are not supported; the sibling-worktree rule prevents them.
+
+## Fleet Configuration and Agent File Layout
+
+Traces To: R-FLEET-003, R-FLEET-004, R-FLEET-006, R-FLEET-067, R-FLEET-068, R-FLEET-069, R-FLEET-070, R-FLEET-071, R-FLEET-072, R-FLEET-073, R-FLEET-076
+
+The [Fleet Configuration and Agent File Layout](fleet-config.md) specification defines `fleet-config.yaml`, its schema, path resolution, discovery, precedence, and the legacy kinds file, which this section used to hold.
+This document's other sections use the default layout in their examples, and each place that names an agent home, an inbox, or the work root resolves it through that specification.
 
 ## Skill Structure
 
@@ -169,12 +177,12 @@ Exit codes are:
 - 20: herdr command failure (inspect the error)
 - 21: invalid message text, missing header part, unreadable `--file`, or `pending drop` usage error (fix the input)
 
-For reports: write the file to `agent_files/_inbox/<target>/<date>-<sender>-<topic>.md`, then send one `REPORT: <path>` ping through the wrapper.
-The target drains the inbox by moving read files to `_inbox/<target>/read/`.
+For reports: write the file to `<target's inbox>/<date>-<sender>-<topic>.md`, where the inbox is the resolved `layout.inbox` (by default `agent_files/_inbox/<target>/`), then send one `REPORT: <path>` ping through the wrapper.
+The target drains the inbox by moving read files to its `read/` subfolder.
 
 ## Task Delivery
 
-Traces To: R-FLEET-008, R-FLEET-012, R-FLEET-013, R-FLEET-014, R-FLEET-017
+Traces To: R-FLEET-008, R-FLEET-012, R-FLEET-013, R-FLEET-014, R-FLEET-017, R-FLEET-067
 
 Work dispatch uses goal-loop commands, not plain prompts.
 Plain prompts are reserved for non-work traffic such as acknowledgments, coordination, and close-outs.
@@ -184,7 +192,7 @@ This is the only exception to goal-loop dispatch, and the fixed prefix keeps suc
 
 The system supports multiple agent kinds (pi, claude, codex, cursor, agy, xorc).
 Agent-kind-specific behavior is defined in a configuration file at `skills/agent-fleet/references/agent-kinds.yaml`.
-A project may add an optional override at `agent_files/agent-kinds.yaml`, which is merged over the skill default key by key, so common kinds work out of the box and a project can override them for a custom runtime or command.
+A project may add `kinds` to its fleet configuration file (see [Fleet Configuration and Agent File Layout](fleet-config.md)), which is merged over the skill default key by key, so common kinds work out of the box and a project can override them for a custom runtime or command.
 The reference template is at `skills/agent-fleet/references/agent-kinds.yaml`.
 
 Each agent kind defines:
@@ -223,7 +231,7 @@ Briefs in spec or ground-truth-bound lanes carry a definition-of-done citation.
 
 ## Kickoff Ritual
 
-Traces To: R-FLEET-004, R-FLEET-015, R-FLEET-027, R-FLEET-028
+Traces To: R-FLEET-004, R-FLEET-015, R-FLEET-027, R-FLEET-028, R-FLEET-067, R-FLEET-069, R-FLEET-070, R-FLEET-071
 
 A task-start script is run at the START of every task and after any compaction instead of trusting memory.
 The kickoff rules carry one canonical send line, `python3 ~/.agents/skills/herdr/scripts/herdr_send.py prompt <target> --text "<one line>" --from-role <role>`.
@@ -232,18 +240,19 @@ The script is `skills/agent-fleet/scripts/kickoff.py` with logic in `agent_fleet
 
 The kickoff script prints YAML, which people read as easily as plain text and tests parse to check that every section is present, produced with the in-repository YAML library, one top-level key per section, with rules as block scalars and "read the file" pointers as path values:
 
-1. Agent identity (from launch cwd `agent_files/<name>/` or `--as <name>`)
+1. Agent identity (from the launch cwd matched against the layout's agents file directory, by default `agent_files/<name>/`, or from `--as <name>` in any case)
 2. Live fleet liveness from `herdr agent list` (authoritative; never cached)
-3. The agent's todo-board items from `agent_files/_todos/todos.yaml`, or from the fleet policy's `work.todos` as described below
-4. Unread lead briefs in `agent_files/_inbox/<name>/`
+3. The agent's todo-board items from the default board `{root}/_todos/todos.yaml`, or from the fleet policy's `work.todos` as described below
+4. Unread lead briefs in the agent's resolved inbox, by default `agent_files/_inbox/<name>/`
 5. Standing rules: submitted messages, todo hygiene, reporting and pane-send gate, persistence, commit style, plus a pointer to the fleet rules and dispatch-protocol
 6. In-flight repo work so agents don't collide: git status, collision checks, and branch and worktree hygiene counts per declared repository under `repos/<name>/`, summarized to keep output short
 7. `evergreen` block: for the lead only (chosen with `--lead-name`, else the fleet policy's lead for this work root, else `lead`), a pointer to the pool tasks on the board plus a wake-discipline summary, and the raw-herdr audit result (greps across agent homes for `herdr agent prompt`, `send-text`, and `herdr pane run` outside the wrapper and the documented launch commands, printed as `path:line` hits, empty meaning pass)
 
-The script uses `AGENT_WORK_ROOT` when it is set; otherwise it walks up from cwd to the nearest `agent_files/`; if both fail it exits with an error naming both.
+The script uses `AGENT_WORK_ROOT` when it is set; otherwise it discovers the work root by walking up from cwd as the fleet configuration rules define; if both fail it exits with an error naming both.
+When the legacy kinds file is in use, the output carries the deprecation warning of R-FLEET-071.
 Because the walk-up works from inside `repos/<name>/` checkouts, the script runs there as well as from agent homes.
 When a fleet is named with `--fleet` or `LEADER_WAKE_FLEET` and one of its leads has the work root as its `work_area`, the script takes the lead name and the board path, the policy's `work.todos`, from that fleet's policy; a work root no lead of the fleet uses keeps the defaults, and a missing or invalid policy is an `Error:` line, with the defaults applied.
-The top-level keys are `kickoff`, `liveness`, `todos`, `inbox`, `rules` (which also holds `gates` and `task_start_ritual`), `repos`, `evergreen` for the lead, `decision_log` only when `agent_files/lead/decisions.yaml` is missing, and `done`.
+The top-level keys are `kickoff`, `liveness`, `todos`, `inbox`, `rules` (which also holds `gates` and `task_start_ritual`), `repos`, `evergreen` for the lead, `warnings` only when the legacy kinds file is in use, `decision_log` only when `agent_files/lead/decisions.yaml` is missing, and `done`.
 Liveness is skipped with a note outside herdr (`HERDR_ENV` not `1`), and the script exits 1 when any section failed, still printing the YAML.
 The script is pure reads, with truncation and explicit "read the file" pointers.
 
@@ -1374,4 +1383,4 @@ The lead's kickoff runs this audit and prints each hit as `path:line`; an empty 
 ## Traceability
 
 Each section above traces to its requirements.
-Every requirement from R-FLEET-001 through R-FLEET-041 and from R-FLEET-044 through R-FLEET-066 is covered by at least one specification section.
+Every requirement from R-FLEET-001 through R-FLEET-041 and from R-FLEET-044 through R-FLEET-076 is covered by at least one specification section.

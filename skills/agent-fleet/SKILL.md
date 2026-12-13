@@ -12,19 +12,22 @@ The tools here import the shared `skills/_lib/` libraries, so they run only from
 
 ## Sources of Truth
 
-Read liveness from `herdr agent list` and `herdr agent get`, work from the task board at `agent_files/_todos/todos.yaml`, and doctrine from `AGENTS.md` files and these references.
+Read liveness from `herdr agent list` and `herdr agent get`, work from the task board (by default `{root}/_todos/todos.yaml`, which is `agent_files/_todos/todos.yaml` in the default layout, and set by the policy's `work.todos` when present), and doctrine from `AGENTS.md` files and these references.
 Never create `fleet.yaml`, `fleet.py`, a roster file, or a cached pane map, because a second copy of state is a stale copy.
 Run every skill tool by its installed path `~/.agents/skills/<skill>/scripts/<tool>`, never by a relative `skills/...` path.
 To test a branch before install, run its scripts by absolute path from its checkout, which then finds its own sibling skills, or pass `leader_wake.py --agents-root <checkout>` (or set `$AGENTS_HOME`).
-Set `AGENT_WORK_ROOT` to the work root to override inference; otherwise the tools walk up from the working directory to the nearest `agent_files/`, and fail with an error naming both.
+Set `AGENT_WORK_ROOT` to the work root to override inference; otherwise the tools walk up from the working directory to the first directory holding `fleet-config.yaml` (or `agent_files/fleet-config.yaml`), or with no such file to the nearest `agent_files/`, and fail with an error naming both.
+Override the project configuration file with `--config <path>` or `AGENT_FLEET_CONFIG`, and keep user-wide defaults in `${XDG_CONFIG_HOME:-~/.config}/agent-fleet/fleet-config.yaml`; precedence is flag, environment variable, project file, user-wide file, built-in defaults.
 Never nest a work root or a repository checkout inside another; declare each repository as a sibling checkout under `repos/<name>/`.
 Keep a fleet on one host.
 
 ## Setup and Lifecycle
 
 Follow `references/fleet-setup.md` to create the work area, agent homes, inboxes, and the lead directory.
-Launch each agent with its home `agent_files/<name>/` as the working directory so its runtime loads that home's `AGENTS.md`.
-Take kind-specific commands for session naming, task dispatch, delivery, and relaunch from `references/agent-kinds.yaml`, merged key by key with the optional `agent_files/agent-kinds.yaml` override.
+Launch each agent with its home, the directory of its configured agents file (by default `agent_files/<name>/`), as the working directory so its runtime loads that home's `AGENTS.md`.
+Set the layout in `fleet-config.yaml` with `root`, `layout.agents_file`, and `layout.inbox` as `references/fleet-setup.md` describes, and treat a folder name as case-insensitive.
+Take kind-specific commands for session naming, task dispatch, delivery, and relaunch from `references/agent-kinds.yaml`, merged key by key with the `kinds` map of `fleet-config.yaml`.
+Move a legacy `agent-kinds.yaml` into `kinds` of `fleet-config.yaml`, and never keep both files.
 Treat every command of a kind with `verified: false` as unconfirmed.
 Refuse a relaunch with an `Error:` line and escalate to the operator when the kind's session value is absent; never start an agent without continuity.
 Model a per-agent `AGENTS.md` on `references/example-agents-md.md`.
@@ -37,7 +40,7 @@ Use `--raw-fallback` (tier 3) only as a deliberate manual step, and prefer nativ
 The wrapper opens every agent-to-agent message with `[agent <role>@<pane id>, not operator] <text>`, or `[agent <role>@<pane id>, not operator, reply wanted] <text>` with `--reply`.
 A sender outside any pane, such as the leader-wake daemon with `--external-caller`, shows `<role>@ext` in place of `<role>@<pane id>`.
 The roles `leader-wake` (outside `--external-caller`) and `operator*` are reserved, compared without regard to case.
-Never send multi-line text to a pane: write it to `agent_files/_inbox/<target>/<date>-<sender>-<topic>.md`, then send the one line `REPORT: <path>`.
+Never send multi-line text to a pane: write it to `<target's inbox>/<date>-<sender>-<topic>.md` (by default `agent_files/_inbox/<target>/`), then send the one line `REPORT: <path>`.
 Make every message land submitted.
 
 ## Dispatching Work
@@ -54,7 +57,7 @@ Name the repositories every task touches with `repos`, and mark a multi-reposito
 Run `python3 ~/.agents/skills/agent-fleet/scripts/kickoff.py` at the start of every task and after any compaction, from your home or with `--as <name>`.
 Trust its YAML over memory, and read `references/kickoff-usage.md` for each section.
 Update your board items with the task-management CLI at pickup and at completion.
-Drain your inbox oldest first and move each processed file to `_inbox/<name>/read/`.
+Drain your inbox oldest first and move each processed file to the `read/` subfolder of your inbox.
 
 ## Lead Wake Procedure
 
@@ -80,7 +83,7 @@ The fleet name comes from `--fleet` or `LEADER_WAKE_FLEET`; start a new lead wit
 Edit its policy at `$XDG_CONFIG_HOME/leader-wake/<fleet>/policy.yaml` only with `python3 ~/.agents/skills/agent-fleet/scripts/leader_wake_policy.py` (`show`, `get`, `set`, `prompt`, `check`), and edit the hang watch list beside it only with its `watch add`, `watch remove`, and `watch show` commands.
 Mark local-inference seats in the policy's `seats.local` with `leader_wake_policy.py local add --backend <name> --name-pattern <glob>` (`local list` and `local remove <index>` too), and keep the backend registry at `backends.registry` (default `backends.yaml` beside the policy) in the form of `references/backend-registry-schema.yaml` and `references/backend-registry-example.yaml`; check it with `leader_wake_policy.py backends check` and print it with `backends show`.
 Stay within your fleet's lane limit on each backend from the `Backends:` section of a review wake, since nothing enforces it, and ask through the decision log for more.
-Read a wake by opening the file named in the `WAKE <path>: <reasons>` ping, with the path relative to your work root, act on it per the "Handling a WAKE" section of your `AGENTS.md`, then move it to `_inbox/<name>/read/`.
+Read a wake by opening the file named in the `WAKE <path>: <reasons>` ping, with the path relative to your work root, act on it per the "Handling a WAKE" section of your `AGENTS.md`, then move it to the `read/` subfolder of your inbox.
 Send the names of the agents you dispatch so the hang watch covers them, and rename the entry when you relaunch one.
 A watch entry is a seat, not a unit: remove it only when the seat closes, never on landing.
 A reused name stays, and a cwd or worktree change needs no edit.
