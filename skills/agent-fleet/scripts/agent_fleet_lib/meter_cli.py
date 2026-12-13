@@ -11,9 +11,9 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import TextIO
 
-from . import board, budget, eventlog, meter, yaml_lite
-from .errors import FleetError
-from .names import require_fleet
+from . import board, budget, cli_tolerance, eventlog, meter, yaml_lite
+from .errors import EXIT_ERROR, FleetError
+from .names import FLEET_SYNONYMS, default_fleet, require_fleet
 from .notional_gate import Facts, GateIo, decide
 from .paths import DECISION_LOG, agents_root, config_dir, resolve_tool, state_dir
 from .policy import PolicyStore, board_path
@@ -79,10 +79,12 @@ def read_pool(pool: dict, now: Callable[[], datetime]) -> meter.Reading:
 
 def meter_main(argv: list[str], io: Io) -> int:
     """meter-read --fleet <name> <pool>: exit 0 for ok, 3 for unreadable, 1 for a bad fleet, pool, or policy."""
-    parser = argparse.ArgumentParser(prog="meter_reader.py", description="Read one budget pool's meter.")
+    parser = cli_tolerance.TolerantParser(prog="meter_reader.py", description="Read one budget pool's meter.",
+                                          synonyms=FLEET_SYNONYMS)
     parser.add_argument("--fleet", help="Fleet name (default: $LEADER_WAKE_FLEET)")
     parser.add_argument("pool")
-    args = parser.parse_args(argv)
+    args = cli_tolerance.parse(parser, argv)
+    default_fleet(parser, args, io.env, io.err, EXIT_ERROR)
     try:
         fleet = load_fleet(args.fleet, io)
         pool = budget.find_pool(fleet.policy, args.pool)
@@ -140,13 +142,18 @@ def gate_io(fleet: Fleet, io: Io) -> GateIo:
                   tasks=lambda: board.load_board(board_path(fleet.policy, config)))
 
 
+def gate_word_error(args: argparse.Namespace) -> str | None:
+    """Return the usage error for a notional-gate value that is not one word of printable characters, or None."""
+    for label, value in (("seat name", args.seat), ("--kind", args.kind), ("--model", args.model),
+                         ("--effort", args.effort)):
+        if not value or not value.isprintable() or any(char.isspace() for char in value):
+            return f"{label} must be one word of printable characters"
+    return None
+
+
 def gate_main(args: argparse.Namespace, io: Io) -> int:
     """notional-gate: print allowed and reason as YAML; exit 0 when allowed, 3 when not."""
     facts = Facts(seat=args.seat, kind=args.kind, model=args.model, effort=args.effort, pool=args.pool)
-    for label, value in (("seat name", facts.seat), ("--kind", facts.kind), ("--model", facts.model),
-                         ("--effort", facts.effort)):
-        if not value or not value.isprintable() or any(char.isspace() for char in value):
-            raise FleetError(f"{label} must be one word of printable characters")
     decision = decide(gate_io(load_fleet(args.fleet, io), io), facts)
     io.out.write(dump_yaml({"allowed": decision.allowed, "reason": decision.reason}))
     return 0 if decision.allowed else EXIT_DENIED

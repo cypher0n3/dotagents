@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 import copy
+import contextlib
 import io
 import tempfile
 import unittest
@@ -174,7 +175,9 @@ class SeatWatchTests(unittest.TestCase):
 
     def test_missing_fleet_and_policy(self) -> None:
         streams = self.fleet.io()
-        self.assertEqual(seat_watch.main([], streams), 1)
+        with contextlib.redirect_stderr(io.StringIO()), self.assertRaises(SystemExit) as stop:
+            seat_watch.main([], streams)
+        self.assertEqual(stop.exception.code, 1)
         self.fleet.env["LEADER_WAKE_FLEET"] = "beta"
         self.assertEqual(seat_watch.main([], streams), 1)
         self.assertIn("no policy", streams.err.getvalue())
@@ -389,9 +392,12 @@ class EventLogCliTests(unittest.TestCase):
             self.assertEqual(event_log_cli.main(["append", "no policy needed"], cli_io), 0)
             self.assertEqual(event_log_cli.main(["append", "--fleet", "Bad", "x"], cli_io), 1)
             self.assertIn("Error:", err.getvalue())
+            self.assertIn("Note: defaulted --fleet to beta", err.getvalue())
             del fleet.env["LEADER_WAKE_FLEET"]
-            self.assertEqual(event_log_cli.main(["append", "x"], cli_io), 1)
-            self.assertIn("pass --fleet or set LEADER_WAKE_FLEET", err.getvalue())
+            with contextlib.redirect_stderr(io.StringIO()) as usage, self.assertRaises(SystemExit) as stop:
+                event_log_cli.main(["append", "x"], cli_io)
+            self.assertEqual(stop.exception.code, 1)
+            self.assertIn("Example: event_log.py append x --fleet <FLEET>", usage.getvalue())
 
 
 class EntryPointTests(unittest.TestCase):

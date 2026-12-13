@@ -3,6 +3,7 @@
 
 from __future__ import annotations
 
+import contextlib
 import copy
 import io
 import tempfile
@@ -93,7 +94,10 @@ class FatalStartTests(DaemonCase):
 
     def test_missing_policy_fleet_and_tools(self) -> None:
         self.assertEqual(self.run_ticks(argv=["--fleet", "beta"])[0], 78)
-        self.assertEqual(self.run_ticks(argv=[])[0], 78)
+        with contextlib.redirect_stderr(io.StringIO()) as usage, self.assertRaises(SystemExit) as stop:
+            self.run_ticks(argv=[])
+        self.assertEqual(stop.exception.code, 78)
+        self.assertIn("Example: leader_wake.py --fleet <FLEET>", usage.getvalue())
         (self.world.home / ".agents" / "skills" / "decision-log" / "scripts" / "decision_log.py").unlink()
         code, err = self.run_ticks()
         self.assertEqual(code, 78)
@@ -547,7 +551,7 @@ class EntryPointTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             code, _, err = run_script("leader_wake.py", [], {"HOME": tmp}, Path(tmp))
             self.assertEqual(code, 78)
-            self.assertIn("Error: no fleet name: pass --fleet or set LEADER_WAKE_FLEET", err)
+            self.assertIn("leader_wake.py: error: the following arguments are required: --fleet", err)
             self.assertTrue(hasattr(script("leader_wake"), "__doc__"))
 
 

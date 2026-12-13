@@ -5,14 +5,13 @@ from __future__ import annotations
 
 import copy
 import http.server
-import io
 import tempfile
 import threading
 import unittest
 from datetime import datetime, timezone
 from pathlib import Path
 
-from agent_fleet_test_support import NO_XDG_ENV, SKILL, lib
+from agent_fleet_test_support import NO_XDG_ENV, SKILL, call_main, lib
 
 backends = lib("backends")
 policy = lib("policy")
@@ -329,10 +328,13 @@ class CliCase(unittest.TestCase):
         self.tmp.cleanup()
 
     def cli(self, *argv: str) -> tuple[int, str, str]:
-        out, err = io.StringIO(), io.StringIO()
-        code = policy_cli.main(list(argv), policy_cli.Io(env=self.env, home=self.home, now=lambda: NOW,
-                                                         out=out, err=err))
-        return code, out.getvalue(), err.getvalue()
+        """Run the policy CLI; the note that --fleet defaulted to $LEADER_WAKE_FLEET is checked and dropped."""
+        code, out, err = call_main(policy_cli.main, list(argv), lambda out, err: policy_cli.Io(
+            env=self.env, home=self.home, now=lambda: NOW, out=out, err=err))
+        note = f"Note: defaulted --fleet to {self.env['LEADER_WAKE_FLEET']}\n" if "--fleet" not in argv and \
+            self.env.get("LEADER_WAKE_FLEET") else ""
+        self.assertTrue(err.startswith(note), err)
+        return code, out, err.removeprefix(note)
 
 
 class CliTests(CliCase):
@@ -392,7 +394,7 @@ class LocalCommandTests(CliCase):
 
     def test_add_refuses_bad_entries(self) -> None:
         cases = [(["--backend", "gpu-q", "--name-pattern", "x"], "gpu-q"),
-                 (["--backend", "gpu-a", "--kind", "pi"], "--kind needs --model"),
+                 (["--backend", "gpu-a", "--kind", "pi"], "the following arguments are required: --model"),
                  (["--backend", "gpu-a", "--name-pattern", "x", "--model", "m"], "--model goes with --kind")]
         for argv, message in cases:
             with self.subTest(argv=argv):

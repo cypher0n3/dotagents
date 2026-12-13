@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import argparse
 import platform
 import contextlib
 import signal
@@ -12,11 +11,11 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import TextIO
 
-from . import lockfile, notify, sender, status, units
+from . import cli_tolerance, lockfile, notify, sender, status, units
 from .daemon import Daemon, Deps, StopFlag, load_profiles
-from .errors import ConfigFatal, FleetError
+from .errors import EXIT_ERROR, ConfigFatal, FleetError
 from .herdr import Herdr, Runner
-from .names import require_fleet
+from .names import FLEET_SYNONYMS, default_fleet, require_fleet
 from .paths import DECISION_LOG, HERDR_SEND, agents_root, config_dir, resolve_tool, state_dir
 from .policy import PolicyStore
 from .yamlio import dump_yaml
@@ -84,21 +83,23 @@ def serve(daemon: Daemon, max_ticks: int | None) -> None:
             daemon.stop(stop.reason)
 
 
-def parse_args(argv: list[str]) -> argparse.Namespace:
-    parser = argparse.ArgumentParser(prog="leader_wake.py", description="Wake the fleet's leads when they "
-                                     "should act.")
+def build_parser() -> cli_tolerance.TolerantParser:
+    parser = cli_tolerance.TolerantParser(prog="leader_wake.py", description="Wake the fleet's leads when they "
+                                          "should act.", synonyms={**FLEET_SYNONYMS, "--agents-dir": "--agents-root"})
     parser.add_argument("command", nargs="?", choices=("status",),
                         help="status: print the daemon's heartbeat as YAML and exit 3 when it is stale")
     parser.add_argument("--fleet", help="Fleet name (default: $LEADER_WAKE_FLEET)")
     parser.add_argument("--agents-root", type=Path,
                         help="Root holding skills/herdr and skills/decision-log (default: $AGENTS_HOME, else this "
                              "checkout when it holds them, else ~/.agents)")
-    return parser.parse_args(argv)
+    return parser
 
 
 def main(argv: list[str], io: Io, max_ticks: int | None = None) -> int:
     """Run the daemon; exit 78 on a configuration-fatal error so systemd does not restart it, 0 on a stop signal."""
-    args = parse_args(argv)
+    parser = build_parser()
+    args = cli_tolerance.parse(parser, argv)
+    default_fleet(parser, args, io.env, io.err, EXIT_ERROR if args.command == "status" else ConfigFatal.exit_code)
     try:
         fleet = require_fleet(args.fleet, io.env)
     except FleetError as error:

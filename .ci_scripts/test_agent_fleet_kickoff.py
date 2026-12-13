@@ -15,8 +15,8 @@ import unittest.mock
 from datetime import datetime
 from pathlib import Path
 
-from agent_fleet_test_support import (NO_XDG_ENV, FakeHerdrRun, agent, agent_list_json, git, lib, make_repo,
-                                      make_work_root, run_script, script)
+from agent_fleet_test_support import (NO_XDG_ENV, FakeHerdrRun, agent, agent_list_json, call_main, git, lib,
+                                      make_repo, make_work_root, run_script, script)
 from git_test_support import scrubbed_os_environ
 
 kickoff = lib("kickoff")
@@ -83,11 +83,9 @@ class KickoffCase(unittest.TestCase):
         self.tmp.cleanup()
 
     def kick(self, argv: list[str], cwd: Path | None = None, git_runner=hygiene.git_runner) -> tuple[int, str, str]:
-        out, err = io.StringIO(), io.StringIO()
-        code = kickoff.main(argv, kickoff.Io(env=self.env, cwd=cwd or self.root / "agent_files" / "coder",
-                                             herdr=herdr.Herdr(self.run), git=git_runner, now=lambda: NOW,
-                                             out=out, err=err))
-        return code, out.getvalue(), err.getvalue()
+        return call_main(kickoff.main, argv, lambda out, err: kickoff.Io(
+            env=self.env, cwd=cwd or self.root / "agent_files" / "coder", herdr=herdr.Herdr(self.run), git=git_runner,
+            now=lambda: NOW, out=out, err=err))
 
     def parsed(self, text: str) -> dict:
         return yamlio.plain(yamlio.yaml_lite.loads(text))
@@ -96,7 +94,7 @@ class KickoffCase(unittest.TestCase):
 class KickoffTests(KickoffCase):
     def test_every_section_key_is_present_for_a_worker(self) -> None:
         code, out, err = self.kick([])
-        self.assertEqual((code, err), (0, ""))
+        self.assertEqual((code, err), (0, "Note: defaulted --as to coder\n"))
         doc = self.parsed(out)
         self.assertEqual(list(doc), ["kickoff", "liveness", "todos", "inbox", "rules", "repos", "done"])
         self.assertEqual(doc["kickoff"]["agent"], "coder")
@@ -145,7 +143,7 @@ class KickoffTests(KickoffCase):
         self.fleet_policy(todos="agent_files/board.yaml")
         (self.root / "agent_files" / "_inbox" / "boss").mkdir(parents=True)
         code, out, err = self.kick(["--as", "boss"], cwd=self.root)
-        self.assertEqual((code, err), (0, ""))
+        self.assertEqual((code, err), (0, "Note: defaulted --fleet to alpha\n"))
         doc = self.parsed(out)
         self.assertEqual(doc["todos"]["source"], "agent_files/board.yaml")
         self.assertEqual(doc["evergreen"]["pool_unstarted"], 1)
@@ -233,9 +231,10 @@ class KickoffTests(KickoffCase):
     def test_identity_errors(self) -> None:
         code, _, err = self.kick([], cwd=self.root)
         self.assertEqual(code, 1)
-        self.assertIn("cannot infer agent name", err)
+        self.assertIn("the following arguments are required: --as", err)
+        self.assertIn("Example: kickoff.py --as <AGENT>", err)
         code, _, err = self.kick([], cwd=self.root / "agent_files" / "_todos")
-        self.assertIn("cannot infer agent name", err)
+        self.assertIn("the following arguments are required: --as", err)
         code, _, err = self.kick([], cwd=Path(self.tmp.name))
         self.assertIn("no work root", err)
 
