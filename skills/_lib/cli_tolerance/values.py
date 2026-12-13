@@ -1,0 +1,104 @@
+"""Value rules of the tolerant CLI: case folding, timestamps, and the derived-default note."""
+
+from __future__ import annotations
+
+import argparse
+import re
+import sys
+from collections.abc import Callable, Sequence
+from datetime import datetime, timedelta, timezone
+from typing import Any, TextIO
+
+_TIMESTAMP = re.compile(
+    r"(\d{4})-(\d{2})-(\d{2})[Tt ](\d{2}):(\d{2})(?::(\d{2})(?:\.\d{1,9})?)?"
+    r"(?:(?P<utc>[Zz])|(?P<sign>[+-])(?P<hours>\d{2}):?(?P<minutes>\d{2})|\+(?P<plus_hours>\d{2}))?")
+
+
+def fold_choice(choices: Sequence[Any]) -> Callable[[str], Any]:
+    """Return a type callable that maps a value to the one choice equal to it ignoring case."""
+    def fold(value: str) -> Any:
+        if value in choices:
+            return value
+        matches = [choice for choice in choices if isinstance(choice, str) and choice.casefold() == value.casefold()]
+        if len(matches) > 1:
+            raise argparse.ArgumentTypeError(
+                f"ambiguous choice: {value!r} could match {', '.join(repr(match) for match in matches)}")
+        if not matches:
+            return value
+        note_fix(sys.stderr, f"read {value} as {matches[0]}")
+        return matches[0]
+    return fold
+
+
+def fold_letter(value: str) -> str:
+    """Upper-case a value of ASCII letters, or the letters after the last `:` of `<prefix>:<letters>`."""
+    prefix, separator, letters = value.rpartition(":")
+    if not (letters.isascii() and letters.isalpha()):
+        return value
+    folded = prefix + separator + letters.upper()
+    if folded != value:
+        note_fix(sys.stderr, f"read {value} as {folded}")
+    return folded
+
+
+def parse_timestamp(text: str) -> datetime | None:
+    """Return the moment text names, in UTC, or None when text is not an accepted timestamp form."""
+    text = text.strip()
+    match = _TIMESTAMP.fullmatch(text)
+    try:
+        if match is None:
+            return _iso_timestamp(text)
+        year, month, day, hour, minute, second = (int(part or 0) for part in match.groups()[:6])
+        zone = timezone(_offset(match))
+        return datetime(year, month, day, hour, minute, second, tzinfo=zone).astimezone(timezone.utc)
+    except (ValueError, OverflowError):
+        return None
+
+
+def _iso_timestamp(text: str) -> datetime | None:
+    """Return a moment datetime.fromisoformat accepts, so no form valid before is refused; a time part is required."""
+    if not any(separator in text[8:] for separator in "Tt "):
+        return None
+    moment = datetime.fromisoformat(text)
+    return moment.replace(microsecond=0, tzinfo=moment.tzinfo or timezone.utc).astimezone(timezone.utc)
+
+
+def _offset(match: re.Match[str]) -> timedelta:
+    if match["plus_hours"]:
+        return timedelta(hours=int(match["plus_hours"]))
+    if not match["sign"]:
+        return timedelta(0)
+    minutes = int(match["minutes"])
+    if minutes > 59:
+        raise ValueError("offset minutes out of range")
+    offset = timedelta(hours=int(match["hours"]), minutes=minutes)
+    return -offset if match["sign"] == "-" else offset
+
+
+def note_default(stream: TextIO, switch: str, value: object) -> None:
+    """Write the one line that reports a defaulted or normalised switch value."""
+    print(f"Note: defaulted {switch} to {value}", file=stream)
+
+
+def note_fix(stream: TextIO, text: str) -> None:
+    """Write the one line that reports any other fix of the caller's input."""
+    print(f"Note: {text}", file=stream)
+
+
+_ESCAPED_BREAK = re.compile(r"(?<!\\)\\n")
+_BREAK_RUN = re.compile(r"[ \t]*[\r\n][\r\n \t]*")
+
+
+def read_escaped_breaks(switch: str, value: str, stream: TextIO) -> str:
+    """Return value with each unescaped backslash-n read as a line feed, reporting the fix once."""
+    converted = _ESCAPED_BREAK.sub("\n", value)
+    if converted != value:
+        note_fix(stream, f"read \\n in {switch} as a line break")
+    return converted
+
+
+def fold_breaks(value: str) -> str:
+    """Return value with each run of line breaks, and the spaces and tabs beside it, replaced by ` / `."""
+    def separator(match: re.Match[str]) -> str:
+        return "" if not match.start() or match.end() == len(value) else " / "
+    return _BREAK_RUN.sub(separator, value)
