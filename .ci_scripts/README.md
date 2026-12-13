@@ -27,6 +27,7 @@ Only [Python Lint](#python-lint) needs third-party tools, and those check the co
   Without it, the check is skipped with a notice locally and is an error when the `CI` environment variable is set.
 - [`validate_doc_links.py`](validate_doc_links.py) - checks that every relative Markdown link resolves on disk and that every heading anchor it carries exists in the target document.
   External links are not fetched.
+- [`python_lint_roots.py`](python_lint_roots.py) - prints the paths `just lint-python` and `just test-python` walk, expanding `skills/` to its real subdirectories so `skills/synced/` and links to externally managed skills are never checked.
 - [`python_quality_gate.py`](python_quality_gate.py) - fails when Git tracks a Python file outside `.ci_scripts/` and `scripts/`, the roots `just lint-python` checks, so no Python file escapes the lint gates.
 
 ## Tests

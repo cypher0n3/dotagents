@@ -24,6 +24,8 @@ from pathlib import Path
 FRONTMATTER_DELIMITER = "---"
 SKILL_FILENAME = "SKILL.md"
 AGENT_MANIFEST = "agents/openai.yaml"
+# Entries under skills/ that are never skills: Claude Code's untracked synced-skill cache.
+IGNORED_ENTRIES = ("synced",)
 
 NAME_PATTERN = re.compile(r"^[a-z0-9]+(?:-[a-z0-9]+)*$")
 KEY_PATTERN = re.compile(r"^([A-Za-z0-9_-]+):\s*(.*)$")
@@ -249,12 +251,40 @@ def validate_skill(skill_dir: Path, report: Report) -> None:
         validate_manifest(manifest_path, str(manifest_path), report)
 
 
+def external_link_reason(entry: Path, repo_root: Path) -> str | None:
+    """Return why entry is a link another tool manages, or None when it is not one.
+
+    A symlink that dangles or resolves outside repo_root belongs to another tool,
+    such as Omarchy's omarchy-* skill links.
+    """
+    if not entry.is_symlink():
+        return None
+    if not entry.exists():
+        return "dangling link"
+    if entry.resolve().is_relative_to(repo_root.resolve()):
+        return None
+    if not (entry / SKILL_FILENAME).is_file():
+        return f"external link without {SKILL_FILENAME}"
+    return "external link"
+
+
 def discover_skill_dirs(skills_root: Path) -> list[Path]:
     """Return every candidate skill directory under the skills root, sorted by name.
 
-    A directory whose name starts with `_`, such as the shared `_lib`, is not a skill.
+    A directory whose name starts with `_`, such as the shared `_lib`, is not a skill,
+    and `synced/` is Claude Code's untracked cache. A link another tool manages is
+    skipped with one warning line on stderr.
     """
-    return sorted(path for path in skills_root.iterdir() if path.is_dir() and not path.name.startswith("_"))
+    skill_dirs = []
+    for path in sorted(skills_root.iterdir()):
+        if path.name.startswith("_") or path.name in IGNORED_ENTRIES:
+            continue
+        reason = external_link_reason(path, skills_root.parent)
+        if reason:
+            print(f"warning: skipping {path}: {reason} -> {path.readlink()}", file=sys.stderr)
+        elif path.is_dir():
+            skill_dirs.append(path)
+    return skill_dirs
 
 
 def main(argv: list[str] | None = None) -> int:
