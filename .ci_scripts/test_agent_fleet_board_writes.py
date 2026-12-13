@@ -88,6 +88,16 @@ class NewestGoodCopyTests(BoardEpisodeCase):
 
 
 class LoadTests(BoardEpisodeCase):
+    def test_a_legacy_good_copy_beside_the_board_is_read_until_the_next_good_write(self) -> None:
+        legacy = self.board_path().with_name("todos.yaml.good")
+        self.board_path().parent.mkdir(parents=True, exist_ok=True)
+        legacy.write_text(yamlio.yaml_lite.dumps({"todos": [PENDING_TASK]}), encoding="utf-8")
+        self.corrupt()
+        self.assertEqual(board.load_board_or_good(self.board_path())[0], [PENDING_TASK])
+        yamlio.yaml_lite.dump_checked({"todos": []}, self.board_path())
+        self.assertFalse(legacy.exists())
+        self.assertEqual(yamlio.yaml_lite.load(board.good_path(self.board_path())), {"todos": []})
+
     def test_load_with_good_copy_reports_whether_it_fell_back(self) -> None:
         self.keep_good()
         self.assertEqual(board.load_board_or_good(self.board_path()), ([PENDING_TASK], ""))
@@ -105,7 +115,8 @@ class StateWriteTests(DaemonCase):
         self.run_ticks(2)
         state = self.state / "state.yaml"
         self.assertIn("leads", yamlio.load_mapping(state))
-        self.assertIn("leads", yamlio.load_mapping(state.with_name("state.yaml.good")))
+        self.assertIn("leads", yamlio.load_mapping(board.good_path(state)))
+        self.assertFalse(state.with_name("state.yaml.good").exists())
 
     def test_a_state_write_that_does_not_parse_back_keeps_the_old_state(self) -> None:
         self.run_ticks()

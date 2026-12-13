@@ -3,19 +3,17 @@
 from __future__ import annotations
 
 import argparse
-import subprocess
-import sys
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import TextIO
 
-from . import board, budget, cli_tolerance, eventlog, meter, yaml_lite
+from . import board, budget, cli_tolerance, eventlog, meter
 from .errors import EXIT_ERROR, FleetError
 from .names import FLEET_SYNONYMS, default_fleet, require_fleet
 from .notional_gate import Facts, GateIo, decide
-from .paths import DECISION_LOG, agents_root, config_dir, resolve_tool, state_dir
+from .paths import config_dir, state_dir
 from .policy import PolicyStore, board_path
 from .workroot import resolve_config
 from .yamlio import dump_yaml
@@ -98,46 +96,12 @@ def meter_main(argv: list[str], io: Io) -> int:
     return 0 if reading.ok else EXIT_DENIED
 
 
-def _run(argv: list[str], env: Mapping[str, str]) -> str | None:
-    try:
-        result = subprocess.run(argv, env=dict(env), capture_output=True, text=True, check=False, timeout=30)
-    except (subprocess.TimeoutExpired, OSError) as error:
-        raise FleetError(f"decision log unreadable: {type(error).__name__}") from error
-    return None if result.returncode else result.stdout
-
-
-def _yaml(text: str | None) -> dict:
-    try:
-        data = yaml_lite.loads(text) if text else None
-    except yaml_lite.YamlLiteError:
-        return {}
-    return data if isinstance(data, dict) else {}
-
-
-def grant_cards(io: Io, work_root: Path, pool: str) -> list[tuple[object, object]]:
-    """Return (card, log id) for each answered card the fleet decision log finds for the pool's grant prefix."""
-    tool = [sys.executable, str(resolve_tool(agents_root(io.env, io.home), *DECISION_LOG))]
-    env = {**{key: value for key, value in io.env.items() if key != "DECISION_LOG_FILE"},
-           "AGENT_WORK_ROOT": str(work_root)}
-    listing = _yaml(_run([*tool, "list", "--fleet", "--status", "answered", "--search", f"notional-grant:{pool}:"],
-                         env))
-    found = []
-    for summary in listing.get("cards") or []:
-        letter = summary.get("letter") if isinstance(summary, dict) else None
-        if isinstance(letter, str) and letter.isalnum():
-            shown = _yaml(_run([*tool, "show", "--fleet", letter], env))
-            found.append((shown.get("card"), shown.get("log")))
-    return found
-
-
 def gate_io(fleet: Fleet, io: Io) -> GateIo:
-    """Wire the gate to the fleet's event log, board, decision log, and meters."""
+    """Wire the gate to the fleet's event log, board, and meters."""
     config = resolve_config(io.env, io.cwd)
-    work_root = config.require_work_root()
     now = io.now().astimezone(timezone.utc)
     return GateIo(policy=fleet.policy, now=now, local_time=io.now().astimezone().time(),
                   entries=lambda: log_entries(fleet.log), log_started=lambda: log_started(fleet.log),
-                  cards=lambda pool: grant_cards(io, work_root, pool),
                   read_meter=lambda pool: read_pool(pool, io.now), append=appender(fleet, io.now),
                   tasks=lambda: board.load_board(board_path(fleet.policy, config)))
 
@@ -155,5 +119,8 @@ def gate_main(args: argparse.Namespace, io: Io) -> int:
     """notional-gate: print allowed and reason as YAML; exit 0 when allowed, 3 when not."""
     facts = Facts(seat=args.seat, kind=args.kind, model=args.model, effort=args.effort, pool=args.pool)
     decision = decide(gate_io(load_fleet(args.fleet, io), io), facts)
-    io.out.write(dump_yaml({"allowed": decision.allowed, "reason": decision.reason}))
+    result = {"allowed": decision.allowed, "reason": decision.reason}
+    if decision.grant_command is not None:
+        result["grant_command"] = decision.grant_command
+    io.out.write(dump_yaml(result))
     return 0 if decision.allowed else EXIT_DENIED

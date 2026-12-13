@@ -9,10 +9,11 @@ from datetime import datetime
 from pathlib import Path
 from typing import TextIO
 
-from . import backends, cli_tolerance, meter_cli
+from . import backends, cli_tolerance, eventlog, file_repair, grant_cli, meter_cli, repair_kinds
 from .errors import EXIT_ERROR, FleetError
+from .herdr import Herdr, Runner, subprocess_runner
 from .names import FLEET_SYNONYMS, default_fleet, require_fleet, require_name
-from .paths import config_dir
+from .paths import config_dir, state_dir
 from .policy import (PolicyStore, add_local, backups_keep, get_key, parse_value, policy_errors, remove_local,
                      render_wake_sample)
 from .watchlist import WatchEdit, edit_watch, load_watch, require_watch_entry
@@ -29,6 +30,7 @@ class Io:
     out: TextIO
     err: TextIO
     cwd: Path = field(default_factory=Path.cwd)
+    herdr_run: Runner = subprocess_runner
 
 
 def build_parser() -> cli_tolerance.TolerantParser:
@@ -74,6 +76,7 @@ def build_parser() -> cli_tolerance.TolerantParser:
     gate.add_argument("--model", required=True)
     gate.add_argument("--effort", required=True)
     gate.add_argument("--pool", help="The budget pool a cloud seat draws on")
+    grant_cli.add_arguments(sub.add_parser("grant", help="List, add, or remove budget grants"))
     registry = sub.add_parser("backends", help="Show or check the backend registry")
     registry_actions = registry.add_subparsers(dest="backends_command", required=True)
     registry_actions.add_parser("show", help="Print the backend registry")
@@ -82,6 +85,8 @@ def build_parser() -> cli_tolerance.TolerantParser:
 
 
 def _set(store: PolicyStore, args: argparse.Namespace, env: Mapping[str, str]) -> str:
+    if args.key == "budget.grants" or args.key.startswith("budget.grants."):
+        raise FleetError("budget.grants is written only by: grant add and grant remove")
     if args.file is not None:
         try:
             value: object = args.file.read_text(encoding="utf-8")
@@ -157,6 +162,26 @@ def _check_arguments(parser: cli_tolerance.TolerantParser, args: argparse.Namesp
         parser.error("the following arguments are required: --model", EXIT_ERROR)
 
 
+def _repair(store: PolicyStore, args: argparse.Namespace, err: TextIO) -> None:
+    """Repair the policy for every command that reads it, and the hang watch list for every watch command."""
+    if store.exists():
+        file_repair.load_repaired(store.policy_path, repair_kinds.POLICY, "leader_wake_policy", err)
+    if args.command == "watch" and store.hang_watch_path().is_file():
+        file_repair.load_repaired(store.hang_watch_path(), repair_kinds.WATCH, "leader_wake_policy", err)
+
+
+def _grant(parser: cli_tolerance.TolerantParser, args: argparse.Namespace, store: PolicyStore, io: Io,
+           log: Path) -> str:
+    """Run a grant command; a grant add's argument errors are usage errors keeping exit code 1."""
+    now = io.now()
+    if args.grant_command == "add":
+        error = grant_cli.add_error(store.load_valid(), args, now)
+        if error:
+            parser.error(error, EXIT_ERROR)
+    herdr = Herdr(io.herdr_run)
+    return grant_cli.run(args, store, now, lambda policy, pool: grant_cli.guard(policy, pool, io.env, herdr), log)
+
+
 def run(args: argparse.Namespace, store: PolicyStore, now: datetime, env: Mapping[str, str]) -> str:
     """Run one command and return what it prints."""
     if args.command == "show":
@@ -184,12 +209,17 @@ def main(argv: list[str], io: Io) -> int:
     default_fleet(parser, args, io.env, io.err, EXIT_ERROR)
     _check_arguments(parser, args)
     try:
+        fleet = require_fleet(args.fleet, io.env)
+        store = PolicyStore(config_dir(io.env, io.home, fleet))
+        _repair(store, args, io.err)
         if args.command == "notional-gate":
             return meter_cli.gate_main(args, meter_cli.Io(env=io.env, home=io.home, cwd=io.cwd, now=io.now,
                                                           out=io.out, err=io.err))
-        fleet = require_fleet(args.fleet, io.env)
-        io.out.write(run(args, PolicyStore(config_dir(io.env, io.home, fleet)), io.now(), io.env))
-    except FleetError as error:
+        if args.command == "grant":
+            io.out.write(_grant(parser, args, store, io, state_dir(io.env, io.home, fleet) / eventlog.EVENT_LOG))
+        else:
+            io.out.write(run(args, store, io.now(), io.env))
+    except (FleetError, file_repair.RepairError) as error:
         print(f"Error: {error}", file=io.err)
-        return error.exit_code
+        return EXIT_ERROR if isinstance(error, file_repair.RepairError) else error.exit_code
     return 0

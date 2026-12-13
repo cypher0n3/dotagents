@@ -399,6 +399,30 @@ class EventLogCliTests(unittest.TestCase):
             self.assertEqual(stop.exception.code, 1)
             self.assertIn("Example: event_log.py append x --fleet <FLEET>", usage.getvalue())
 
+    def test_line_breaks_are_folded_and_reported(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            fleet = Fleet(Path(tmp))
+            folded = 'folded line breaks in TEXT into " / "'
+            for given, notes in (("a\n\n b\r\nc\n", [folded]), ("a\\nb", ["read \\n in TEXT as a line break", folded])):
+                with self.subTest(given=given):
+                    err = io.StringIO()
+                    cli_io = event_log_cli.Io(env=fleet.env, home=Path(tmp), now=lambda: 0.0, out=io.StringIO(),
+                                              err=err)
+                    self.assertEqual(event_log_cli.main(["append", "--fleet", "alpha", given], cli_io), 0)
+                    self.assertEqual(err.getvalue(), "".join(f"Note: {note}\n" for note in notes))
+            self.assertEqual(fleet.events(), ["1970-01-01T00:00:00Z a / b / c", "1970-01-01T00:00:00Z a / b"])
+
+    def test_empty_or_non_printable_text_is_still_refused(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            fleet = Fleet(Path(tmp))
+            for given in ("\n\n", "a\x1b[0mb"):
+                with self.subTest(given=given):
+                    err = io.StringIO()
+                    cli_io = event_log_cli.Io(env=fleet.env, home=Path(tmp), now=lambda: 0.0, out=io.StringIO(),
+                                              err=err)
+                    self.assertEqual(event_log_cli.main(["append", "--fleet", "alpha", given], cli_io), 1)
+                    self.assertIn("Error: an event must be one non-empty line", err.getvalue())
+
 
 class EntryPointTests(unittest.TestCase):
     def test_scripts_run_as_main(self) -> None:

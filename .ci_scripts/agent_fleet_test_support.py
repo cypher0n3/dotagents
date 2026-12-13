@@ -13,7 +13,10 @@ import sys
 from pathlib import Path
 from unittest import mock
 
+import scratch_env
 from git_test_support import clean_git_env
+
+scratch_env.isolate()
 
 SKILL = Path(__file__).resolve().parent.parent / "skills" / "agent-fleet"
 # An XDG_CONFIG_HOME that never exists, so no test reads a real user-wide fleet-config.yaml.

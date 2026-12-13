@@ -94,6 +94,8 @@ def budget_errors(policy: dict) -> list[str]:
         errors.append("$.budget.pools: pool names must be unique")
     for index, pool in enumerate(pools(policy)):
         errors.extend(_pool_errors(index, pool))
+    errors.extend(f"$.budget.grants[{index}].pool: {grant['pool']!r} is not a pool in budget.pools"
+                  for index, grant in enumerate(budget.get("grants") or []) if grant["pool"] not in names)
     return errors
 
 

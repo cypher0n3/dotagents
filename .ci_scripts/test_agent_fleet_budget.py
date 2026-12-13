@@ -1,17 +1,15 @@
 #!/usr/bin/env python3
-"""Tests for budget pools, the meter reader, operator grants, and the notional-work gate."""
+"""Tests for budget pools, the meter reader, grants, and the notional-work gate."""
 
 from __future__ import annotations
 
 import copy
 import io
 import os
-import subprocess
 import sys
 import tempfile
 import time as clock
 import unittest
-import unittest.mock
 from datetime import datetime, time, timedelta, timezone
 from pathlib import Path
 
@@ -26,13 +24,12 @@ policy = lib("policy")
 policy_cli = lib("policy_cli")
 yamlio = lib("yamlio")
 errors = lib("errors")
-paths = lib("paths")
 
 NOW = datetime(2026, 12, 12, 12, 0, 0, tzinfo=timezone.utc)
 START = NOW - timedelta(hours=60)  # the mark is 50 with a 120-hour window
 RESETS = NOW + timedelta(hours=60)
 CHEAP = [{"model": "small", "effort": "low"}]
-GRANT_KEY = "notional-grant:pro:10:20261213T0000Z"
+GRANT_ID = "pro-20261212T090000Z"
 GOOD = "used_percent: 40\nwindow_start: '2026-12-10T00:00:00Z'\nresets_at: '2026-12-15T00:00:00Z'\n"
 
 
@@ -55,11 +52,14 @@ def reading(used: float, at: datetime = NOW, resets: datetime = RESETS) -> objec
     return meter.Reading(read_at=at, used=used, start=START, resets=resets)
 
 
-def grant_card(key: str, *, status: str = "answered", ruling: object = 3, at: str = "2026-12-12T09:00:00Z") -> dict:
-    return {"type": "decision", "key": key, "status": status,
-            "options": [{"id": "A", "text": "approve"}, {"id": "B", "text": "deny"}],
-            "answer": {"option": "A", "ruling": ruling, "at": at,
-                       "evidence": {"quote": "go", "where": "s", "when": at}}}
+def grant_entry(pool: str = "pro", until: str = "2026-12-13T00:00:00Z", **extra: object) -> dict:
+    return {"id": f"{pool}-20261212T090000Z", "pool": pool, "amount": 10, "until": until,
+            "granted_by": {"role": "operator", "name": "operator", "pane": "outside herdr"},
+            "granted_at": "2026-12-12T09:00:00Z", **extra}
+
+
+def granted(*pools: dict, grants_list: list | None = None, **budget_keys: object) -> dict:
+    return base_policy(*pools, grants=grants_list if grants_list is not None else [grant_entry()], **budget_keys)
 
 
 class BudgetPolicyTests(unittest.TestCase):
@@ -214,60 +214,27 @@ class MeterTests(unittest.TestCase):
 
 
 class GrantTests(unittest.TestCase):
-    def test_parse_good_keys(self) -> None:
-        self.assertEqual(grants.parse_key(GRANT_KEY, "pro"), (10, datetime(2026, 12, 13, tzinfo=timezone.utc), ()))
-        self.assertEqual(grants.parse_key(GRANT_KEY + ":a,b:c", "pro")[2], ("a", "b:c"))
+    def test_find_grant_takes_the_first_unexpired_grant_on_the_pool(self) -> None:
+        entries = [grant_entry("pr"), grant_entry(until="2026-12-12T11:00:00Z"),
+                   {**grant_entry(models=["big"]), "id": "pro-b"}, {**grant_entry(), "id": "pro-c"}]
+        found = grants.find_grant({"budget": {"grants": entries}}, "pro", NOW)
+        self.assertEqual((found.id, found.amount, found.models), ("pro-b", 10, ("big",)))
+        self.assertIsNone(grants.find_grant({"budget": {"grants": entries[:2]}}, "pro", NOW))
+        self.assertIsNone(grants.find_grant({}, "pro", NOW))
 
-    def test_malicious_and_malformed_keys(self) -> None:
-        for key in ("notional-grant:pr:10:20261213T0000Z", "notional-grant:prox:10:20261213T0000Z",
-                    "notional-grant:pro:0:20261213T0000Z", "notional-grant:pro:101:20261213T0000Z",
-                    "notional-grant:pro:-5:20261213T0000Z", "notional-grant:pro:1.5:20261213T0000Z",
-                    "notional-grant:pro:10:2026-12-13", "notional-grant:pro:10", "other:pro:10:20261213T0000Z",
-                    "notional-grant:pro:10:20261213T0000Z:", "notional-grant:pro:10:20261213T0000Z:,",
-                    "notional-grant:pro:10:20261213T0000Z\nMETER", "notional-grant:pro:10:20261213T0000Z: x",
-                    None, 7):
-            with self.subTest(key=key):
-                self.assertIsNone(grants.parse_key(key, "pro"))
-
-    def test_accept_needs_answered_ruled_unexpired_decision(self) -> None:
-        self.assertEqual(grants.accept(grant_card(GRANT_KEY), "log1", "pro", NOW).ruling, "log1:3")
-        rejects = [grant_card(GRANT_KEY, status="open"), grant_card(GRANT_KEY, ruling=None),
-                   grant_card(GRANT_KEY, ruling=True), grant_card(GRANT_KEY, at="soon"),
-                   {**grant_card(GRANT_KEY), "type": "question"},
-                   {**grant_card(GRANT_KEY), "answer": {"ruling": 3, "at": "2026-12-12T09:00:00Z"}},
-                   {**grant_card(GRANT_KEY), "answer": "yes"},
-                   grant_card("notional-grant:pro:10:20261212T1100Z"), "card"]
-        for card in rejects:
-            with self.subTest(card=card):
-                self.assertIsNone(grants.accept(card, "log1", "pro", NOW))
-        self.assertIsNone(grants.accept(grant_card(GRANT_KEY), None, "pro", NOW))
-        self.assertIsNone(grants.find_grant([(grant_card(GRANT_KEY), "")], "pro", NOW))
-
-    def test_only_the_approving_option_counts(self) -> None:
-        denied = grant_card(GRANT_KEY)
-        denied["answer"]["option"] = "B"
-        self.assertIsNone(grants.accept(denied, "log1", "pro", NOW))
-        twice = [{"id": "A", "text": "approve"}, {"id": "B", "text": "Approve"}]
-        ambiguous = {**grant_card(GRANT_KEY), "options": twice}
-        self.assertIsNone(grants.accept(ambiguous, "log1", "pro", NOW))
-        self.assertIsNone(grants.accept({**grant_card(GRANT_KEY), "options": "x"}, "log1", "pro", NOW))
-        no_option = grant_card(GRANT_KEY)
-        del no_option["answer"]["option"]
-        self.assertIsNone(grants.accept(no_option, "log1", "pro", NOW))
-        self.assertIsNotNone(grants.accept(grant_card(GRANT_KEY), "log1", "pro", NOW))
-        missing_ids = {**grant_card(GRANT_KEY), "options": [{"text": "approve"}, {"text": "deny"}]}
-        del missing_ids["answer"]["option"]
-        self.assertIsNone(grants.accept(missing_ids, "log1", "pro", NOW))
-        empty_id = {**grant_card(GRANT_KEY), "options": [{"id": "", "text": "approve"}]}
-        empty_id["answer"]["option"] = ""
-        self.assertIsNone(grants.accept(empty_id, "log1", "pro", NOW))
+    def test_policy_rejects_a_grant_on_an_unknown_pool_or_a_bad_amount(self) -> None:
+        self.assertEqual(policy.policy_errors(granted()), [])
+        self.assertIn("$.budget.grants[0].pool: 'zz' is not a pool in budget.pools",
+                      policy.policy_errors(granted(grants_list=[grant_entry("zz")])))
+        self.assertTrue(policy.policy_errors(granted(grants_list=[{**grant_entry(), "amount": 101}])))
 
     def test_baseline_and_rotation(self) -> None:
-        grant = grants.accept(grant_card(GRANT_KEY), "log1", "pro", NOW)
+        grant = grants.find_grant(granted(), "pro", NOW)
         line = grants.grant_start_text(grant, NOW, 42)
+        self.assertEqual(line, f"GRANT-START pro {GRANT_ID} 2026-12-12T12:00:00Z used=42")
         self.assertEqual(grants.baseline([f"s {line}"], grant), 42.0)
         self.assertIsNone(grants.baseline([], grant))
-        self.assertIsNone(grants.baseline([f"s GRANT-START pro {GRANT_KEY} t used=x"], grant))
+        self.assertIsNone(grants.baseline([f"s GRANT-START pro {GRANT_ID} t used=x"], grant))
         self.assertTrue(grants.rotated_out(NOW, grant))
         self.assertFalse(grants.rotated_out(None, grant))
         self.assertFalse(grants.rotated_out(datetime(2026, 12, 12, 8, tzinfo=timezone.utc), grant))
@@ -278,16 +245,15 @@ class GrantTests(unittest.TestCase):
 
 
 class FakeGate:
-    """An in-memory gate edge: event log, board, decision-log cards, and one meter reading."""
+    """An in-memory gate edge: event log, board, and one meter reading."""
 
     def __init__(self, policy_data: dict, used: float = 20, **kw: object) -> None:
         self.log: list[str] = list(kw.get("log", []))
-        self.cards = list(kw.get("cards", []))
         self.tasks = list(kw.get("tasks", []))
         self.reading = kw.get("reading") or reading(used)
         self.io = gate.GateIo(policy=policy_data, now=NOW, local_time=kw.get("local", time(14, 0)),
                               entries=lambda: list(self.log), log_started=lambda: kw.get("log_started"),
-                              cards=lambda pool: self.cards, read_meter=lambda pool: self.reading,
+                              read_meter=lambda pool: self.reading,
                               append=lambda text: self.log.append(f"2026-12-12T12:00:00Z {text}"),
                               tasks=self.board)
 
@@ -330,7 +296,9 @@ class GateRuleTests(unittest.TestCase):
         self.assertEqual(FakeGate(base_policy()).decide(pool="zz"), gate.Decision(False, "unknown pool zz"))
 
     def test_money_no_allowance_quiet_hours_without_grant(self) -> None:
-        self.assertIn("money pool", FakeGate(base_policy(pool_entry(money=True))).decide().reason)
+        denial = FakeGate(base_policy(pool_entry(money=True))).decide()
+        self.assertEqual(denial, gate.Decision(False, "money pool pro needs a grant",
+                                               "leader-wake-policy grant add pro <AMOUNT> --until <TIME>"))
         bare = {"name": "pro", "meter": {"command": ["m"]}}
         self.assertIn("no allowance", FakeGate(base_policy(bare)).decide().reason)
         quiet = base_policy(quiet_hours={"start": "22:00", "end": "06:00"})
@@ -366,39 +334,40 @@ class GateRuleTests(unittest.TestCase):
 
 class GateGrantTests(unittest.TestCase):
     def test_grant_opens_money_pool_and_writes_grant_start(self) -> None:
-        fake = FakeGate(base_policy(pool_entry(money=True)), used=60, cards=[(grant_card(GRANT_KEY), "log1")])
-        self.assertEqual(fake.decide(), gate.Decision(True, "under grant log1:3"))
-        self.assertTrue(any(f"GRANT-START pro {GRANT_KEY}" in line and "used=60" in line for line in fake.log))
+        fake = FakeGate(granted(pool_entry(money=True)), used=60)
+        self.assertEqual(fake.decide(), gate.Decision(True, f"under grant {GRANT_ID}"))
+        self.assertTrue(any(f"GRANT-START pro {GRANT_ID}" in line and "used=60" in line for line in fake.log))
 
     def test_grant_lifts_quiet_hours_and_pace_but_not_its_line(self) -> None:
-        quiet = base_policy(quiet_hours={"start": "00:00", "end": "23:59"})
-        cards = [(grant_card(GRANT_KEY), "log1")]
-        self.assertTrue(FakeGate(quiet, used=80, cards=cards).decide().allowed)
-        log = [f"s GRANT-START pro {GRANT_KEY} 2026-12-12T10:00:00Z used=70"]
-        self.assertIn("past the line", FakeGate(quiet, used=80, cards=cards, log=log).decide().reason)
-        self.assertTrue(FakeGate(quiet, used=79, cards=cards, log=log).decide().allowed)
+        quiet = granted(quiet_hours={"start": "00:00", "end": "23:59"})
+        self.assertTrue(FakeGate(quiet, used=80).decide().allowed)
+        log = [f"s GRANT-START pro {GRANT_ID} 2026-12-12T10:00:00Z used=70"]
+        self.assertIn("past the line", FakeGate(quiet, used=80, log=log).decide().reason)
+        self.assertTrue(FakeGate(quiet, used=79, log=log).decide().allowed)
 
     def test_grant_cannot_start_on_unreadable_meter(self) -> None:
-        fake = FakeGate(base_policy(), cards=[(grant_card(GRANT_KEY), "log1")],
-                        reading=meter.Reading(read_at=NOW, error="command exited 1"))
+        fake = FakeGate(granted(), reading=meter.Reading(read_at=NOW, error="command exited 1"))
         self.assertIn("grant cannot start", fake.decide().reason)
         self.assertFalse(any("GRANT-START" in line for line in fake.log))
 
     def test_rotated_out_grant_is_spent(self) -> None:
-        fake = FakeGate(base_policy(), cards=[(grant_card(GRANT_KEY), "log1")], log_started=NOW - timedelta(hours=1))
+        fake = FakeGate(granted(), log_started=NOW - timedelta(hours=1))
         self.assertIn("spent", fake.decide().reason)
         self.assertFalse(any("GRANT-START" in line for line in fake.log))
 
     def test_grant_keeps_cheap_models_unless_it_names_models(self) -> None:
-        cards = [(grant_card(GRANT_KEY), "log1")]
-        self.assertIn("cheap_models", FakeGate(base_policy(), cards=cards).decide(model="big").reason)
-        named = [(grant_card(GRANT_KEY + ":big"), "log1")]
-        self.assertTrue(FakeGate(base_policy(), cards=named).decide(model="big").allowed)
-        self.assertIn("grant's models", FakeGate(base_policy(), cards=named).decide(model="small").reason)
+        self.assertIn("cheap_models", FakeGate(granted()).decide(model="big").reason)
+        named = granted(grants_list=[grant_entry(models=["big"])])
+        self.assertTrue(FakeGate(named).decide(model="big").allowed)
+        self.assertIn("grant's models", FakeGate(named).decide(model="small").reason)
 
-    def test_grant_for_another_pool_is_ignored(self) -> None:
-        cards = [(grant_card("notional-grant:pr:10:20261213T0000Z"), "log1")]
-        self.assertIn("money pool", FakeGate(base_policy(pool_entry(money=True)), cards=cards).decide().reason)
+    def test_expired_grant_or_grant_for_another_pool_is_ignored(self) -> None:
+        for entry in (grant_entry(until="2026-12-12T11:59:59Z"),):
+            with self.subTest(entry=entry):
+                denial = FakeGate(granted(pool_entry(money=True), grants_list=[entry])).decide()
+                self.assertIn("money pool", denial.reason)
+        two = base_policy(pool_entry(money=True), {**pool_entry(), "name": "pr"}, grants=[grant_entry("pr")])
+        self.assertIn("money pool", FakeGate(two).decide().reason)
 
 
 class BurnCheckTests(unittest.TestCase):
@@ -503,37 +472,14 @@ class CliTests(unittest.TestCase):
         self.assertEqual(code, 1)
         self.assertIn("seat name", err)
 
-    def test_gate_finds_grant_in_fleet_decision_log(self) -> None:
-        tool = paths.OWN_ROOT / "skills" / "decision-log" / "scripts" / "decision_log.py"
-        for argv in (["init", "--fleet"],
-                     ["add", "--fleet", "Grant?", "--option", "approve", "--option", "deny", "--recommend", "A",
-                      "--reason", "r", "--default", "d", "--requester", "x", "--key", GRANT_KEY],
-                     ["answer", "--fleet", "A", "--option", "A", "--evidence", "go", "--evidence-where", "s",
-                      "--evidence-when", "2026-12-12T00:00:00Z", "--operator"]):
-            subprocess.run([sys.executable, str(tool), *argv], env=self.env, check=True, capture_output=True,
-                           cwd=self.work)
+    def test_gate_denial_prints_the_grant_command(self) -> None:
+        data = yamlio.load_yaml(self.home / "cfg" / "leader-wake" / "alpha" / "policy.yaml")
+        data["budget"]["pools"][0]["money"] = True
+        (self.home / "cfg" / "leader-wake" / "alpha" / "policy.yaml").write_text(yamlio.dump_yaml(data),
+                                                                                 encoding="utf-8")
         code, out, _ = self.gate("w1", "--kind", "pi", "--model", "small", "--effort", "low", "--pool", "pro")
-        self.assertEqual(code, 0, out)
-        self.assertIn("under grant", out)
-
-    def test_decision_log_timeout_denies(self) -> None:
-        with unittest.mock.patch.object(subprocess, "run", side_effect=subprocess.TimeoutExpired("x", 30)):
-            code, out, _ = self.gate("w1", "--kind", "pi", "--model", "small", "--effort", "low", "--pool", "pro")
         self.assertEqual(code, 3)
-        self.assertIn("decision log unreadable", out)
-
-    def test_gate_ignores_a_denied_grant(self) -> None:
-        tool = paths.OWN_ROOT / "skills" / "decision-log" / "scripts" / "decision_log.py"
-        for argv in (["init", "--fleet"],
-                     ["add", "--fleet", "Grant?", "--option", "approve", "--option", "deny", "--recommend", "A",
-                      "--reason", "r", "--default", "d", "--requester", "x", "--key", GRANT_KEY],
-                     ["answer", "--fleet", "A", "--option", "B", "--evidence", "no", "--evidence-where", "s",
-                      "--evidence-when", "2026-12-12T00:00:00Z", "--operator"]):
-            subprocess.run([sys.executable, str(tool), *argv], env=self.env, check=True, capture_output=True,
-                           cwd=self.work)
-        code, out, _ = self.gate("w1", "--kind", "pi", "--model", "small", "--effort", "low", "--pool", "pro")
-        self.assertEqual(code, 0, out)
-        self.assertIn("within the allowance", out)
+        self.assertIn("grant_command: leader-wake-policy grant add pro <AMOUNT> --until <TIME>", out)
 
 
 if __name__ == "__main__":

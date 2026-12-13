@@ -1,0 +1,60 @@
+"""The kinds of the fleet files leader-wake-policy and event-log repair (spec: docs/specs/file-repair.md).
+
+Only these tools repair; the daemon and every other reader only read, and refuse an invalid file.
+"""
+
+from __future__ import annotations
+
+import re
+from typing import Any
+
+from . import eventlog, file_repair
+from .lockfile import locked
+from .policy import policy_errors, policy_schema
+from .watchlist import watch_errors
+from .yamlio import atomic_write, dump_yaml, plain
+
+_DOUBLE_QUOTED_ITEM = re.compile(r'- "')
+
+
+def _policy_check(data: Any) -> str | None:
+    errors = policy_errors(data) if isinstance(data, dict) else ["the policy must be a mapping"]
+    return "; ".join(errors) or None
+
+
+def _watch_check(data: Any) -> str | None:
+    return "; ".join(watch_errors(plain(data))) or None
+
+
+def _watch_extra(data: Any, _text: str) -> list[str]:
+    """Collapse an agent named twice under one lead into one entry."""
+    repairs = []
+    for lead, names in (data.items() if isinstance(data, dict) else ()):
+        if isinstance(names, list) and len(set(map(str, names))) != len(names):
+            names[:] = list(dict.fromkeys(names))
+            repairs.append(f"collapsed a repeated agent under lead {lead}")
+    return repairs
+
+
+def _event_check(data: Any) -> str | None:
+    if not isinstance(data, list) or not all(isinstance(item, str) for item in data):
+        return "the event log must be a YAML list of quoted lines"
+    return None
+
+
+def _event_extra(data: Any, text: str) -> list[str]:
+    """Re-quote each item written plain or single-quoted, since every event is a double-quoted line."""
+    items = [line for line in text.split("\n") if line.startswith("- ")]
+    return [f"re-quoted the item at line {text.split(chr(10)).index(line) + 1} with double quotes"
+            for line in items if not _DOUBLE_QUOTED_ITEM.match(line)] if isinstance(data, list) else []
+
+
+def _write_events(data: Any, path: Any) -> None:
+    atomic_write(path, "".join(eventlog.quoted_line(item) for item in data))
+
+
+POLICY = file_repair.Kind(lock=locked, write=lambda data, path: atomic_write(path, dump_yaml(data)),
+                          schema=policy_schema(), check=_policy_check)
+WATCH = file_repair.Kind(lock=locked, write=lambda data, path: atomic_write(path, dump_yaml(data)),
+                         check=_watch_check, normalise=_watch_extra)
+EVENTS = file_repair.Kind(lock=locked, write=_write_events, check=_event_check, normalise=_event_extra)

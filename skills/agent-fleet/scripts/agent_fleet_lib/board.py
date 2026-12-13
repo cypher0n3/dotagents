@@ -35,7 +35,7 @@ def load_board(path: Path) -> list[dict]:
 
 
 def good_path(path: Path) -> Path:
-    """Return the board's last good copy, which the checked writer keeps beside it."""
+    """Return the board's last good copy, which the checked writer keeps in the user's state directory."""
     return yaml_lite.checked.good_path(path)
 
 
@@ -44,13 +44,13 @@ def load_board_or_good(path: Path) -> tuple[list[dict], str]:
 
     Spec: Board and State Writes.
 
-    A board that does not parse falls back to its .good copy; with no good copy that parses, the original
-    BoardUnparsable is raised.
+    A board that does not parse falls back to its last good copy, or to a legacy <name>.good beside it; with no
+    good copy that parses, the original BoardUnparsable is raised.
     """
     try:
         return load_board(path), ""
     except BoardUnparsable as error:
-        good = good_path(path)
+        good = yaml_lite.checked.readable_good_path(path)
         try:
             return load_board(good), str(error)
         except FleetError:

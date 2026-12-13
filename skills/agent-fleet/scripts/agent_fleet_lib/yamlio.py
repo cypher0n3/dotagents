@@ -52,7 +52,7 @@ def atomic_write(path: Path, text: str) -> None:
 
 
 def write_checked(path: Path, data: object) -> None:
-    """Write data as YAML through the checked writer: temporary file, parse back, keep <name>.good, rename.
+    """Write data as YAML through the checked writer: temporary file, parse back, keep the last good copy, rename.
 
     The board and state.yaml are written only this way (spec: Board and State Writes, R-FLEET-066); the caller
     holds the file's lock.

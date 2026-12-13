@@ -31,7 +31,6 @@ class GateIo:
     local_time: time
     entries: Callable[[], list[str]]
     log_started: Callable[[], datetime | None]
-    cards: Callable[[str], list[tuple[object, object]]]
     read_meter: Callable[[dict], meter.Reading]
     append: Callable[[str], None]
     tasks: Callable[[], list[dict]]
@@ -43,10 +42,20 @@ class Decision:
 
     allowed: bool
     reason: str
+    grant_command: str | None = None
 
 
 class Denied(Exception):
     """A rule ended the gate with a denial; the message is the reason."""
+
+    def __init__(self, reason: str, grant_command: str | None = None) -> None:
+        super().__init__(reason)
+        self.grant_command = grant_command
+
+
+def grant_request(pool: str) -> str:
+    """Return the grant command a coordinator would run for pool, for the lead to fill in and ask for."""
+    return f"leader-wake-policy grant add {pool} <AMOUNT> --until <TIME>"
 
 
 def _is_local(policy: dict, name: str, kind: str = "", model: str | None = None) -> bool:
@@ -64,13 +73,14 @@ def _pool(policy: dict, facts: Facts) -> dict:
 
 def _no_grant_limits(io: GateIo, pool: dict) -> dict:
     """Rule 4: without a grant, money pools, pools with no allowance, and quiet hours are denied."""
+    command = grant_request(pool["name"])
     if pool.get("money"):
-        raise Denied(f"money pool {pool['name']} needs an operator grant")
+        raise Denied(f"money pool {pool['name']} needs a grant", command)
     allowance = budget.effective_allowance(pool)
     if allowance is None:
-        raise Denied(f"pool {pool['name']} has no allowance and no grant")
+        raise Denied(f"pool {pool['name']} has no allowance and no grant", command)
     if budget.in_quiet_hours(io.policy, io.local_time):
-        raise Denied("quiet hours: notional work needs an operator grant")
+        raise Denied("quiet hours: notional work needs a grant", command)
     return allowance
 
 
@@ -183,7 +193,7 @@ def _decide(io: GateIo, facts: Facts) -> str:
     if _is_local(io.policy, facts.seat, facts.kind, facts.model):
         return "local seat"
     pool = _pool(io.policy, facts)
-    grant = grants.find_grant(io.cards(pool["name"]), pool["name"], io.now)
+    grant = grants.find_grant(io.policy, pool["name"], io.now)
     allowance = budget.effective_allowance(pool) if grant else _no_grant_limits(io, pool)
     reading = _read(io, pool, grant)
     _cheap(facts, allowance, grant)
@@ -193,7 +203,7 @@ def _decide(io: GateIo, facts: Facts) -> str:
     _burn(io, pool["name"], allowance, reading, line)
     io.append(grants.notional_start_text(pool["name"], (facts.seat, facts.kind, facts.model, facts.effort),
                                          reading.read_at, reading.used))
-    return f"under grant {grant.ruling}" if grant else "within the allowance"
+    return f"under grant {grant.id}" if grant else "within the allowance"
 
 
 def decide(io: GateIo, facts: Facts) -> Decision:
@@ -201,6 +211,6 @@ def decide(io: GateIo, facts: Facts) -> Decision:
     try:
         return Decision(True, _decide(io, facts))
     except Denied as denial:
-        return Decision(False, str(denial))
+        return Decision(False, str(denial), denial.grant_command)
     except FleetError as error:
         return Decision(False, f"cannot decide: {error}")

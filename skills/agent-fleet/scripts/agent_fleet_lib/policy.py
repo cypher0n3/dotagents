@@ -10,7 +10,7 @@ import re
 from collections.abc import Callable, Iterator, Mapping
 from pathlib import Path
 
-from . import backends, budget, fleet_config, schema_lite, yaml_lite
+from . import backends, budget, file_repair, fleet_config, schema_lite, yaml_lite
 from .errors import FleetError
 from .lockfile import locked
 from .names import is_safe_name
@@ -175,7 +175,7 @@ class PolicyStore:
             change(policy)
             self._require_known_backends(require_valid(policy, "(not written)"))
             self.seed_schema()
-            atomic_write(self.policy_path, dump_yaml(policy))
+            atomic_write(self.policy_path, dump_yaml(file_repair.schema_order(policy, policy_schema())))
 
     def _require_known_backends(self, policy: dict) -> None:
         """Refuse a seats.local backend the registry does not hold; with no seats.local the registry is not read."""
