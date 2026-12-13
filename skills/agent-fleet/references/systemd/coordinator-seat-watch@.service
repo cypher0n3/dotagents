@@ -1,0 +1,9 @@
+# Template only: copy to $XDG_CONFIG_HOME/systemd/user/ (default ~/.config/systemd/user/); never installed by a tool.
+# Runs seat_watch.py for a bounded lease and exits; the timer re-arms it.
+[Unit]
+Description=Seat watch for fleet %i
+After=herdr.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/env python3 %h/.agents/skills/agent-fleet/scripts/seat_watch.py --fleet %i --lease-minutes 30

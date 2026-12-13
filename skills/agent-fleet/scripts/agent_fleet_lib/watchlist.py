@@ -1,0 +1,107 @@
+"""The hang watch list keyed by lead, with a backup before every edit (R-FLEET-034, coordinator interfaces)."""
+
+from __future__ import annotations
+
+import re
+import shutil
+from dataclasses import dataclass
+from datetime import datetime, timezone
+from pathlib import Path
+from typing import cast
+
+from .errors import FleetError
+from .names import is_safe_name
+from .lockfile import locked, prune_backups
+from .yamlio import atomic_write, dump_yaml, load_mapping, plain
+
+
+@dataclass(frozen=True)
+class WatchEdit:
+    """One hang watch edit: add or remove name under lead."""
+
+    action: str
+    lead: str
+    name: str
+    now: datetime
+    keep: int = 10
+    known_leads: frozenset[str] | None = None
+
+
+# A seat herdr shows without a name is watched by its pane ID, such as pane:wJ:p6.
+PANE_ENTRY = re.compile(r"pane:[A-Za-z0-9_-]+(:[A-Za-z0-9_-]+)*")
+ENTRY_RULE = "a name matching [a-z][a-z0-9_-]{0,31} or pane:<pane id>"
+
+
+def is_watch_entry(entry: str) -> bool:
+    """Return whether entry is an agent name or a pane:<pane id> entry."""
+    return is_safe_name(entry) or bool(PANE_ENTRY.fullmatch(entry))
+
+
+def require_watch_entry(entry: str) -> str:
+    """Return entry, or raise FleetError when it is neither an agent name nor a pane:<pane id> entry."""
+    if not is_watch_entry(entry):
+        raise FleetError(f"agent {entry!r} must be {ENTRY_RULE}")
+    return entry
+
+
+def watch_errors(document: object) -> list[str]:
+    """Return every way document breaks the watch list format: lead names mapping to unique agent names."""
+    if not isinstance(document, dict):
+        return ["the hang watch list must be a mapping of lead to agent names"]
+    errors = []
+    for lead, names in document.items():
+        if not is_safe_name(str(lead)):
+            errors.append(f"lead {lead!r} must match [a-z][a-z0-9_-]{{0,31}}")
+        if not isinstance(names, list) or not all(isinstance(name, str) and is_watch_entry(name) for name in names):
+            errors.append(f"{lead}: agents must be a list of entries, each {ENTRY_RULE}")
+        elif len(set(names)) != len(names):
+            errors.append(f"{lead}: agent names must be unique")
+    return errors
+
+
+def load_watch(path: Path) -> dict[str, list[str]]:
+    """Return the validated watch list; a missing file is an empty list."""
+    if not path.is_file():
+        return {}
+    document = plain(load_mapping(path))
+    errors = watch_errors(document)
+    if errors:
+        raise FleetError(f"invalid hang watch list {path}: " + "; ".join(errors))
+    return cast(dict[str, list[str]], document)
+
+
+def backup(path: Path, now: datetime, tag: str) -> Path | None:
+    """Copy path to <path>.bak-<UTC timestamp>-<tag> and return the copy, or None when path does not exist."""
+    if not path.is_file():
+        return None
+    stamp = now.astimezone(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
+    target = path.with_name(f"{path.name}.bak-{stamp}-{tag.replace(':', '_')}")
+    shutil.copy2(path, target)
+    return target
+
+
+def _edited(watch: dict[str, list[str]], action: str, lead: str, name: str) -> dict[str, list[str]] | None:
+    """Return the list after the edit, or None when the edit changes nothing."""
+    names = list(watch.get(lead, []))
+    if (name in names) == (action == "add"):
+        return None
+    updated = {**watch, lead: [*names, name] if action == "add" else [n for n in names if n != name]}
+    return {key: value for key, value in updated.items() if value}
+
+
+def edit_watch(path: Path, edit: WatchEdit) -> dict[str, list[str]]:
+    """Add or remove one agent under one lead: lock, back up, validate, rename into place, and prune backups."""
+    with locked(path):
+        watch = load_watch(path)
+        if edit.known_leads is not None and edit.lead not in edit.known_leads:
+            raise FleetError(f"lead {edit.lead!r} is not in the policy's leads list")
+        updated = _edited(watch, edit.action, edit.lead, edit.name)
+        if updated is None:
+            return watch
+        errors = watch_errors(updated)
+        if errors:
+            raise FleetError("refusing hang watch edit: " + "; ".join(errors))
+        backup(path, edit.now, f"{edit.action}-{edit.lead}-{edit.name}")
+        atomic_write(path, dump_yaml(updated) if updated else "")
+        prune_backups(path, edit.keep)
+        return updated

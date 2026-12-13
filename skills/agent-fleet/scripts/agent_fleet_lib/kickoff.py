@@ -1,0 +1,324 @@
+"""The kickoff ritual: live state as YAML, one top-level key per section (spec: Kickoff Ritual, Q11)."""
+
+from __future__ import annotations
+
+import argparse
+from collections.abc import Callable, Mapping
+from dataclasses import dataclass, field
+from datetime import datetime
+from pathlib import Path
+from typing import TextIO
+
+from . import board, cli_tolerance, fleet_config, hygiene
+from .audit import raw_herdr_hits
+from .errors import FleetError
+from .herdr import Herdr, seats
+from .kinds import load_kinds
+from .names import FLEET_SYNONYMS, require_fleet
+from .paths import config_dir
+from .policy import PolicyStore
+from .wakefile import NO_IDLE
+from .workroot import resolve_config
+from .yamlio import dump_yaml
+
+MAX_ITEMS = 20
+MAX_STATUS_LINES = 10
+SEND_LINE = ('python3 ~/.agents/skills/herdr/scripts/herdr_send.py prompt <target> --text "<one line>"'
+             " --from-role <role>")
+TODOS_CLI = "python3 ~/.agents/skills/task-management/scripts/todos.py"
+FLEET_LOG_INIT = "python3 ~/.agents/skills/decision-log/scripts/decision_log.py init --fleet"
+
+RULES = {
+    "sources_of_truth": (
+        "Liveness: herdr agent list (liveness key). Work: the todo board (todos key), pool tasks included.\n"
+        "Standing rules: the work-area AGENTS.md and your home AGENTS.md.\n"
+        "Dispatch mechanics: lead/dispatch-protocol.md under the agent root.\n"
+        "No fleet.yaml or other status mirror exists: a second copy of state is a stale copy.\n"),
+    "submitted_only": "Every message lands submitted, through the wrapper's submitting send for the target kind.\n",
+    "safe_send_gate": (
+        f"Never raw herdr agent prompt, send-text, or herdr pane run. Send one line with:\n{SEND_LINE}\n"
+        "On exit 10 write the report to the target's inbox and retry the REPORT: <path> ping with --wait.\n"
+        "Reports are files, never pane text.\n"),
+    "persistence": "Durable artifacts land in their final location incrementally; never stage them in scratch.\n",
+    "commit_style": "Imperative one-sentence subject, explicit pathspec (never git add -A), no trailers.\n",
+    "gates": "Run the narrowest gate covering the touched file types before every commit.\n",
+}
+
+LEAD_PROCEDURE = (
+    "1. Mine the board, blocked items and pool tasks included, FIRST.\n"
+    "2. Dispatch ungated work this wake; give the top pool unit to any eligible idle agent.\n"
+    "3. Ledger each remaining item with a specific existing blocker (a decision-log letter checked with\n"
+    "   decision-log check --fleet <letter>, or a named artifact); an unnamable blocker means dispatch now.\n"
+    "4. Too few agents running plus zero dispatch this wake: write ALARM: under-dispatch in the ledger.\n"
+    "5. Resource caps get explicit GO-pings, never silent holds.\n"
+    "6. Every operator answer landing triggers a blocker-staleness scan.\n"
+    f"7. {NO_IDLE}\n")
+
+
+@dataclass
+class Context:
+    """Everything kickoff reads, injected so tests run offline."""
+
+    config: fleet_config.FleetConfig
+    work_root: Path
+    agent: str
+    identity_from: str
+    lead_name: str
+    herdr: Herdr
+    git: hygiene.GitRunner
+    env: Mapping[str, str]
+    now: Callable[[], datetime]
+    kinds: dict[str, dict]
+    board: str
+    errors: list[str] = field(default_factory=list)
+
+
+def _relative(ctx: Context, path: Path) -> str:
+    """Return path relative to the work root, as the kickoff output shows paths."""
+    return path.relative_to(ctx.work_root).as_posix()
+
+
+def _truncate(items: list, pointer: str) -> list:
+    """Return at most MAX_ITEMS items, plus a read-the-file pointer when some were cut."""
+    if len(items) <= MAX_ITEMS:
+        return items
+    return [*items[:MAX_ITEMS], f"... {len(items) - MAX_ITEMS} more; read {pointer}"]
+
+
+def identity_section(ctx: Context) -> dict:
+    return {"agent": ctx.agent, "when": ctx.now().strftime("%Y-%m-%d %H:%M"), "identity_from": ctx.identity_from,
+            "work_root": str(ctx.work_root),
+            "home_agents_md": _relative(ctx, ctx.config.agents_file_path(ctx.agent))}
+
+
+def liveness_section(ctx: Context) -> dict:
+    section: dict = {"source": "herdr agent list (authoritative, live)"}
+    if ctx.env.get("HERDR_ENV") != "1":
+        section["agents"] = "(not inside herdr - skipped)"
+        return section
+    try:
+        found = seats(ctx.herdr.agents(), ctx.kinds)
+    except FleetError as error:
+        ctx.errors.append(f"herdr agent list failed: {error}")
+        section["error"] = str(error)
+        return section
+    section["agents"] = [{"pane": seat.pane, "state": seat.state, "name": seat.name,
+                          **({"you": True} if seat.name == ctx.agent else {})} for seat in found]
+    return section
+
+
+def _task_item(task: dict) -> dict:
+    item = {"status": board.status(task), "id": str(task.get("id", "")), "title": str(task.get("title", ""))}
+    for key in ("repos", "lands_together"):
+        if key in task:
+            item[key] = task[key]
+    return item
+
+
+def todos_section(ctx: Context, tasks: list[dict] | None) -> dict:
+    section: dict = {"source": ctx.board}
+    if tasks is None:
+        section["error"] = "todo board unreadable; see the Error: line"
+        return section
+    mine = [task for task in tasks if board.assignee_name(task) == ctx.agent]
+    open_mine = [task for task in mine if board.is_open(task)]
+    section.update(open=len(open_mine), mine=len(mine),
+                   items=_truncate([_task_item(t) for t in open_mine], ctx.board))
+    return section
+
+
+def inbox_section(ctx: Context) -> dict:
+    inbox = ctx.config.inbox_dir(ctx.agent)
+    relative = _relative(ctx, inbox) + "/"
+    section: dict = {"path": relative, "convention": f"move drained items to {relative}read/"}
+    try:
+        unread = sorted(path.name for path in inbox.iterdir() if path.is_file())
+    except OSError as error:
+        ctx.errors.append(f"inbox unreadable: {inbox}: {error.strerror}")
+        section["error"] = f"unreadable: {error.strerror}"
+        return section
+    section["unread"] = _truncate(unread, relative)
+    return section
+
+
+def rules_section(ctx: Context) -> dict:
+    ritual = ("THIS SCRIPT replaces memory. Re-read your own AGENTS.md if compaction dropped it:\n"
+              f"{_relative(ctx, ctx.config.agents_file_path(ctx.agent))}\n")
+    hygiene_rule = f"Update {ctx.board} with {TODOS_CLI} at pickup and at completion.\n"
+    return {**RULES, "todo_hygiene": hygiene_rule, "task_start_ritual": ritual}
+
+
+def _collisions(repo: str, agent: str, tasks: list[dict]) -> list[str] | str:
+    """Return other agents' in-progress tasks that name the same repository."""
+    hits = [f"{task.get('id', '?')} ({board.assignee_name(task) or 'unassigned'})" for task in tasks
+            if board.status(task) == "in_progress" and repo in (task.get("repos") or [])
+            and board.assignee_name(task) != agent]
+    return hits or "none"
+
+
+def _repo_entry(ctx: Context, repo: Path, tasks: list[dict]) -> dict:
+    entry: dict = {"name": repo.name, "path": f"repos/{repo.name}"}
+    try:
+        lines = hygiene.status_lines(ctx.git, repo)
+        entry["branches"] = hygiene.count_branches(ctx.git, repo)
+        entry["worktrees"] = hygiene.count_worktrees(ctx.git, repo)
+    except FleetError as error:
+        ctx.errors.append(str(error))
+        entry["error"] = str(error)
+        return entry
+    if not lines:
+        entry["status"] = "clean"
+    elif len(lines) > MAX_STATUS_LINES:
+        entry["status"] = [*lines[:MAX_STATUS_LINES],
+                           f"... {len(lines) - MAX_STATUS_LINES} more; run git status in repos/{repo.name}"]
+    else:
+        entry["status"] = lines
+    entry["collisions"] = _collisions(repo.name, ctx.agent, tasks)
+    return entry
+
+
+def repos_section(ctx: Context, tasks: list[dict] | None) -> list[dict]:
+    return [_repo_entry(ctx, repo, tasks or []) for repo in hygiene.declared_repos(ctx.work_root)]
+
+
+def evergreen_section(ctx: Context, tasks: list[dict] | None) -> dict:
+    pool = [task for task in tasks or [] if board.is_unstarted_pool(task)]
+    return {"procedure": LEAD_PROCEDURE, "pool": f"{TODOS_CLI} list unassigned --tag pool --file {ctx.board}",
+            "pool_unstarted": len(pool), "audit": raw_herdr_hits(ctx.config)}
+
+
+def decision_log_section(ctx: Context) -> dict | None:
+    """Return the missing fleet decision log and the command that creates it, or None when it exists."""
+    fleet_log = f"{ctx.config.root}/lead/decisions.yaml"
+    if (ctx.work_root / fleet_log).is_file():
+        return None
+    return {"missing": fleet_log, "fix": f"run from the work root: {FLEET_LOG_INIT}"}
+
+
+def _load_tasks(ctx: Context) -> list[dict] | None:
+    try:
+        return board.load_board(ctx.work_root / ctx.board)
+    except FleetError as error:
+        ctx.errors.append(str(error))
+        return None
+
+
+def build(ctx: Context) -> dict:
+    """Return the kickoff document, recording each section's failure in ctx.errors."""
+    tasks = _load_tasks(ctx)
+    document = {"kickoff": identity_section(ctx), "liveness": liveness_section(ctx),
+                "todos": todos_section(ctx, tasks), "inbox": inbox_section(ctx), "rules": rules_section(ctx),
+                "repos": repos_section(ctx, tasks)}
+    if ctx.agent == ctx.lead_name:
+        document["evergreen"] = evergreen_section(ctx, tasks)
+    if ctx.config.warnings:
+        document["warnings"] = list(ctx.config.warnings)
+    missing_log = decision_log_section(ctx)
+    if missing_log:
+        document["decision_log"] = missing_log
+    document["done"] = "work the highest-priority open item; update the board at pickup."
+    return document
+
+
+def build_parser() -> cli_tolerance.TolerantParser:
+    parser = cli_tolerance.TolerantParser(prog="kickoff.py", description="Print live fleet state as YAML.", synonyms={
+        **FLEET_SYNONYMS, "--agent": "--as", "--name": "--as", "--fleet-config": "--config"})
+    parser.add_argument("--as", dest="agent",
+                        help="Agent name in any case (default: inferred from the agent home holding cwd)")
+    parser.add_argument("--config", help="Project fleet-config.yaml (default: $AGENT_FLEET_CONFIG, else discovered)")
+    parser.add_argument("--lead-name",
+                        help="Name of the lead agent (default: the fleet policy's lead for this work root, else lead)")
+    parser.add_argument("--fleet", help="Fleet whose policy names the lead and the board (default: "
+                                        "$LEADER_WAKE_FLEET; without either, the defaults apply)")
+    return parser
+
+
+@dataclass(frozen=True)
+class FleetSettings:
+    """What the fleet policy says about one work root: its lead's name and the board path."""
+
+    lead_name: str = "lead"
+    board: str = ""
+
+
+def fleet_settings(fleet: str | None, env: Mapping[str, str], work_root: Path) -> FleetSettings:
+    """Return the lead and board for work_root from the fleet policy, or the defaults when no fleet is named or
+    no lead of the fleet works there; an unusable policy raises FleetError."""
+    if not fleet and not env.get("LEADER_WAKE_FLEET"):
+        return FleetSettings()
+    home = Path(env.get("HOME") or Path.home())
+    policy = PolicyStore(config_dir(env, home, require_fleet(fleet, env))).load_valid()
+    for lead in policy["leads"]:
+        if Path(lead["work_area"]).resolve() == work_root.resolve():
+            return FleetSettings(lead_name=lead["name"], board=policy["work"].get("todos", ""))
+    return FleetSettings()
+
+
+@dataclass
+class Io:
+    """Process inputs and outputs for main, injected so tests run offline."""
+
+    env: Mapping[str, str]
+    cwd: Path
+    herdr: Herdr
+    git: hygiene.GitRunner
+    now: Callable[[], datetime]
+    out: TextIO
+    err: TextIO
+
+
+def _default_from_env(args: argparse.Namespace, io: Io) -> None:
+    """Fill --fleet from $LEADER_WAKE_FLEET and --config from $AGENT_FLEET_CONFIG, reporting each one used."""
+    for switch, variable in (("--fleet", "LEADER_WAKE_FLEET"), ("--config", "AGENT_FLEET_CONFIG")):
+        dest = switch[2:]
+        if getattr(args, dest) is None and io.env.get(variable):
+            setattr(args, dest, io.env[variable])
+            cli_tolerance.note_default(io.err, switch, io.env[variable])
+
+
+def _identify(parser: cli_tolerance.TolerantParser, args: argparse.Namespace,
+              io: Io) -> tuple[fleet_config.FleetConfig, str]:
+    """Return the fleet configuration and the agent: --as in any case, else the home holding cwd."""
+    config = resolve_config(io.env, io.cwd, args.config)
+    if not args.agent:
+        agent = config.infer_agent(io.cwd)
+        if agent is None:
+            parser.error("the following arguments are required: --as", FleetError.exit_code)
+        cli_tolerance.note_default(io.err, "--as", agent)
+        return config, agent
+    try:
+        return config, config.canonical_name(args.agent)
+    except fleet_config.FleetConfigError as error:
+        raise FleetError(str(error)) from error
+
+
+def main(argv: list[str], io: Io) -> int:
+    """Print the kickoff YAML; return 1 when any section could not be read."""
+    parser = build_parser()
+    args = cli_tolerance.parse(parser, argv)
+    _default_from_env(args, io)
+    try:
+        config, agent = _identify(parser, args, io)
+        kinds = load_kinds(config.kinds)
+    except FleetError as error:
+        print(f"Error: {error}", file=io.err)
+        return error.exit_code
+    work_root = config.require_work_root()
+    errors = []
+    try:
+        settings = fleet_settings(args.fleet, io.env, work_root)
+    except FleetError as error:
+        errors.append(f"fleet policy unusable, using the defaults: {error}")
+        settings = FleetSettings()
+    ctx = Context(config=config, work_root=work_root, agent=agent, identity_from="--as" if args.agent else "cwd",
+                  lead_name=args.lead_name or settings.lead_name, herdr=io.herdr, git=io.git, env=io.env,
+                  now=io.now, kinds=kinds, board=settings.board or f"{config.root}/_todos/todos.yaml", errors=errors)
+    try:
+        document = build(ctx)
+    except fleet_config.FleetConfigError as error:
+        print(f"Error: {error}", file=io.err)
+        return 1
+    io.out.write(dump_yaml(document))
+    for message in ctx.errors:
+        print(f"Error: {message}", file=io.err)
+    return 1 if ctx.errors else 0

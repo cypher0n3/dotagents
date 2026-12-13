@@ -1,0 +1,119 @@
+"""No-idle outcome checks: the window, hung-pane tracking, and opening a check when a wake is delivered.
+
+Spec: No-Idle Protocol, Outcome Checks and Escalation Ladder (R-FLEET-048, R-FLEET-049, R-FLEET-050).
+"""
+
+from __future__ import annotations
+
+from collections.abc import Callable
+from typing import TYPE_CHECKING
+
+from . import eventlog, noidle_log
+from .errors import FleetError
+from .noidle_outcome import board_digest
+from .reasons import Found
+from .wakelog import Entry
+
+if TYPE_CHECKING:
+    from .lead_tick import Context
+
+VIOLATION = "no-idle-violation"
+REVIEW_REASONS = ("backlog-review", "running-review")
+HUNG_STATES = frozenset({"blocked", "unknown"})
+HUNG_UNWOKEN = "hung-unwoken"
+
+
+def window(policy: dict) -> float:
+    """Return no_idle.outcome_window_minutes in seconds; the mapping and the key are optional, default 10."""
+    return int((policy.get("no_idle") or {}).get("outcome_window_minutes", 10)) * 60
+
+
+def note_pane(ctx: Context, name: str, readable: bool) -> None:
+    """Track, in memory only, since when a pane has been blocked, unknown, missing, or unreadable."""
+    if readable:
+        ctx.pane_bad.pop(name, None)
+    else:
+        ctx.pane_bad.setdefault(name, ctx.now)
+
+
+def hung(ctx: Context, name: str) -> bool:
+    """Return whether the pane has been hung or unreadable continuously for one outcome window."""
+    since = ctx.pane_bad.get(name)
+    return since is not None and ctx.now - since >= window(ctx.policy)
+
+
+def event(ctx: Context, name: str, text: str) -> list[Entry]:
+    """Write one ladder line; a log that cannot be written is an error entry, never a stop."""
+    try:
+        ctx.event(text)
+    except FleetError as error:
+        return [Entry(time=ctx.time, decision="error", lead=name, skip_reason=f"no-idle line not written: {error}")]
+    return []
+
+
+def ladder_event(ctx: Context, name: str, decide: Callable[[list[str]], str | None]) -> tuple[str, list[Entry]]:
+    """Read every kept event log line, decide the ladder line, and write it under one lock.
+
+    Return the line written (empty when decide wrote nothing) and any error entry; the lock keeps two checks of
+    one window from both writing a MISS.
+    """
+    try:
+        line = eventlog.decide_append(ctx.event_log, decide, ctx.now, eventlog.limits(ctx.policy), history=True)
+    except FleetError as error:
+        return "", [Entry(time=ctx.time, decision="error", lead=name, skip_reason=f"no-idle line not written: {error}")]
+    return line, []
+
+
+def hung_unwoken_miss(ctx: Context, name: str) -> tuple[int, list[Entry]]:
+    """Write the operator-rung MISS for a pane hung one window before any delivered wake, once per episode.
+
+    Return the miss count written, 0 when nothing was written, and any error entry. The line counts like any MISS,
+    so the next window resumes the count; any ladder line written since the pane became hung means another check
+    already decided it, and nothing is written.
+    """
+    since = ctx.pane_bad[name] + window(ctx.policy)
+    written = {"count": 0}
+
+    def choose(lines: list[str]) -> str | None:
+        if noidle_log.decided_since(lines, name, since):
+            return None
+        written["count"] = noidle_log.miss_count(lines, name) + 1
+        return noidle_log.miss(written["count"], name, HUNG_UNWOKEN, "operator")
+
+    line, entries = ladder_event(ctx, name, choose)
+    return (written["count"] if line else 0), entries
+
+
+def violation_found(missed: str) -> Found:
+    """Return the no-idle-violation reason, naming the outcome missed in its evidence."""
+    return Found(reasons=[VIOLATION], evidence=[f"Missed outcome: {missed}"])
+
+
+def new_check(ctx: Context, reason: str, digest: str = "") -> dict:
+    """Return an outcome check that starts now and is due one window later."""
+    return {"reason": reason, "wake": ctx.now, "due": ctx.now + window(ctx.policy), "digest": digest}
+
+
+def record_lead_wake(ctx: Context, name: str, reasons: list[str], wake_file: str, tasks: list[dict], *,
+                     retry_id: str = "") -> list[Entry]:
+    """Write REVIEW-WAKE for a delivered review or violation wake and open the lead's check when none is open.
+
+    A violation wake counts toward the open check and never starts another; a retried wake id writes REVIEW-RETRY
+    instead, so a wake counts once (spec: Wake Identity).
+    """
+    def line(reason: str) -> str:
+        if retry_id:
+            return noidle_log.review_retry(name, retry_id)
+        return noidle_log.review_wake(name, reason, wake_file)
+
+    check = ctx.outcome_checks.get(name)
+    entries: list[Entry] = []
+    if VIOLATION in reasons and check:
+        check["violation"] = False
+        entries += event(ctx, name, line(VIOLATION))
+    reason = next((item for item in REVIEW_REASONS if item in reasons), "")
+    if not reason:
+        return entries
+    if not check:
+        ctx.outcome_checks[name] = new_check(ctx, reason, board_digest(tasks))
+    return entries + event(ctx, name, line(reason))
