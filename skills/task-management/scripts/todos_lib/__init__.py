@@ -14,3 +14,4 @@ if str(_LIB) not in sys.path:
 yaml_lite = importlib.import_module("yaml_lite")
 schema_lite = importlib.import_module("schema_lite")
 locked_file = importlib.import_module("locked_file")
+cli_tolerance = importlib.import_module("cli_tolerance")

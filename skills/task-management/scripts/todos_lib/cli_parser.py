@@ -3,6 +3,7 @@
 import argparse
 from pathlib import Path
 
+from . import cli_tolerance
 from .models import ASSIGNEE_KINDS, FILE_OPS, PRIORITIES, STATUSES
 
 # (flag, help label, singular alias or None) for each list field.
@@ -13,11 +14,14 @@ _LIST_FIELDS = (
     ("acceptance-criteria", "acceptance criteria", None),
 )
 _FILE_SPEC = f"'PATH:OP', OP one of {'/'.join(FILE_OPS)}"
+# The command synonym table of docs/specs/cli-tolerance.md, todos.py section.
+_STATE = {"--state": "--status"}
 
 
-def setup_arg_parser() -> argparse.ArgumentParser:
+def setup_arg_parser() -> cli_tolerance.TolerantParser:
     """Set up argument parser with all subcommands."""
-    parser = argparse.ArgumentParser(
+    parser = cli_tolerance.TolerantParser(
+        synonyms={"--path": "--file"},
         description="YAML todos management CLI",
         epilog="Run 'todos.py COMMAND --help' for detailed command usage.",
     )
@@ -26,7 +30,8 @@ def setup_arg_parser() -> argparse.ArgumentParser:
     init = _command(sub, "init", "Create a new todos file", dry_run=False)
     init.add_argument("--title", help="Meta title")
 
-    lst = _command(sub, "list", "List tasks (open tasks unless --status is given)", dry_run=False)
+    lst = _command(sub, "list", "List tasks (open tasks unless --status is given)", dry_run=False,
+                   synonyms=_STATE)
     lst.add_argument("kind", nargs="?", default="all", choices=["all", "human", "agent", "unassigned"],
                      help="Filter by assignee kind")
     lst.add_argument("--status", choices=STATUSES, help="Filter by status, including done or cancelled")
@@ -36,13 +41,13 @@ def setup_arg_parser() -> argparse.ArgumentParser:
 
     _command(sub, "show", "Show a task with all fields and subtasks", task_id=True, dry_run=False)
 
-    add = _command(sub, "add", "Add a new task")
+    add = _command(sub, "add", "Add a new task", synonyms=_STATE)
     add.add_argument("title", help="Task title")
     add.add_argument("--id", help="Custom task ID (generated from the title if omitted)")
     add.add_argument("--parent", help="Parent task ID (creates a subtask)")
     _add_field_args(add, update=False)
 
-    upd = _command(sub, "update", "Update a task's fields", task_id=True)
+    upd = _command(sub, "update", "Update a task's fields", task_id=True, synonyms=_STATE)
     upd.add_argument("--new-id", help="Rename the task ID (rewrites depends_on references)")
     upd.add_argument("--title", help="New task title")
     upd.add_argument("--created", help="Created timestamp, ISO 8601 with time zone (empty string to clear)")
@@ -69,10 +74,10 @@ def setup_arg_parser() -> argparse.ArgumentParser:
 
 def _command(
     sub: argparse._SubParsersAction, name: str, help_text: str,  # type: ignore
-    task_id: bool = False, dry_run: bool = True,
+    task_id: bool = False, dry_run: bool = True, *, synonyms: dict[str, str] | None = None,
 ) -> argparse.ArgumentParser:
     """Add a subcommand with the options every command shares."""
-    cmd = sub.add_parser(name, help=help_text, description=help_text)
+    cmd = sub.add_parser(name, help=help_text, description=help_text, synonyms=synonyms)
     if task_id:
         cmd.add_argument("task_id", help="Task ID")
     cmd.add_argument("--file", type=Path, help="Path to the todos YAML file (default: $TODOS_FILE or todos.yaml)")

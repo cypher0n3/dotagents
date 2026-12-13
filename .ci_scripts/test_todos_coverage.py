@@ -188,8 +188,15 @@ class MoveTest(CliTestCase):
     """Test move paths."""
 
     def test_argument_errors(self) -> None:
-        self.assert_unchanged(self.cli("move", "keep")[0])
-        self.assert_unchanged(self.cli("move", "keep", "--root", "--parent", "parent")[0])
+        for argv, message in ((("move", "keep"), "Must specify --parent or --root"),
+                              (("move", "keep", "--root", "--parent", "parent"), "Cannot specify both")):
+            err = io.StringIO()
+            with mock.patch.object(sys, "argv", ["todos.py", *argv, "--file", str(self.path)]), \
+                    contextlib.redirect_stderr(err), self.assertRaises(SystemExit) as caught:
+                todos.main()
+            self.assert_unchanged(caught.exception.code)
+            self.assertIn(message, err.getvalue())
+            self.assertIn("\nExample: todos.py move keep", err.getvalue())
         self.assert_unchanged(self.cli("move", "ghost", "--root")[0])
         self.assert_unchanged(self.cli("move", "keep", "--parent", "ghost")[0])
 
