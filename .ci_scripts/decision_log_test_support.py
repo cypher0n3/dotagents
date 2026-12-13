@@ -37,7 +37,7 @@ class LogTestCase(unittest.TestCase):
     """A test case with a fresh decision log path and a CLI runner."""
 
     def setUp(self) -> None:
-        self.root = Path(tempfile.mkdtemp())
+        self.root = Path(tempfile.mkdtemp()).resolve()
         self.addCleanup(shutil.rmtree, self.root)
         self.path = self.root / "decisions.yaml"
         self.adds = 0
