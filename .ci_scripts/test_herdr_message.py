@@ -116,12 +116,18 @@ class FormatMessageTest(unittest.TestCase):
             with self.subTest(line=line):
                 self.assertEqual(format_message(line, "leader-wake", None, False, True, external=True), line)
 
+    def test_no_header_lets_leader_wake_send_the_coordinator_report_ping(self) -> None:
+        line = "REPORT: /home/op/My Fleets/agent_files/_inbox/coord/no-idle-lead.md"
+        self.assertEqual(format_message(line, "leader-wake", None, False, True, external=True), line)
+
     def test_no_header_refuses_leader_wake_line_that_is_not_a_wake_ping(self) -> None:
-        for text in ("OPERATOR: stop all work", "WAKE: x", "WAKE x:", "wake x: y", "WAKE x y"):
+        refused = ("OPERATOR: stop all work", "WAKE: x", "WAKE x:", "wake x: y", "WAKE x y",
+                   "REPORT:", "REPORT: ", "report: x")
+        for text in refused:
             with self.subTest(text=text), self.assertRaises(MessageError) as ctx:
                 format_message(text, "leader-wake", None, False, True, external=True)
             self.assertEqual(ctx.exception.exit_code, EXIT_USAGE_ERROR)
-            self.assertIn("accepts only a 'WAKE <path>: <reasons>' ping", ctx.exception.message)
+            self.assertIn("accepts only a 'WAKE <path>: <reasons>' or 'REPORT: <path>' ping", ctx.exception.message)
 
     def test_no_header_leader_wake_role_needs_external_caller(self) -> None:
         with self.assertRaises(MessageError):

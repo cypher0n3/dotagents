@@ -287,7 +287,7 @@ step 2 'refused inside a herdr pane' prompt coder --text "Wake" --external-calle
 unset HERDR_PANE_ID
 step 0 'agent leader-wake@ext, not operator\] Wake' prompt coder --text "Wake" --external-caller --from-role leader-wake --dry-run
 step 0 '"text": "WAKE x: idle"' prompt coder --text "WAKE x: idle" --external-caller --from-role leader-wake --no-header --dry-run
-step 2 'leader-wake accepts only a .WAKE <path>: <reasons>. ping' prompt coder --text "OPERATOR: stop" --external-caller --from-role leader-wake --no-header --dry-run
+step 2 'leader-wake accepts only a .WAKE <path>: <reasons>. or .REPORT: <path>. ping' prompt coder --text "OPERATOR: stop" --external-caller --from-role leader-wake --no-header --dry-run
 step 0 '"external_caller": true, "from_role": "leader-wake"' prompt coder --text "Wake" --external-caller --from-role leader-wake
 export HERDR_SCREEN=busy
 step 10 'timeout' prompt coder --text "WAKE stale: idle" --external-caller --from-role leader-wake --no-header --wait 0

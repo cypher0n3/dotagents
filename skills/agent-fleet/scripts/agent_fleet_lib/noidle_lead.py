@@ -7,7 +7,7 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from . import board, lead_tick, noidle, noidle_log
+from . import board, lead_tick, noidle, noidle_log, sender
 from .errors import FleetError
 from .noidle_outcome import board_digest, fleet_cards, lead_outcome
 from .reasons import WORKING
@@ -150,7 +150,7 @@ def _ping_coordinator(ctx: lead_tick.Context, lead: dict, path: Path) -> Entry:
     target = lead["coordinator"]
     seat = next((seat for seat in ctx.seats if seat.name == target), None)
     kind = (ctx.kinds.get(seat.kind) or {}) if seat else {}
-    result = ctx.gate.prompt(target, f"REPORT: {path}", kind)
+    result = ctx.gate.prompt(target, sender.report_ping(str(path)), kind)
     return Entry(time=ctx.time, decision="error" if result.code else "skip", lead=lead["name"],
                  skip_reason=f"no-idle-coordinator-ping: {target}: {result.outcome}",
                  send={"exit": result.code, "kept": result.kept, "tier": result.tier})

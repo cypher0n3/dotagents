@@ -9,8 +9,9 @@ from .exit_codes import EXIT_INVALID_INPUT, EXIT_USAGE_ERROR
 
 # The leader-wake daemon's reserved role and WAKE prefix identify its pings (spec: Leader-Wake Daemon).
 LEADER_WAKE_ROLE = "leader-wake"
-# The daemon's ping is `WAKE <path>: <reasons>` (spec: Leader-Wake Daemon).
-WAKE_PING = re.compile(r"WAKE .+: .+")
+# The daemon's pings: `WAKE <path>: <reasons>` to a lead, `REPORT: <path>` to a coordinator
+# (spec: Leader-Wake Daemon).
+WAKE_PING = re.compile(r"WAKE .+: .+|REPORT: .+")
 # A slash command needs a command token; its free arguments arrive unlabelled.
 SLASH_COMMAND = re.compile(r"/[A-Za-z][\w:.-]*( .*)?")
 
@@ -46,7 +47,7 @@ def _headerless(text: str, from_role: str | None, external: bool) -> str:
         raise MessageError(
             EXIT_USAGE_ERROR,
             f"--no-header from --external-caller --from-role {LEADER_WAKE_ROLE} accepts only a "
-            "'WAKE <path>: <reasons>' ping",
+            "'WAKE <path>: <reasons>' or 'REPORT: <path>' ping",
         )
     if SLASH_COMMAND.fullmatch(line):
         return line
