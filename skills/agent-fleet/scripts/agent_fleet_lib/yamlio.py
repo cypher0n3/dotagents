@@ -51,6 +51,21 @@ def atomic_write(path: Path, text: str) -> None:
         raise FleetError(f"cannot write {path}: {error.strerror or error}") from error
 
 
+def write_checked(path: Path, data: object) -> None:
+    """Write data as YAML through the checked writer: temporary file, parse back, keep <name>.good, rename.
+
+    The board and state.yaml are written only this way (spec: Board and State Writes, R-FLEET-066); the caller
+    holds the file's lock.
+    """
+    try:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        yaml_lite.dump_checked(data, path)
+    except OSError as error:
+        raise FleetError(f"cannot write {path}: {error.strerror or error}") from error
+    except yaml_lite.YamlLiteError as error:
+        raise FleetError(f"cannot write {path}: {error}") from error
+
+
 def dump_yaml(data: object) -> str:
     """Return data as YAML text from the in-repository library."""
     return yaml_lite.dumps(data)

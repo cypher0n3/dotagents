@@ -303,6 +303,10 @@ class PolicyFunctionTests(unittest.TestCase):
         self.assertEqual(policy.policy_errors(no_prompt), [])
         self.assertNotEqual(policy.policy_errors(self.valid(prompt={"header": 1})), [])
 
+    def test_no_idle_violation_prompt_key_is_validated(self) -> None:
+        self.assertEqual(policy.policy_errors(self.valid(prompt={"no_idle_violation": "Act now."})), [])
+        self.assertNotEqual(policy.policy_errors(self.valid(prompt={"no_idle_violation": 1})), [])
+
     def test_optional_defaults(self) -> None:
         self.assertEqual(policy.backups_keep(None), 10)
         self.assertEqual(policy.backups_keep({"backups": {"keep": 4}}), 4)

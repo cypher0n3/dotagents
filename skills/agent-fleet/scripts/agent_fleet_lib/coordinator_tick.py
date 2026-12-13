@@ -6,7 +6,7 @@ from collections.abc import Mapping
 from datetime import datetime, timedelta
 from pathlib import Path
 
-from . import lead_tick
+from . import duty_flags, lead_tick, noidle_coordinator
 from .errors import FleetError
 from .names import is_safe_name
 from .reasons import Found
@@ -58,11 +58,15 @@ def in_quiet_hours(now: float, quiet: dict | None) -> bool:
     return start <= minute < end if start <= end else (minute >= start or minute < end)
 
 
+def result_path(duty: dict, env: Mapping[str, str]) -> Path:
+    """Return the duty's result file; a relative path is under $XDG_STATE_HOME."""
+    path = Path(duty["result_file"])
+    return path if path.is_absolute() else state_home(env) / path
+
+
 def result_lines(duty: dict, env: Mapping[str, str], now: float) -> tuple[str, bool]:
     """Return a line describing the duty's result file and whether the run was missed (absent or too old)."""
-    path = Path(duty["result_file"])
-    if not path.is_absolute():
-        path = state_home(env) / path
+    path = result_path(duty, env)
     if not path.is_file():
         return f"- {duty['name']}: missed (no result at {path})", True
     age = (now - path.stat().st_mtime) / 60
@@ -76,33 +80,49 @@ def due_duties(schedule: dict, stamps: dict, now: float) -> list[dict]:
     return [duty for duty in schedule.get("duties") or [] if is_due(duty, float(stamps.get(duty["name"], 0)), now)]
 
 
-def run(ctx: lead_tick.Context, state: dict, env: Mapping[str, str]) -> list[Entry]:
-    """Wake the coordinator for the duties due now; return the log entries."""
+def wake_flagged(due: list[dict], missed: tuple[bool, ...], env: Mapping[str, str], lead_entries: list[Entry]) -> bool:
+    """Return whether a duty wake carries a flag: a missed result, a flag in a result file, or a hang-watch entry."""
+    return any(missed) or duty_flags.leads_flagged(lead_entries) or any(
+        duty_flags.result_flagged(result_path(duty, env)) for duty in due)
+
+
+def run(ctx: lead_tick.Context, state: dict, env: Mapping[str, str], lead_entries: list[Entry]) -> list[Entry]:
+    """Wake the coordinator for the duties due now; lead_entries are this tick's lead log entries."""
     schedule = ctx.policy.get("schedule") or {}
     record = state.setdefault("coordinator", {})
     stamps = record.setdefault("duties", {})
+    entries = noidle_coordinator.decide(ctx) + noidle_coordinator.retry_violation(ctx, record)
     due = due_duties(schedule, stamps, ctx.now)
     if not due:
-        return []
+        return entries
     lines, missed = zip(*(result_lines(duty, env, ctx.now) for duty in due))
     warnings = [line[2:] for line, miss in zip(lines, missed) if miss] + ctx.degraded_warnings
     name = ctx.policy["coordinator"]["name"]
     if in_quiet_hours(ctx.now, schedule.get("quiet_hours")) and not any(missed):
         _stamp(stamps, due, ctx.now)
-        return [Entry(time=ctx.time, decision="skip", lead=name, skip_reason="quiet-hours", warnings=warnings)]
-    entry = _wake(ctx, record, due, list(lines), warnings)
+        return [*entries, Entry(time=ctx.time, decision="skip", lead=name, skip_reason="quiet-hours",
+                                warnings=warnings)]
+    entry, retry_id = _wake(ctx, record, due, list(lines), warnings)
+    entries.append(entry)
     if entry.decision == "wake":
         _stamp(stamps, due, ctx.now)
-    return [entry]
+        flagged = wake_flagged(due, missed, env, lead_entries)
+        entries += noidle_coordinator.record_duty_wake(ctx, name, entry.wake_file, flagged, retry_id)
+    return entries
 
 
-def _wake(ctx: lead_tick.Context, record: dict, due: list[dict], lines: list[str], warnings: list[str]) -> Entry:
-    """Check the coordinator's preconditions and deliver one wake naming the due duties."""
+def _wake(ctx: lead_tick.Context, record: dict, due: list[dict], lines: list[str],
+          warnings: list[str]) -> tuple[Entry, str]:
+    """Check the coordinator's preconditions and deliver one wake naming the due duties.
+
+    Return the entry and, for a delivered resend of an ambiguous send, its wake id (spec: Wake Identity).
+    """
     coordinator = ctx.policy["coordinator"]
     name = coordinator["name"]
     seat = next((seat for seat in ctx.seats if seat.name == name), None)
     if seat is None:
-        return Entry(time=ctx.time, decision="skip", lead=name, skip_reason="coordinator-missing", warnings=warnings)
+        return Entry(time=ctx.time, decision="skip", lead=name, skip_reason="coordinator-missing",
+                     warnings=warnings), ""
     reasons = [f"duty:{duty['name']}" if is_safe_name(duty["name"]) else "duty" for duty in due]
     found = Found(reasons=reasons)
     try:
@@ -110,12 +130,14 @@ def _wake(ctx: lead_tick.Context, record: dict, due: list[dict], lines: list[str
         skip = lead_tick.precondition_skip(ctx, seat, box, found, record=record, warnings=warnings)
     except FleetError as error:
         return Entry(time=ctx.time, decision="error", lead=name, reasons=reasons, skip_reason=str(error),
-                     warnings=warnings)
+                     warnings=warnings), ""
     if skip:
-        return Entry(time=ctx.time, decision="skip", lead=name, reasons=reasons, skip_reason=skip, warnings=warnings)
+        return Entry(time=ctx.time, decision="skip", lead=name, reasons=reasons, skip_reason=skip,
+                     warnings=warnings), ""
     body = WakeBody(reasons=reasons, evidence=["Duty results (read only):", *lines], warnings=warnings)
-    return lead_tick.deliver(ctx, {"name": name, "inbox": coordinator["inbox"]}, record, seat,
-                             lead_tick.Wake(found, body, 0))
+    wake = lead_tick.Wake(found, body, 0)
+    entry = lead_tick.deliver(ctx, {"name": name, "inbox": coordinator["inbox"]}, record, seat, wake)
+    return entry, wake.retry_id
 
 
 def _stamp(stamps: dict, due: list[dict], now: float) -> None:

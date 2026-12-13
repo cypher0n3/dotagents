@@ -114,6 +114,10 @@ class FleetWorld:
         self.home = base / "home"
         self.clock = 1_800_000_000.0
         self.agents: list[dict] = []
+        self.tabs: list[dict] | None = []
+        self.workspaces: list[dict] | None = []
+        self.rename_ok = True
+        self.herdr_calls: list[list[str]] = []
         self.tails: dict[str, str] = {}
         self.screens: dict[str, str] = {}
         self.panes: set[str] = set()
@@ -144,10 +148,25 @@ class FleetWorld:
 
     def herdr_run(self, argv: list[str]) -> str:
         herdr = lib("herdr")
+        self.herdr_calls.append(list(argv))
         if self.herdr_down:
             raise herdr.HerdrUnavailable("connection refused")
+        if argv[:3] == ["agent", "rename", "--help"]:
+            if not self.rename_ok:
+                raise herdr.HerdrUnavailable("unknown command rename")
+            return "usage\n"
+        if argv[:2] == ["status", "--json"]:
+            return json.dumps({"server": {"socket": str(self.base / "herdr.sock")}})
+        if argv[:2] == ["workspace", "list"] and self.workspaces is None:
+            raise herdr.HerdrUnavailable("workspace list refused")
+        if argv[:2] == ["workspace", "list"]:
+            return json.dumps({"result": {"workspaces": self.workspaces}})
         if argv[:2] == ["agent", "list"]:
             return agent_list_json(*self.agents)
+        if argv[:2] == ["tab", "list"] and self.tabs is None:
+            raise herdr.HerdrUnavailable("tab list refused")
+        if argv[:2] == ["tab", "list"]:
+            return json.dumps({"result": {"tabs": self.tabs}})
         if argv[:2] == ["pane", "list"]:
             return json.dumps({"result": {"panes": [{"pane_id": pane} for pane in sorted(self.panes)]}})
         if argv[:2] == ["pane", "read"] and argv[3:5] == ["--source", "visible"]:
@@ -174,3 +193,32 @@ class FleetWorld:
 
     def advance(self, seconds: float) -> None:
         self.clock += seconds
+
+
+class FakeNotifyHost:
+    """A notifier platform: which commands exist, the session bus socket, and a recorder of every argv run."""
+
+    def __init__(self, *, system: str = "Linux", commands: tuple[str, ...] = (), bus: bool = False,
+                 env: dict[str, str] | None = None, osrelease: str = "6.0-arch", minutes: int = 12 * 60) -> None:
+        self.system = system
+        self.commands = set(commands)
+        self.bus_path = "/run/user/1000/bus"
+        self.bus = bus
+        self.env = {"DBUS_SESSION_BUS_ADDRESS": f"unix:path={self.bus_path}", **(env or {})}
+        self.osrelease = osrelease
+        self.minutes = minutes
+        self.runs: list[list[str]] = []
+        self.code = 0
+        self.error: BaseException | None = None
+
+    def run(self, argv: list[str]) -> tuple[int, str, str]:
+        self.runs.append(list(argv))
+        if self.error is not None:
+            raise self.error
+        return self.code, "", "boom\nline" if self.code else ""
+
+    def host(self):
+        return lib("notify").Host(system=self.system, env=self.env,
+                                  which=lambda name: f"/usr/bin/{name}" if name in self.commands else None,
+                                  exists=lambda path: self.bus and path == self.bus_path, osrelease=self.osrelease,
+                                  run=self.run, local_minutes=lambda _now: self.minutes)

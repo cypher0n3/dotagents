@@ -10,7 +10,7 @@ import time
 import unittest
 from pathlib import Path
 
-from agent_fleet_test_support import (RULE, FleetWorld, agent, lib, make_work_root, run_script, script)
+from agent_fleet_test_support import (RULE, FakeNotifyHost, FleetWorld, agent, lib, make_work_root, run_script, script)
 
 leader_wake = lib("leader_wake")
 daemon_mod = lib("daemon")
@@ -29,6 +29,7 @@ class DaemonCase(unittest.TestCase):
         self.tmp = tempfile.TemporaryDirectory()
         base = Path(self.tmp.name)
         self.world = FleetWorld(base)
+        self.notify = FakeNotifyHost()
         self.root = make_work_root(base)
         self.inbox = self.root / "agent_files" / "_inbox" / "lead"
         self.config = base / "cfg" / "leader-wake" / "alpha"
@@ -54,7 +55,8 @@ class DaemonCase(unittest.TestCase):
 
     def io(self) -> leader_wake.Io:
         return leader_wake.Io(env=self.world.env, home=self.world.home, herdr_run=self.world.herdr_run,
-                              proc=self.world.proc, now=self.world.now, sleep=self.world.sleep, err=io.StringIO())
+                              proc=self.world.proc, now=self.world.now, sleep=self.world.sleep, err=io.StringIO(),
+                              notify_host=self.notify.host())
 
     def run_ticks(self, ticks: int = 1, argv: list[str] | None = None) -> tuple[int, str]:
         streams = self.io()
@@ -195,7 +197,7 @@ class SendFailureTests(DaemonCase):
         daemon.tick()
         self.assertIn("send-lead-missing", self.last()["skip_reason"])
         daemon.tick()
-        self.assertEqual(self.last()["skip_reason"], "lead-missing (backoff)")
+        self.assertEqual(self.last()["skip_reason"], "send-lead-missing (backoff)")
         self.refuse(13, {})
         self.assertEqual(sender.classify(13, {"last_refusal": {"detail": "No agents found"}}), sender.LEAD_MISSING)
 
@@ -206,11 +208,12 @@ class SendFailureTests(DaemonCase):
             self.world.clock += 10_000
             self.assertEqual(self.refuse(code, report)[0], 78, code)
 
-    def test_unlisted_codes_are_logged_skips(self) -> None:
+    def test_unlisted_codes_are_logged_ambiguous_skips(self) -> None:
         for code in (1, 99, -9):
             self.world.clock += 10_000
             self.assertEqual(self.refuse(code, {"kept": False})[0], 0, code)
-            self.assertTrue(self.last()["skip_reason"].startswith(f"send-skip: exit {code}"), code)
+            self.assertEqual(self.last()["decision"], "skip", code)
+            self.assertTrue(self.last()["skip_reason"].startswith(f"send-ambiguous: exit {code}"), code)
 
     def test_sweep_usage_error_is_fatal(self) -> None:
         self.world.proc_codes["pending"] = 21
@@ -224,13 +227,13 @@ class SendFailureTests(DaemonCase):
     def test_proc_runner_runs_without_a_shell(self) -> None:
         self.assertEqual(sender.proc_runner(["true"], None)[0], 0)
 
-    def test_proc_runner_timeout_kills_the_child_and_is_a_skip(self) -> None:
+    def test_proc_runner_timeout_kills_the_child_and_is_ambiguous(self) -> None:
         start = time.monotonic()
         code, _, err = sender.proc_runner(["sh", "-c", "sleep 30 & sleep 30"], None, timeout=0.2)
         self.assertLess(time.monotonic() - start, 10)
         self.assertEqual(code, sender.TIMEOUT_EXIT)
         self.assertIn("timed out after 0.2 s", err)
-        self.assertEqual(sender.classify(code, {}), sender.SKIP)
+        self.assertEqual(sender.classify(code, {}), sender.AMBIGUOUS)
 
 
 class HerdrDownTests(DaemonCase):
@@ -327,6 +330,7 @@ class ReasonTests(DaemonCase):
     def test_backlog_review_on_transition_then_periodic(self) -> None:
         self.board([])
         self.policy["prompting"]["cooldown_seconds"] = 0
+        self.policy["no_idle"] = {"outcome_window_minutes": 100000}  # keep the no-idle ladder out of this cadence
         self.write_policy()
         self.run_ticks()
         self.assertEqual(self.reasons(), ["backlog-review", "hourly-duties"])
@@ -336,6 +340,17 @@ class ReasonTests(DaemonCase):
         self.world.advance(21600)
         self.run_ticks()
         self.assertIn("backlog-review", self.reasons())
+
+    def test_backlog_review_periodic_with_the_default_no_idle_window(self) -> None:
+        self.board([])
+        self.policy["prompting"]["cooldown_seconds"] = 0
+        self.write_policy()
+        self.run_ticks()
+        self.world.advance(21600)
+        self.run_ticks()
+        self.assertIn("backlog-review", self.reasons())
+        events = (self.state / "event_log.yaml").read_text(encoding="utf-8")
+        self.assertIn("MISS 1 lead backlog-review: reprompt", events)
 
     def test_backlog_transition_waits_for_a_delivered_wake(self) -> None:
         reasons = lib("reasons")
@@ -422,7 +437,7 @@ class PreconditionTests(DaemonCase):
         self.world.agents = self.world.agents[1:]
         daemon = self.live_daemon()
         daemon.tick()
-        self.assertEqual(self.last()["skip_reason"], "lead-missing")
+        self.assertTrue(self.last()["skip_reason"].startswith("lead-missing: "))
         daemon.tick()
         self.assertEqual(self.last()["skip_reason"], "lead-missing (backoff)")
 
