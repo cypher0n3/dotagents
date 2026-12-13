@@ -2,7 +2,7 @@
 
 ## Overview
 
-This specification defines the standalone `decision-log` skill: a command-line tool over one YAML file that holds the decisions an operator owes and the questions of a grill-me session, as lettered cards.
+This specification defines the standalone `decision-log` skill: a command-line tool over one YAML file that holds the decisions an operator owes, open questions (in grill-me sessions or otherwise), and unfixed review findings, as lettered cards.
 It keeps the operator decision queue of the [agent fleet specification](agent-fleet.md#operator-decision-queue) outside the `agent-fleet` skill and outside task-management.
 Any project or agent can use it; the fleet is one user among others.
 It supports grill-me sessions fully: question cards, sessions with sub-questions and follow-ups, answer revisions with their history, and a Markdown export.
@@ -97,7 +97,7 @@ Every timestamp is UTC in the form `2026-12-11T10:00:00Z`.
 A `decision` is a choice the operator owes.
 It needs `options`, a `recommendation`, and a `silent_default`, and every answer it holds is an operator ruling with a ruling number.
 
-A `question` is anything asked in a grill-me session, of the operator, of an agent, or of research.
+A `question` is anything asked of the operator, of an agent, or of research, in a grill-me session or otherwise, and also any review finding left unfixed by the change that found it.
 It needs `owner` and `context`, and it may carry `options` and a `recommendation`, but it has no `silent_default`.
 A recommendation needs options and names one of them.
 A question's answer takes a ruling number only when the answer is the operator's; see [Rulings](#rulings).

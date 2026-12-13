@@ -1,11 +1,11 @@
 ---
 name: decision-log
-description: Keep a YAML log of lettered decisions an operator owes and grill-me questions, with recommendations, silent defaults, numbered rulings, and answer history. Use this skill when work needs an operator decision or a session question recorded, checked, or answered.
+description: Keep a YAML log of lettered decisions an operator owes, open questions, and unfixed review findings, with recommendations, silent defaults, numbered rulings, and answer history. Use this skill when work needs an operator decision, an open question, or an unfixed review finding recorded, checked, or answered.
 ---
 
 # Decision Log
 
-Use this skill to ask an operator for a decision as a lettered card, to record the questions of a grill-me session, and to record, check, and archive the answers.
+Use this skill to ask an operator for a decision as a lettered card, to record open questions (in grill-me sessions or otherwise) and unfixed review findings, and to record, check, and archive the answers.
 Do not use it for work items; use `task-management` for those.
 
 Point the CLI at the file with `--file PATH` or `$DECISION_LOG_FILE`.
@@ -14,6 +14,13 @@ In a fleet, always pass `--fleet` or set `DECISION_LOG_FLEET=1`, so a missing wo
 Every command prints the resolved `file` and the `log` id; cite cards as `<log-id>:<letter>` and rulings as `<log-id>:<number>`.
 Change the log only through the CLI; never edit the YAML file directly.
 The CLI needs only Python 3 and the shared `skills/_lib` folder beside this skill in the repository.
+
+## When to Record
+
+Record every open question you put to the operator or to another agent, and every review finding not fixed in the same change, in the decision log before you send or report it.
+Record each as a question card (`--type question`) with `--context` and with `--owner` set to whoever must answer or act on it.
+Promote either one to a decision card when it becomes a decision the operator owes.
+Close the card, or answer it with evidence, when it is resolved.
 
 ## Opening a Card
 
