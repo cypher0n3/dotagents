@@ -142,7 +142,7 @@ class CitationTests(LogTestCase):
             with self.subTest(ruling=ruling):
                 listed = self.cards("list", "--status", "all", "--ruling", ruling)
                 self.assertEqual([c["letter"] for c in listed], ["B"])
-        self.fails("list", "--ruling", "ops:B", message="is not a ruling number")
+        self.arg_fails("list", "--ruling", "ops:B", message="is not a ruling number")
 
     def test_ruling_key_or_session_without_status_match_every_status(self) -> None:
         self.assertEqual([c["letter"] for c in self.cards("list", "--ruling", "1")], ["B"])
@@ -161,11 +161,11 @@ class CitationTests(LogTestCase):
         self.assertEqual(self.ok("archive", "ops:A", "B"), {"archived": ["A", "B"]})
 
     def test_bad_citations(self) -> None:
-        self.fails("show", "other:B", message="cites log 'other'")
-        self.fails("show", "ops:b-1", message="Invalid citation")
-        self.fails("show", "ops:\u00b2", message="Invalid citation")
-        self.fails("check", "ops:1", message="cites a ruling")
-        self.fails("answer", "ops:1", "--option", "A", message="cites a ruling")
+        self.arg_fails("show", "other:B", message="cites log 'other'")
+        self.arg_fails("show", "ops:b-1", message="Invalid citation")
+        self.arg_fails("show", "ops:\u00b2", message="Invalid citation")
+        self.arg_fails("check", "ops:1", message="cites a ruling")
+        self.arg_fails("answer", "ops:1", "--option", "A", message="cites a ruling")
 
 
 class EvidenceTests(LogTestCase):
@@ -185,12 +185,13 @@ class EvidenceTests(LogTestCase):
         self.assertEqual(self.cards("list", "--status", "answered")[0]["quote"], "Use B, not A.")
 
     def test_evidence_time_must_be_a_timestamp(self) -> None:
-        self.fails("answer", "A", "--option", "A", "--evidence", "x", "--evidence-where", "w",
-                   "--evidence-when", "yesterday", message="Invalid --evidence-when")
+        err = self.usage_fails("answer", "A", "--option", "A", "--evidence", "x", "--evidence-where", "w",
+                               "--evidence-when", "yesterday", code=1, message="invalid timestamp 'yesterday'")
+        self.assertIn("--evidence-when <TIMESTAMP>", err)
 
     def test_evidence_time_may_not_be_more_than_five_minutes_ahead(self) -> None:
-        self.fails("answer", "A", "--option", "A", "--evidence", "x", "--evidence-where", "w",
-                   "--evidence-when", "2026-12-11T10:05:01Z", message="more than 5 minutes in the future")
+        self.arg_fails("answer", "A", "--option", "A", "--evidence", "x", "--evidence-where", "w",
+                       "--evidence-when", "2026-12-11T10:05:01Z", message="more than 5 minutes in the future")
         self.ok("answer", "A", "--option", "A", "--evidence", "x", "--evidence-where", "w",
                 "--evidence-when", "2026-12-11T10:05:00Z")
 

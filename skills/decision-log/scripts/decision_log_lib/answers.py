@@ -7,7 +7,7 @@ from datetime import datetime, timedelta, timezone
 from typing import Any
 
 from .cards import TIMESTAMP_FORMAT, reorder, require, timestamp
-from .errors import DecisionLogError
+from .errors import ArgumentError, DecisionLogError
 
 # Clock skew allowed between the operator's words and this machine; later evidence is refused.
 EVIDENCE_SKEW = timedelta(minutes=5)
@@ -61,9 +61,9 @@ def _check_evidence_time(when: str, now: datetime) -> None:
     try:
         given = datetime.strptime(when, TIMESTAMP_FORMAT).replace(tzinfo=timezone.utc)
     except ValueError as e:
-        raise DecisionLogError(f"Invalid --evidence-when {when!r}: use YYYY-MM-DDTHH:MM:SSZ") from e
+        raise ArgumentError(f"Invalid --evidence-when {when!r}: use YYYY-MM-DDTHH:MM:SSZ") from e
     if given > now + EVIDENCE_SKEW:
-        raise DecisionLogError(f"Invalid --evidence-when {when!r}: it is more than 5 minutes in the future")
+        raise ArgumentError(f"Invalid --evidence-when {when!r}: it is more than 5 minutes in the future")
 
 
 def _check_state(card: dict[str, Any], letter: str, revise: bool) -> None:
@@ -77,6 +77,6 @@ def _check_state(card: dict[str, Any], letter: str, revise: bool) -> None:
 
 def _check_choice(card: dict[str, Any], letter: str, answer: Answer) -> None:
     if answer.option is None and answer.note is None:
-        raise DecisionLogError("An answer needs --option or --note")
+        raise ArgumentError("An answer needs --option or --note")
     if answer.option is not None and answer.option not in {item["id"] for item in card.get("options", [])}:
         raise DecisionLogError(f"Card {letter} has no option {answer.option}")
