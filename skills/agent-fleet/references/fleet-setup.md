@@ -29,10 +29,33 @@ The layout is:
 - `agent_files/_todos/`: shared task board
 - `agent_files/_inbox/`: inbox directories per agent
 - `agent_files/_bin/`: optional shared scripts
-- `agent_files/agent-kinds.yaml`: optional per-project agent-kinds override, merged key by key over the skill default
+- `agent_files/fleet-config.yaml` (or `fleet-config.yaml` in the work root): optional fleet configuration, described below
 
 The decision log is kept by the `decision-log` skill at `agent_files/lead/decisions.yaml`, as the [Decision Log](../../../docs/specs/decision-log.md#storage) specification defines.
-The work root resolves from `AGENT_WORK_ROOT` when set, otherwise from the nearest `agent_files/` above the working directory, which also works from inside a `repos/<name>/` checkout.
+The work root resolves from `AGENT_WORK_ROOT` when set, otherwise from the first directory above the working directory that holds `fleet-config.yaml` or `agent_files/fleet-config.yaml`, or with no such file from the nearest `agent_files/`, which also works from inside a `repos/<name>/` checkout.
+
+The paths above are the built-in defaults.
+`fleet-config.yaml` changes them:
+
+```yaml
+root: agent_files
+layout:
+  agents_file: "agents/{Name}/AGENTS.md"
+  inbox: "agent_files/_inbox/{name}/"
+kinds: {}
+```
+
+- `root`: the agent root, relative to the work root (default `agent_files`).
+- `layout.agents_file`: where an agent's `AGENTS.md` lives, relative to the work root (default `{root}/{Name}/AGENTS.md`); the agent home is its directory.
+- `layout.inbox`: an agent's inbox, relative to the work root (default `{root}/_inbox/{name}/`); `read/` stays a fixed subfolder.
+- `kinds`: the agent-kinds map, merged key by key over `references/agent-kinds.yaml`.
+- Placeholders are `{Name}` (the name as written, case-sensitive), `{name}` (lowercase), and `{root}`; any other placeholder is a configuration error.
+- Folder lookups match case-insensitively, and two folders that differ only in case are a hard error naming both.
+- `--config <path>` and `AGENT_FLEET_CONFIG` name the file directly, and `${XDG_CONFIG_HOME:-~/.config}/agent-fleet/fleet-config.yaml` is a user-wide base layer that the project file merges over key by key.
+- The task board path is not part of the layout; it defaults to `{root}/_todos/todos.yaml`, and the policy's `work.todos` overrides it.
+- A legacy `agent-kinds.yaml` still works with a deprecation warning; move its map into `kinds`, because a work root holding both files is an error.
+
+The `mkdir` commands in this guide use the default layout, so adjust them to a configured one.
 
 When the project has a meta repository, declare it as one of the checkouts; it records cross-repo landings with pinned SHAs.
 A coordinator role above project leads owns shared resources and cross-host messaging; see `skills/agent-fleet/references/coordinator-interfaces.md` for its durable state formats and tool interfaces.

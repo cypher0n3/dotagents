@@ -31,13 +31,13 @@ Multiple writers with no arbiter create conflicts.
 
 ### R-FLEET-003: Per-Agent Home Directories
 
-Each agent SHALL have its own home directory under a configured agent files root containing its own AGENTS.md and runtime working directory.
+Each agent SHALL have its own home directory, placed by the agents file template of R-FLEET-068 and by default under the configured agent files root, containing its own AGENTS.md and runtime working directory.
 Agents SHALL be launched with their home directory as the working directory so the runtime auto-loads that agent's AGENTS.md.
 
 ### R-FLEET-004: Work Root Environment Variable
 
 The system SHALL support an `AGENT_WORK_ROOT` environment variable that specifies the project work root.
-Tools SHALL resolve the work root in this order: `AGENT_WORK_ROOT` when set, otherwise the nearest `agent_files/` found by walking up from cwd, otherwise an error naming both.
+Tools SHALL resolve the work root in this order: `AGENT_WORK_ROOT` when set, otherwise the directory found by the fleet configuration discovery of R-FLEET-070, which with no fleet configuration is the nearest directory holding `agent_files/` found by walking up from cwd, otherwise an error naming both.
 Nested work roots are not supported.
 When `AGENT_WORK_ROOT` is required by a tool, that requirement SHALL be documented.
 
@@ -57,7 +57,7 @@ Rationale: Pane injection failures (sending text while the operator is typing) f
 
 ### R-FLEET-006: Inbox File-Drop Pattern
 
-Each agent SHALL have an inbox directory for receiving structured reports and messages from other agents.
+Each agent SHALL have an inbox directory, placed by the inbox template of R-FLEET-068, for receiving structured reports and messages from other agents.
 Senders SHALL write reports as files to the target's inbox directory, then send a single-line `REPORT:` ping through the safe-send gate to notify the target.
 The target agent SHALL drain inbox files by moving them to a read subdirectory after processing.
 
@@ -681,3 +681,89 @@ The board and the daemon's state file SHALL be written only through the YAML wri
 A board that fails to parse SHALL raise one operator card per episode, the daemon SHALL keep using the last good copy and say so as degraded in each wake, and it SHALL NOT skip the board silently.
 
 Rationale: A half-written or hand-damaged board must not stop the fleet, and the stoppage must not go unseen.
+
+## Agent File Layout Requirements
+
+These requirements define the configurable file layout of agent homes and inboxes, and the fleet configuration file that holds it.
+
+### R-FLEET-067: Fleet Configuration File
+
+The system SHALL read fleet configuration from a file named `fleet-config.yaml`, which replaces the former `agent-kinds.yaml` override.
+The file SHALL accept these keys: `root`, the agent root directory relative to the work root; `layout.agents_file` and `layout.inbox`, the path templates of R-FLEET-068; and `kinds`, the agent-kinds map of the former override.
+Every key SHALL be optional, and an absent key SHALL take the built-in default that reproduces the layout the system had before the file existed.
+Entries under `kinds` SHALL merge over the built-in agent kinds key by key, as the former override did.
+
+Rationale: One file for every fleet setting removes the fixed location that tied the layout to `agent_files/`.
+
+### R-FLEET-068: Configurable Agent File Layout
+
+The system SHALL resolve each agent's `AGENTS.md` path from the `layout.agents_file` template, and each agent's inbox directory from the `layout.inbox` template, both relative to the work root.
+A template SHALL accept only the placeholders `{Name}`, `{name}`, and `{root}`, and any other placeholder SHALL be a configuration error.
+The `root` value and each resolved template SHALL stay inside the work root, and an absolute path or any `..` escape SHALL be a configuration error that names the key.
+The inbox SHALL keep a fixed `read/` subfolder of the resolved inbox directory for drained items, and that subfolder SHALL NOT be configurable.
+An agent's home, its working directory, SHALL be the directory part of its resolved agents file path.
+
+Rationale: A project can keep agent homes and inboxes where its own conventions put them, such as `agents/{Name}/AGENTS.md` with inboxes at `agent_files/_inbox/{name}/`.
+
+### R-FLEET-069: Case-Insensitive Folder Matching
+
+The system SHALL match agent folders case-insensitively, so a folder found on disk matches whichever case a template placeholder or a caller supplies.
+When two folders that a lookup could match differ only in case, the system SHALL stop with a hard error that names both folders.
+Kickoff `--as` SHALL accept the agent name in any case.
+Kickoff SHALL infer the agent from the working directory by matching the directory part of the agents file template, in reverse and case-insensitively, against the working directory and its ancestors.
+
+Rationale: Case-preserving and case-folding filesystems must give one answer, and a name typed in a different case must still reach the same agent.
+
+### R-FLEET-070: Fleet Configuration Discovery and Precedence
+
+The system SHALL find the project fleet configuration by walking up from the working directory, and the first directory that holds `fleet-config.yaml`, or `agent_files/fleet-config.yaml`, or the legacy file of R-FLEET-071, SHALL be the work root.
+The system SHALL accept a `--config` flag and an `AGENT_FLEET_CONFIG` environment variable that name the project configuration file directly.
+The system SHALL also read an optional user-wide file at `${XDG_CONFIG_HOME:-~/.config}/agent-fleet/fleet-config.yaml` as a base layer, and the project file SHALL merge over it key by key.
+Precedence SHALL be, highest first: the flag, the environment variable, the project file, the user-wide file, and the built-in defaults.
+The user-wide file alone SHALL be enough to activate a layout.
+With no project file, no flag, and no environment variable, the system SHALL behave as it did before the configuration file existed, apart from any user-wide file.
+The `AGENT_WORK_ROOT` variable of R-FLEET-004 SHALL still name the work root when set.
+
+Rationale: A person can set one layout for every project they work in and let a single project differ.
+
+### R-FLEET-071: Legacy Kinds File Fallback
+
+When a work root holds no `fleet-config.yaml`, the system SHALL read the legacy `agent-kinds.yaml` override in its place, taking its agent-kinds map as `kinds`.
+Each use of the fallback SHALL print a visible deprecation warning in the kickoff output.
+When a work root holds both `fleet-config.yaml` and `agent-kinds.yaml`, the system SHALL stop with a hard error.
+The fallback SHALL stay until a later, separate change removes it.
+
+Rationale: Existing fleets keep working while they move to the new file, and a half-migrated fleet is reported and not guessed at.
+
+### R-FLEET-072: Layout-Driven Agent Discovery
+
+The audit SHALL discover agents from the `layout.agents_file` template, by matching the directory part of the template as a glob, and SHALL NOT assume a fixed `agent_files/` location.
+The audit SHALL skip discovered names that start with an underscore.
+
+Rationale: A fleet with a custom layout must be audited where its agents live.
+
+### R-FLEET-073: Task Board Path is Independent of the Layout
+
+The task board path SHALL stay governed by the fleet policy value `work.todos`, and the layout configuration SHALL NOT hold a board path.
+When `work.todos` is not set, the board path SHALL default to `{root}/_todos/todos.yaml` under the work root, with `root` from the fleet configuration.
+
+Rationale: The board is shared across agents and has one existing owner, so a second source for its path would let the two disagree.
+
+### R-FLEET-074: Decision Log Follows the Layout
+
+The decision log's default file SHALL be `{root}/lead/decisions.yaml` under the work root, with `root` taken from the fleet configuration, and the fleet configuration SHALL be found by the discovery and precedence of R-FLEET-070, including the user-wide file.
+An explicit `--file` or `DECISION_LOG_FILE` SHALL still win over the default.
+A decision log with no fleet configuration SHALL keep today's default of `agent_files/lead/decisions.yaml`.
+
+Rationale: The log lives in the agent root, so moving the root must move the log with it.
+
+### R-FLEET-075: Agent Identity Follows the Layout
+
+The agent recorded in a decision-log answer SHALL be the agent whose home, as the agents file template of R-FLEET-068 places it, holds the current directory, and a name that starts with an underscore SHALL NOT be recorded.
+
+### R-FLEET-076: Derived Lead Inbox Follows the Layout
+
+The default inbox derived for a lead in the leader-wake policy SHALL be the `layout.inbox` template of R-FLEET-068, resolved for the lead's name under the lead's work area.
+An inbox set explicitly in the policy SHALL be kept as written.
+
+Rationale: A lead's wake files belong in the same inbox place as every other agent's reports.

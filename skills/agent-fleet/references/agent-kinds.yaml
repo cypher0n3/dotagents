@@ -2,7 +2,8 @@
 
 # This file defines agent-kind-specific behavior for task delivery and lifecycle management.
 # Location: skills/agent-fleet/references/agent-kinds.yaml, validated against agent-kinds.schema.json.
-# Optional per-project override: agent_files/agent-kinds.yaml, merged over this file key by key.
+# Optional per-project override: the `kinds` map of fleet-config.yaml, merged over this file key by key.
+# The legacy agent_files/agent-kinds.yaml is read with a deprecation warning when no fleet-config.yaml exists.
 # Live verification of each kind is run by the verification agent, which may propose changes; accepted proposals
 # are folded into this file and the compatibility matrix. claude, codex, cursor, agy, and xorc were verified live
 # on 2026-12-11; pi was verified earlier.

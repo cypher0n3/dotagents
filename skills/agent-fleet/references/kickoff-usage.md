@@ -25,13 +25,16 @@ From any directory with explicit name:
 python3 ~/.agents/skills/agent-fleet/scripts/kickoff.py --as <agent-name>
 ```
 
-The script infers identity from launch cwd (`agent_files/<name>/`) or uses the `--as` flag.
-The script resolves the work root in this order (Q14): the `AGENT_WORK_ROOT` environment variable when set, otherwise the nearest `agent_files/` found by walking up from cwd, otherwise an error naming both.
+The script infers identity from launch cwd by matching the directory of the configured agents file (by default `agent_files/<name>/`) in reverse, case-insensitively, or uses the `--as` flag, which accepts any case.
+The script resolves the work root in this order (Q14): the `AGENT_WORK_ROOT` environment variable when set, otherwise the first directory found by walking up from cwd that holds `fleet-config.yaml` or `agent_files/fleet-config.yaml`, or with no such file the nearest `agent_files/`, otherwise an error naming both.
+`--config <path>` or `AGENT_FLEET_CONFIG` names the project configuration file, and the user-wide `${XDG_CONFIG_HOME:-~/.config}/agent-fleet/fleet-config.yaml` is the base layer under it.
+When the work root holds the legacy `agent-kinds.yaml` instead, kickoff reads it and prints a deprecation warning under a `warnings` key; with both files it exits with an error.
+The `agent_files/...` paths in the sample output below are the default layout.
 The walk-up works from agent homes and from inside `repos/<name>/` checkouts.
 Nested work roots are not supported.
 
 The lead, which gets the `evergreen` block, is the agent named by `--lead-name`; without it, when a fleet is named with `--fleet` or `LEADER_WAKE_FLEET` and one of that fleet's leads has this work root as its `work_area`, it is that lead, and otherwise it is `lead`.
-The same fleet policy also gives the board path, its `work.todos`, in place of `agent_files/_todos/todos.yaml`.
+The same fleet policy also gives the board path, its `work.todos`, in place of the default `{root}/_todos/todos.yaml` (`agent_files/_todos/todos.yaml` in the default layout).
 
 ## Output Sections
 
@@ -222,9 +225,11 @@ The script replaces memory with live truth.
 
 ## Environment Variables
 
-`AGENT_WORK_ROOT`: Project work root containing `agent_files/`.
+`AGENT_WORK_ROOT`: Project work root containing the agent root (default `agent_files/`).
 When set, it takes precedence over inference.
-If not set, the script walks up from cwd to find `agent_files/`.
+If not set, the script walks up from cwd to find `fleet-config.yaml` or `agent_files/`.
+
+`AGENT_FLEET_CONFIG`: Path of the project `fleet-config.yaml`, overridden by `--config`.
 If both fail, the script exits with an error naming both.
 
 `HERDR_ENV`: Set to `1` when inside herdr.
@@ -235,7 +240,7 @@ If not set, the liveness section shows "(not inside herdr - skipped)".
 The script fails with `Error: <message>` lines, not tracebacks:
 
 - `Error: cannot infer agent name from cwd; pass --as <name>`: not in an agent home and no `--as` flag.
-- `Error: no work root: AGENT_WORK_ROOT is not set and no agent_files/ found above cwd`: neither resolution step succeeded.
+- `Error: no work root: AGENT_WORK_ROOT is not set and no fleet-config.yaml or agent_files/ found above <cwd>`: neither resolution step succeeded; the root directory named is the configured one.
 - `Error: todo board unreadable: <reason>`: todos.yaml missing or invalid.
 - `Error: herdr agent list failed`: herdr not available or command error.
 - `Error: fleet policy unusable, using the defaults: <reason>`: a fleet is named but its policy is missing or invalid; the lead name and board path fall back to their defaults.

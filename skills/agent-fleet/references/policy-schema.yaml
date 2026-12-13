@@ -44,10 +44,10 @@ properties:
           description: Lead agent name, matching [a-z][a-z0-9_-]{0,31}.
         work_area:
           type: string
-          description: Absolute path to this lead's project work root containing agent_files/.
+          description: Absolute path to this lead's project work root containing the configured agent root (default agent_files/), where fleet-config.yaml is looked up.
         inbox:
           type: string
-          description: Absolute path of the lead's inbox directory, where wake files are written (normally agent_files/_inbox/<lead> under its work_area).
+          description: Absolute path of the lead's inbox directory, where wake files are written (by default the work_area's configured layout.inbox, normally agent_files/_inbox/<lead> under its work_area).
         workspace_id:
           type: string
           description: Herdr workspace ID where the lead runs; used only when workspace_label is not set, because an ID lasts one herdr server lifetime.
@@ -66,13 +66,12 @@ properties:
   work:
     type: object
     required:
-      - todos
       - statuses
       - assignee_kinds
     properties:
       todos:
         type: string
-        description: Path to todos.yaml relative to each lead's work_area.
+        description: Path to todos.yaml relative to each lead's work_area; unset defaults to {root}/_todos/todos.yaml from fleet-config.yaml.
       statuses:
         type: array
         items:
@@ -586,7 +585,7 @@ properties:
 #     workspace_id: w1
 #     worker_workspace_id: w1
 # work:
-#   todos: agent_files/_todos/todos.yaml
+#   todos: agent_files/_todos/todos.yaml  # unset defaults to {root}/_todos/todos.yaml from fleet-config.yaml
 #   statuses:
 #     - pending
 #     - in_progress
