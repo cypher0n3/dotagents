@@ -34,6 +34,8 @@ def read_input_box(lines: list[str], profile: dict | None) -> InputBox:
     typed = [line.strip() for line in herdr_checks.unknown_lines(region, profile)]
     if not typed:
         return InputBox(empty=True)
+    if herdr_checks.is_reflow_tail(typed, profile):
+        return InputBox(empty=False, unverified="reflowing")
     return InputBox(empty=False, draft="\n".join(typed))
 
 

@@ -32,7 +32,7 @@ class MultiLineCase(HerdrSendTestCase):
         pending_clock.start()
         self.addCleanup(pending_clock.stop)
         # The fake screen fits only the claude profile; the path, not the screen, is under test here.
-        empty_box = mock.patch.object(commands, "check_input_empty")
+        empty_box = mock.patch.object(commands, "check_lines_empty")
         empty_box.start()
         self.addCleanup(empty_box.stop)
 

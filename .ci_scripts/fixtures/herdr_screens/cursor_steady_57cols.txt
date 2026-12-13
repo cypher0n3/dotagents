@@ -1,0 +1,15 @@
+
+  $ sleep 100 && echo done > slept2.txt 844ms
+    (background)
+
+ ⠘⠣ Running  221 tokens
+    Tip: Cursor CLI is now Grok Build! Run
+  `cursor-agent update` to switch.
+
+
+  → Add a follow-up                   ctrl+c to stop
+
+
+  1 task
+  [work] {Auto} | ctx ━╌╌╌╌╌╌╌╌╌ 12% | models 17%
+  used

@@ -305,6 +305,17 @@ def unknown_lines(region: list[str], profile: dict[str, Any]) -> list[str]:
     return [line for line in _strip_footer(region, profile) if not _is_chrome(line, chrome_patterns)]
 
 
+def is_reflow_tail(unknown: list[str], profile: dict[str, Any]) -> bool:
+    """True when the unknown lines are only the profile's reflow_tail split over two or more rows.
+
+    Cursor redraws its follow-up line for a moment after a width change, leaving 'ctrl+c to st' and 'op' on
+    rows of their own; such a screen is unverified, never empty and never a draft.
+    """
+    tail = profile.get("reflow_tail")
+    parts = [line.strip() for line in unknown]
+    return bool(tail) and len(parts) > 1 and all(parts) and "".join(parts).replace(" ", "") == tail.replace(" ", "")
+
+
 def check_lines_empty(lines: list[str], profile: dict[str, Any]) -> None:
     """Check the input region of a visible screen holds only known empty shapes.
 

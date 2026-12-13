@@ -8,7 +8,14 @@ from pathlib import Path
 
 from herdr_test_support import FakeRunner
 
-from herdr_lib.checks import check_input_empty, resolve_target
+from herdr_lib.checks import (
+    check_input_empty,
+    input_region,
+    is_reflow_tail,
+    load_profiles,
+    resolve_target,
+    unknown_lines,
+)
 from herdr_lib.errors import SendError
 from herdr_lib.exit_codes import EXIT_BUSY
 
@@ -212,6 +219,19 @@ class CapturedScreenTest(unittest.TestCase):
     def test_cursor_working_task_row_and_wrapped_footer_are_empty(self) -> None:
         for name in CURSOR_R9:
             check(fixture(name), "cursor")
+
+    def test_cursor_reflow_frames_refuse_and_steady_frame_is_empty(self) -> None:
+        profile = load_profiles()["cursor"]
+        for name in ("cursor_reflow_a", "cursor_reflow_b"):
+            with self.subTest(name):
+                self.assert_typed(fixture(name), "cursor")
+                lines = fixture(name).splitlines()
+                unknown = unknown_lines(input_region(lines, profile), profile)
+                self.assertTrue(is_reflow_tail(unknown, profile))
+        check(fixture("cursor_steady_57cols"), "cursor")
+        self.assertFalse(is_reflow_tail(["  ctrl+c to stop"], profile))
+        self.assertFalse(is_reflow_tail(["ctrl+c to st", "opx"], profile))
+        self.assertFalse(is_reflow_tail(["ctrl", "c"], load_profiles()["codex"]))
 
     def test_cursor_footer_shapes_away_from_the_trailing_block_are_typed(self) -> None:
         footer = "  [work] {Auto} | ctx ━╌╌╌ 8% | models 16% used"

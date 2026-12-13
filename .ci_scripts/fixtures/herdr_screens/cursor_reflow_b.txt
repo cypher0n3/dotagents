@@ -1,0 +1,16 @@
+    Tip: Cursor CLI is now Grok Build! Run `cursor-age
+nt update` to switch.
+
+
+
+
+  → Add a follow-up
+                                          ctrl+c to st
+op
+
+
+
+
+  1 task
+  [work] {Auto} | ctx ━╌╌╌╌╌╌╌╌╌ 11% | models 17%
+  used

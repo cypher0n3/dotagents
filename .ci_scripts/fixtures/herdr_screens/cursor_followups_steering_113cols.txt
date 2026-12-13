@@ -1,0 +1,10 @@
+┌─ follow-ups ─────────────────────────────────────────────────────────────────────────────────────────────┐
+│ ○ [agent tester@w2:p1, not operator] steer test two: reply ack · steering                                │
+│ enter interrupt and send · ↑ select/edit · esc cancel                                                    │
+└──────────────────────────────────────────────────────────────────────────────────────────────────────────┘
+⠀⠞ Working  299 tokens
+   Tip: Cursor CLI is now Grok Build! Run `cursor-agent update` to switch.
+ → Add a follow-up                                                                             ctrl+c to stop
+
+
+ [work] {Auto} | ctx ━╌╌╌╌╌╌╌╌╌ 6% | models 18% used
