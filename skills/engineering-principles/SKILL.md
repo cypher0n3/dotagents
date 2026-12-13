@@ -47,6 +47,7 @@ Parallel paths drift, and a system too large to hold in your head cannot be kept
 Apply DRY and KISS.
 Keep one representation of each transformation.
 Keep the design to the simplest form that meets the real need.
+Write no more code than the specification requires: no speculative options, extension points, or wrappers it does not call for.
 Every additional property on an object is one more thing a user has to input or update.
 The more requirements you put on the user, the higher the friction and the lower the adoption.
 Derive or default a value before asking the user for it.
