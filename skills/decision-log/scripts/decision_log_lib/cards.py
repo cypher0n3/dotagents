@@ -11,7 +11,7 @@ from dataclasses import dataclass, field
 from datetime import datetime, timedelta, timezone
 from typing import Any
 
-from .errors import DecisionLogError
+from .errors import ArgumentError, DecisionLogError
 
 STATUSES = ("open", "answered", "withdrawn", "superseded")
 TYPES = ("decision", "question")
@@ -71,6 +71,11 @@ def timestamp(moment: datetime) -> str:
     return moment.astimezone(timezone.utc).strftime(TIMESTAMP_FORMAT)
 
 
+def is_duration(value: str) -> bool:
+    """Return whether value is a deadline duration such as 24h."""
+    return _DURATION.match(value) is not None
+
+
 def parse_deadline(value: str, now: datetime) -> str:
     """Return the timestamp for a deadline given as a timestamp or a duration such as 24h."""
     match = _DURATION.match(value)
@@ -80,7 +85,7 @@ def parse_deadline(value: str, now: datetime) -> str:
     try:
         datetime.strptime(value, TIMESTAMP_FORMAT)
     except ValueError as e:
-        raise DecisionLogError(f"Invalid deadline {value!r}: use YYYY-MM-DDTHH:MM:SSZ or a duration such as 24h") from e
+        raise ArgumentError(f"Invalid deadline {value!r}: use YYYY-MM-DDTHH:MM:SSZ or a duration such as 24h") from e
     return value
 
 
@@ -88,12 +93,12 @@ def parse_citation(text: str, log_id: str) -> tuple[str, str | int]:
     """Return ("letter", A) or ("ruling", 3) for A, 3, <log-id>:A, or <log-id>:3; refuse another log's citation."""
     cited_log, separator, local = text.rpartition(":")
     if separator and cited_log != log_id:
-        raise DecisionLogError(f"{text} cites log {cited_log!r}, but this log is {log_id!r}")
+        raise ArgumentError(f"{text} cites log {cited_log!r}, but this log is {log_id!r}")
     if local.isascii() and local.isdigit():
         return "ruling", int(local)
     if _LETTER.fullmatch(local):
         return "letter", local
-    raise DecisionLogError(f"Invalid citation {text!r}: use a letter, a ruling number, or <log-id>:<either>")
+    raise ArgumentError(f"Invalid citation {text!r}: use a letter, a ruling number, or <log-id>:<either>")
 
 
 def find_cited(data: dict[str, Any], text: str) -> tuple[str, dict[str, Any]]:
@@ -108,7 +113,7 @@ def cited_letter(data: dict[str, Any], text: str) -> str:
     """Return the letter in a letter citation, refusing a ruling citation."""
     kind, value = parse_citation(text, data["meta"]["id"])
     if kind != "letter":
-        raise DecisionLogError(f"{text} cites a ruling; this command takes a card letter")
+        raise ArgumentError(f"{text} cites a ruling; this command takes a card letter")
     return str(value)
 
 
@@ -218,7 +223,7 @@ def add_card(data: dict[str, Any], new: NewCard, now: datetime) -> dict[str, Any
 
 def _build_card(data: dict[str, Any], new: NewCard, letter: str, now: datetime) -> dict[str, Any]:
     if new.type == "question" and new.choices.default is not None:
-        raise DecisionLogError("A question has no silent default; promote it to a decision to give one")
+        raise ArgumentError("A question has no silent default; promote it to a decision to give one")
     card: dict[str, Any] = {"letter": letter, "type": new.type, "question": new.question, "status": "open",
                             "created": timestamp(now)}
     optional = {"key": new.key, "context": new.context, "owner": new.owner, "requester": new.requester,
@@ -263,21 +268,21 @@ def _next_ask(data: dict[str, Any], session: str, parent: str | None) -> str:
 def _choices(choices: Choices, now: datetime, *, decision: bool) -> dict[str, Any]:
     """Return a card's options, recommendation, and silent default; a decision needs all three."""
     if decision and (len(choices.options) < 2 or None in (choices.recommend, choices.reason, choices.default)):
-        raise DecisionLogError("A decision needs at least two --option, --recommend, --reason, and --default")
+        raise ArgumentError("A decision needs at least two --option, --recommend, --reason, and --default")
     fields: dict[str, Any] = {}
     if choices.options:
         if not 2 <= len(choices.options) <= 26:
-            raise DecisionLogError("A card needs between 2 and 26 options")
+            raise ArgumentError("A card needs between 2 and 26 options")
         fields["options"] = [{"id": string.ascii_uppercase[i], "text": text} for i, text in enumerate(choices.options)]
     if (choices.recommend is None) != (choices.reason is None):
-        raise DecisionLogError("--recommend and --reason go together")
+        raise ArgumentError("--recommend and --reason go together")
     if choices.recommend is not None:
         if choices.recommend not in {option["id"] for option in fields.get("options", [])}:
-            raise DecisionLogError(f"Recommended option {choices.recommend} is not one of the card's options")
+            raise ArgumentError(f"Recommended option {choices.recommend} is not one of the card's options")
         fields["recommendation"] = {"option": choices.recommend, "reason": choices.reason}
     if choices.default is None:
         if choices.deadline is not None:
-            raise DecisionLogError("--deadline needs --default")
+            raise ArgumentError("--deadline needs --default")
         return fields
     fields["silent_default"] = {"text": choices.default}
     if choices.deadline is not None:

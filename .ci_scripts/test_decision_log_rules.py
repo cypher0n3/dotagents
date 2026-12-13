@@ -259,7 +259,7 @@ class EntryPointTests(LogTestCase):
         for argv in ((), ("show",), ("close", "A"), ("add",), ("list", "--status", "bogus"),
                      ("add", "Q", "--type", "x"),
                      ("promote",), ("export",), ("export", "--session", "s", "--format", "html"),
-                     ("answer", "A", "--option", "A"), ("answer", "A", "--evidence", "x", "--evidence-where", "w")):
+                     ("answer", "A", "--option", "A"), ("answer", "A", "--evidence", "x")):
             with self.subTest(argv=argv):
                 self.assertEqual(self.run_script(*argv).returncode, 2)
 
