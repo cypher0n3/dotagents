@@ -253,6 +253,8 @@ class CoordinatorTests(DaemonCase):
         self.world.tails["w0:p1"] = "c"
 
     def test_duty_wake_points_at_the_result(self) -> None:
+        self.policy["no_idle"] = {"outcome_window_minutes": 100000}  # keep the no-idle ladder out of this test
+        self.write_policy()
         self.result.parent.mkdir(parents=True)
         self.result.write_text("repos: []\n", encoding="utf-8")
         os.utime(self.result, (self.world.clock, self.world.clock))
@@ -264,6 +266,16 @@ class CoordinatorTests(DaemonCase):
         self.world.advance(600)
         self.run_ticks()
         self.assertEqual(len(self.decisions("coord")), 1)
+
+    def test_duty_wake_with_the_default_no_idle_window_reprompts(self) -> None:
+        self.result.parent.mkdir(parents=True)
+        self.result.write_text("repos: []\n", encoding="utf-8")
+        os.utime(self.result, (self.world.clock, self.world.clock))
+        self.run_ticks()
+        self.world.advance(600)
+        self.run_ticks()
+        self.assertEqual([entry["reasons"] for entry in self.decisions("coord")],
+                         [["duty:hygiene-count"], ["no-idle-violation"]])
 
     def test_missing_and_stale_results_are_missed(self) -> None:
         self.run_ticks()
@@ -372,10 +384,25 @@ class HelperTests(unittest.TestCase):
         pointer = 'see AGENTS.md "Handling a WAKE".'
         self.assertEqual(wakefile.render(body, policy_mod.DEFAULT_POLICY["prompt"]), "\n".join([
             "WAKE: work-pending, hourly-duties", f"Verify before acting: {pointer}", "", "ALARM: under-dispatch",
-            "", "Evidence:", "e1", "", f"Board blocked: {pointer}", "t1: x", "", f"Running review: {pointer}",
+            "", "Evidence:", "e1", "", f"Board blocked: {pointer}", "t1: x", "",
+            f"Running review: {pointer} {wakefile.NO_IDLE}",
             "", f"Hourly duties: {pointer}", "", "Warnings:", "w1", ""]))
         self.assertEqual(wakefile.render(wakefile.WakeBody(reasons=["r"]), {}),
                          f"WAKE: r\nVerify before acting: {pointer}\n")
+
+    def test_review_and_violation_wakes_carry_the_no_idle_short_form(self) -> None:
+        wakefile = lib("wakefile")
+        defaults = policy_mod.DEFAULT_POLICY["prompt"]
+        self.assertEqual(defaults["no_idle_violation"], "")
+        for reason in ("backlog-review", "no-idle-violation"):
+            self.assertIn(wakefile.NO_IDLE, wakefile.render(wakefile.WakeBody(reasons=[reason]), defaults))
+        self.assertNotIn(wakefile.NO_IDLE, wakefile.render(wakefile.WakeBody(reasons=["work-pending"]), defaults))
+
+    def test_set_violation_prompt_replaces_the_default(self) -> None:
+        wakefile = lib("wakefile")
+        text = wakefile.render(wakefile.WakeBody(reasons=["no-idle-violation"]), {"no_idle_violation": "Act now.\n"})
+        self.assertIn("No-idle violation:\nAct now.\n", text)
+        self.assertNotIn(wakefile.NO_IDLE, text)
 
     def test_render_writes_set_overrides_in_place_of_pointers(self) -> None:
         wakefile = lib("wakefile")

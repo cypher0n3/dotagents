@@ -1,0 +1,239 @@
+"""Desktop notifications of operator cards and alerts: one notifier for the daemon and the watchdog.
+
+Spec: Desktop Notifications (R-FLEET-063). Every command is an argv list run without a shell, killed after
+TIMEOUT_SECONDS, and untrusted text only ever reaches it as a separate argument, never inside a script.
+"""
+
+from __future__ import annotations
+
+import base64
+import os
+import platform
+import shutil
+import subprocess
+import time
+from collections.abc import Callable, Mapping
+from dataclasses import dataclass
+from pathlib import Path
+
+from . import degraded as degraded_mod
+from .bounded import Completed, run_bounded
+from .degraded import DegradedStates
+from .errors import FleetError
+from .wakefile import one_line
+
+TIMEOUT_SECONDS = 5
+TITLE_CAP = 200
+BODY_CAP = 400
+COMPONENT = "notifier"
+UNAVAILABLE = "unavailable"
+OSRELEASE = Path("/proc/sys/kernel/osrelease")
+APPLESCRIPT = ("on run argv", "display notification (item 2 of argv) with title (item 1 of argv)", "end run")
+TOAST_SCRIPT = (
+    "& {param($t, $b)\n"
+    "$d = {param($x) [Text.Encoding]::UTF8.GetString([Convert]::FromBase64String($x))}\n"
+    "[void][Windows.UI.Notifications.ToastNotificationManager, Windows.UI.Notifications,"
+    " ContentType = WindowsRuntime]\n"
+    "$m = [Windows.UI.Notifications.ToastNotificationManager]\n"
+    "$x = $m::GetTemplateContent([Windows.UI.Notifications.ToastTemplateType]::ToastText02)\n"
+    "$n = $x.GetElementsByTagName('text')\n"
+    "[void]$n.Item(0).AppendChild($x.CreateTextNode((& $d $t)))\n"
+    "[void]$n.Item(1).AppendChild($x.CreateTextNode((& $d $b)))\n"
+    "$app = '{1AC14E77-02E7-4E5D-B744-2EB1AE5198B7}\\WindowsPowerShell\\v1.0\\powershell.exe'\n"
+    "$m::CreateToastNotifier($app).Show([Windows.UI.Notifications.ToastNotification]::new($x))}")
+
+
+@dataclass
+class Host:
+    """The platform edges the notifier reads and runs, injected so tests use fakes."""
+
+    system: str
+    env: Mapping[str, str]
+    which: Callable[[str], str | None]
+    exists: Callable[[str], bool]
+    osrelease: str
+    run: Callable[[list[str]], Completed]
+    local_minutes: Callable[[float], int]
+
+
+def _local_minutes(now: float) -> int:
+    moment = time.localtime(now)
+    return moment.tm_hour * 60 + moment.tm_min
+
+
+def _osrelease() -> str:
+    try:
+        return OSRELEASE.read_text(encoding="utf-8")
+    except OSError:
+        return ""
+
+
+def real_host(env: Mapping[str, str]) -> Host:
+    """Return the running machine as a Host."""
+    return Host(system=platform.system(), env=env, which=shutil.which, exists=os.path.exists,
+                osrelease=_osrelease(), run=lambda argv: run_bounded(argv, None, TIMEOUT_SECONDS),
+                local_minutes=_local_minutes)
+
+
+@dataclass
+class Backend:
+    """A resolved notifier command: its name and how it turns a title and body into argv."""
+
+    name: str
+    argv: Callable[[str, str], list[str]]
+
+
+def session_bus(env: Mapping[str, str], exists: Callable[[str], bool]) -> bool:
+    """Return whether the session bus socket named by DBUS_SESSION_BUS_ADDRESS (unix:path=...) exists."""
+    address = env.get("DBUS_SESSION_BUS_ADDRESS", "")
+    path = address.removeprefix("unix:path=").split(",", 1)[0]
+    return address.startswith("unix:path=") and bool(path) and exists(path)
+
+
+def is_wsl(host: Host) -> bool:
+    return bool(host.env.get("WSL_DISTRO_NAME")) or "microsoft" in host.osrelease.lower()
+
+
+def notify_send_argv(urgency: str) -> Callable[[str, str], list[str]]:
+    return lambda title, body: ["notify-send", *(["--urgency", urgency] if urgency else []), "--", title, body]
+
+
+def osascript_argv(title: str, body: str) -> list[str]:
+    script = [part for line in APPLESCRIPT for part in ("-e", line)]
+    return ["osascript", *script, title, body]
+
+
+def _b64(text: str) -> str:
+    return base64.b64encode(text.encode("utf-8")).decode("ascii")
+
+
+def toast_argv(title: str, body: str) -> list[str]:
+    return ["powershell.exe", "-NoProfile", "-NonInteractive", "-Command", TOAST_SCRIPT, _b64(title), _b64(body)]
+
+
+def resolve(host: Host, urgency: str = "") -> tuple[Backend | None, str]:
+    """Return the platform's notifier, or None and why there is none."""
+    if host.system == "Darwin":
+        if host.which("osascript"):
+            return Backend("osascript", osascript_argv), ""
+        return None, "osascript not found"
+    if host.system != "Linux":
+        return None, f"no desktop notifier on {host.system or 'this platform'}"
+    if host.which("notify-send") and session_bus(host.env, host.exists):
+        return Backend("notify-send", notify_send_argv(urgency)), ""
+    if is_wsl(host):
+        if host.which("powershell.exe"):
+            return Backend("powershell-toast", toast_argv), ""
+        return None, "WSL interop disabled or powershell.exe not found"
+    if not host.which("notify-send"):
+        return None, "notify-send not found"
+    return None, "no session bus reachable (DBUS_SESSION_BUS_ADDRESS socket missing)"
+
+
+def settings(policy: dict) -> dict:
+    """Return the policy's notify mapping with its defaults."""
+    notify = policy.get("notify") or {}
+    return {"desktop": notify.get("desktop", "auto"), "urgency": notify.get("urgency", ""),
+            "quiet_hours": notify.get("quiet_hours")}
+
+
+def _minutes(clock: str) -> int:
+    hours, minutes = clock.split(":")
+    return int(hours) * 60 + int(minutes)
+
+
+def in_quiet_hours(quiet: dict | None, minutes: int) -> bool:
+    """Return whether local minutes-of-day fall in the quiet window, which may wrap past midnight."""
+    if not quiet:
+        return False
+    start, end = _minutes(quiet["start"]), _minutes(quiet["end"])
+    if start <= end:
+        return start <= minutes < end
+    return minutes >= start or minutes < end
+
+
+def message(fleet: str, lead: str, reason: str, where: str, key: str, *, recovered: bool = False) -> tuple[str, str]:
+    """Return the capped one-line title and body; both start with fixed text, never with untrusted text."""
+    title = f"leader-wake {one_line(fleet)}: {'recovered' if recovered else 'operator card'}"
+    body = f"Lead {one_line(lead)}: {one_line(reason)}. See {one_line(key)} in {one_line(where)}."
+    return title[:TITLE_CAP], body[:BODY_CAP]
+
+
+class Notifier:
+    """Sends one notification per card or alert and records the result as a NOTIFY event-log line."""
+
+    def __init__(self, policy: dict, host: Host, event: Callable[[str], None], degraded: DegradedStates) -> None:
+        self.settings = settings(policy)
+        self.host = host
+        self.event = event
+        self.degraded = degraded
+
+    def mode(self) -> dict:
+        """Return the resolved mode for status: desktop, resolved, backend, and reason."""
+        desktop = self.settings["desktop"]
+        if desktop == "off":
+            return {"desktop": "off", "resolved": "off", "backend": None, "reason": "notify.desktop is off"}
+        backend, reason = resolve(self.host, self.settings["urgency"])
+        if backend:
+            return {"desktop": desktop, "resolved": "on", "backend": backend.name, "reason": ""}
+        return {"desktop": desktop, "resolved": "off" if desktop == "auto" else "on", "backend": None,
+                "reason": reason}
+
+    def notify(self, key: str, title: str, body: str, now: float, urgent: bool = False) -> str:
+        """Send one notification; never raise. Return the outcome: sent, failed: ..., or skipped: ..."""
+        outcome = self._outcome(title, body, now, urgent)
+        try:
+            self.event(f"NOTIFY {one_line(key)} {outcome}")
+        except FleetError:
+            pass
+        return outcome
+
+    def _outcome(self, title: str, body: str, now: float, urgent: bool) -> str:
+        desktop = self.settings["desktop"]
+        if desktop == "off":
+            return "skipped: off"
+        if not urgent and in_quiet_hours(self.settings["quiet_hours"], self.host.local_minutes(now)):
+            return "skipped: quiet-hours"
+        backend, reason = resolve(self.host, self.settings["urgency"])
+        if backend is None:
+            if desktop == "auto":
+                return f"skipped: {reason}"
+            self._degrade(UNAVAILABLE, reason)
+            return f"failed: {reason}"
+        detail = self._run(backend.argv(title[:TITLE_CAP], body[:BODY_CAP]))
+        if detail:
+            self._degrade(backend.name, detail)
+            return f"failed: {detail}"
+        self._recover(backend.name)
+        return "sent"
+
+    def _run(self, argv: list[str]) -> str:
+        """Run the command and return '' on success, else a one-line failure detail."""
+        try:
+            code, _, err = self.host.run(argv)
+        except subprocess.TimeoutExpired:
+            return f"{argv[0]} timed out after {TIMEOUT_SECONDS}s"
+        except OSError as error:
+            return f"{argv[0]}: {error.strerror or error}"
+        if code:
+            return one_line(f"{argv[0]} exited {code}: {err.strip()}")[:BODY_CAP]
+        return ""
+
+    def _degrade(self, what: str, detail: str) -> None:
+        try:
+            self.degraded.enter(COMPONENT, what, detail)
+        except FleetError:
+            pass
+
+    def _recover(self, what: str) -> None:
+        try:
+            for name in (what, UNAVAILABLE):
+                self.degraded.leave(COMPONENT, name)
+        except FleetError:
+            pass
+
+
+def active_degraded(log_path: Path) -> list[str]:
+    """Return the notifier's active degraded states from the event log, for status."""
+    prefix = f"{COMPONENT}: "
+    return [key for key in degraded_mod.active_states(log_path) if key.startswith(prefix)]
