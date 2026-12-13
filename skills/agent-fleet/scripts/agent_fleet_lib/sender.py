@@ -88,6 +88,16 @@ def delivery_flags(kind: dict) -> list[str]:
     return ["--tui", delivery["tui"]] if delivery.get("mode") == "run" else []
 
 
+def wake_ping(path: str, reasons: list[str]) -> str:
+    """The one-line WAKE ping to a lead; herdr_send.py lets leader-wake send it with no header."""
+    return f"WAKE {path}: {', '.join(reasons)}"
+
+
+def report_ping(path: str) -> str:
+    """The one-line REPORT ping to a coordinator; herdr_send.py lets leader-wake send it with no header."""
+    return f"REPORT: {path}"
+
+
 class Gate:
     """The herdr_send.py wrapper as the daemon uses it: external caller, role leader-wake."""
 
@@ -96,7 +106,7 @@ class Gate:
         self.run = run
 
     def prompt(self, target: str, text: str, kind: dict) -> SendResult:
-        """Send one line with no header (the reserved role and the WAKE prefix name it); never waits.
+        """Send one line with no header (the reserved role and the WAKE or REPORT prefix name it); never waits.
 
         A working lead is sent to: the agent queues or steers the message itself (spec: Leader-Wake Daemon).
         """

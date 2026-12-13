@@ -357,8 +357,8 @@ The wake file's lifecycle:
 
 The send is `python3 ~/.agents/skills/herdr/scripts/herdr_send.py prompt <lead-name> --text "WAKE <path>: <reasons>" --from-role leader-wake --external-caller --no-header --wait 0`, applying the lead kind's `delivery` setting.
 The `--no-header` flag drops the agent header, since the reserved `leader-wake` role and the `WAKE` prefix identify the ping; the saved message still records `--from-role`, so the sweep by role below still drops it.
-`herdr_send.py` otherwise accepts `--no-header` only for a one-line slash command, and exempts only `--external-caller` with the reserved `leader-wake` role sending a line in the `WAKE <path>: <reasons>` format, so this ping is the only headerless text that is not a slash command.
-The ping's path and reasons are free text and can carry operator-looking prose.
+`herdr_send.py` otherwise accepts `--no-header` only for a one-line slash command, and exempts only `--external-caller` with the reserved `leader-wake` role sending a line in the `WAKE <path>: <reasons>` format or the no-idle coordinator's `REPORT: <path>` format, so these pings are the only headerless text that is not a slash command.
+The pings' paths and reasons are free text and can carry operator-looking prose.
 The `--external-caller` flag skips only the `HERDR_ENV` check, since the daemon runs as a systemd user service outside any herdr pane; every other check still applies.
 The `--wait 0` flag ensures the daemon does not block for the default 180s wait.
 The daemon never passes `--disable-working`: a working lead gets the wake, and its agent queues or steers it through its own handling, which the daemon does not duplicate.

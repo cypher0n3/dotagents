@@ -367,7 +367,7 @@ def deliver(ctx: Context, lead: dict, record: dict, seat: Seat, wake: Wake) -> E
     target = lead["name"] if seat.name == lead["name"] else seat.pane
     ctx.gate.sweep(target)
     path = write_wake(inbox, wake_id, render(replace(wake.body, wake_id=wake_id), ctx.policy.get("prompt") or {}))
-    line = f"WAKE {ping_path(path)}: {', '.join(wake.found.reasons)}"
+    line = sender.wake_ping(ping_path(path), list(wake.found.reasons))
     result = ctx.gate.prompt(target, line, ctx.kinds.get(seat.kind) or {})
     entry = Entry(time=ctx.time, decision="wake", lead=lead["name"], reasons=wake.found.reasons,
                   send={"exit": result.code, "kept": result.kept, "tier": result.tier},

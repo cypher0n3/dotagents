@@ -64,10 +64,10 @@ It accepts only a one-line slash command, such as `/name builder`, after one tra
 The line must start with a command token, a `/` followed by a letter and then letters, digits, `_`, `:`, `.`, or `-`, so a bare `/` or a `/` followed by a space is refused.
 Any arguments after the token are free text that arrive unlabelled, and the target cannot tell them from operator input.
 Keep the arguments of a headerless slash command free of instructions.
-Any other text is a usage error (`2`), so only a one-line slash command or a `WAKE` ping can go without the header.
-The remaining exposure is the free arguments of a slash command and the path and reasons of a `WAKE` ping.
-The one exception is the leader-wake daemon: `--external-caller --from-role leader-wake` may send its `WAKE <path>: <reasons>` ping without a header, since the reserved role and the `WAKE` prefix identify it; any other line from that role still needs the header.
-The path and reasons of the ping are free text and can carry operator-looking prose.
+Any other text is a usage error (`2`), so only a one-line slash command or a leader-wake `WAKE` or `REPORT` ping can go without the header.
+The remaining exposure is the free arguments of a slash command and the path and reasons of a leader-wake ping.
+The one exception is the leader-wake daemon: `--external-caller --from-role leader-wake` may send its `WAKE <path>: <reasons>` ping to a lead, or its `REPORT: <path>` ping to a coordinator, without a header, since the reserved role and the fixed prefix identify it; any other line from that role still needs the header.
+The path and reasons of these pings are free text and can carry operator-looking prose.
 
 ## Exit Codes
 
