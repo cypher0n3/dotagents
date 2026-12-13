@@ -2,14 +2,14 @@
 
 ## Overview
 
-The kickoff script is run at the START of every task and after any compaction instead of trusting memory.
+Run the kickoff script at the start of every task and after any compaction, instead of trusting memory.
 It prints the agent's current state from live authoritative sources.
 
 Location: `skills/agent-fleet/scripts/kickoff.py`, a thin entry point with its logic in the `agent_fleet_lib/` package (Q4), matching the herdr skill's `herdr_send.py` and `herdr_lib/` layout.
-There is one installed copy and no per-project copy, and no `PYTHONPATH` setup is needed.
+There is one installed copy, no per-project copy, and no `PYTHONPATH` setup.
 
-The script is Python with the standard library only.
-It prints YAML (Q11), produced with the in-repository YAML library at `skills/_lib/yaml_lite/` (Q7a), with one top-level key per section.
+The script uses only the Python standard library.
+It prints YAML (Q11), produced with `skills/_lib/yaml_lite/` (Q7a), with one top-level key per section.
 
 ## Invocation
 
@@ -25,13 +25,12 @@ From any directory with explicit name:
 python3 ~/.agents/skills/agent-fleet/scripts/kickoff.py --as <agent-name>
 ```
 
-The script infers identity from launch cwd by matching the directory of the configured agents file (by default `agent_files/<name>/`) in reverse, case-insensitively, or uses the `--as` flag, which accepts any case.
-The script resolves the work root in this order (Q14): the `AGENT_WORK_ROOT` environment variable when set, otherwise the first directory found by walking up from cwd that holds `fleet-config.yaml` or `agent_files/fleet-config.yaml`, or with no such file the nearest `agent_files/`, otherwise an error naming both.
+The script infers identity from the launch cwd by matching the directory of the configured agents file (by default `agent_files/<name>/`) in reverse, case-insensitively, or uses `--as`, which accepts any case.
+It resolves the work root in this order (Q14): `AGENT_WORK_ROOT` when set, else the first directory found by walking up from cwd that holds `fleet-config.yaml` or `agent_files/fleet-config.yaml`, else the nearest `agent_files/`, else an error naming both.
+The walk-up works from agent homes and from inside `repos/<name>/` checkouts; nested work roots are not supported.
 `--config <path>` or `AGENT_FLEET_CONFIG` names the project configuration file, and the user-wide `${XDG_CONFIG_HOME:-~/.config}/agent-fleet/fleet-config.yaml` is the base layer under it.
 When the work root holds the legacy `agent-kinds.yaml` instead, kickoff reads it and prints a deprecation warning under a `warnings` key; with both files it exits with an error.
-The `agent_files/...` paths in the sample output below are the default layout.
-The walk-up works from agent homes and from inside `repos/<name>/` checkouts.
-Nested work roots are not supported.
+The `agent_files/...` paths in the sample output are the default layout.
 
 The lead, which gets the `evergreen` block, is the agent named by `--lead-name`; without it, when a fleet is named with `--fleet` or `LEADER_WAKE_FLEET` and one of that fleet's leads has this work root as its `work_area`, it is that lead, and otherwise it is `lead`.
 The same fleet policy also gives the board path, its `work.todos`, in place of the default `{root}/_todos/todos.yaml` (`agent_files/_todos/todos.yaml` in the default layout).
@@ -57,30 +56,9 @@ kickoff:
 
 ### Section 2: Fleet Liveness
 
-Live liveness from `herdr agent list`.
-This is the ONLY authoritative source for who is running.
+Live liveness from `herdr agent list` is the only authoritative source for who is running.
 Never trust cached status files.
-
-Example output:
-
-```yaml
-liveness:
-  source: herdr agent list (authoritative, live)
-  agents:
-    - pane: "w1:p1"
-      state: idle
-      name: lead
-    - pane: "w1:p2"
-      state: working
-      name: implementer
-      you: true
-    - pane: "w1:p3"
-      state: done
-      name: reviewer
-    - pane: "w1:p4"
-      state: blocked
-      name: tester
-```
+The [Example Full Output](#example-full-output) shows the section.
 
 ### Sources of Truth
 
@@ -96,45 +74,16 @@ A second copy of state is a stale copy.
 
 ### Section 3: Todo Items
 
-The agent's open items from `agent_files/_todos/todos.yaml`.
-This is THE work source.
+The agent's open items from `agent_files/_todos/todos.yaml`, the work source.
 Each item names the repositories it touches (`repos`), and a multi-repo item shows its lands-together marker (`lands_together: true`).
 An item is the agent's when its assignee names the agent: a human assignee by its `name`, and an agent assignee by its `agent_type`, which the board schema gives agents in place of a name.
 So assign a fleet agent's task with `kind: agent` and `agent_type: <agent name>`, such as `agent_type: implementer`, not the agent's kind such as `claude`.
 
-Example output:
-
-```yaml
-todos:
-  source: agent_files/_todos/todos.yaml
-  open: 2
-  mine: 5
-  items:
-    - status: pending
-      id: TASK-001
-      title: Implement user authentication
-    - status: in_progress
-      id: TASK-002
-      title: Fix login validation bug
-```
-
-For the lead, an empty board while fleet is idle is an alarm: mine the board, including the pool tasks.
+For the lead, an empty board while the fleet is idle is an alarm: mine the board, including the pool tasks.
 
 ### Section 4: Inbox
 
-Unread briefs in `agent_files/_inbox/<name>/`.
-Convention: move drained items to `read/` subdirectory.
-
-Example output:
-
-```yaml
-inbox:
-  path: agent_files/_inbox/implementer/
-  unread:
-    - 2026-11-26-lead-task-003.md
-    - 2026-11-26-reviewer-review-complete.md
-  convention: move drained items to _inbox/implementer/read/
-```
+Unread briefs in `agent_files/_inbox/<name>/`; move drained items to its `read/` subdirectory.
 
 ### Section 5: Standing Rules
 
@@ -161,29 +110,7 @@ Summary of rules that burned the fleet:
 ### Section 6: Repo In-Flight
 
 In-flight work per declared repository under `repos/<name>/`, to avoid collisions.
-For each repository the script reports a git status summary, collision checks, and branch and worktree hygiene counts.
-The output is summarized to keep it short, with a pointer to run the full check in a repository when its summary shows a problem.
-
-Example output:
-
-```yaml
-repos:
-  - name: app
-    path: repos/app
-    status:
-      - " M src/auth/login.py"
-      - " M tests/test_login.py"
-      - "A  docs/auth-spec.md"
-    collisions: none
-    branches: 4
-    worktrees: 2
-  - name: meta
-    path: repos/meta
-    status: clean
-    collisions: none
-    branches: 2
-    worktrees: 1
-```
+For each repository the script reports a git status summary, collision checks, and branch and worktree hygiene counts, summarized to stay short, with a pointer to run the full check when a summary shows a problem.
 
 ### Section 7: Lead-Only Evergreen Block
 
@@ -220,20 +147,13 @@ Run the kickoff script:
 - When returning from approval dialogs.
 - When unsure of current state.
 
-Do NOT trust memory for standing rules or current state.
-The script replaces memory with live truth.
+Never trust memory for standing rules or current state; the script replaces it with live truth.
 
 ## Environment Variables
 
-`AGENT_WORK_ROOT`: Project work root containing the agent root (default `agent_files/`).
-When set, it takes precedence over inference.
-If not set, the script walks up from cwd to find `fleet-config.yaml` or `agent_files/`.
-
-`AGENT_FLEET_CONFIG`: Path of the project `fleet-config.yaml`, overridden by `--config`.
-If both fail, the script exits with an error naming both.
-
-`HERDR_ENV`: Set to `1` when inside herdr.
-If not set, the liveness section shows "(not inside herdr - skipped)".
+- `AGENT_WORK_ROOT`: the project work root containing the agent root (default `agent_files/`); it takes precedence over inference.
+- `AGENT_FLEET_CONFIG`: the path of the project `fleet-config.yaml`, overridden by `--config`.
+- `HERDR_ENV`: `1` inside herdr; without it the liveness section shows "(not inside herdr - skipped)".
 
 ## Error Handling
 
@@ -262,7 +182,7 @@ Typical agent task flow:
 9. Update todo status to `done` via todos.py CLI.
 10. Send `REPORT:` ping to lead through safe-send gate.
 
-The kickoff script is step 2: it loads the truth so the agent does not rely on memory.
+Kickoff is step 2, so the agent never relies on memory.
 
 ## Kickoff Output Interpretation
 

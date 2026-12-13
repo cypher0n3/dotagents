@@ -20,8 +20,7 @@ These are the language-neutral standards; a language skill such as go-developer 
 - Write the simplest code that solves the problem correctly.
 - Build only what was asked: no speculative features, options, or configurability that nobody requested.
 - If the result could be much shorter, rewrite it before handing it over.
-- Prefer explicit over clever.
-  If a reader needs to pause to understand a line, simplify it.
+- Prefer explicit over clever; simplify any line a reader must pause on.
 - Functions do one thing.
   If a function needs a comment explaining its sections, split it.
 - Flat is better than nested; reduce indentation depth by returning early, extracting helpers, or inverting conditions.
@@ -40,7 +39,7 @@ These are the language-neutral standards; a language skill such as go-developer 
 - If behavior contradicts or is absent from the spec, halt and surface the gap.
 - Do not modify specs to match implementation.
   Specs lead; code follows.
-- Prefer linking to spec sections over duplicating design rationale in code comments.
+- Link to spec sections instead of duplicating design rationale in code comments.
 - When writing or editing tech specs: "Traces To" subsections MUST be the **last** subsection under their parent Spec Item heading and MUST contain **only** a list of requirement links - no prose or other content.
 
 ## Testability-First Design
@@ -58,11 +57,10 @@ Write code that is easy to test from the start:
 ### Non-Negotiable Rules
 
 - **NEVER lower coverage thresholds.**
-  If coverage drops, add tests -- do not adjust the bar.
+  If coverage drops, add tests.
 - **NEVER skip, disable, or mark tests as expected-to-fail** to work around a broken change.
   Fix the code or the test.
 - **NEVER use coverage exclusion annotations** (e.g. `//nolint`, `# pragma: no cover`, `istanbul ignore`) to hide untested code.
-  If code exists, it must be tested.
 - Target >= 90% unit test coverage on new and changed code.
 - Untestable code is a design signal; refactor to make it testable rather than excluding it.
 
@@ -79,8 +77,7 @@ Write code that is easy to test from the start:
   Fix the underlying issue.
 - **NEVER add linter suppression comments** (`//nolint`, `# noqa`, `// eslint-disable`, etc.) unless the linter is provably wrong about a specific line and a senior human has approved it.
 - **NEVER weaken linter configuration** (raising thresholds, removing rules, widening exclusions).
-- All code must pass the project's configured linters before considering work complete.
-- Treat linter warnings as errors during development; address them immediately, not later.
+- All code must pass the project's configured linters before work is complete; treat warnings as errors and fix them immediately.
 
 ## Code Change Discipline
 
@@ -104,12 +101,11 @@ Write code that is easy to test from the start:
 
 ## Anti-Patterns to Flag
 
-Halt or raise a concern if you observe yourself or others doing any of the following:
+Beyond the rules above, halt or raise a concern when you see:
 
-- Reducing a coverage threshold to make CI pass.
-- Adding `nolint`, `noqa`, `eslint-disable`, or equivalent to silence a finding.
-- Writing a test that asserts on implementation internals rather than behavior.
 - Leaving `TODO` / `FIXME` without a tracking reference.
 - Committing commented-out code.
 - Adding a dependency for something trivially implementable.
+- Asserting on implementation internals rather than behavior.
 - Guessing or simulating output from tools, APIs, or databases instead of using real results.
+- Lowering a coverage threshold or silencing a linter to get CI green.

@@ -2,11 +2,11 @@
 
 ## Overview
 
-This reference holds the durable file formats of the coordinator role, the interfaces of the tools this skill builds, and the interfaces of tools specified here but built elsewhere.
-The fleet specification names the tools with hyphens (`leader-wake`, `leader-wake-policy`, `repo-hygiene`, `seat-watch`, and `event-log append`); they map to the underscored scripts `leader_wake.py`, `leader_wake_policy.py`, `repo_hygiene.py`, `seat_watch.py`, and `event_log.py append` in `skills/agent-fleet/scripts/`, each run with `python3`.
+This reference holds the coordinator's durable file formats, the interfaces of the tools this skill builds, and the interfaces of tools specified here but built elsewhere.
+The fleet specification's hyphenated tool names (`leader-wake`, `leader-wake-policy`, `repo-hygiene`, `seat-watch`, `event-log append`) map to the underscored scripts `leader_wake.py`, `leader_wake_policy.py`, `repo_hygiene.py`, `seat_watch.py`, and `event_log.py append` in `skills/agent-fleet/scripts/`, each run with `python3`.
 The rules and duties are in the Coordinator Role section of [Agent Fleet Coordination](../../../docs/specs/agent-fleet.md), and the requirements are R-FLEET-030 through R-FLEET-039.
-All YAML is written and read with the in-repository YAML library (`skills/_lib/yaml_lite/`), so it stays inside that library's subset: block mappings and sequences, plain and quoted scalars, block scalars, and comments, with single-line flow collections read and rewritten in block style ([flow collection repair](../../../docs/specs/yaml-lite.md#flow-collection-repair)).
-The field names under Budget Targets are illustrative, because the budget tools are not built in this skill.
+All YAML is read and written with the in-repository YAML library (`skills/_lib/yaml_lite/`), so it stays inside that library's subset: block mappings and sequences, plain and quoted scalars, block scalars, and comments; single-line flow collections are read and rewritten in block style ([flow collection repair](../../../docs/specs/yaml-lite.md#flow-collection-repair)).
+The Budget Targets field names are illustrative, because the budget tools are not built in this skill.
 
 ## Durable State Formats
 
@@ -15,10 +15,9 @@ The coordinator keeps these durable files, and reads everything else live.
 ### Event Log
 
 The event log is an append-only YAML list, with one quoted line per event carrying a UTC timestamp, the decision, and why.
-It is written only by `python3 ~/.agents/skills/agent-fleet/scripts/event_log.py append [--fleet <fleet>] "text"` and by `seat_watch.py`, always under the shared lock.
-The writer reads the clock before stamping, writes a temporary file and renames it into place, re-reads the file to validate it, and restores the previous content when validation fails.
-The locking and rename come from the locked-file helper in the shared library folder `skills/_lib/`.
-The file is `$XDG_STATE_HOME/leader-wake/<fleet>/event_log.yaml` (default `~/.local/state`), the coordinator's own state directory, not shared temporary storage.
+Its writers are `python3 ~/.agents/skills/agent-fleet/scripts/event_log.py append [--fleet <fleet>] "text"` and `seat_watch.py`, both under the shared lock.
+A writer reads the clock before stamping, writes a temporary file and renames it into place, re-reads the file to validate it, and restores the previous content when validation fails; the locking and rename come from the locked-file helper in `skills/_lib/`.
+The file is `$XDG_STATE_HOME/leader-wake/<fleet>/event_log.yaml` (default `~/.local/state`), in the coordinator's own state directory.
 When the log reaches `coordinator.event_log.max_entries` (default 2000), the writer renames it to `event_log.yaml.bak-<timestamp>-rotate` and starts a new one, and it keeps the last `backups.keep` backups (default 10).
 Each native agent message the coordinator sends is logged here with its target, time, and topic.
 
@@ -36,11 +35,10 @@ Every tick the daemon checks each name against the live herdr listing, flags a m
 A lead's dispatch registers a name with `leader_wake_policy.py watch add <lead> <name>`, and `seat_watch.py` maps a new seat to a lead by workspace, matching the lead's `worker_workspace_id` in policy.
 A seat herdr shows without a name is entered by its pane ID as `pane:<pane id>`, for example `leader_wake_policy.py watch add lead-a pane:wJ:p6`, and the daemon matches it against the live pane.
 Every seat in the lead's `worker_workspace_id` is also tracked implicitly, listed or not, so the list is what brings in seats from other workspaces.
-`leader_wake_policy.py watch add`, `watch remove`, and `watch show` are its one writer command.
-Each edit takes the shared lock, writes a temporary file, copies the old file to `hang_watch.yaml.bak-<UTC timestamp>Z-<tag>`, validates the result, renames it into place, and keeps only the last `backups.keep` backups (default 10).
-A watch entry is a seat, not a unit: it is removed only when the seat closes, never when its work lands.
-A reused name stays, and a change of the seat's cwd or worktree needs no edit.
-`watch remove` of a name the list does not hold changes nothing, takes no backup, and exits 0, so a close report that arrives after `seat_watch.py` logged the seat GONE is a logged no-op.
+Its writers are `leader_wake_policy.py watch add` and `watch remove` (`watch show` reads).
+Each change takes the shared lock, writes a temporary file, copies the old file to `hang_watch.yaml.bak-<UTC timestamp>Z-<tag>`, validates the result, renames it into place, and keeps only the last `backups.keep` backups (default 10).
+A watch entry is a seat, not a unit: remove it only when the seat closes, never when its work lands; a reused name stays, and a cwd or worktree change needs no edit.
+`watch remove` of an absent name changes nothing, takes no backup, and exits 0, so a close report that arrives after `seat_watch.py` logged the seat GONE is a logged no-op.
 
 ```yaml
 lead-a:
@@ -82,8 +80,8 @@ After the change, the coordinator validates the changed file, by parsing it or b
 
 ## Timed Tools and Results
 
-The hygiene count and seat watch run from systemd user timers, using the templates in `skills/agent-fleet/references/systemd/` that the operator copies to `$XDG_CONFIG_HOME/systemd/user/`, and the coordinator only reads their results.
-The pace check and the early-reset check follow the same pattern but are not built in this skill.
+The hygiene count and seat watch run from systemd user timers, using the templates in `skills/agent-fleet/references/systemd/` that the operator copies to `$XDG_CONFIG_HOME/systemd/user/`; the coordinator only reads their results.
+The pace check and the early-reset check follow the same pattern but are not built here.
 Each tool logs its start and finish and writes its result file under `$XDG_STATE_HOME` (for example `leader-wake/<fleet>/hygiene.yaml` for the hygiene count).
 A coordinator wake instance of the leader-wake daemon holds the duty schedule in policy (`schedule.duties`, with `every_minutes` or fixed `at` times, a `result_file`, and a `max_age_minutes`), including the three daily status-note times and the overnight `schedule.quiet_hours`.
 A result older than `max_age_minutes` is a missed run, logged as missed and named in the next wake file.
@@ -97,9 +95,7 @@ These tools are built in the agent-fleet skill.
 `python3 ~/.agents/skills/agent-fleet/scripts/seat_watch.py --fleet <fleet> [--lease-minutes 30] [--poll-seconds 10] [--reconcile-seconds 60] [--retry-max-seconds 300]` runs for a bounded lease and exits, and a systemd user timer re-arms it.
 
 - Input: the fleet, the lease length in minutes (default 30), the fallback poll interval in seconds (default 10), the reconcile interval in seconds while subscribed (default 60), and the longest wait between subscription retries in seconds (default 300).
-- Event source: an `events.subscribe` request on herdr's socket API (`$HERDR_SOCKET_PATH`, else `$XDG_CONFIG_HOME/herdr/herdr.sock`) for `pane.created`, `pane.closed`, `pane.exited`, `pane.agent_detected`, and `workspace.closed`, made through the herdr skill's [event-stream client](../../herdr/references/event-stream.md).
-  The schema has no `agent_started` event; `pane.agent_detected` is herdr's agent lifecycle event.
-  The socket fallback follows `XDG_CONFIG_HOME`, so an alternate `XDG_CONFIG_HOME` also moves the socket unless `HERDR_SOCKET_PATH` is set.
+- Event source: an `events.subscribe` request on herdr's socket API for the seat events (`pane.created`, `pane.closed`, `pane.exited`, `pane.agent_detected`, `workspace.closed`), made through the herdr skill's [event-stream client](../../herdr/references/event-stream.md), which also gives the socket path rules (`$HERDR_SOCKET_PATH`, else `$XDG_CONFIG_HOME/herdr/herdr.sock`).
 - A closed pane, an exited pane, or a closed workspace logs each seat it held GONE with `; reason closed` or `; reason exited` appended, so a dead process stays distinct from a closed pane.
 - A `pane.agent_detected` event with `released: true` logs the seat on that pane GONE at once with `; reason released`, followed by `(final status <status>)` when herdr sends one.
   The listing still shows a released agent for some seconds, so the watcher ignores that pane until the listing drops it, and a later `pane.exited` for the pane logs nothing more.
@@ -176,7 +172,4 @@ The lock is a tool a lead calls directly, not a request to the coordinator.
 ## Herdr Skill Follow-Up
 
 The cursor kind's status-bar pattern was fixed in the herdr skill with the three-tier send fallback, so a new status bar reads as `unrecognized_chrome` and the sender falls back to the next tier.
-Lead helpers send with `herdr_send.py prompt <target>` (tier 1), then `prompt <target> --tui <kind>` (tier 2) for kinds with a delivery profile; `--raw-fallback` (tier 3) is only a deliberate manual step.
-The leader-wake daemon never uses `--raw-fallback`, and sends tier 2 only when the lead's kind has delivery mode `run`.
-Native agent messaging is preferred where both sides support it, and `herdr_send.py` applies to pane sends.
-Any further detail from the coordinator is still welcome, and it is a herdr-skill change outside this skill.
+The tier rules are in the herdr and agent-fleet skills; further detail from the coordinator is a herdr-skill change outside this skill.

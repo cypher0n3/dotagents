@@ -2,11 +2,9 @@
 
 ## Overview
 
-This document describes how to install, configure, and operate the leader-wake daemon as a systemd user service.
+This document covers installing, configuring, and operating the leader-wake daemon as a systemd user service.
 
 ## Installation Steps
-
-The following steps install and configure the leader-wake daemon.
 
 ### Create Policy File
 
@@ -72,7 +70,7 @@ work:
     - agent
 ```
 
-A direct hand edit of the policy file is not a supported path, but the daemon validates it at start and on every reload, so an invalid edit never takes effect.
+The daemon validates the policy at start and on every reload, so an invalid policy never takes effect.
 
 Validate the policy:
 
@@ -84,6 +82,7 @@ python3 ~/.agents/skills/agent-fleet/scripts/leader_wake_policy.py check
 
 The skill ships unit templates in `skills/agent-fleet/references/systemd/`, and the instance name is the fleet name.
 The operator copies them to `$XDG_CONFIG_HOME/systemd/user/` (default `~/.config/systemd/user/`); no tool installs or enables them.
+The units must see the same `XDG_STATE_HOME` as the tools run from a shell, since the board's last good copy lives under it; when the shell sets it, run `systemctl --user import-environment XDG_STATE_HOME` or set it in the unit.
 The daemon's template is `leader-wake@.service`:
 
 ```bash
@@ -144,28 +143,16 @@ On recovery it appends `RECOVERED <stamp>`, renames the file to end in `.closed`
 Herdr's own unit state never raises an alert; `leader_wake.py status` shows it as `herdr_unit`.
 The watchdog never starts, stops, restarts, or signals the daemon or herdr, and exits 0 when healthy, 3 when any alert is open, and 1 on a bad fleet name or policy.
 
-### Send Tiers
-
-The daemon never uses `--raw-fallback`.
-It sends tier 1, a plain `herdr_send.py prompt <lead>`, or tier 2, `prompt <lead> --tui <kind>`, when the lead's kind has a delivery profile with mode `run`.
-Lead helpers send tier 1 first, then tier 2 for kinds with a delivery profile; tier 3, `--raw-fallback`, is only a deliberate manual step.
-Native agent messaging is preferred where both sides support it, and `herdr_send.py` applies to pane sends.
-
 ### Start the Service
 
-Start the service by hand (it is not enabled at login by default, per Q1):
+Start the service by hand (it is not enabled at login by default, per Q1) and check it:
 
 ```bash
 systemctl --user start leader-wake@<fleet>.service
-```
-
-Check the service status:
-
-```bash
 systemctl --user status leader-wake@<fleet>.service
 ```
 
-Enabling the service at login is an explicit operator choice, made separately with `systemctl --user enable leader-wake@<fleet>.service`.
+Enabling the service at login is a separate operator choice, made with `systemctl --user enable leader-wake@<fleet>.service`.
 
 ## Coordinator Timers and Wake Instance
 
@@ -190,7 +177,6 @@ This skill does not build the budget pace check or the early-reset check; the co
 
 Start a timer by hand with `systemctl --user start coordinator-hygiene@<fleet>.timer`; enabling it at login is a separate operator choice, as for the daemon.
 A result file older than its duty's `max_age_minutes` is a missed run, logged in `wake_log.yaml` and named in the next wake file.
-The coordinator's durable files each have one writer command, `event_log.py append` and `leader_wake_policy.py watch`, which take the shared lock, write through a temporary file, and keep the last `backups.keep` backups.
 
 ## Operation
 
@@ -198,21 +184,11 @@ The daemon is controlled through systemd and monitored through logs and state fi
 
 ### Checking Daemon Status
 
-View current status:
+View the status, recent logs, and live logs:
 
 ```bash
 systemctl --user status leader-wake@<fleet>.service
-```
-
-View recent logs:
-
-```bash
 journalctl --user -u leader-wake@<fleet>.service -n 50
-```
-
-Follow live logs:
-
-```bash
 journalctl --user -f -u leader-wake@<fleet>.service
 ```
 
@@ -268,10 +244,8 @@ A card closed because the draft changed says so in its reason, and a new card tr
 
 ### Reading the Event Log
 
-The coordinator event log is `$XDG_STATE_HOME/leader-wake/<fleet>/event_log.yaml`, with one quoted YAML line per event stamped in UTC.
-Only `event_log.py` and `seat_watch.py` write it, under the shared lock, and each append is validated and restored on failure.
-At `coordinator.event_log.max_entries` (default 2000) it rotates to `event_log.yaml.bak-<timestamp>-rotate`, and the last `backups.keep` backups (default 10) are kept.
-Append an event with `python3 ~/.agents/skills/agent-fleet/scripts/event_log.py append [--fleet <fleet>] "text"`.
+The coordinator event log is `$XDG_STATE_HOME/leader-wake/<fleet>/event_log.yaml`, one quoted YAML line per event stamped in UTC.
+[Coordinator Interfaces](./coordinator-interfaces.md#event-log) gives its format, writers, and rotation, and the agent-fleet skill gives the append command.
 
 ### Modifying Policy
 
@@ -283,18 +257,12 @@ python3 ~/.agents/skills/agent-fleet/scripts/leader_wake_policy.py set tick_seco
 ```
 
 The daemon hot-reloads the policy at the next tick.
-An invalid edit is rejected: the daemon keeps running on the last good policy and records the error in `wake_log.yaml`.
-`python3 ~/.agents/skills/agent-fleet/scripts/leader_wake_policy.py set` refuses invalid values at write time, and the daemon refuses to start on an invalid policy.
+`set` refuses invalid values at write time; the daemon rejects an invalid policy on reload, keeps running on the last good one and records the error in `wake_log.yaml`, and refuses to start on one.
 
-View current policy:
+View the policy, or get one key:
 
 ```bash
 python3 ~/.agents/skills/agent-fleet/scripts/leader_wake_policy.py show
-```
-
-Get a specific key:
-
-```bash
 python3 ~/.agents/skills/agent-fleet/scripts/leader_wake_policy.py get gates.min_other_agents_working
 ```
 
@@ -306,15 +274,10 @@ Run `python3 ~/.agents/skills/agent-fleet/scripts/leader_wake_policy.py prompt` 
 
 ### Stopping the Service
 
-Stop the daemon:
+Stop the daemon, and disable automatic start if it was enabled:
 
 ```bash
 systemctl --user stop leader-wake@<fleet>.service
-```
-
-Disable automatic start, if it was enabled:
-
-```bash
 systemctl --user disable leader-wake@<fleet>.service
 ```
 
@@ -354,10 +317,8 @@ Daemon state at `~/.local/state/leader-wake/<fleet>/state.yaml` tracks:
 - Cooldown expiry
 - Rate-limit window
 
-The state file is loaded at daemon start, so cooldown, rate-limit, and cadence clocks survive restarts, and agents herdr no longer lists are dropped.
+The daemon loads the file at start, so cooldown, rate-limit, and cadence clocks survive restarts, and agents herdr no longer lists are dropped.
 A change of a lead's `work_area` or `name` on reload resets that lead's state.
-The state file is automatically managed by the daemon.
-Do not edit it manually.
 
 ## Policy Schema
 

@@ -6,15 +6,15 @@ disable-model-invocation: false
 ---
 # Merge Preparation
 
-Prepare the current branch for merge into the default branch by resetting its commits and rebuilding them as a comprehensive, logically grouped set.
+Prepare the current branch for merge into the default branch by resetting its commits and rebuilding them as a logically grouped set.
 
 This skill rewrites history.
-Complete the preflight checks before touching anything, and stop and ask rather than guessing at any step that names a branch, a remote, or a base commit.
+Complete preflight before touching anything, and ask rather than guess at any step that names a branch, a remote, or a base commit.
 
 ## Preflight
 
-Do all of the following before making any change.
-Stop and report if any check fails; do not work around a failed check.
+Do all of these before any change.
+Stop and report if a check fails; do not work around it.
 
 1. Confirm the working tree is clean:
 
@@ -22,9 +22,9 @@ Stop and report if any check fails; do not work around a failed check.
    git status --porcelain
    ```
 
-   Any output means uncommitted or untracked changes are present.
+   Any output means uncommitted or untracked changes.
    Stop and ask the user whether to commit, stash, or discard them.
-   Do not proceed with a dirty tree: `git reset --mixed` puts the branch's committed work into the same unstaged pile as those changes, and the verification in the Rebuild section can no longer tell them apart.
+   A dirty tree is not allowed: `git reset --mixed` would mix the branch's committed work with those changes, and the step 7 diff could no longer tell them apart.
 
 2. Determine the remote and the default branch instead of assuming `origin` and `main`:
 
@@ -42,7 +42,7 @@ Stop and report if any check fails; do not work around a failed check.
    git rev-parse --abbrev-ref HEAD
    ```
 
-   Stop if it matches the default branch; this skill rewrites the checked-out branch and must never do that to the default branch.
+   Stop if it matches the default branch; never rewrite the default branch.
 
 4. Record whether the branch has an upstream, because that decides whether the rewrite needs a force-push later:
 
@@ -76,8 +76,8 @@ Stop and report if any check fails; do not work around a failed check.
    git diff --stat <backup-branch>
    ```
 
-   Empty output means the rebuilt branch has identical content.
-   Any output is a defect in the rebuild; investigate and fix it before continuing, and never resolve it by editing the backup.
+   Empty output means identical content.
+   Any output is a rebuild defect; fix it before continuing, and never by editing the backup.
 8. Create a suggested PR description as a markdown file in the ./tmp dir.
    Name the file appropriately; e.g. `PR_DESC_<branch_name_normalized>.md`
    - Do not include references to the backup branch.
@@ -88,7 +88,7 @@ Stop and report if any check fails; do not work around a failed check.
 Do not push as part of this skill; report the state and let the user decide.
 
 When the branch recorded an upstream in preflight, its history no longer matches the remote, so publishing it requires `git push --force-with-lease` rather than a plain push.
-Tell the user that explicitly, and warn that anyone else who has checked out or built on the branch will need to reset to the rewritten version.
+Tell the user, and warn that anyone who has checked out or built on the branch must reset to the rewritten version.
 Never force-push without the user asking for it in that session.
 
 Keep the backup branch until the user confirms the rewritten branch is merged or accepted.

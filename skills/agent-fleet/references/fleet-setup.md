@@ -2,7 +2,7 @@
 
 ## Overview
 
-This guide walks through setting up an agent fleet work area from scratch, including directory structure, configuration files, and agent launch.
+This guide sets up an agent fleet work area from scratch: directory structure, configuration files, and agent launch.
 
 ## Prerequisites
 
@@ -32,10 +32,9 @@ The layout is:
 - `agent_files/fleet-config.yaml` (or `fleet-config.yaml` in the work root): optional fleet configuration, described below
 
 The decision log is kept by the `decision-log` skill at `agent_files/lead/decisions.yaml`, as the [Decision Log](../../../docs/specs/decision-log.md#storage) specification defines.
-The work root resolves from `AGENT_WORK_ROOT` when set, otherwise from the first directory above the working directory that holds `fleet-config.yaml` or `agent_files/fleet-config.yaml`, or with no such file from the nearest `agent_files/`, which also works from inside a `repos/<name>/` checkout.
+The work root is `AGENT_WORK_ROOT` when set, else the first directory above the working directory that holds `fleet-config.yaml` or `agent_files/fleet-config.yaml`, else the nearest `agent_files/`, which also works from inside a `repos/<name>/` checkout.
 
-The paths above are the built-in defaults.
-`fleet-config.yaml` changes them:
+The paths above are the built-in defaults, and `fleet-config.yaml` changes them:
 
 ```yaml
 root: agent_files
@@ -76,8 +75,8 @@ Reports are files in `agent_files/_inbox/<target>/`, followed by a one-line `REP
 
 ## Task Board Hygiene
 
-Update `agent_files/_todos/todos.yaml` at task pickup and completion.
-Stale board causes missed wakes and false alarms.
+Update the board (`agent_files/_todos/todos.yaml`) with the `todos.py` CLI at task pickup and completion.
+A stale board causes missed wakes and false alarms.
 
 ## Persistence
 
@@ -152,7 +151,7 @@ Keep at least `evergreen.min_units` (default 3) unstarted pool tasks on the boar
 Refill by decomposing gated parents.
 ```
 
-Create similar AGENTS.md files for each worker agent with role-specific instructions.
+Give each worker agent a similar AGENTS.md with role-specific instructions.
 
 ## Step 4: Create Inbox Directories
 
@@ -192,11 +191,9 @@ python3 ~/.agents/skills/task-management/scripts/todos.py list all --file todos.
 
 ## Step 6: Create Leader-Wake Policy
 
-Write the initial policy (see `skills/agent-fleet/references/leader-wake-setup.md` for complete steps).
-The fleet name comes from `--fleet <fleet>` or `LEADER_WAKE_FLEET`, and the policy is written to `$XDG_CONFIG_HOME/leader-wake/<fleet>/policy.yaml` (default `~/.config`).
-A new lead starts with its work area, which derives the lead's name, the first of `lead`, `lead2`, `lead3`, and so on that no lead uses, its inbox (`<work_area>/agent_files/_inbox/<name>`), and its `workspace_id` and `worker_workspace_id`, both the first of `w1`, `w2`, and so on that no lead uses.
-No two leads may share a `worker_workspace_id`.
-Set the other `leads.0.*` keys after it:
+Write the initial policy with `leader_wake_policy.py`; [`leader-wake-setup.md`](./leader-wake-setup.md) has the complete steps, the lead-derivation rules, and the policy path.
+The fleet name comes from `--fleet <fleet>` or `LEADER_WAKE_FLEET`.
+Start a new lead with its work area, then set the other keys:
 
 ```bash
 export LEADER_WAKE_FLEET=<fleet>
@@ -208,7 +205,7 @@ python3 ~/.agents/skills/agent-fleet/scripts/leader_wake_policy.py set tick_seco
 
 Override a derived key, such as `leads.0.workspace_id`, only when the lead lives in a different herdr workspace.
 The `prompt` keys are optional wake-file overrides, empty by default, because the fixed wake instructions belong in the lead's `AGENTS.md` under "Handling a WAKE".
-Set an override from a file with `python3 ~/.agents/skills/agent-fleet/scripts/leader_wake_policy.py set prompt.verify_line --file <path>`; the daemon validates any hand edit of the policy file on reload.
+Set an override from a file with `python3 ~/.agents/skills/agent-fleet/scripts/leader_wake_policy.py set prompt.verify_line --file <path>`.
 
 Validate the policy:
 
@@ -219,15 +216,15 @@ python3 ~/.agents/skills/agent-fleet/scripts/leader_wake_policy.py check
 ## Step 7: Install Systemd User Unit
 
 The skill ships systemd unit templates in `skills/agent-fleet/references/systemd/`, and the instance name is the fleet name.
-No tool installs or enables them: the operator copies `leader-wake@.service` to `$XDG_CONFIG_HOME/systemd/user/` (default `~/.config/systemd/user/`).
+No tool installs or enables them; the operator copies `leader-wake@.service` to `$XDG_CONFIG_HOME/systemd/user/` (default `~/.config/systemd/user/`).
 
 ```bash
 mkdir -p ~/.config/systemd/user
 cp ~/.agents/skills/agent-fleet/references/systemd/leader-wake@.service ~/.config/systemd/user/
 ```
 
-The daemon runs outside any pane, so it sends through `herdr_send.py` with `--external-caller`, `--from-role leader-wake`, and `--no-header`, where `--external-caller` skips only the `HERDR_ENV` check; do not set `HERDR_ENV` in the unit.
-See [`leader-wake-setup.md`](./leader-wake-setup.md) for the unit's contents, the coordinator timers, and troubleshooting.
+Do not set `HERDR_ENV` in the unit.
+[`leader-wake-setup.md`](./leader-wake-setup.md) covers the unit's contents, how the daemon sends, the coordinator timers, and troubleshooting.
 
 Start the service by hand (it is not enabled at login by default, per Q1; enabling is an explicit operator choice):
 
@@ -308,9 +305,9 @@ tail -20 ~/.local/state/leader-wake/<fleet>/wake_log.yaml
 
 ## Step 10: Create Evergreen Pool
 
-The evergreen pool is a set of board tasks tagged `pool`; there is no pool file (Q10).
+The evergreen pool is the set of board tasks tagged `pool`; there is no pool file (Q10).
 Add each unit as an unassigned task through the task-management CLI, tagged `pool` with the `tags` field that task-management gains as separate work (`tags: [pool]`).
-The units below are examples of pre-authorized, ungated, useful pool tasks, and the daemon warns when fewer than `evergreen.min_units` (default 3) remain unstarted:
+These examples are pre-authorized, ungated pool tasks, and the daemon warns when fewer than `evergreen.min_units` (default 3) remain unstarted:
 
 - U001, Code Review Checklist Update: review and update the code review checklist in docs/ based on recent review findings.
 - U002, Test Coverage Report: generate test coverage report and identify untested modules.
@@ -371,24 +368,8 @@ The daemon evaluates wake reasons based on:
 ### Decision Log
 
 The operator decision queue is kept with the `decision-log` skill (Q5), not in a file under `lead/`.
-Each card includes:
-
-- Letter (A, B, and so on), the identifier the operator answers by
-- Question and options
-- Recommendation
-- Silent default (what happens if no answer arrives)
-- Status (open, answered, withdrawn, or superseded) and the answer
-
-See `skills/agent-fleet/references/decision-log-card-reference.md` for the card fields and examples.
-The [Decision Log](../../../docs/specs/decision-log.md) specification defines the exact schema and commands.
-
-When an answer lands, the lead:
-
-1. Records the answer on the card with the decision-log CLI
-2. Finds all board items blocked on that decision
-3. Re-evaluates blockers
-4. Dispatches if no other blocker remains
-5. Archives the resolved card
+[`decision-log-card-reference.md`](./decision-log-card-reference.md) lists the card fields and examples, and the [Decision Log](../../../docs/specs/decision-log.md) specification defines the schema and commands.
+When an answer lands, the lead runs the staleness scan in that reference.
 
 ## Verification Checklist
 

@@ -24,6 +24,12 @@
     "timestamp": {"type": "string", "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}Z$"},
     "letter": {"type": "string", "pattern": "^[A-Z]+$"},
     "text": {"type": "string", "minLength": 1},
+    "option": {
+      "type": "object",
+      "required": ["id", "text"],
+      "additionalProperties": false,
+      "properties": {"id": {"type": "string", "pattern": "^[A-Z]$"}, "text": {"$ref": "#/$defs/text"}}
+    },
     "card": {
       "type": "object",
       "required": ["letter", "type", "question", "status", "created"],
@@ -39,13 +45,18 @@
         "question": {"$ref": "#/$defs/text"},
         "context": {"$ref": "#/$defs/text"},
         "owner": {"$ref": "#/$defs/text"},
-        "options": {
+        "options": {"type": "array", "items": {"$ref": "#/$defs/option"}},
+        "option_history": {
           "type": "array",
           "items": {
             "type": "object",
-            "required": ["id", "text"],
+            "required": ["at", "options"],
             "additionalProperties": false,
-            "properties": {"id": {"type": "string", "pattern": "^[A-Z]$"}, "text": {"$ref": "#/$defs/text"}}
+            "properties": {
+              "at": {"$ref": "#/$defs/timestamp"},
+              "options": {"type": "array", "items": {"$ref": "#/$defs/option"}},
+              "given": {"type": "string"}
+            }
           }
         },
         "recommendation": {

@@ -45,7 +45,7 @@ Parallel paths drift, and a system too large to hold in your head cannot be kept
 ### Apply DRY and KISS
 
 Apply DRY and KISS.
-Keep one representation of each transformation, and each fact and rule in its single source of truth.
+Keep one representation of each transformation.
 Keep the design to the simplest form that meets the real need.
 Every additional property on an object is one more thing a user has to input or update.
 The more requirements you put on the user, the higher the friction and the lower the adoption.
@@ -185,9 +185,8 @@ Back a claim of an effect with the thing that proves it.
 
 ### Keep Open-Source Free and Open
 
-Keep open-source free and open, and keep it separate from what is sold.
+Keep open-source free and open, and separate from what is sold.
 Open projects stay free with no paywalled core, and money rides on optional services beside them.
-Keep commercial work separate from the open code.
 
 ## When Principles Conflict
 

@@ -40,8 +40,8 @@ python3 scripts/herdr_send.py prompt reviewer \
   --reply
 ```
 
-The default wait is 180 seconds; pass `--wait 600` to wait longer or `--wait 0` for one attempt.
-A result such as `{"result": "timeout", "last_refusal": {"reason": "typed_text", ...}, "message_id": "...", ...}` means someone kept text in the input box; the message stays saved and the next `prompt` to that target delivers it first.
+The default wait is 180 seconds; `--wait 600` waits longer and `--wait 0` makes one attempt.
+A `timeout` result such as `{"result": "timeout", "last_refusal": {"reason": "typed_text", ...}, "message_id": "...", ...}` means someone kept text in the input box; the message stays saved and the next `prompt` to that target delivers it first.
 
 List and cancel saved messages:
 

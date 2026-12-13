@@ -6,8 +6,8 @@ description: Applies project documentation standards and markdownlint rules when
 
 ## When to Load Standards
 
-Before writing or editing any Markdown file, **eagerly** find and read project-specific sources.
-Do not assume generic Markdown rules; project conventions and lint config must drive formatting.
+Before writing or editing any Markdown file, find and read the project-specific sources.
+Project conventions and lint config drive formatting, not generic Markdown rules.
 
 ## Find and Read Documentation Standards
 
@@ -29,7 +29,7 @@ Look for and read the **first existing** config in the repo root (or current doc
 - `.markdownlint-cli2.jsonc` (may `extend` another file; follow the chain)
 
 Use the config to align with line length (e.g. MD013), list style (e.g. MD004), code block style (e.g. MD046), and any custom rule names (e.g. `no-h1-content`, `one-sentence-per-line`).
-If a rule is disabled or configured, respect that in the written output.
+Respect disabled and configured rules in the output.
 
 ## Apply When Writing or Editing
 
@@ -43,11 +43,4 @@ If a rule is disabled or configured, respect that in the written output.
 
 ## After Editing
 
-- If the project uses a lint command (e.g. `just lint-md`, `npx markdownlint-cli2 --fix`), suggest or run it for the changed file(s) and fix reported issues.
-
-## Quick Checklist
-
-- [ ] Read doc standards from the repo (docs_standards, README, meta, CONTRIBUTING).
-- [ ] Read markdownlint config (.markdownlint.yml or equivalent).
-- [ ] Apply conventions and config while writing or editing.
-- [ ] Run or suggest project lint command and fix any violations.
+- Run the project's lint command (e.g. `just lint-md`, `npx markdownlint-cli2 --fix`) on the changed files and fix what it reports.

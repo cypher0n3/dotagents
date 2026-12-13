@@ -8,7 +8,7 @@ disable-model-invocation: false
 
 ## Skill Purpose
 
-Write execution plans that are specific, test-gated, and aligned with requirements and technical specifications, for work that needs a step-by-step sequence before coding starts.
+Write specific, test-gated execution plans aligned with requirements and technical specifications, for work that needs a step-by-step sequence before coding starts.
 
 ## Before Building Plan
 
@@ -29,13 +29,13 @@ If those signals conflict or establish no target, ask rather than guessing or co
 2. If requirements or specs are missing, ambiguous, or contradictory, stop and call out the gap.
 3. Plan only the work the user directed and the defects it discovers; a spec, review, or register entry is a finding, not a task, until the user directs it.
 4. Give each task exactly one focus area or feature, sized as one red-green-refactor cycle: one failing test or gate, one production change in one package or symbol family, one cleanup, one landing.
-5. Make each task self-contained, with its own Requirements and Specifications list, Discovery, Red, Green, Refactor, Testing, and Closeout, so it can be executed and validated on its own.
+5. Make each task self-contained, with its own Requirements and Specifications list, Discovery, Red, Green, Refactor, Testing, and Closeout.
 6. For code changes, use BDD/TDD: update behavior specs first, write failing tests, make the smallest change that passes them, refactor only when green, and add functional tests for user-facing or API-facing behavior.
 7. End each phase with a validation gate and an explicit hold point, such as "do not start the next task until this passes".
    Gates run the relevant tests and quick lint checks; full test and CI runs, such as `just ci`, belong to the closeout task as the pre-merge check.
 8. Cite, for every acceptance or completion criterion, the owner decision or canonical requirement that sets it; add no criterion without one.
 9. When updating a plan, read all of it first, keep completed steps and their evidence unless now invalid, place new steps in the right task and phase, and revise only what is pending or invalidated.
-10. Leave out filler sections, generic advice, and narrative.
+10. Leave out filler, generic advice, and narrative.
 
 ## Step Format
 
@@ -50,7 +50,7 @@ Each step must let an executor act without guessing, so it names, where applicab
 - the files or symbols to change, and any output artifact such as a report path or migration name.
 
 When names are unknown at plan time, the step says how they will be found, such as "list failing tests from `go test ./...` and add each as a step in the next revision".
-Never rely on unstated context, as in "fix the handler" or "update as needed".
+Never rely on unstated context, such as "fix the handler" or "update as needed".
 
 ## Planning Workflow
 

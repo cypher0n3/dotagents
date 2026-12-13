@@ -3,88 +3,22 @@
 ## Overview
 
 Each agent home directory contains its own AGENTS.md with agent-specific instructions.
-The paths in this example use the default layout; with a configured `fleet-config.yaml`, substitute the configured agent homes and inboxes.
+The paths here use the default layout; with a configured `fleet-config.yaml`, substitute the configured agent homes and inboxes.
 The runtime auto-loads the AGENTS.md from the agent's launch cwd, so briefs need not repeat standing instructions.
 
 ## Standard Structure
 
-Each agent's AGENTS.md should include the following sections:
+Each agent's AGENTS.md includes these sections:
 
-### Role Summary
-
-One paragraph stating the agent's primary responsibilities and scope.
-
-### Responsibilities
-
-Bulleted list of specific duties:
-
-- Primary tasks this agent handles.
-- Secondary tasks or support functions.
-- Coordination responsibilities with other agents.
-
-### Task Pickup Procedure
-
-Steps to follow when assigned a new task:
-
-1. Run kickoff script to load current state (YAML, one top-level key per section).
-2. Read task from todo board.
-3. Update todo status to `in_progress`.
-4. Load relevant skills.
-5. Begin work.
-
-### Completion Procedure
-
-Steps to follow when completing a task:
-
-1. Verify deliverables against definition of done.
-2. Write completion report to lead's inbox.
-3. Update todo status to `done`.
-4. Send `REPORT:` ping to lead through safe-send gate.
-
-### Inbox Handling
-
-Instructions for processing inbox messages:
-
-- Check inbox at start of every wake.
-- Process files oldest to newest.
-- Move processed files to `read/` subdirectory.
-- Acknowledge receipt if a reply is wanted.
-
-### Reporting Conventions
-
-Format for reports to lead and peers:
-
-- File naming: `<date>-<sender>-<topic>.md`
-- Include artifact paths or commit hashes.
-- Include evidence (test results, screenshots, logs).
-- State whether further action is needed.
-
-### Escalation Paths
-
-When to escalate and to whom:
-
-- Blocked on operator decision: report to lead with decision card draft.
-- Blocked on peer: send message through safe-send with clear request.
-- Blocked on external system: report to lead with error details.
-- Unclear requirements: query lead with specific questions.
-
-### Tool and Skill Usage
-
-Constraints on tools and skills:
-
-- Allowed tools: list of permitted tools.
-- Forbidden operations: actions this agent must not perform.
-- Required skills: skills that must be loaded for this role.
-- Optional skills: skills to load on match.
-
-### Specific Constraints for This Role
-
-Role-specific rules:
-
-- File editing scope: which files this agent may touch.
-- Branch restrictions: which branches are allowed.
-- Review requirements: when changes need review before commit.
-- Testing requirements: which tests must pass before completion.
+- Role Summary: one paragraph on the agent's primary responsibilities and scope.
+- Responsibilities: primary tasks, secondary tasks, and coordination duties.
+- Task Pickup Procedure: run the kickoff script (YAML, one top-level key per section), read the task from the todo board, set it `in_progress`, load relevant skills, begin work.
+- Completion Procedure: verify deliverables against the definition of done, write a completion report to the lead's inbox, set the todo `done`, send a `REPORT:` ping to the lead through the safe-send gate.
+- Inbox Handling: check the inbox at the start of every wake, process files oldest to newest, move processed files to `read/`, acknowledge receipt when a reply is wanted.
+- Reporting Conventions: name files `<date>-<sender>-<topic>.md`, include artifact paths or commit hashes and evidence (test results, screenshots, logs), and state whether further action is needed.
+- Escalation Paths: operator decision, report to the lead with a decision card draft; peer, message through safe-send with a clear request; external system, report to the lead with error details; unclear requirements, query the lead with specific questions.
+- Tool and Skill Usage: allowed tools, forbidden operations, required skills, optional skills.
+- Specific Constraints for This Role: file editing scope, branch restrictions, review requirements, testing requirements.
 
 ## Example: Worker Agent `AGENTS.md`
 
@@ -289,17 +223,5 @@ Report-back mandate: Every brief mandates report-back with artifact paths or com
 
 ## Notes on Variability
 
-The structure above is a template.
-Actual agent AGENTS.md files will vary by:
-
-- Role complexity and responsibilities.
-- Project-specific conventions.
-- Tool and skill availability.
-- Team workflow preferences.
-
-The key invariants:
-
-- Each agent has its own AGENTS.md in its home directory.
-- The runtime auto-loads it from launch cwd.
-- Standing instructions live here, not in briefs.
-- Procedures are concrete and actionable.
+The structure is a template; actual files vary with role, project conventions, tool and skill availability, and team workflow.
+Every agent keeps its own AGENTS.md in its home directory, the runtime auto-loads it from the launch cwd, standing instructions live there and not in briefs, and procedures stay concrete and actionable.

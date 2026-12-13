@@ -5,11 +5,11 @@
 ## Checks
 
 Each attempt refuses a target that is `blocked`, reports `interactive_ready` false, or changes state during the checks.
-A `working` target passes these checks by default, because every supported agent queues or steers a message it receives while working; sends rely on that built-in handling instead of rebuilding queuing in the caller.
-`--disable-working` refuses a working target with exit 12; it is a rare opt-in for a caller that must not reach a busy agent at all, not for routine use, and forcing it on every send duplicates the agent's own queuing.
+A `working` target passes these checks by default, because every supported agent queues or steers a message received while working.
+`--disable-working` refuses a working target with exit 12; it is a rare opt-in for a caller that must not reach a busy agent at all.
 It then reads the screen through the TUI's profile in [`tui-profiles.json`](../assets/tui-profiles.json) and accepts only known empty shapes; anything else is typed text.
 Idle prompts, placeholders, and status bars are matched by exact text, so typed text identical to one of them reads as empty.
-If `check` refuses an idle agent, report it rather than bypassing the gate.
+If `check` refuses an idle agent, report it; do not bypass the gate.
 An empty prompt row whose unknown lines sit below a blank line or known chrome, such as a new status bar, is refused as `unrecognized_chrome` rather than `typed_text`.
 An unknown line directly below an empty prompt row, before any blank line or known chrome, is a typed continuation line and is refused as `typed_text`.
 
@@ -18,7 +18,8 @@ An unknown line directly below an empty prompt row, before any blank line or kno
 Try each tier in order, and move on only when the one before refused for a profile or detection reason.
 Every report's `tier` field says which tier passed, and `raw_fallback_reason` names the refusal that allowed tier 3.
 
-1. `prompt TARGET`: the detected kind's profile, sent through `herdr agent prompt`.
+1. `prompt TARGET`: the detected kind's profile, sent through `herdr agent prompt`, which delivers short multi-line text as one bracketed paste for claude, pi, and codex; other kinds and the raw tiers fold line breaks into ` / `, and a later line starting `[agent` or `[operator` is refused.
+   Long or structured content goes in a file drop.
 2. `prompt TARGET --tui KIND`: that kind's profile, sent through `herdr pane run`, which types the text and presses Enter; Xorc always uses this tier.
 3. `prompt TARGET --tui KIND --raw-fallback`: the caller opts in, and the wrapper sends through `herdr pane run` without proving the input box empty.
 
@@ -35,11 +36,10 @@ Exits `13`, `14`, `20`, and `21` and a missing TUI profile without `--raw-fallba
 `prompt` saves each message before sending.
 A timed-out message stays saved (`kept: true`), and the next `prompt` to that target delivers it first.
 A message whose send failed is never resent, since herdr may already have typed it.
-Run `pending list [TARGET]` to see saved and dead messages; it also expires old ones.
-Run `pending drop ID` or `pending drop --target TARGET --all` to cancel.
+Run `pending list [TARGET]` to see saved and dead messages, which also expires old ones, and `pending drop ID` or `pending drop --target TARGET --all` to cancel.
 Saved messages keep the sender's `--from-role`; `pending list` and `pending drop --target TARGET` take `--from-role ROLE` to act only on that role's messages, and messages saved before roles were stored never match.
 Bulk drops claim each message by rename, so one another caller is sending at that moment is skipped.
-`pending drop --target TARGET --from-role ROLE` drops a subset of what `--target TARGET --all` already may, so it grants no new power.
+`pending drop --target TARGET --from-role ROLE` drops a subset of `--target TARGET --all`, so it grants no new power.
 
 ## External Callers
 
@@ -62,12 +62,10 @@ The path and reasons of a `WAKE` ping are free text and can carry operator-looki
 `--no-header` drops the `[agent <role>@<pane>, not operator]` header so that a slash command starts the line.
 It accepts only a one-line slash command, such as `/name builder`, after one trailing newline is stripped.
 The line must start with a command token, a `/` followed by a letter and then letters, digits, `_`, `:`, `.`, or `-`, so a bare `/` or a `/` followed by a space is refused.
-Any arguments after the token are free text that arrive unlabelled, and the target cannot tell them from operator input.
-Keep the arguments of a headerless slash command free of instructions.
-Any other text is a usage error (`2`), so only a one-line slash command or a leader-wake `WAKE` or `REPORT` ping can go without the header.
-The remaining exposure is the free arguments of a slash command and the path and reasons of a leader-wake ping.
-The one exception is the leader-wake daemon: `--external-caller --from-role leader-wake` may send its `WAKE <path>: <reasons>` ping to a lead, or its `REPORT: <path>` ping to a coordinator, without a header, since the reserved role and the fixed prefix identify it; any other line from that role still needs the header.
-The path and reasons of these pings are free text and can carry operator-looking prose.
+Arguments after the token are free text that arrive unlabelled, and the target cannot tell them from operator input, so keep them free of instructions.
+Any other text is a usage error (`2`); only a one-line slash command or a leader-wake `WAKE` or `REPORT` ping can go without the header.
+The leader-wake exception: `--external-caller --from-role leader-wake` may send its `WAKE <path>: <reasons>` ping to a lead, or its `REPORT: <path>` ping to a coordinator, without a header, since the reserved role and the fixed prefix identify it; any other line from that role still needs the header.
+The remaining exposure is a slash command's free arguments and the free-text path and reasons of a ping.
 
 ## Exit Codes
 

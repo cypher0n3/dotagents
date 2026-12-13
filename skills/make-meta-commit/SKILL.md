@@ -7,7 +7,7 @@ disable-model-invocation: false
 # Make Meta Commit
 
 - For each repo, starting with the submodules:
-  - Review all uncommitted and unstaged changes to understand the content and context.
+  - Review all uncommitted and unstaged changes for content and context.
   - Stage all uncommitted changes related to the current work.
     If no additional context on the current work is supplied, assume all unstaged work is to be committed.
     - NOTE: Do not force-add gitignored changed files.
@@ -21,7 +21,7 @@ disable-model-invocation: false
 ## Passing a Multi-Line Message
 
 Never put `\n` inside a double-quoted `-m` argument.
-Neither the shell nor git expands it, so the literal characters `\n` are stored in the commit message.
+Neither the shell nor git expands it, so a literal `\n` is stored in the message.
 
 Pipe the exact message to `git commit -F -` instead:
 

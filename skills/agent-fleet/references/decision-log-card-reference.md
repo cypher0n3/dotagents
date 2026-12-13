@@ -2,8 +2,7 @@
 
 ## Overview
 
-This reference replaces the earlier decision queue template, which described a hand-edited `lead/decision-queue.md` file.
-The operator decision queue is now the standalone `decision-log` skill (Q5): a CLI over YAML storage, in the same pattern as task-management, with one file holding open and answered sections.
+The operator decision queue is the standalone `decision-log` skill (Q5): a CLI over YAML storage, in the same pattern as task-management, with one file holding open and answered sections.
 Any project or agent can use it, not only fleets.
 
 The [Decision Log](../../../docs/specs/decision-log.md) specification is the authority for the card schema, status values, and command options.
@@ -17,14 +16,9 @@ The fleet log's identifier defaults to the fleet name, and the lead cites a card
 
 ## Commands
 
-The decision-log CLI commands the fleet uses are:
+The `decision-log` skill documents every command; the fleet relies on these:
 
-- `add`: open a new card; the tool assigns its letter.
-- `list`: list cards, open by default; `--overdue` lists open cards whose silent default now applies.
-- `show`: show one card.
-- `answer`: record the operator's answer on a card.
-- `close`: withdraw a card, or mark it superseded by another; `close --key` lets the leader-wake daemon close its own `stuck-input` card.
-- `archive`: move answered and closed cards out of the open section.
+- `add`, `list` (`--overdue` lists open cards whose silent default now applies), `show`, `answer`, `archive`, and `close`, where `close --key` lets the leader-wake daemon close its own `stuck-input` card.
 - `check --fleet <letter>`: exit 0 when the card exists and is open, 3 when it is resolved, and 4 when it does not exist, which is how the lead's blocker ledger confirms a named blocker; only 3 and 4 mark a blocker stale, and exit 1 is an error to report, never "no blocker".
 
 ## Card Fields
@@ -43,7 +37,7 @@ Each card holds:
 
 ## Example Cards
 
-These examples show cards as the CLI writes them.
+These cards are shown as the CLI writes them.
 
 ```yaml
 - letter: A
