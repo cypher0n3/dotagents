@@ -40,7 +40,8 @@
 # whole would land that content in this repository. An older install that
 # linked skills/ as a whole is migrated to a real directory. A skills/ entry
 # without a SKILL.md is not a skill and is never linked; it is reported, since
-# it is usually content a tool wrote through that older link. Links to skills
+# it is usually content a tool wrote through that older link. A _-prefixed
+# entry such as _lib is a shared library, neither linked nor reported. Links to skills
 # that no longer exist are reported rather than removed.
 #
 # The agents are linked one file at a time for the same reason:
@@ -320,7 +321,9 @@ link_skills() {
 }
 
 # report_non_skill_entries
-# Report directories in skills/ that have no SKILL.md, and remove nothing. A
+# Report directories in skills/ that have no SKILL.md, and remove nothing.
+# A directory whose name starts with _, such as the shared _lib, is not a skill
+# and is not reported; skills reach it through their resolved path. A
 # tool that wrote through a whole-directory link from an older install leaves
 # its content here, and migrating the link does not move it back out.
 report_non_skill_entries() {
@@ -328,6 +331,7 @@ report_non_skill_entries() {
     local -a extra=()
 
     for entry in "$skills_dir"/*/; do
+        case "$(basename "$entry")" in _*) continue ;; esac
         [ -f "${entry}SKILL.md" ] || extra+=("$(basename "$entry")")
     done
 

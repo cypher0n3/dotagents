@@ -19,7 +19,8 @@
         An older install that linked skills/ as a whole is migrated to a real
         directory. A skills/ entry without a SKILL.md is never linked; it is
         reported, since it is usually content a tool wrote through that older
-        link. A link to a skill that no longer exists is reported and left in
+        link. A _-prefixed entry such as _lib is a shared library, neither
+        linked nor reported. A link to a skill that no longer exists is reported and left in
         place.
       - Single-file targets use a hard link on the same volume, which also needs
         no elevation. When the clone and the home directory are on different
@@ -927,8 +928,10 @@ foreach ($target in $perSkillTargets) {
     Install-SkillLinks $target
 }
 # A tool that wrote through a whole-directory link from an older install
-# leaves its content in skills/; report it rather than removing it.
+# leaves its content in skills/; report it rather than removing it. A directory
+# whose name starts with _, such as the shared _lib, is not a skill and is not reported.
 Get-ChildItem -LiteralPath $skillsDir -Directory |
+    Where-Object { -not $_.Name.StartsWith('_') } |
     Where-Object { -not (Test-Path -LiteralPath (Join-Path $_.FullName 'SKILL.md') -PathType Leaf) } |
     ForEach-Object { Write-Detail "note: non-skill directory left in place: $($_.Name)" }
 
