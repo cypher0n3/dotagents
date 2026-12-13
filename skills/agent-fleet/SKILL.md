@@ -91,6 +91,7 @@ Read `$XDG_STATE_HOME/leader-wake/<fleet>/wake_log.yaml` (default `~/.local/stat
 ## Operator Decisions
 
 Keep the operator decision queue with the `decision-log` skill, one card per decision with a recommendation and a silent default, as `references/decision-log-card-reference.md` describes.
+Record open questions and review findings there too, as the `decision-log` skill's "When to Record" section requires.
 Re-check open cards against landed work before publishing a cut.
 Never let silence strand work.
 
