@@ -256,8 +256,9 @@ Test that the lead can be woken:
 # Verify lead is idle
 python3 ~/.agents/skills/herdr/scripts/herdr_send.py check lead
 
-# Send a test message (operator-run only)
-python3 ~/.agents/skills/herdr/scripts/herdr_send.py prompt lead --text "Test message" --no-header
+# Send a test wake ping the way the daemon does, from a shell outside any herdr pane
+python3 ~/.agents/skills/herdr/scripts/herdr_send.py prompt lead --text "WAKE smoke-test: manual check" \
+  --external-caller --from-role leader-wake --no-header
 
 # Check herdr_send exit code
 echo $?

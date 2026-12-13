@@ -2,8 +2,17 @@
 
 from __future__ import annotations
 
+import re
+
 from .errors import SendError
-from .exit_codes import EXIT_INVALID_INPUT
+from .exit_codes import EXIT_INVALID_INPUT, EXIT_USAGE_ERROR
+
+# The leader-wake daemon's reserved role and WAKE prefix identify its pings (spec: Leader-Wake Daemon).
+LEADER_WAKE_ROLE = "leader-wake"
+# The daemon's ping is `WAKE <path>: <reasons>` (spec: Leader-Wake Daemon).
+WAKE_PING = re.compile(r"WAKE .+: .+")
+# A slash command needs a command token; its free arguments arrive unlabelled.
+SLASH_COMMAND = re.compile(r"/[A-Za-z][\w:.-]*( .*)?")
 
 
 class MessageError(SendError):
@@ -28,6 +37,26 @@ def validate_message(text: str) -> str:
     return stripped
 
 
+def _headerless(text: str, from_role: str | None, external: bool) -> str:
+    """Allow no header only for a slash command or the external leader-wake daemon's ping."""
+    line = text.removesuffix("\n")
+    if external and from_role == LEADER_WAKE_ROLE:
+        if WAKE_PING.fullmatch(line):
+            return line
+        raise MessageError(
+            EXIT_USAGE_ERROR,
+            f"--no-header from --external-caller --from-role {LEADER_WAKE_ROLE} accepts only a "
+            "'WAKE <path>: <reasons>' ping",
+        )
+    if SLASH_COMMAND.fullmatch(line):
+        return line
+    raise MessageError(
+        EXIT_USAGE_ERROR,
+        "--no-header accepts only a slash command: '/' then a command name, then optional arguments, "
+        "such as '/name builder'",
+    )
+
+
 def format_message(
     text: str,
     from_role: str | None,
@@ -39,7 +68,7 @@ def format_message(
 ) -> str:
     """Format message with optional header; an external caller has no pane to name."""
     if no_header:
-        return text
+        return _headerless(text, from_role, external)
 
     if external and from_role:
         origin = "ext"

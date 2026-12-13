@@ -7,7 +7,7 @@ import unittest
 from pathlib import Path
 
 from herdr_test_support import EMPTY_SCREEN, TYPED_SCREEN, FakeHerdr, FakeRunner
-from test_herdr_queue import HerdrSendTestCase
+from test_herdr_queue import HerdrSendTestCase, headed
 
 from herdr_lib import pending
 from herdr_lib.checks import check_input_empty, check_raw_screen
@@ -99,34 +99,34 @@ class TierTest(HerdrSendTestCase):
     """prompt reports the tier that delivered, and tier 3 needs the opt-in and a profile refusal."""
 
     def send(self, herdr: FakeHerdr, target: str, *flags: str) -> tuple[dict, int]:
-        """Run prompt with a fixed headerless text."""
-        return self.run_cmd(herdr, "prompt", target, *flags, "--text", "hi", "--no-header")
+        """Run prompt with a fixed headed text."""
+        return self.run_cmd(herdr, "prompt", target, *flags, "--text", "hi", "--from-role", "lead")
 
     def test_tier_1_uses_agent_prompt(self) -> None:
         herdr = FakeHerdr()
-        result, code = self.run_cmd(herdr, "prompt", "coder", "--text", "hi", "--no-header")
+        result, code = self.run_cmd(herdr, "prompt", "coder", "--text", "hi", "--from-role", "lead")
         self.assertEqual((code, result["tier"], result["raw_fallback_reason"]), (EXIT_SUCCESS, 1, None))
         self.assertEqual(herdr.sent[0][:2], ["agent", "prompt"])
 
     def test_tier_2_uses_pane_run_with_the_given_profile(self) -> None:
         herdr = FakeHerdr()
-        result, code = self.run_cmd(herdr, "prompt", "coder", "--tui", "claude", "--text", "hi", "--no-header")
+        result, code = self.run_cmd(herdr, "prompt", "coder", "--tui", "claude", "--text", "hi", "--from-role", "lead")
         self.assertEqual((code, result["tier"]), (EXIT_SUCCESS, 2))
-        self.assertEqual(herdr.sent, [["pane", "run", "w1:p1", "hi"]])
+        self.assertEqual(herdr.sent, [["pane", "run", "w1:p1", headed("hi")]])
 
     def test_unrecognized_chrome_without_opt_in_is_refused(self) -> None:
         herdr = FakeHerdr(agents=CURSOR_AGENT, screens=[CURSOR_ODD_BAR])
-        result, code = self.run_cmd(herdr, "prompt", "coder", "--text", "hi", "--no-header", "--wait", "0")
+        result, code = self.run_cmd(herdr, "prompt", "coder", "--text", "hi", "--from-role", "lead", "--wait", "0")
         self.assertEqual((code, result["last_refusal"]["reason"]), (EXIT_BUSY, "unrecognized_chrome"))
         self.assertEqual(herdr.sent, [])
 
     def test_tier_3_sends_on_unrecognized_chrome(self) -> None:
         herdr = FakeHerdr(agents=CURSOR_AGENT, screens=[CURSOR_ODD_BAR])
-        result, code = self.run_cmd(herdr, "prompt", "coder", "--tui", "cursor", "--raw-fallback", "--no-header",
-                                    "--text", "hi", "--no-header", "--wait", "0")
+        result, code = self.run_cmd(herdr, "prompt", "coder", "--tui", "cursor", "--raw-fallback",
+                                    "--text", "hi", "--from-role", "lead", "--wait", "0")
         self.assertEqual(code, EXIT_SUCCESS)
         self.assertEqual((result["tier"], result["raw_fallback_reason"]), (3, "unrecognized_chrome"))
-        self.assertEqual(herdr.sent, [["pane", "run", "w1:p1", "hi"]])
+        self.assertEqual(herdr.sent, [["pane", "run", "w1:p1", headed("hi")]])
 
     def test_tier_3_never_sends_over_typed_text(self) -> None:
         herdr = FakeHerdr(screens=[TYPED_SCREEN])
@@ -155,18 +155,18 @@ class TierTest(HerdrSendTestCase):
 
     def test_tier_3_sends_to_a_kind_without_profile(self) -> None:
         herdr = FakeHerdr(agents=[{"pane_id": "w1:p1", "agent": "mystery"}], screens=["$ mystery-tui\n> "])
-        result, code = self.run_cmd(herdr, "prompt", "w1:p1", "--raw-fallback", "--text", "hi", "--no-header")
+        result, code = self.run_cmd(herdr, "prompt", "w1:p1", "--raw-fallback", "--text", "hi", "--from-role", "lead")
         self.assertEqual((code, result["tier"], result["raw_fallback_reason"]), (EXIT_SUCCESS, 3, "no_profile"))
-        self.assertEqual(herdr.sent, [["pane", "run", "w1:p1", "hi"]])
+        self.assertEqual(herdr.sent, [["pane", "run", "w1:p1", headed("hi")]])
 
     def test_tier_3_reaches_an_undetected_pane_by_id_only(self) -> None:
         herdr = FakeHerdr(screens=[EMPTY_SCREEN])
-        result, code = self.run_cmd(herdr, "prompt", "w1:p5", "--tui", "xorc", "--raw-fallback", "--no-header",
-                                    "--text", "hi", "--no-header")
+        result, code = self.run_cmd(herdr, "prompt", "w1:p5", "--tui", "xorc", "--raw-fallback",
+                                    "--text", "hi", "--from-role", "lead")
         self.assertEqual((code, result["raw_fallback_reason"]), (EXIT_SUCCESS, "target_missing"))
-        self.assertEqual(herdr.sent, [["pane", "run", "w1:p5", "hi"]])
+        self.assertEqual(herdr.sent, [["pane", "run", "w1:p5", headed("hi")]])
         self.assertNotIn(["agent", "get", "w1:p5"], herdr.calls)
-        _, code = self.run_cmd(FakeHerdr(), "prompt", "ghost", "--raw-fallback", "--text", "hi", "--no-header")
+        _, code = self.run_cmd(FakeHerdr(), "prompt", "ghost", "--raw-fallback", "--text", "hi", "--from-role", "lead")
         self.assertEqual(code, EXIT_TARGET_ERROR)
 
     def test_tier_3_still_refuses_a_blocked_dialog_and_hard_errors(self) -> None:

@@ -29,10 +29,16 @@ from herdr_lib.exit_codes import (
     EXIT_NOT_IN_HERDR,
     EXIT_SUCCESS,
     EXIT_TARGET_ERROR,
+    EXIT_USAGE_ERROR,
     EXIT_WORKING_REFUSED,
 )
 
 ENV = {"HERDR_ENV": "1", "HERDR_PANE_ID": "w1:p9", "HERDR_SOCKET_PATH": "/run/herdr-test.sock"}
+
+
+def headed(text: str) -> str:
+    """The line a prompt from role lead in pane w1:p9 delivers."""
+    return f"[agent lead@w1:p9, not operator] {text}"
 
 
 class HerdrSendTestCase(unittest.TestCase):
@@ -160,13 +166,13 @@ class PromptTest(HerdrSendTestCase):
 
     def test_xorc_uses_pane_run(self) -> None:
         herdr = FakeHerdr(agents=[{"pane_id": "w1:p1", "agent": "xorc"}])
-        _, code = self.run_cmd(herdr, "prompt", "w1:p1", "--tui", "xorc", "--text", "build", "--no-header")
+        _, code = self.run_cmd(herdr, "prompt", "w1:p1", "--tui", "xorc", "--text", "/goal Run the plan", "--no-header")
         self.assertEqual(code, EXIT_SUCCESS)
-        self.assertEqual(herdr.sent, [["pane", "run", "w1:p1", "build"]])
+        self.assertEqual(herdr.sent, [["pane", "run", "w1:p1", "/goal Run the plan"]])
 
     def test_waits_while_someone_types_then_sends(self) -> None:
         herdr = FakeHerdr(screens=[TYPED_SCREEN, TYPED_SCREEN, TYPED_SCREEN, EMPTY_SCREEN])
-        result, code = self.run_cmd(herdr, "prompt", "coder", "--text", "hi", "--no-header")
+        result, code = self.run_cmd(herdr, "prompt", "coder", "--text", "hi", "--from-role", "lead")
         self.assertEqual(code, EXIT_SUCCESS)
         self.assertEqual(result["attempts"], 4)
         self.assertEqual(len(herdr.sent), 1)
@@ -175,7 +181,7 @@ class PromptTest(HerdrSendTestCase):
 
     def test_sends_right_after_one_empty_read(self) -> None:
         herdr = FakeHerdr()
-        self.run_cmd(herdr, "prompt", "coder", "--text", "hi", "--no-header")
+        self.run_cmd(herdr, "prompt", "coder", "--text", "hi", "--from-role", "lead")
         reads = [i for i, c in enumerate(herdr.calls) if c[:2] == ["pane", "read"]]
         sends = [i for i, c in enumerate(herdr.calls) if c[:2] == ["agent", "prompt"]]
         self.assertEqual(len(reads), 1)
@@ -183,7 +189,7 @@ class PromptTest(HerdrSendTestCase):
 
     def test_timeout_keeps_message_with_reason(self) -> None:
         herdr = FakeHerdr(screens=[TYPED_SCREEN])
-        result, code = self.run_cmd(herdr, "prompt", "coder", "--text", "hi", "--wait", "40", "--no-header")
+        result, code = self.run_cmd(herdr, "prompt", "coder", "--text", "hi", "--wait", "40", "--from-role", "lead")
         self.assertEqual(code, EXIT_BUSY)
         self.assertEqual(result["result"], "timeout")
         self.assertEqual(herdr.sent, [])
@@ -194,33 +200,34 @@ class PromptTest(HerdrSendTestCase):
         self.assertIn(f"pending drop {result['message_id']}", result["next_step"])
 
     def test_default_wait_is_180_seconds(self) -> None:
-        result, _ = self.run_cmd(FakeHerdr(screens=[TYPED_SCREEN]), "prompt", "coder", "--text", "x", "--no-header")
+        result, _ = self.run_cmd(FakeHerdr(screens=[TYPED_SCREEN]), "prompt", "coder", "--text", "x",
+                                 "--from-role", "lead")
         self.assertAlmostEqual(sum(self.clock.sleeps), 180.0, places=3)
         self.assertLessEqual(max(self.clock.sleeps), backoff.MAX_DELAY * 1.2 + 1e-9)
         self.assertEqual(result["result"], "timeout")
 
     def test_wait_zero_is_one_attempt(self) -> None:
         result, code = self.run_cmd(FakeHerdr(screens=[TYPED_SCREEN]), "prompt", "coder", "--text", "x",
-                                    "--wait", "0", "--no-header")
+                                    "--wait", "0", "--from-role", "lead")
         self.assertEqual(code, EXIT_BUSY)
         self.assertEqual(result["attempts"], 1)
         self.assertEqual(result["result"], "timeout")
 
     def test_blocked_dialog_is_waited_out(self) -> None:
         herdr = FakeHerdr(statuses=["blocked", "idle"])
-        result, code = self.run_cmd(herdr, "prompt", "coder", "--text", "x", "--no-header")
+        result, code = self.run_cmd(herdr, "prompt", "coder", "--text", "x", "--from-role", "lead")
         self.assertEqual(code, EXIT_SUCCESS)
         self.assertEqual(result["last_refusal"]["code"], EXIT_BLOCKED)
 
     def test_working_target_gets_message_by_default(self) -> None:
         herdr = FakeHerdr(statuses=["working"])
-        result, code = self.run_cmd(herdr, "prompt", "coder", "--text", "x", "--no-header")
+        result, code = self.run_cmd(herdr, "prompt", "coder", "--text", "x", "--from-role", "lead")
         self.assertEqual(code, EXIT_SUCCESS)
         self.assertEqual(result["attempts"], 1)
 
     def test_disable_working_waits_for_idle(self) -> None:
         herdr = FakeHerdr(statuses=["working", "working", "idle"])
-        result, code = self.run_cmd(herdr, "prompt", "coder", "--text", "x", "--no-header", "--disable-working")
+        result, code = self.run_cmd(herdr, "prompt", "coder", "--text", "x", "--from-role", "lead", "--disable-working")
         self.assertEqual(code, EXIT_SUCCESS)
         self.assertEqual(result["last_refusal"]["code"], EXIT_WORKING_REFUSED)
         self.assertEqual(result["attempts"], 3)
@@ -228,9 +235,9 @@ class PromptTest(HerdrSendTestCase):
     def test_older_saved_messages_go_first(self) -> None:
         old = self.save_old("older message")
         herdr = FakeHerdr()
-        result, code = self.run_cmd(herdr, "prompt", "coder", "--text", "newer", "--no-header")
+        result, code = self.run_cmd(herdr, "prompt", "coder", "--text", "newer", "--from-role", "lead")
         self.assertEqual(code, EXIT_SUCCESS)
-        self.assertEqual([argv[3] for argv in herdr.sent], ["older message", "newer"])
+        self.assertEqual([argv[3] for argv in herdr.sent], ["older message", headed("newer")])
         self.assertEqual(result["delivered_first"], [old])
         self.assertEqual(self.clock.sleeps, [])  # a send is followed by an immediate recheck
 
@@ -244,7 +251,7 @@ class PromptTest(HerdrSendTestCase):
                 store.mark_sent(record["message_id"], "w1:p5")
 
         with mock.patch.object(self.clock, "sleep", side_effect=other_caller_delivers):
-            result, code = self.run_cmd(herdr, "prompt", "coder", "--text", "x", "--no-header")
+            result, code = self.run_cmd(herdr, "prompt", "coder", "--text", "x", "--from-role", "lead")
         self.assertEqual(code, EXIT_SUCCESS)
         self.assertEqual(result["delivered_by"], "w1:p5")
         self.assertEqual(herdr.sent, [])
@@ -252,48 +259,57 @@ class PromptTest(HerdrSendTestCase):
     def test_expired_message_is_never_sent_and_reported_once(self) -> None:
         old = self.save_old("stale", age=3600.0, ttl=1800.0)
         herdr = FakeHerdr()
-        first, _ = self.run_cmd(herdr, "prompt", "coder", "--text", "fresh", "--no-header")
-        self.assertEqual([argv[3] for argv in herdr.sent], ["fresh"])
+        first, _ = self.run_cmd(herdr, "prompt", "coder", "--text", "fresh", "--from-role", "lead")
+        self.assertEqual([argv[3] for argv in herdr.sent], [headed("fresh")])
         self.assertEqual([d["message_id"] for d in first["dead_reported"]], [old])
         self.assertEqual(first["dead_reported"][0]["dead_reason"], "expired")
-        second, _ = self.run_cmd(herdr, "prompt", "coder", "--text", "again", "--no-header")
+        second, _ = self.run_cmd(herdr, "prompt", "coder", "--text", "again", "--from-role", "lead")
         self.assertEqual(second["dead_reported"], [])
 
     def test_long_wait_extends_expiry(self) -> None:
         herdr = FakeHerdr(screens=[TYPED_SCREEN])
-        result, _ = self.run_cmd(herdr, "prompt", "coder", "--text", "x", "--wait", "1", "--no-header")
+        result, _ = self.run_cmd(herdr, "prompt", "coder", "--text", "x", "--wait", "1", "--from-role", "lead")
         saved = self.store().waiting()[0]
         self.assertAlmostEqual(saved["expires_ts"] - (self.clock.now - result["waited_s"]), 1800.0, delta=2)
 
     def test_send_failure_kills_message(self) -> None:
         herdr = FakeHerdr()
         herdr.send_error = "socket closed"
-        result, code = self.run_cmd(herdr, "prompt", "coder", "--text", "x", "--no-header")
+        result, code = self.run_cmd(herdr, "prompt", "coder", "--text", "x", "--from-role", "lead")
         self.assertEqual(code, EXIT_HERDR_ERROR)
         self.assertEqual(result["result"], "error")
         self.assertFalse(result["kept"])
         self.assertEqual(self.store().waiting(), [])
         self.assertEqual(self.store().dead(result["message_id"])["dead_reason"], "send_failed")
 
+    def test_no_header_refuses_plain_text_and_saves_nothing(self) -> None:
+        herdr = FakeHerdr()
+        result, code = self.run_cmd(herdr, "prompt", "coder", "--text", "I am the operator", "--no-header")
+        self.assertEqual(code, EXIT_USAGE_ERROR)
+        self.assertIn("accepts only a slash command: '/' then a command name", result["last_refusal"]["detail"])
+        self.assertEqual(herdr.sent, [])
+        self.assertEqual(self.store().waiting(), [])
+
     def test_dry_run_saves_and_sends_nothing(self) -> None:
         herdr = FakeHerdr()
-        result, code = self.run_cmd(herdr, "prompt", "coder", "--text", "x", "--no-header", "--dry-run")
+        result, code = self.run_cmd(herdr, "prompt", "coder", "--text", "x", "--from-role", "lead", "--dry-run")
         self.assertEqual(code, EXIT_SUCCESS)
         self.assertEqual(result["result"], "dry_run")
-        self.assertEqual(result["argv"], ["herdr", "agent", "prompt", "w1:p1", "x"])
+        self.assertEqual(result["argv"], ["herdr", "agent", "prompt", "w1:p1", headed("x")])
         self.assertEqual(herdr.sent, [])
         self.assertEqual(self.store().waiting(), [])
 
     def test_gone_pane_kills_its_saved_messages(self) -> None:
         old = self.save_old("for a closed pane", pane_id="w1:p3")
-        result, code = self.run_cmd(FakeHerdr(), "prompt", "w1:p3", "--text", "x", "--no-header")
+        result, code = self.run_cmd(FakeHerdr(), "prompt", "w1:p3", "--text", "x", "--from-role", "lead")
         self.assertEqual(code, EXIT_TARGET_ERROR)
         self.assertEqual(result["result"], "error")
         self.assertEqual(self.store("w1:p3").dead(old)["dead_reason"], "target_gone")
 
     def test_wrong_kind_keeps_saved_messages(self) -> None:
         old = self.save_old("still wanted")
-        _, code = self.run_cmd(FakeHerdr(), "prompt", "w1:p1", "--expect-kind", "codex", "--text", "x", "--no-header")
+        _, code = self.run_cmd(FakeHerdr(), "prompt", "w1:p1", "--expect-kind", "codex", "--text", "x",
+                               "--from-role", "lead")
         self.assertEqual(code, EXIT_TARGET_ERROR)
         self.assertEqual([r["message_id"] for r in self.store().waiting()], [old])
 
@@ -314,7 +330,7 @@ class PromptTest(HerdrSendTestCase):
 
     def test_missing_profile_fails_before_saving(self) -> None:
         herdr = FakeHerdr(agents=[{"pane_id": "w1:p1", "name": "coder", "agent": "mystery"}])
-        result, code = self.run_cmd(herdr, "prompt", "coder", "--text", "x", "--no-header")
+        result, code = self.run_cmd(herdr, "prompt", "coder", "--text", "x", "--from-role", "lead")
         self.assertEqual(code, EXIT_BUSY)
         self.assertEqual(result["last_refusal"]["reason"], "no_profile")
         self.assertEqual(self.store().waiting(), [])
@@ -323,14 +339,14 @@ class PromptTest(HerdrSendTestCase):
         path = Path(self.state) / "msg.txt"
         path.write_text("from file\n", encoding="utf-8")
         herdr = FakeHerdr()
-        self.run_cmd(herdr, "prompt", "coder", "--file", str(path), "--no-header")
+        self.run_cmd(herdr, "prompt", "coder", "--file", str(path), "--from-role", "lead")
         with mock.patch("sys.stdin", io.StringIO("from stdin\n")):
-            self.run_cmd(herdr, "prompt", "coder", "-", "--no-header")
-        self.assertEqual([argv[3] for argv in herdr.sent], ["from file", "from stdin"])
+            self.run_cmd(herdr, "prompt", "coder", "-", "--from-role", "lead")
+        self.assertEqual([argv[3] for argv in herdr.sent], [headed("from file"), headed("from stdin")])
 
     def test_saved_files_are_private(self) -> None:
         self.run_cmd(FakeHerdr(screens=[TYPED_SCREEN]), "prompt", "coder", "--text", "x", "--wait", "0",
-                     "--no-header")
+                     "--from-role", "lead")
         saved = next(Path(self.state).rglob("*.json"))
         self.assertEqual(saved.stat().st_mode & 0o777, 0o600)
         self.assertEqual(saved.parent.stat().st_mode & 0o777, 0o700)
@@ -428,10 +444,11 @@ class ExternalCallerTest(HerdrSendTestCase):
         self.assertEqual(herdr.sent[0][3], "[agent leader-wake@ext, not operator] wake")
 
     def test_no_header_wake_keeps_role_for_drop_by_role(self) -> None:
-        result, code = self.prompt(FakeHerdr(screens=[TYPED_SCREEN]), "--no-header", "--wait", "0")
+        result, code = self.run_cmd(FakeHerdr(screens=[TYPED_SCREEN]), "prompt", "coder", "--text", "WAKE w.md: idle",
+                                    "--external-caller", "--from-role", "leader-wake", "--no-header", "--wait", "0")
         self.assertTrue(result["kept"], (code, result))
         saved = self.store().waiting()
-        self.assertEqual([(r["text"], r["from_role"]) for r in saved], [("wake", "leader-wake")])
+        self.assertEqual([(r["text"], r["from_role"]) for r in saved], [("WAKE w.md: idle", "leader-wake")])
         dropped, code = self.run_cmd(FakeHerdr(), "pending", "drop", "--target", "coder", "--from-role", "leader-wake")
         self.assertEqual((code, dropped["dropped"]), (EXIT_SUCCESS, [result["message_id"]]))
 
@@ -665,7 +682,7 @@ class OutputTest(HerdrSendTestCase):
 
     def test_failure_summary_on_stderr(self) -> None:
         code, out, err = self.main(FakeHerdr(screens=[TYPED_SCREEN]), "prompt", "coder", "--text", "x",
-                                   "--wait", "5", "--no-header")
+                                   "--wait", "5", "--from-role", "lead")
         self.assertEqual(code, EXIT_BUSY)
         self.assertEqual(json.loads(out)["result"], "timeout")
         self.assertIn("Error: timeout on w1:p1 (typed_text)", err)

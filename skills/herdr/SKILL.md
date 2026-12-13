@@ -30,7 +30,12 @@ Read with `--source visible`, `recent`, `recent-unwrapped` (best for logs), or `
 
 Inside Herdr, send to another agent only through `python3 scripts/herdr_send.py`; outside, use the tool's native messaging, such as Claude Code's SendMessage.
 Run `herdr_send.py prompt TARGET --text "MESSAGE" --from-role ROLE` to send, adding `--reply` when you expect an answer.
+Record an open question or review finding you send in the decision log first, as the `decision-log` skill's "When to Record" section requires.
 The wrapper prefixes the line with `[agent <role>@<pane>, not operator]`, adding `, reply wanted` before the `]` with `--reply`; `--from-role operator` and any `operator*` role are refused.
+Send a slash command with `--no-header`, as in `--text "/name builder" --no-header` for a pi agent, so it starts the line.
+`--no-header` accepts only a one-line slash command and refuses any other text as a usage error (`2`).
+The command's arguments arrive unlabelled, and the target cannot tell them from operator input.
+Keep the arguments of a headerless slash command free of instructions.
 It never types over unsubmitted text: it saves the message, retries until the input box reads empty, then sends, delivering older saved messages to that target first.
 Send to a `working` target as to an idle one: every supported agent queues or steers a message it receives while working, so rely on that built-in handling and never add `--disable-working` routinely or build your own queuing on top.
 Run `herdr_send.py check TARGET` to test readiness without sending, and `herdr_send.py run PANE --text "COMMAND"` for a shell pane.
