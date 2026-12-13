@@ -17,7 +17,7 @@ from . import cli_tolerance, pending
 from .backoff import DEFAULT_PROMPT_WAIT, delays
 from .checks import (
     check_herdr_env,
-    check_input_empty,
+    check_lines_empty,
     check_not_blocked,
     check_raw_screen,
     check_raw_state,
@@ -40,6 +40,7 @@ from .exit_codes import (
 )
 from .message import LEADER_WAKE_ROLE, fit_line_breaks, format_message, validate_message
 from .runner import HerdrRunner
+from .steer import Steerer, steer_method
 
 Report = dict[str, Any]
 
@@ -138,6 +139,7 @@ class Target:
         # Set when resolution itself refused for a raw-fallback reason (agent not detected, no profile).
         self.undetected = undetected
         self.raw_reason: str | None = None
+        self.screen_before: list[str] = []
         self.observed: dict[str, Any] = {"input": "unchecked"}
 
     @property
@@ -169,6 +171,8 @@ class Target:
         """Run every check once; with --raw-fallback, fall back to the raw checks on a profile refusal."""
         self.observed = {"input": "unchecked"}
         self.raw_reason = None
+        # The screen the passing check read, so the steer step can tell a new queued row from an old one.
+        self.screen_before: list[str] = []
         if self.undetected:
             self._check_raw(self.undetected)
             return
@@ -186,7 +190,8 @@ class Target:
             check_not_blocked(agent, self.runner, self.pane_id)
             check_raw_state(agent)
         try:
-            check_raw_screen(read_visible_screen(self.runner, self.pane_id), self.tui)
+            self.screen_before = read_visible_screen(self.runner, self.pane_id)
+            check_raw_screen(self.screen_before, self.tui)
         except SendError as e:
             self.observed["input"] = e.reason
             raise
@@ -200,7 +205,8 @@ class Target:
         check_not_blocked(agent, self.runner, self.pane_id)
         check_state_allowed(agent, self.disable_working)
         try:
-            check_input_empty(self.runner, self.pane_id, self.agent_kind, self.tui_override)
+            self.screen_before = read_visible_screen(self.runner, self.pane_id)
+            check_lines_empty(self.screen_before, load_tui_profile(self.agent_kind, self.tui_override))
         except SendError as e:
             self.observed["input"] = e.reason
             raise
@@ -407,10 +413,13 @@ class Delivery:
             self.store.kill(record["message_id"], "send_failed", ".sending")
             raise
         self.store.mark_sent(record["message_id"], self.sender)
+        steer = Steerer(self.target.runner, self.target.pane_id, time.sleep).after_send(
+            record["text"], record.get("tui") or self.target.tui, self.target.observed.get("agent_status"),
+            self.target.screen_before)
         if record["message_id"] != self.own_id:
             self.delivered_first.append(record["message_id"])
             raise SendError(EXIT_BUSY, "Delivered an older saved message first", RECHECK)
-        self.outcome = {"result": "sent", "delivered_by": self.sender}
+        self.outcome = {"result": "sent", "delivered_by": self.sender, "steer": steer}
 
     def note_refusal(self, error: SendError, attempts: int) -> None:
         """Record the latest refusal on the saved message."""
@@ -444,7 +453,8 @@ def _new_record(target: Target, text: str, wait: float, args: Namespace) -> dict
 def _dry_run(args: Namespace, target: Target, text: str) -> tuple[Report, int]:
     waiter, error, timed_out = _wait_checks(args, target)
     report = _base_report("prompt", target, waiter)
-    report.update(dry_run=True, text=text, argv=["herdr", *target.send_argv(text)], **_saved_view(target.pane_id))
+    report.update(dry_run=True, text=text, argv=["herdr", *target.send_argv(text)],
+                  steer_method=steer_method(target.tui), **_saved_view(target.pane_id))
     if error is not None:
         return report, _apply_failure(report, error, timed_out, None)
     report.update(result="dry_run", next_step="Dry run: nothing was sent or saved.")
@@ -518,6 +528,7 @@ def _prompt_report(
         message_id=delivery.own_id,
         delivered_first=delivery.delivered_first,
         delivered_by=outcome.get("delivered_by"),
+        steer=outcome.get("steer"),
     )
     kept = any(r["message_id"] == delivery.own_id for r in store.waiting())
     report["kept"] = kept
