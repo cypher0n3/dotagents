@@ -1,0 +1,100 @@
+# Backend Registry Schema
+
+# This is a JSON Schema document written in YAML, enforced by the in-repository validator.
+# Location of the registry it describes: the policy key backends.registry,
+# by default ~/.config/leader-wake/<fleet>/backends.yaml.
+# The real registry is private configuration because it names private hosts and endpoints;
+# the public repository carries only this schema and backend-registry-example.yaml.
+# The validator also checks what this subset cannot state:
+#   each backend name is unique and models is not empty;
+#   each endpoint has a host and a valid numeric port;
+#   a prometheus load reading names its metric;
+#   lane_limits holders are unique within a backend.
+# The sum of the lane limits need not equal lanes, because limits are visibility only.
+
+$schema: https://json-schema.org/draft/2020-12/schema
+title: Backend Registry
+type: object
+additionalProperties: false
+required:
+  - backends
+properties:
+  backends:
+    type: array
+    description: One entry per local inference backend.
+    items:
+      type: object
+      additionalProperties: false
+      required:
+        - name
+        - endpoint
+        - models
+        - lanes
+        - status
+      properties:
+        name:
+          type: string
+          pattern: ^[a-z][a-z0-9_-]{0,31}$
+          description: Unique backend name, matching [a-z][a-z0-9_-]{0,31}; seats.local entries name it.
+        endpoint:
+          type: string
+          pattern: '^https?://'
+          description: The base URL the backend serves requests on.
+        models:
+          type: array
+          description: The models it serves; at least one.
+          items:
+            type: string
+        lanes:
+          type: integer
+          minimum: 1
+          description: The concurrent requests it can serve in total.
+        status:
+          type: string
+          enum:
+            - available
+            - reserved
+            - away
+            - suspect
+        load:
+          type: object
+          additionalProperties: false
+          description: How to read live load; absent when the backend offers no status endpoint.
+          required:
+            - kind
+            - path
+          properties:
+            kind:
+              type: string
+              enum:
+                - prometheus
+                - ollama_ps
+              description: prometheus for a Prometheus-style /metrics endpoint such as llama.cpp serves, ollama_ps for Ollama's /api/ps.
+            path:
+              type: string
+              description: The path appended to endpoint, for example /metrics or /api/ps.
+            metric:
+              type: string
+              description: Required for prometheus; the gauge whose value is the number of requests in flight.
+        lane_limits:
+          type: array
+          description: The operator's lane limit for each host or fleet that shares the backend.
+          items:
+            type: object
+            additionalProperties: false
+            required:
+              - holder
+              - lanes
+              - ruling
+            properties:
+              holder:
+                type: string
+                description: A fleet name or host name that shares the backend.
+              lanes:
+                type: integer
+                minimum: 0
+                description: The holder's limit.
+              ruling:
+                type: string
+                pattern: ^[^:\s]+:[0-9]+$
+                description: The operator ruling behind the limit, as <log-id>:<number>.
