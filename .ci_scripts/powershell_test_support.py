@@ -18,7 +18,7 @@ STAMP = r"\d{8}T\d{6}\.\d{6}[+-]\d{4}"
 
 def make_temp_dir(test: unittest.TestCase, prefix: str | None = None) -> Path:
     """Create a temporary directory that is removed when the test ends."""
-    path = Path(tempfile.mkdtemp(prefix=prefix))
+    path = Path(tempfile.mkdtemp(prefix=prefix)).resolve()
     test.addCleanup(shutil.rmtree, path, ignore_errors=True)
     return path
 
