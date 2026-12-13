@@ -9,11 +9,11 @@ todos:
   - id: design-schema
     title: Design JSON Schema for todos structure
     description: Create comprehensive schema with all required and optional fields
-    priority: critical
     status: done
+    priority: critical
     assignee:
       kind: human
-      name: G. Andre Vaillancourt
+      name: Example Person
     files:
       - path: skills/task-management/assets/todos-schema.json
         op: create
@@ -31,8 +31,8 @@ todos:
   - id: implement-cli
     title: Implement Python CLI for todos management
     description: Build todos-list and todos-clean commands with proper error handling
-    priority: high
     status: in_progress
+    priority: high
     assignee:
       kind: agent
       agent_type: coder
@@ -57,8 +57,8 @@ todos:
   - id: write-tests
     title: Write comprehensive unit tests
     description: Cover all CLI operations, edge cases, and error conditions
-    priority: high
     status: pending
+    priority: high
     assignee:
       kind: agent
       agent_type: test-runner
@@ -81,8 +81,8 @@ todos:
 
   - id: document-skill
     title: Write SKILL.md with frontmatter and instructions
-    priority: medium
     status: pending
+    priority: medium
     assignee:
       kind: agent
       agent_type: docs-writer

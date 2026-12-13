@@ -4,15 +4,19 @@
 import argparse
 import contextlib
 import importlib
-import importlib.util
 import io
 import os
 import runpy
+import subprocess
 import sys
 import tempfile
 import unittest
 from pathlib import Path
 from unittest import mock
+
+import scratch_env
+
+scratch_env.isolate()
 
 SCRIPTS = Path(__file__).parent.parent / "skills" / "task-management" / "scripts"
 sys.path.insert(0, str(SCRIPTS))
@@ -68,6 +72,10 @@ class CliTestCase(unittest.TestCase):
         self.addCleanup(self._tempdir.cleanup)
         self.path = Path(self._tempdir.name) / "todos.yaml"
         self.path.write_text(FIXTURE, encoding="utf-8")
+        # The fixture's inline lists are drift every command repairs, so tests start from the repaired file.
+        with contextlib.redirect_stderr(io.StringIO()):
+            todos.file_repair.load_repaired(self.path, todos.KIND, "todos", sys.stderr)
+        self.original = self.path.read_text(encoding="utf-8")
 
     def cli(self, *argv: str, file: bool = True) -> tuple[int, str, str]:
         """Run todos.main with argv; return (exit code, stdout, stderr)."""
@@ -84,7 +92,7 @@ class CliTestCase(unittest.TestCase):
     def assert_unchanged(self, code: int) -> None:
         """Assert a failed command left the file as it was."""
         self.assertEqual(code, 1)
-        self.assertEqual(self.path.read_text(encoding="utf-8"), FIXTURE)
+        self.assertEqual(self.path.read_text(encoding="utf-8"), self.original)
 
 
 class EntryPointTest(CliTestCase):
@@ -158,9 +166,9 @@ class ShowTest(CliTestCase):
         self.assertNotIn("Completed:", out)
 
     def test_show_unknown_task(self) -> None:
-        code, out, _ = self.cli("show", "ghost")
+        code, _, err = self.cli("show", "ghost")
         self.assertEqual(code, 1)
-        self.assertIn("not found", out)
+        self.assertIn("Error: Task 'ghost' not found", err)
 
 
 class ListTest(CliTestCase):
@@ -188,8 +196,15 @@ class MoveTest(CliTestCase):
     """Test move paths."""
 
     def test_argument_errors(self) -> None:
-        self.assert_unchanged(self.cli("move", "keep")[0])
-        self.assert_unchanged(self.cli("move", "keep", "--root", "--parent", "parent")[0])
+        for argv, message in ((("move", "keep"), "Must specify --parent or --root"),
+                              (("move", "keep", "--root", "--parent", "parent"), "Cannot specify both")):
+            err = io.StringIO()
+            with mock.patch.object(sys, "argv", ["todos.py", *argv, "--file", str(self.path)]), \
+                    contextlib.redirect_stderr(err), self.assertRaises(SystemExit) as caught:
+                todos.main()
+            self.assert_unchanged(caught.exception.code)
+            self.assertIn(message, err.getvalue())
+            self.assertIn("\nExample: todos.py move keep", err.getvalue())
         self.assert_unchanged(self.cli("move", "ghost", "--root")[0])
         self.assert_unchanged(self.cli("move", "keep", "--parent", "ghost")[0])
 
@@ -197,7 +212,7 @@ class MoveTest(CliTestCase):
         for argv in (["move", "keep", "--root"], ["move", "child", "--parent", "parent"],
                      ["move", "child", "--root", "--dry-run"], ["move", "keep", "--parent", "parent", "--dry-run"]):
             self.assertEqual(self.cli(*argv)[0], 0, argv)
-        self.assertEqual(self.path.read_text(encoding="utf-8"), FIXTURE)
+        self.assertEqual(self.path.read_text(encoding="utf-8"), self.original)
 
     def test_move_into_parent_with_subtasks_and_back(self) -> None:
         self.assertEqual(self.cli("move", "keep", "--parent", "parent")[0], 0)
@@ -274,7 +289,7 @@ class AddRemoveTest(CliTestCase):
         self.assertEqual(self.data()["todos"][0]["subtasks"][-1]["id"], "sub")
 
     def test_generated_id_avoids_collision(self) -> None:
-        self.assertEqual(self.cli("add", "Keep")[0], 0)
+        self.assertEqual(self.cli("add", "Keep!")[0], 0)
         self.assertEqual(self.data()["todos"][-1]["id"], "keep-1")
         self.assertEqual(models.generate_id("!!!", set()), "task")
 
@@ -282,7 +297,7 @@ class AddRemoveTest(CliTestCase):
         self.assert_unchanged(self.cli("remove", "ghost")[0])
         _, out, _ = self.cli("remove", "parent", "--recursive", "--dry-run")
         self.assertIn("and 2 subtask(s)", out)
-        self.assertEqual(self.path.read_text(encoding="utf-8"), FIXTURE)
+        self.assertEqual(self.path.read_text(encoding="utf-8"), self.original)
         code, out, _ = self.cli("remove", "parent", "--recursive")
         self.assertEqual(code, 0)
         self.assertIn("and 2 subtask(s)", out)
@@ -383,30 +398,28 @@ class WriteFailureTest(CliTestCase):
 
     def test_atomic_write_failure_keeps_original(self) -> None:
         err = io.StringIO()
-        with mock.patch.object(io_ops, "dump_yaml", side_effect=OSError("disk full")), contextlib.redirect_stderr(err):
+        with mock.patch("os.replace", side_effect=OSError("disk full")), contextlib.redirect_stderr(err):
             self.assertEqual(io_ops.write_data(self.data(), self.path), 1)
         self.assertIn("disk full", err.getvalue())
-        self.assertEqual(self.path.read_text(encoding="utf-8"), FIXTURE)
-        self.assertEqual([p.name for p in self.path.parent.iterdir()], ["todos.yaml"])
+        self.assertEqual(self.path.read_text(encoding="utf-8"), self.original)
+        self.assertEqual(sorted(p.name for p in self.path.parent.iterdir()), ["todos.yaml", "todos.yaml.lock"])
 
     def test_write_without_validation(self) -> None:
         self.assertEqual(io_ops.write_data({"todos": [{"id": "x"}]}, self.path, validate_after=False), 0)
         self.assertEqual(self.data()["todos"], [{"id": "x"}])
 
 
-class MissingDependencyTest(unittest.TestCase):
-    """Test the messages shown when a required package is missing."""
+class StandardLibraryOnlyTest(unittest.TestCase):
+    """The CLI runs with third-party YAML and schema packages unavailable."""
 
-    def test_missing_packages_exit_with_install_hint(self) -> None:
-        for missing in ("ruamel.yaml", "jsonschema"):
-            io_ops_path = SCRIPTS / "todos_lib" / "io_ops.py"
-            spec = importlib.util.spec_from_file_location(f"io_ops_probe_{missing}", io_ops_path)
-            module = importlib.util.module_from_spec(spec)
-            err = io.StringIO()
-            with mock.patch.dict(sys.modules, {missing: None}), contextlib.redirect_stderr(err):
-                with self.assertRaises(SystemExit):
-                    spec.loader.exec_module(module)
-            self.assertIn(f"{missing} is required", err.getvalue())
+    def test_cli_runs_without_third_party_packages(self) -> None:
+        blocker = "import sys; sys.modules.update({'ruamel': None, 'ruamel.yaml': None, 'jsonschema': None}); "
+        script = str(SCRIPTS / "todos.py")
+        runner = f"import runpy; sys.argv = ['todos.py', '--help']; runpy.run_path({script!r}, run_name='__main__')"
+        result = subprocess.run([sys.executable, "-I", "-c", blocker + runner],
+                                capture_output=True, text=True, check=False)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("init", result.stdout)
 
 
 class HelperTest(unittest.TestCase):
@@ -436,6 +449,30 @@ class HelperTest(unittest.TestCase):
             with contextlib.redirect_stdout(out):
                 list_show.list_todos(path, "all")
             self.assertIn("No open todos found", out.getvalue())
+
+
+class CheckedWriteTest(CliTestCase):
+    """Every board write goes through the checked writer: parse back, rename, keep the last good copy (R-FLEET-066)."""
+
+    def good(self) -> Path:
+        return io_ops.yaml_lite.checked.good_path(self.path)
+
+    def test_a_write_keeps_the_board_just_written_as_the_last_good_copy(self) -> None:
+        self.assertEqual(self.cli("update", "parent", "--status", "in_progress")[0], 0)
+        self.assertIn("in_progress", self.path.read_text(encoding="utf-8"))
+        self.assertEqual(self.good().read_text(encoding="utf-8"), self.path.read_text(encoding="utf-8"))
+
+    def test_a_write_that_does_not_parse_back_leaves_the_board_unchanged(self) -> None:
+        before = self.path.read_text(encoding="utf-8")
+        with mock.patch.object(io_ops.yaml_lite.checked, "loads", return_value={}):
+            code, _, err = self.cli("update", "parent", "--status", "in_progress")
+        self.assertEqual(code, 1)
+        self.assertIn("Error writing file", err)
+        self.assertEqual(self.path.read_text(encoding="utf-8"), before)
+
+    def test_dump_yaml_uses_the_checked_writer(self) -> None:
+        io_ops.dump_yaml(self.data(), self.path)
+        self.assertEqual(self.good().read_text(encoding="utf-8"), self.path.read_text(encoding="utf-8"))
 
 
 if __name__ == "__main__":

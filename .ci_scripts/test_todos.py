@@ -10,6 +10,10 @@ import unittest
 from datetime import datetime, timezone
 from pathlib import Path
 
+import scratch_env
+
+scratch_env.isolate()
+
 sys.path.insert(0, str(Path(__file__).parent.parent / "skills" / "task-management" / "scripts"))
 
 import todos  # noqa: E402
@@ -373,7 +377,9 @@ class CleanTodosTest(unittest.TestCase):
         self.assertIn("# Meta section comment", cleaned)
         self.assertIn("# Inline comment in meta", cleaned)
         self.assertIn("# Todos section comment", cleaned)
-        self.assertIn("# First todo comment", cleaned)
+        # A comment above a task belongs to it and leaves with it.
+        self.assertNotIn("# First todo comment", cleaned)
+        self.assertIn("# Second todo comment\n  - id: task-2", cleaned)
         self.assertNotIn("task-1", cleaned)
         self.assertIn("task-2", cleaned)
 

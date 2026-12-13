@@ -7,6 +7,10 @@ import tempfile
 import unittest
 from pathlib import Path
 
+import scratch_env
+
+scratch_env.isolate()
+
 sys.path.insert(0, str(Path(__file__).parent.parent / "skills" / "task-management" / "scripts"))
 
 from todos_lib import advanced_commands, basic_commands, io_ops, list_show, update_command  # noqa: E402

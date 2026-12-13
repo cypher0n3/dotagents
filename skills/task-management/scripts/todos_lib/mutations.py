@@ -10,7 +10,7 @@ from typing import Any
 from .models import FILE_OPS, collect_all_ids
 
 _DATE_RE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
-LIST_FIELDS = ("depends_on", "tags", "acceptance_criteria")
+LIST_FIELDS = ("depends_on", "tags", "repos", "acceptance_criteria")
 # Optional scalar fields: an empty string clears them.
 CLEARABLE_FIELDS = ("description", "blocked_reason", "due", "created")
 # File-entry modifier flags (PATH=VALUE) and the entry key each one sets.
@@ -38,16 +38,6 @@ def check_date(value: str, flag: str) -> None:
     except ValueError:
         pass
     raise ValueError(f"{flag} must be a date in YYYY-MM-DD form, got '{value}'")
-
-
-def check_datetime(value: str, flag: str) -> None:
-    """Raise ValueError unless value is an ISO 8601 date-time with a time zone."""
-    try:
-        parsed = datetime.fromisoformat(value.replace("Z", "+00:00"))
-    except ValueError:
-        parsed = None
-    if parsed is None or "T" not in value or parsed.tzinfo is None:
-        raise ValueError(f"{flag} must be an ISO 8601 date-time with a time zone, got '{value}'")
 
 
 def check_dependencies(deps: list[str], existing_ids: set[str], task_id: str) -> None:
@@ -113,18 +103,6 @@ def set_or_clear(target: dict[str, Any], key: str, value: str | None) -> str | N
     return None
 
 
-def _check_scalar_args(args: argparse.Namespace) -> None:
-    """Validate scalar args before anything is changed."""
-    reason = _arg(args, "blocked_reason")
-    status = _arg(args, "status")
-    if reason and status and status != "blocked":
-        raise ValueError(f"--blocked-reason sets status to blocked; it cannot be combined with --status {status}")
-    if _arg(args, "due"):
-        check_date(args.due, "--due")
-    if _arg(args, "created"):
-        check_datetime(args.created, "--created")
-
-
 def _update_status(task: dict[str, Any], status: str) -> list[str]:
     """Set status and keep the completed timestamp in step with it."""
     updates = [f"status={status}"]
@@ -176,6 +154,17 @@ def _update_assignee(task: dict[str, Any], args: argparse.Namespace) -> list[str
         return []
     task["assignee"] = assignee
     return [f"assignee={assignee['kind']}"]
+
+
+def _update_lands_together(task: dict[str, Any], lands_together: bool | None) -> list[str]:
+    """Set the lands-together marker, or remove it for False, since absent means False."""
+    if lands_together and not task.get("lands_together"):
+        task["lands_together"] = True
+        return ["lands_together=true"]
+    if lands_together is False and "lands_together" in task:
+        del task["lands_together"]
+        return ["lands_together removed"]
+    return []
 
 
 def _find_file_entry(task: dict[str, Any], path: str) -> dict[str, Any]:
@@ -242,12 +231,22 @@ def _update_file_entries(task: dict[str, Any], args: argparse.Namespace) -> list
     return updates + _modify_file_entries(task, args)
 
 
+def check_tags(value: Any) -> None:
+    """Raise ValueError unless value is a list of strings (spec: Board Tag Handling)."""
+    if not isinstance(value, list) or not all(isinstance(tag, str) for tag in value):
+        raise ValueError(f"tags must be a list of strings, got {value!r}; fix the task's tags by hand")
+
+
 def _apply_list_update(task: dict[str, Any], field: str, args: argparse.Namespace) -> list[str]:
     """Apply the clear, remove, and add flags for a list field."""
     updates = []
     if _arg(args, f"clear_{field}") and field in task:
         del task[field]
         updates.append(f"{field} cleared")
+    if field == "tags" and task.get("tags", []) is None:
+        del task["tags"]
+    if field == "tags" and (_arg(args, "add_tags") or _arg(args, "remove_tags")):
+        check_tags(task.get("tags", []))
     remove_items = _arg(args, f"remove_{field}")
     if remove_items and field in task:
         task[field] = [item for item in task[field] if item not in remove_items]
@@ -272,7 +271,6 @@ def apply_field_updates(
     Raises ValueError on invalid input, possibly after changing some fields;
     callers then exit without writing, so the file is never left half-updated.
     """
-    _check_scalar_args(args)
     updates = []
 
     new_id = _arg(args, "new_id")
@@ -290,6 +288,7 @@ def apply_field_updates(
 
     updates.extend(_update_scalar_fields(task, args))
     updates.extend(_update_assignee(task, args))
+    updates.extend(_update_lands_together(task, _arg(args, "lands_together")))
     for field in LIST_FIELDS:
         updates.extend(_apply_list_update(task, field, args))
     updates.extend(_update_file_entries(task, args))

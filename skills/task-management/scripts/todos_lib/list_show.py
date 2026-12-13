@@ -13,15 +13,16 @@ from .models import OPEN_STATUSES, TaskFilters, Todo, find_task_by_id, parse_tod
 
 
 def list_todos(
-    file_path: Path, kind_filter: str, status_filter: str | None = None,
-    priority_filter: str | None = None, tag_filter: str | None = None,
+    file_path: Path, kind_filter: str, *, status_filter: str | None = None,
+    priority_filter: str | None = None, tag_filter: str | None = None, repo_filter: str | None = None,
 ) -> int:
     """List tasks matching the filters; only open tasks unless a status is given."""
     data = load_and_validate_file(file_path)
     if isinstance(data, int):
         return data
 
-    filters = TaskFilters(kind=kind_filter, status=status_filter, priority=priority_filter, tag=tag_filter)
+    filters = TaskFilters(kind=kind_filter, status=status_filter, priority=priority_filter, tag=tag_filter,
+                          repo=repo_filter)
     todos: list[Todo] = []
     _collect_tasks(data["todos"], filters, todos)
     todos.sort(key=lambda t: (
@@ -32,7 +33,8 @@ def list_todos(
 
     filter_parts = [f"assignee={kind_filter}"] + [
         f"{name}={value}" for name, value in
-        (("status", status_filter), ("priority", priority_filter), ("tag", tag_filter)) if value
+        (("status", status_filter), ("priority", priority_filter), ("tag", tag_filter), ("repo", repo_filter))
+        if value
     ]
     label = "Todos" if status_filter else "Open todos"
     if not todos:
@@ -46,6 +48,11 @@ def list_todos(
             print(f"  BLOCKED: {todo.blocked_reason}")
         print()
     return 0
+
+
+def _list_or_empty(value: Any) -> list[Any]:
+    """Return value when it is a list, so a hand-edited string never matches by substring."""
+    return value if isinstance(value, list) else []
 
 
 def _collect_tasks(tasks: list[dict[str, Any]], filters: TaskFilters, todos: list[Todo]) -> None:
@@ -65,7 +72,8 @@ def _collect_tasks(tasks: list[dict[str, Any]], filters: TaskFilters, todos: lis
             in_scope
             and filters.kind in ("all", todo.assignee_kind)
             and (not filters.priority or todo.priority == filters.priority)
-            and (not filters.tag or filters.tag in raw.get("tags", []))
+            and (not filters.tag or filters.tag in _list_or_empty(raw.get("tags")))
+            and (not filters.repo or filters.repo in raw.get("repos", []))
         )
         if matches:
             todos.append(todo)
@@ -81,7 +89,7 @@ def show_todo(file_path: Path, task_id: str) -> int:
 
     task_result = find_task_by_id(data["todos"], task_id)
     if not task_result:
-        print(f"Error: Task '{task_id}' not found")
+        print(f"Error: Task '{task_id}' not found", file=sys.stderr)
         return 1
 
     task, _ = task_result

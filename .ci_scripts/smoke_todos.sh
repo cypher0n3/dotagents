@@ -23,6 +23,9 @@ fi
 
 WORK=$(mktemp -d)
 export TODOS_FILE=$WORK/todos.yaml
+# Keep the last good copy and any repair copy out of the user's real state and temporary directories.
+export XDG_STATE_HOME=$WORK/state TMPDIR=$WORK/tmp
+mkdir -p "$TMPDIR"
 LOG=$WORK/log.txt
 pass=0
 fail=0
@@ -71,17 +74,17 @@ step 1 'already exists' -- init
 step 0 'title: Smoke' -- meta --show
 step 0 "title='Smoke test'" -- meta --title "Smoke test"
 step 0 "created='2026-11-01T00:00:00Z'" -- meta --created 2026-11-01T00:00:00Z
-step 1 'ISO 8601' -- meta --created yesterday
+step 1 'invalid timestamp' -- meta --created yesterday
 step 0 'No action' -- meta
 
 # Add
-step 0 "Added task 'design'" -- add "Design schema" --id design --priority critical --description "Schema first" \
+step 0 "id: design" -- add "Design schema" --id design --priority critical --description "Schema first" \
   --assignee-kind human --assignee-name Ann --tags spec --acceptance-criteria "Schema validates" --due 2026-12-01
-step 0 "Added task 'build-cli'" -- add "Build CLI" --priority high --depends-on design \
+step 0 "id: build-cli" -- add "Build CLI" --priority high --depends-on design \
   --assignee-kind agent --agent-type coder --requires-human-review \
   --files 'src/cli.py:create' 'C:\win\path.py:update' --file-reason 'src/cli.py=Entry point'
-step 0 "Added task 'write-tests'" -- add "Write tests" --id write-tests --parent build-cli --status in_progress
-step 0 "status=blocked|Added task 'wait'" -- add "Wait on vendor" --id wait --blocked-reason "Vendor reply"
+step 0 "id: write-tests" -- add "Write tests" --id write-tests --parent build-cli --status in_progress
+step 0 "status=blocked|id: wait" -- add "Wait on vendor" --id wait --blocked-reason "Vendor reply"
 step 0 'Dry run: would add' -- add "Not added" --dry-run
 step 1 'already exists' -- add "Dup" --id design
 step 1 'not found' -- add "Orphan" --parent ghost
@@ -90,6 +93,7 @@ step 1 'YYYY-MM-DD' -- add "Bad due" --due 2026-02-30
 step 1 'cannot be combined' -- add "Conflict" --status pending --blocked-reason x
 step 1 'agent-type required' -- add "No agent type" --assignee-kind agent
 step 1 'Invalid file op' -- add "Bad op" --files 'a.py:move'
+step 0 "id: pool-docs" -- add "Tidy docs" --id pool-docs --tag pool --repo api web --lands-together
 
 # Read
 step 0 'Open todos' -- list
@@ -100,6 +104,9 @@ step 0 'Wait on vendor' -- list unassigned
 step 0 'wait' -- list --status blocked
 step 0 'design' -- list --priority critical
 step 0 'design' -- list --tag spec
+step 0 'pool-docs' -- list unassigned --tag pool
+step 0 'pool-docs' -- list --repo web
+step 0 'Lands together: Yes' -- show pool-docs
 step 0 'No todos found' -- list --status 'done'
 step 0 'src/cli.py \(create\): Entry point' -- show build-cli
 step 0 'Requires human review: Yes' -- show build-cli
@@ -113,7 +120,7 @@ step 0 'priority removed' -- update design --clear-priority
 step 0 "description removed" -- update design --description ""
 step 0 "due='2027-01-15'" -- update design --due 2027-01-15
 step 0 "created='2026-10-01T09:00:00Z'" -- update design --created 2026-10-01T09:00:00Z
-step 1 'ISO 8601' -- update design --created "last week"
+step 1 'invalid timestamp' -- update design --created "last week"
 step 0 'status=blocked' -- update build-cli --blocked-reason "Waiting on design"
 step 0 'blocked_reason removed' -- update build-cli --status in_progress --blocked-reason ""
 step 0 'No updates specified' -- update build-cli
@@ -137,6 +144,9 @@ step 0 'tags removed' -- update design --remove-tags core
 step 0 'acceptance_criteria added' -- update design --add-acceptance-criteria "Reviewed"
 step 0 'acceptance_criteria cleared' -- update design --clear-acceptance-criteria
 step 0 'tags cleared' -- update design --clear-tags
+step 0 'repos removed' -- update pool-docs --remove-repo web
+step 0 'repos added' -- update pool-docs --add-repos ops
+step 0 'lands_together removed' -- update pool-docs --no-lands-together
 
 # Update files
 step 0 "added file 'docs/x.md'" -- update build-cli --add-file 'docs/x.md:create'
@@ -172,7 +182,7 @@ step 1 'Must specify' -- move write-tests
 step 1 'Cannot specify both' -- move write-tests --root --parent wait
 
 # Remove
-step 0 "Added task 'temp'" -- add "Temp" --id temp --parent wait
+step 0 "id: temp" -- add "Temp" --id temp --parent wait
 step 1 'has subtasks' -- remove wait
 step 0 'Dry run: would remove' -- remove wait --recursive --dry-run
 step 0 "Removed task 'wait' and 1 subtask" -- remove wait --recursive
@@ -193,6 +203,13 @@ from todos_lib import io_ops
 io_ops.validate_schema(io_ops.load_yaml(sys.argv[2]), sys.argv[3])
 ' "$SCRIPTS" "$TODOS_FILE" "$SCRIPTS/../assets/todos-schema.json"
 check "final file has no empty lists" -- no_empty_lists "$TODOS_FILE"
+check "final file round-trips through yaml_lite" -- "$PY" -c '
+import sys
+sys.path.insert(0, sys.argv[1])
+import yaml_lite
+text = open(sys.argv[2], encoding="utf-8").read()
+sys.exit(yaml_lite.dumps(yaml_lite.loads(text)) != text)
+' "$ROOT/skills/_lib" "$TODOS_FILE"
 
 echo "smoke_todos: passed=$pass failed=$fail"
 if ((fail > 0)); then
