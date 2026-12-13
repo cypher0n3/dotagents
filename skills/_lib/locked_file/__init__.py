@@ -12,7 +12,7 @@ import os
 import tempfile
 import time
 import uuid
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from pathlib import Path
 
 try:
@@ -148,8 +148,11 @@ def _sweep_temp_files(real: Path) -> None:
         leftover.unlink(missing_ok=True)
 
 
-def write_text_atomic(path: Path, text: str) -> None:
+def write_text_atomic(path: Path, text: str, check: Callable[[Path], None] | None = None) -> None:
     """Replace the file path resolves to with text in one rename, synced to disk.
+
+    check, when given, is called with the synced temporary file before the rename; an exception it raises
+    leaves the target unchanged and removes the temporary file.
 
     The text goes to a temporary file beside the target with the target's permissions,
     or the umask's for a new file; the temporary file and then the directory are synced
@@ -168,6 +171,8 @@ def write_text_atomic(path: Path, text: str) -> None:
             tmp_path.unlink(missing_ok=True)
             raise
     try:
+        if check is not None:
+            check(tmp_path)
         tmp_path.chmod(real.stat().st_mode if real.exists() else _new_file_mode())
         os.replace(tmp_path, real)
     finally:

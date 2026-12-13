@@ -436,5 +436,29 @@ class HelperTest(unittest.TestCase):
             self.assertIn("No open todos found", out.getvalue())
 
 
+class CheckedWriteTest(CliTestCase):
+    """Every board write goes through the checked writer: parse back, rename, keep the last good copy (R-FLEET-066)."""
+
+    def good(self) -> Path:
+        return self.path.with_name(self.path.name + ".good")
+
+    def test_a_write_keeps_the_board_just_written_as_the_last_good_copy(self) -> None:
+        self.assertEqual(self.cli("update", "parent", "--status", "in_progress")[0], 0)
+        self.assertIn("in_progress", self.path.read_text(encoding="utf-8"))
+        self.assertEqual(self.good().read_text(encoding="utf-8"), self.path.read_text(encoding="utf-8"))
+
+    def test_a_write_that_does_not_parse_back_leaves_the_board_unchanged(self) -> None:
+        before = self.path.read_text(encoding="utf-8")
+        with mock.patch.object(io_ops.yaml_lite.checked, "loads", return_value={}):
+            code, _, err = self.cli("update", "parent", "--status", "in_progress")
+        self.assertEqual(code, 1)
+        self.assertIn("Error writing file", err)
+        self.assertEqual(self.path.read_text(encoding="utf-8"), before)
+
+    def test_dump_yaml_uses_the_checked_writer(self) -> None:
+        io_ops.dump_yaml(self.data(), self.path)
+        self.assertEqual(self.good().read_text(encoding="utf-8"), self.path.read_text(encoding="utf-8"))
+
+
 if __name__ == "__main__":
     unittest.main()

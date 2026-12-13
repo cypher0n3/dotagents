@@ -8,7 +8,7 @@ import sys
 from pathlib import Path
 from typing import Any
 
-from . import locked_file, schema_lite, yaml_lite
+from . import schema_lite, yaml_lite
 
 SCHEMA_PATH = Path(__file__).resolve().parent.parent.parent / "assets" / "todos-schema.json"
 
@@ -22,8 +22,8 @@ def load_yaml(path: Path) -> dict[str, Any]:
 
 
 def dump_yaml(data: dict[str, Any], path: Path) -> None:
-    """Write data to path as YAML, keeping any loaded comments."""
-    yaml_lite.dump(data, path)
+    """Write data to path as YAML through the checked writer, keeping any loaded comments."""
+    yaml_lite.dump_checked(data, path)
 
 
 def validate_schema(data: dict[str, Any], schema_path: Path) -> None:
@@ -76,8 +76,9 @@ def load_and_validate_file(file_path: Path) -> dict[str, Any] | int:
 def write_data(data: dict[str, Any], file_path: Path, validate_after: bool = True) -> int:
     """Validate data, then write it atomically; return 0, or print the error and return 1.
 
-    locked_file writes a synced temporary file beside the target and renames it over the
-    target, so a failed write never leaves a partial file.
+    yaml_lite.dump_checked writes a synced temporary file beside the target, parses it back, keeps
+    the previous board as <name>.good, and renames it over the target, so a failed write never
+    leaves a partial file (R-FLEET-066).
     """
     if validate_after:
         try:
@@ -89,7 +90,7 @@ def write_data(data: dict[str, Any], file_path: Path, validate_after: bool = Tru
             return 1
 
     try:
-        locked_file.write_text_atomic(file_path, yaml_lite.dumps(data))
+        yaml_lite.dump_checked(data, file_path)
     except (OSError, yaml_lite.YamlLiteError) as e:
         print(f"Error writing file: {e}", file=sys.stderr)
         return 1

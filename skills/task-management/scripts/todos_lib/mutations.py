@@ -253,12 +253,22 @@ def _update_file_entries(task: dict[str, Any], args: argparse.Namespace) -> list
     return updates + _modify_file_entries(task, args)
 
 
+def check_tags(value: Any) -> None:
+    """Raise ValueError unless value is a list of strings (spec: Board Tag Handling)."""
+    if not isinstance(value, list) or not all(isinstance(tag, str) for tag in value):
+        raise ValueError(f"tags must be a list of strings, got {value!r}; fix the task's tags by hand")
+
+
 def _apply_list_update(task: dict[str, Any], field: str, args: argparse.Namespace) -> list[str]:
     """Apply the clear, remove, and add flags for a list field."""
     updates = []
     if _arg(args, f"clear_{field}") and field in task:
         del task[field]
         updates.append(f"{field} cleared")
+    if field == "tags" and task.get("tags", []) is None:
+        del task["tags"]
+    if field == "tags" and (_arg(args, "add_tags") or _arg(args, "remove_tags")):
+        check_tags(task.get("tags", []))
     remove_items = _arg(args, f"remove_{field}")
     if remove_items and field in task:
         task[field] = [item for item in task[field] if item not in remove_items]

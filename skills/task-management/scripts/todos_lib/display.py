@@ -40,7 +40,9 @@ def _print_task_metadata(task: dict[str, Any], todo: Todo, prefix: str) -> None:
         for criterion in task["acceptance_criteria"]:
             print(f"{prefix}    - {criterion}")
     if task.get("tags"):
-        print(f"{prefix}  Tags: {', '.join(task['tags'])}")
+        tags = task["tags"]
+        shown = ", ".join(tags) if isinstance(tags, list) and all(isinstance(tag, str) for tag in tags) else repr(tags)
+        print(f"{prefix}  Tags: {shown}")
     if task.get("repos"):
         print(f"{prefix}  Repos: {', '.join(task['repos'])}")
     if task.get("lands_together"):

@@ -50,6 +50,11 @@ def list_todos(
     return 0
 
 
+def _list_or_empty(value: Any) -> list[Any]:
+    """Return value when it is a list, so a hand-edited string never matches by substring."""
+    return value if isinstance(value, list) else []
+
+
 def _collect_tasks(tasks: list[dict[str, Any]], filters: TaskFilters, todos: list[Todo]) -> None:
     """Append matching tasks to todos.
 
@@ -67,7 +72,7 @@ def _collect_tasks(tasks: list[dict[str, Any]], filters: TaskFilters, todos: lis
             in_scope
             and filters.kind in ("all", todo.assignee_kind)
             and (not filters.priority or todo.priority == filters.priority)
-            and (not filters.tag or filters.tag in raw.get("tags", []))
+            and (not filters.tag or filters.tag in _list_or_empty(raw.get("tags")))
             and (not filters.repo or filters.repo in raw.get("repos", []))
         )
         if matches:
