@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Tests for python_lint_roots.py, which keeps skills/synced out of the Python checks."""
+"""Tests for python_lint_roots.py, which keeps skills/synced out of the Python checks and adds extra roots."""
 
 from __future__ import annotations
 
@@ -48,6 +48,61 @@ class LintRootsTests(unittest.TestCase):
         broken = subprocess.run([sys.executable, "-m", "compileall", "-q", "skills"], cwd=self.base,
                                 capture_output=True, check=False)
         self.assertNotEqual(broken.returncode, 0, "the synced file must break a check that walks all of skills/")
+
+
+class ExtraRootsTests(unittest.TestCase):
+    def setUp(self) -> None:
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        self.base = Path(temp.name).resolve()
+        for path in (".ci_scripts", "scripts", "extra/tool"):
+            (self.base / path).mkdir(parents=True)
+        (self.base / "justfile").write_text('root := "."\npython_roots := ".ci_scripts scripts"\n', encoding="utf-8")
+
+    def write_extras(self, text: str) -> None:
+        (self.base / python_lint_roots.EXTRA_ROOTS_FILE).write_text(text, encoding="utf-8")
+
+    def test_missing_file_means_no_extras(self) -> None:
+        self.assertEqual(python_lint_roots.extra_roots(self.base), [])
+        self.assertEqual(python_lint_roots.owned_roots(self.base), [".ci_scripts", "scripts"])
+
+    def test_comments_and_blank_lines_are_ignored(self) -> None:
+        self.write_extras("# private roots\n\nextra/tool  # inbox scripts\n   \n")
+        self.assertEqual(python_lint_roots.extra_roots(self.base), ["extra/tool"])
+        self.assertEqual(python_lint_roots.owned_roots(self.base), [".ci_scripts", "scripts", "extra/tool"])
+
+    def test_a_listed_root_that_does_not_exist_is_an_error_naming_it(self) -> None:
+        self.write_extras("extra/tool\nextra/gone\n")
+        with self.assertRaisesRegex(ValueError, "extra/gone"):
+            python_lint_roots.extra_roots(self.base)
+
+    def test_justfile_without_python_roots_is_an_error(self) -> None:
+        (self.base / "justfile").write_text("default:\n", encoding="utf-8")
+        with self.assertRaisesRegex(ValueError, "python_roots"):
+            python_lint_roots.owned_roots(self.base)
+
+    def run_main(self, argv: list[str]) -> tuple[int, str, str]:
+        out, err = io.StringIO(), io.StringIO()
+        cwd = Path.cwd()
+        os.chdir(self.base)
+        self.addCleanup(os.chdir, cwd)
+        with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+            code = python_lint_roots.main(argv)
+        return code, out.getvalue(), err.getvalue()
+
+    def test_main_appends_the_extra_roots(self) -> None:
+        self.write_extras("extra/tool\n")
+        self.assertEqual(self.run_main(["scripts"]), (0, "scripts\nextra/tool\n", ""))
+
+    def test_main_fails_on_a_missing_extra_root(self) -> None:
+        self.write_extras("extra/gone\n")
+        code, out, err = self.run_main(["scripts"])
+        self.assertEqual((code, out), (1, ""))
+        self.assertIn("extra/gone", err)
+
+    def test_the_repository_roots_match_the_justfile(self) -> None:
+        repo = Path(__file__).resolve().parents[1]
+        self.assertEqual(python_lint_roots.owned_roots(repo)[:3], [".ci_scripts", "scripts", "skills"])
 
 
 if __name__ == "__main__":

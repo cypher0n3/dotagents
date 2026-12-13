@@ -8,7 +8,8 @@ set shell := ["bash", "-euo", "pipefail", "-c"]
 # Directory containing this justfile (repository root).
 root_dir := justfile_directory()
 
-# Every directory holding tracked Python; .ci_scripts/python_quality_gate.py
+# Every directory holding tracked Python, together with the optional
+# .ci_scripts/extra_python_roots file; .ci_scripts/python_quality_gate.py
 # rejects Python anywhere else, so lint-python cannot miss a file.
 python_roots := ".ci_scripts scripts skills"
 
