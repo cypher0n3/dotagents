@@ -289,12 +289,6 @@ class ValidationTest(unittest.TestCase):
         self.assertEqual(update_command.update_todo(self.path, "task-1", args), 1)
         self.assertEqual(self.path.read_text(encoding="utf-8"), before)
 
-    def test_rejects_malformed_due(self) -> None:
-        self.assert_rejected(argparse.Namespace(due="tomorrow"))
-
-    def test_rejects_impossible_due(self) -> None:
-        self.assert_rejected(argparse.Namespace(due="2026-02-30"))
-
     def test_rejects_self_dependency(self) -> None:
         self.assert_rejected(argparse.Namespace(add_depends_on=["task-1"]))
 
@@ -305,9 +299,6 @@ class ValidationTest(unittest.TestCase):
         args = argparse.Namespace(add_depends_on=["task-2"])
         self.assertEqual(update_command.update_todo(self.path, "task-1", args), 0)
         self.assertEqual(io_ops.load_yaml(self.path)["todos"][1]["depends_on"], ["task-2"])
-
-    def test_rejects_blocked_reason_with_other_status(self) -> None:
-        self.assert_rejected(argparse.Namespace(status="pending", blocked_reason="waiting"))
 
     def test_blocked_reason_sets_blocked(self) -> None:
         args = argparse.Namespace(status=None, blocked_reason="waiting")
@@ -338,12 +329,6 @@ class ValidationTest(unittest.TestCase):
         args = argparse.Namespace(title="New", id="task-3", add_depends_on=["ghost"], parent=None)
         before = self.path.read_text(encoding="utf-8")
         self.assertEqual(basic_commands.add_todo(self.path, args), 1)
-        self.assertEqual(self.path.read_text(encoding="utf-8"), before)
-
-    def test_meta_rejects_malformed_created(self) -> None:
-        args = argparse.Namespace(show=False, title=None, created="yesterday")
-        before = self.path.read_text(encoding="utf-8")
-        self.assertEqual(advanced_commands.meta_command(self.path, args), 1)
         self.assertEqual(self.path.read_text(encoding="utf-8"), before)
 
     def test_remove_and_move_stamp_updated(self) -> None:
@@ -409,7 +394,7 @@ class FullCrudTest(unittest.TestCase):
     def test_set_created(self) -> None:
         self.path.write_text(MINIMAL, encoding="utf-8")
         self.assertEqual(self.update(created="2026-01-02T03:04:05Z"), 0)
-        self.assertEqual(self.update(created="not a time"), 1)
+        self.assertEqual(self.task()["created"], "2026-01-02T03:04:05Z")
 
     def test_unset_requires_human_review(self) -> None:
         self.path.write_text(MINIMAL, encoding="utf-8")

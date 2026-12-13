@@ -7,6 +7,7 @@ import os
 import sys
 from argparse import Namespace
 
+from herdr_lib import cli_tolerance
 from herdr_lib.cli_parser import setup_arg_parser
 from herdr_lib.commands import (
     error_report,
@@ -78,7 +79,7 @@ def validate_args(args: Namespace) -> str | None:
 def main() -> int:
     """Parse the command line, run the command, print its report, and return its exit code."""
     parser = setup_arg_parser()
-    args = parser.parse_args()
+    args = cli_tolerance.parse(parser, sys.argv[1:])
     usage_error = validate_args(args)
     if usage_error:
         parser.error(usage_error)

@@ -40,16 +40,6 @@ def check_date(value: str, flag: str) -> None:
     raise ValueError(f"{flag} must be a date in YYYY-MM-DD form, got '{value}'")
 
 
-def check_datetime(value: str, flag: str) -> None:
-    """Raise ValueError unless value is an ISO 8601 date-time with a time zone."""
-    try:
-        parsed = datetime.fromisoformat(value.replace("Z", "+00:00"))
-    except ValueError:
-        parsed = None
-    if parsed is None or "T" not in value or parsed.tzinfo is None:
-        raise ValueError(f"{flag} must be an ISO 8601 date-time with a time zone, got '{value}'")
-
-
 def check_dependencies(deps: list[str], existing_ids: set[str], task_id: str) -> None:
     """Raise ValueError if a dependency is the task itself or does not exist."""
     for dep in deps:
@@ -111,18 +101,6 @@ def set_or_clear(target: dict[str, Any], key: str, value: str | None) -> str | N
         del target[key]
         return f"{key} removed"
     return None
-
-
-def _check_scalar_args(args: argparse.Namespace) -> None:
-    """Validate scalar args before anything is changed."""
-    reason = _arg(args, "blocked_reason")
-    status = _arg(args, "status")
-    if reason and status and status != "blocked":
-        raise ValueError(f"--blocked-reason sets status to blocked; it cannot be combined with --status {status}")
-    if _arg(args, "due"):
-        check_date(args.due, "--due")
-    if _arg(args, "created"):
-        check_datetime(args.created, "--created")
 
 
 def _update_status(task: dict[str, Any], status: str) -> list[str]:
@@ -293,7 +271,6 @@ def apply_field_updates(
     Raises ValueError on invalid input, possibly after changing some fields;
     callers then exit without writing, so the file is never left half-updated.
     """
-    _check_scalar_args(args)
     updates = []
 
     new_id = _arg(args, "new_id")
