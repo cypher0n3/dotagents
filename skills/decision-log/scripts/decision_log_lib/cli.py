@@ -20,6 +20,7 @@ def build_parser() -> argparse.ArgumentParser:
     """Return the parser for every decision-log command."""
     common = argparse.ArgumentParser(add_help=False)
     common.add_argument("--file", type=Path, help="Decision log path (default: see SKILL.md)")
+    common.add_argument("--config", help="Fleet configuration file (default: $AGENT_FLEET_CONFIG, else discovered)")
     common.add_argument("--fleet", action="store_true", help="Fail instead of using the per-user log outside a fleet")
     parser = argparse.ArgumentParser(prog="decision_log.py",
                                      description="Keep a YAML log of lettered operator decisions.")
@@ -272,7 +273,8 @@ _HANDLERS = {
 def main(argv: list[str] | None = None, now: datetime | None = None) -> int:
     """Run one command and return its exit code."""
     args = build_parser().parse_args(argv)
-    context = Context(os.environ, Path.cwd(), strict=args.fleet or bool(os.environ.get("DECISION_LOG_FLEET")))
+    context = Context(os.environ, Path.cwd(), strict=args.fleet or bool(os.environ.get("DECISION_LOG_FLEET")),
+                      config_file=args.config)
     try:
         run = Run(args, context.log_path(args.file), context, now or datetime.now(timezone.utc))
         return _HANDLERS[args.command](run)

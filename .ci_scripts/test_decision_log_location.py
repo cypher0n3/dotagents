@@ -31,7 +31,7 @@ class ContextTests(LogTestCase):
         self.fleet_log = self.fleet / "agent_files" / "lead" / "decisions.yaml"
 
     def context(self, env: dict, cwd: Path, strict: bool = False):
-        return location.Context(env, cwd, strict)
+        return location.Context({"XDG_CONFIG_HOME": os.environ["XDG_CONFIG_HOME"], **env}, cwd, strict)
 
     def test_log_path_resolution_order(self) -> None:
         cases = (
