@@ -4,11 +4,13 @@ from __future__ import annotations
 
 from pathlib import Path
 
+from . import checked
+from .checked import dump_checked
 from .emitter import emit_document
 from .nodes import CommentedMap, CommentedSeq, YamlLiteError
 from .parser import Parser
 
-__all__ = ["CommentedMap", "CommentedSeq", "YamlLiteError", "dump", "dumps", "load", "loads"]
+__all__ = ["CommentedMap", "CommentedSeq", "YamlLiteError", "checked", "dump", "dump_checked", "dumps", "load", "loads"]
 
 
 def loads(text: str) -> object:
