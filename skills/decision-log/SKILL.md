@@ -50,12 +50,14 @@ The tool assigns the card's letter; letters are never reused.
 - Run `check LETTER` to confirm a cited blocker: exit 0 means open, 3 means resolved (the blocker is stale), and 4 means no such card.
   Exit 1 is an error to report; never read it as "no blocker".
 - Run `list` for open cards and `list --overdue` for cards whose silent default now applies.
-- Record an answer with `answer LETTER --evidence QUOTE --evidence-where WHERE --evidence-when TIMESTAMP` and `--option ID` and/or `--note TEXT`, plus `--by NAME` and `--record REF` for an external record; the output gives the ruling number.
+- Record an answer with `answer LETTER --evidence QUOTE` and `--option ID` and/or `--note TEXT`, plus `--by NAME` and `--record REF` for an external record; the output gives the ruling number.
+- `--evidence-where WHERE` and `--evidence-when TIMESTAMP` default to the current herdr pane and the current UTC time; pass them when the operator spoke elsewhere or earlier, with a timestamp such as `2026-12-11T10:00:00Z`.
 - Quote the operator's words exactly in `--evidence`, with where and when they were given; you are responsible for the quote, and a ruling without a verbatim quote is not an operator ruling.
 - A decision's answer always takes a ruling number; a question's answer takes one only with `--operator`, which states that the evidence quotes the operator.
 - To change a recorded answer, run `answer LETTER --revise ...`; the old answer and its evidence stay in the card's `revisions`, which `show` prints.
 - Withdraw a card with `close LETTER --reason TEXT`, or replace it with `--superseded-by LETTER`.
 - After an answer lands, re-check everything the card blocks, then run `archive` to move resolved cards to the answered section.
 - Run `show LETTER`, `show <log-id>:<number>`, or `show --ruling N` for a whole card, and `COMMAND --help` for every option.
+- Switches work before or after the command name, a few synonyms such as `--choice` for `--option` and `--why` for `--reason` are accepted, and letters are case-insensitive; a usage error prints a corrected example.
 
 See `assets/decision-log-schema.json` for the file's JSON Schema.

@@ -7,7 +7,7 @@ The system builds on `skills/herdr/scripts/herdr_send.py` for safe sends and `sk
 The `agent-fleet` skill covers fleet setup, the leader-wake daemon, the kickoff ritual, and the dispatch protocol.
 The operator decision queue is kept with the standalone `decision-log` skill, which the [Decision Log](decision-log.md) specification defines; this specification depends on it without defining it.
 
-Traces To: R-FLEET-001 through R-FLEET-041 and R-FLEET-044 through R-FLEET-076 in [Agent Fleet Coordination Requirements](agent-fleet-requirements.md)
+Traces To: R-FLEET-001 through R-FLEET-041 and R-FLEET-044 through R-FLEET-084 in [Agent Fleet Coordination Requirements](agent-fleet-requirements.md)
 
 ## Directory Layout
 

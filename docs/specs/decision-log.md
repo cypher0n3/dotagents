@@ -146,8 +146,9 @@ When a project keeps a separate record repository, the ruling is also committed 
 
 A ruling stands on the operator's own words, and the tool relies on the agent recording it to quote them properly, not on any technical gate.
 
-- `answer` requires `--evidence QUOTE`, the source's words quoted verbatim (the operator's, for a ruling), `--evidence-where TEXT`, where they were given, such as a session or a channel, and `--evidence-when TIMESTAMP`, when they were given.
-  `--evidence-when` must use the UTC timestamp form, and a `--evidence-when` more than 5 minutes after the current time is refused, since evidence cannot postdate its recording.
+- `answer` requires `--evidence QUOTE`, the source's words quoted verbatim (the operator's, for a ruling), and records `--evidence-where TEXT`, where they were given, such as a session or a channel, and `--evidence-when TIMESTAMP`, when they were given.
+  `--evidence-when` is normalised to the UTC timestamp form, and a `--evidence-when` more than 5 minutes after the current time is refused, since evidence cannot postdate its recording.
+  `--evidence-where` and `--evidence-when` are defaulted when omitted, and the accepted timestamp forms are those of [Tolerant CLI](cli-tolerance.md#tool-sections).
 - The agent recording a ruling is responsible for exact quoting and accurate evidence.
 - A ruling without a verbatim quote of the operator is not an operator ruling, whatever the card says.
 
@@ -206,7 +207,8 @@ The leader-wake daemon's `stuck-input` card uses a key naming the fleet and the 
 
 ## Commands
 
-Every command accepts `--file PATH` and `--fleet`.
+Every command accepts `--file PATH` and `--fleet`, before or after the command name.
+The switch synonyms, case-insensitive letters and enumerated values, and derived defaults of every command are those of [Tolerant CLI](cli-tolerance.md#tool-sections).
 Wherever a command takes a letter, it also takes a citation `<log-id>:<letter>`; wherever it takes a ruling number, it also takes `<log-id>:<number>`.
 A citation naming another log's identifier is an error.
 A command that changes the file validates the result before writing it and writes nothing when validation fails.
@@ -264,7 +266,7 @@ The citation is a letter, `<log-id>:<letter>`, or a ruling citation `<log-id>:<n
 
 ### `answer`
 
-`answer LETTER --evidence QUOTE --evidence-where TEXT --evidence-when TIMESTAMP [--option ID] [--note TEXT] [--by NAME] [--record REF] [--operator] [--revise]` records the answer with its evidence and recorder, assigns a ruling number to an operator ruling, and sets the status to `answered`.
+`answer LETTER --evidence QUOTE [--evidence-where TEXT] [--evidence-when TIMESTAMP] [--option ID] [--note TEXT] [--by NAME] [--record REF] [--operator] [--revise]` records the answer with its evidence and recorder, assigns a ruling number to an operator ruling, and sets the status to `answered`.
 `--operator` states that the evidence quotes the operator; it makes a question's answer a ruling, and a decision's answer is a ruling with or without it.
 `--revise` replaces the answer of an answered card; see [Answer Revisions](#answer-revisions).
 The output names the letter, the status, the ruling number when one was assigned, and, after a revision, the number of `revisions`.
@@ -310,7 +312,8 @@ Exit `1` means the check itself failed, such as a missing file, a wrong log, or 
 
 Every command exits `0` on success.
 It exits `1` on an error: a missing or invalid file, no work root in strict mode, a citation for another log, an unknown letter outside `check`, a refused state change, a lock that stayed held past its timeout, or a failed write.
-It exits `2` on a usage error from the argument parser.
+It exits `2` on a usage error from the argument parser, which also prints a corrected example command as [Tolerant CLI](cli-tolerance.md#usage-errors) defines.
+An argument error the tool detects itself, such as a citation for another log, also prints that example and keeps exit `1`; the [Tolerant CLI](cli-tolerance.md#tool-sections) section of the tool lists them.
 Only `check` uses `3` and `4`.
 
 ## Output
@@ -359,5 +362,6 @@ The skill implements these parts of the agent fleet specification and requiremen
 - [R-FLEET-074: Decision Log Follows the Layout](agent-fleet-requirements.md#r-fleet-074-decision-log-follows-the-layout)
 - [R-FLEET-075: Agent Identity Follows the Layout](agent-fleet-requirements.md#r-fleet-075-agent-identity-follows-the-layout)
 - [Operator Rulings](../../skills/agent-fleet/references/coordinator-interfaces.md#operator-rulings)
+- [Tolerant CLI](cli-tolerance.md)
 - [R-FLEET-011: Operator Decision Queue](agent-fleet-requirements.md#r-fleet-011-operator-decision-queue)
 - [R-FLEET-035: Peer Messages Are Not Approval](agent-fleet-requirements.md#r-fleet-035-peer-messages-are-not-approval)

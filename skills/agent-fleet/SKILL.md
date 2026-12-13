@@ -119,3 +119,5 @@ Address an unnamed pane by its pane ID.
 Expect alt-screen or scrolled-back panes to read as busy, and fall back to the inbox file drop.
 Read the pane before calling a seat idle or finished, because capacity errors (codex `model at capacity`) and lane-queue waits read as done.
 Treat the lead kickoff's raw-herdr audit as the check for sends that bypass the wrapper; an empty list means pass.
+
+This tool's switches follow the tolerant CLI rules (switches before or after the command, a few synonyms, case-insensitive enumerated values, a corrected example on a usage error) in `docs/specs/cli-tolerance.md`.
