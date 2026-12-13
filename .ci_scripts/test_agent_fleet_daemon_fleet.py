@@ -13,7 +13,7 @@ from datetime import datetime
 from pathlib import Path
 from unittest import mock
 
-from agent_fleet_test_support import agent, lib, make_work_root
+from agent_fleet_test_support import NO_XDG_ENV, agent, lib, make_work_root
 from test_agent_fleet_daemon import PENDING_TASK, DaemonCase
 
 policy_mod = lib("policy")
@@ -83,7 +83,7 @@ def fail_screen_reads(world, pane: str) -> None:
 class MultiLeadAndHangWatchTests(DaemonCase):
     def add_second_lead(self) -> Path:
         other = make_work_root(Path(self.tmp.name) / "two", agents=("boss",))
-        second = policy_mod.new_lead("work_area", str(other))
+        second = policy_mod.new_lead("work_area", str(other), NO_XDG_ENV)
         second.update(name="boss", inbox=str(other / "agent_files" / "_inbox" / "boss"), workspace_id="w2",
                       worker_workspace_id="w2")
         self.policy["leads"].append(second)
@@ -413,10 +413,10 @@ class HelperTests(unittest.TestCase):
             "Auto r", "WAKE: r", "Verify before acting:", "Check.", "", "Board blocked:", "t1: x", "Chase.", "",
             "Running review:", "Review.", "", "Hourly duties:", "Duties.", ""]))
 
-    def test_ping_path_is_relative_to_the_work_root(self) -> None:
+    def test_ping_path_is_relative_to_the_work_area(self) -> None:
         ping_path = lib("lead_tick").ping_path
-        self.assertEqual(ping_path(Path("/w/agent_files/_inbox/lead/x-wake.md")), "agent_files/_inbox/lead/x-wake.md")
-        self.assertEqual(ping_path(Path("/srv/inbox/x-wake.md")), "/srv/inbox/x-wake.md")
+        self.assertEqual(ping_path(Path("/w/agents/_inbox/lead/x-wake.md"), "/w"), "agents/_inbox/lead/x-wake.md")
+        self.assertEqual(ping_path(Path("/srv/inbox/x-wake.md"), "/w"), "/srv/inbox/x-wake.md")
 
     def test_render_without_warnings_and_verified_compacting(self) -> None:
         wakefile = lib("wakefile")

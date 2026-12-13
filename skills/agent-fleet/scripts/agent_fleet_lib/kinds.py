@@ -1,4 +1,4 @@
-"""Agent-kinds data: the skill default merged key by key with a project override (spec: Task Delivery, Q13)."""
+"""Agent-kinds data: the skill default merged key by key with the fleet configuration's kinds (spec: Task Delivery)."""
 
 from __future__ import annotations
 
@@ -8,12 +8,10 @@ from pathlib import Path
 from . import schema_lite
 from .errors import FleetError
 from .paths import REFERENCES
-from .workroot import AGENT_FILES
 from .yamlio import load_json, load_mapping, plain
 
 DEFAULT_KINDS = REFERENCES / "agent-kinds.yaml"
 KINDS_SCHEMA = REFERENCES / "agent-kinds.schema.json"
-OVERRIDE_NAME = "agent-kinds.yaml"
 
 
 def _kinds_section(path: Path) -> dict:
@@ -78,13 +76,8 @@ def validate_kinds(document: dict) -> None:
         raise FleetError("invalid agent kinds: " + "; ".join(errors))
 
 
-def load_kinds(work_root: Path | None) -> dict[str, dict]:
-    """Return the validated agent kinds, merged with <work_root>/agent_files/agent-kinds.yaml when it exists."""
-    override: dict = {}
-    if work_root is not None:
-        path = work_root / AGENT_FILES / OVERRIDE_NAME
-        if path.is_file():
-            override = _kinds_section(path)
-    merged = merge_kinds(_kinds_section(DEFAULT_KINDS), override)
+def load_kinds(override: dict | None) -> dict[str, dict]:
+    """Return the validated built-in agent kinds with a fleet configuration's kinds merged over them key by key."""
+    merged = merge_kinds(_kinds_section(DEFAULT_KINDS), plain(override or {}))
     validate_kinds({"agent_kinds": merged})
     return merged

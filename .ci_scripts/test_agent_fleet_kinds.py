@@ -10,7 +10,7 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-from agent_fleet_test_support import SKILL, lib, make_work_root
+from agent_fleet_test_support import NO_XDG_ENV, SKILL, lib, make_work_root
 
 kinds = lib("kinds")
 screen = lib("screen")
@@ -166,9 +166,12 @@ class OverrideTests(unittest.TestCase):
     def tearDown(self) -> None:
         self.tmp.cleanup()
 
+    def load(self) -> dict:
+        return kinds.load_kinds(workroot.config_for(NO_XDG_ENV, self.root, work_root=self.root).kinds)
+
     def test_override_replaces_one_key_and_keeps_the_rest(self) -> None:
         self.override.write_text("agent_kinds:\n  claude:\n    compacting: 'Compacting'\n", encoding="utf-8")
-        loaded = kinds.load_kinds(self.root)
+        loaded = self.load()
         self.assertEqual(loaded["claude"]["compacting"], "Compacting")
         self.assertEqual(loaded["claude"]["state_field"], "agent_status")
         self.assertEqual(loaded["pi"], kinds.load_kinds(None)["pi"])
@@ -176,25 +179,25 @@ class OverrideTests(unittest.TestCase):
     def test_override_adds_a_new_kind(self) -> None:
         text = yamlio.dump_yaml({"agent_kinds": {"mine": valid_kind()}})
         self.override.write_text(text, encoding="utf-8")
-        self.assertIn("mine", kinds.load_kinds(self.root))
+        self.assertIn("mine", self.load())
 
     def test_override_that_breaks_a_rule_fails(self) -> None:
         self.override.write_text("agent_kinds:\n  codex:\n    stall_ignore: []\n", encoding="utf-8")
         with self.assertRaises(errors.FleetError):
-            kinds.load_kinds(self.root)
+            self.load()
 
     def test_override_kind_must_be_a_mapping(self) -> None:
         self.override.write_text("agent_kinds:\n  codex: plain\n", encoding="utf-8")
         with self.assertRaises(errors.FleetError):
-            kinds.load_kinds(self.root)
+            self.load()
 
     def test_override_section_must_be_a_mapping(self) -> None:
         self.override.write_text("agent_kinds:\n  - codex\n", encoding="utf-8")
         with self.assertRaises(errors.FleetError):
-            kinds.load_kinds(self.root)
+            self.load()
 
     def test_missing_override_uses_the_default(self) -> None:
-        self.assertEqual(kinds.load_kinds(self.root), kinds.load_kinds(None))
+        self.assertEqual(self.load(), kinds.load_kinds(None))
 
 
 class WorkRootTests(unittest.TestCase):
@@ -207,22 +210,23 @@ class WorkRootTests(unittest.TestCase):
 
     def test_env_wins_over_walk_up(self) -> None:
         other = make_work_root(Path(self.tmp.name) / "other")
-        found = workroot.resolve_work_root({"AGENT_WORK_ROOT": str(other)}, self.root / "agent_files" / "coder")
+        found = workroot.resolve_work_root({**NO_XDG_ENV, "AGENT_WORK_ROOT": str(other)},
+                                           self.root / "agent_files" / "coder")
         self.assertEqual(found, other.resolve())
 
     def test_env_without_agent_files_fails(self) -> None:
         with self.assertRaises(errors.FleetError):
-            workroot.resolve_work_root({"AGENT_WORK_ROOT": self.tmp.name}, self.root)
+            workroot.resolve_work_root({**NO_XDG_ENV, "AGENT_WORK_ROOT": self.tmp.name}, self.root)
 
     def test_walk_up_from_home_and_from_repo_checkout(self) -> None:
         checkout = self.root / "repos" / "app" / "src"
         checkout.mkdir(parents=True)
         for start in (self.root / "agent_files" / "coder", checkout):
-            self.assertEqual(workroot.resolve_work_root({}, start), self.root.resolve())
+            self.assertEqual(workroot.resolve_work_root(NO_XDG_ENV, start), self.root.resolve())
 
     def test_failure_names_both_sources(self) -> None:
         with self.assertRaises(errors.FleetError) as caught:
-            workroot.resolve_work_root({}, Path(self.tmp.name))
+            workroot.resolve_work_root(NO_XDG_ENV, Path(self.tmp.name))
         self.assertIn("AGENT_WORK_ROOT", str(caught.exception))
         self.assertIn("agent_files/", str(caught.exception))
 

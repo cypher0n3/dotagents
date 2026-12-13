@@ -18,6 +18,7 @@ for _path in (_LIB, _HERDR_SCRIPTS):
 yaml_lite = importlib.import_module("yaml_lite")
 schema_lite = importlib.import_module("schema_lite")
 locked_file = importlib.import_module("locked_file")
+fleet_config = importlib.import_module("fleet_config")
 herdr_events = importlib.import_module("herdr_lib.events")
 herdr_checks = importlib.import_module("herdr_lib.checks")
 herdr_errors = importlib.import_module("herdr_lib.errors")

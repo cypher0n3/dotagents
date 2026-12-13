@@ -10,7 +10,7 @@ import unittest
 import unittest.mock
 from pathlib import Path
 
-from agent_fleet_test_support import agent, agent_list_json, lib, make_work_root, run_script, script
+from agent_fleet_test_support import NO_XDG_ENV, agent, agent_list_json, lib, make_work_root, run_script, script
 
 eventlog = lib("eventlog")
 event_log_cli = lib("event_log_cli")
@@ -30,7 +30,7 @@ class Fleet:
         self.config = base / "cfg" / "leader-wake" / "alpha"
         self.log = base / "st" / "leader-wake" / "alpha" / "event_log.yaml"
         self.policy = copy.deepcopy(policy_mod.DEFAULT_POLICY)
-        self.policy["leads"] = [policy_mod.new_lead("work_area", str(make_work_root(base)))]
+        self.policy["leads"] = [policy_mod.new_lead("work_area", str(make_work_root(base)), NO_XDG_ENV)]
         self.write_policy()
         self.listings: list[list[dict]] = []
         self.clock = 1_800_000_000.0

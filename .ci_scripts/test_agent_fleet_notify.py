@@ -10,7 +10,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from agent_fleet_test_support import RULE, FakeNotifyHost, agent, lib
+from agent_fleet_test_support import NO_XDG_ENV, RULE, FakeNotifyHost, agent, lib
 from test_agent_fleet_daemon import DaemonCase
 from test_agent_fleet_lead_missing import LeadCase
 from test_agent_fleet_noidle import WINDOW, CoordinatorLadderTests, LeadLadderTests
@@ -192,7 +192,8 @@ class NotifierTests(NotifierCase):
 
 class PolicyTests(unittest.TestCase):
     def policy(self, value: object) -> list[str]:
-        policy = dict(policy_mod.DEFAULT_POLICY, leads=[policy_mod.new_lead("work_area", "/srv/x")], notify=value)
+        policy = dict(policy_mod.DEFAULT_POLICY, leads=[policy_mod.new_lead("work_area", "/srv/x", NO_XDG_ENV)],
+                      notify=value)
         return policy_mod.policy_errors(policy)
 
     def test_notify_keys_validate(self) -> None:

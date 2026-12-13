@@ -15,7 +15,7 @@ import unittest.mock
 from datetime import datetime, time, timedelta, timezone
 from pathlib import Path
 
-from agent_fleet_test_support import lib, run_script
+from agent_fleet_test_support import NO_XDG_ENV, lib, run_script
 
 budget = lib("budget")
 meter = lib("meter")
@@ -96,8 +96,8 @@ class BudgetPolicyTests(unittest.TestCase):
             data["leads"][0].update(work_area=tmp, inbox=tmp)
             (Path(tmp) / "policy.yaml").write_text(yamlio.dump_yaml(data), encoding="utf-8")
             with self.assertRaises(errors.FleetError):
-                store.update("budget.pools.0.fleet_override.reserve_percent", 5)
-            store.update("budget.pools.0.fleet_override.reserve_percent", 40)
+                store.update("budget.pools.0.fleet_override.reserve_percent", 5, NO_XDG_ENV)
+            store.update("budget.pools.0.fleet_override.reserve_percent", 40, NO_XDG_ENV)
             self.assertEqual(store.load_valid()["budget"]["pools"][0]["fleet_override"]["reserve_percent"], 40)
 
     def test_override_lowers_and_effective_is_restrictive(self) -> None:

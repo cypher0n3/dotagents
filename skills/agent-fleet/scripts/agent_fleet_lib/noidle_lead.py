@@ -43,7 +43,7 @@ def check_lead(ctx: lead_tick.Context, lead: dict) -> list[Entry]:
     if ctx.now < float(check["due"]):
         return []
     try:
-        tasks = board.load_board_or_good(Path(lead["work_area"]) / ctx.policy["work"]["todos"])[0]
+        tasks = board.load_board_or_good(ctx.board)[0]
         cards = fleet_cards(ctx.decisions.fleet_log(lead["work_area"]))
         working = sum(1 for seat in lead_tick.scope(ctx, lead) if seat.state == WORKING)
         outcome = lead_outcome(check, tasks, cards, name, working)
@@ -63,7 +63,7 @@ def _check_hung_unwoken(ctx: lead_tick.Context, lead: dict) -> list[Entry]:
     if not noidle.hung(ctx, name) or name in ctx.lead_missing:
         return []
     try:
-        tasks = board.load_board_or_good(Path(lead["work_area"]) / ctx.policy["work"]["todos"])[0]
+        tasks = board.load_board_or_good(ctx.board)[0]
     except FleetError as error:
         return [Entry(time=ctx.time, decision="error", lead=name, skip_reason=f"no-idle check: {error}")]
     count, entries = noidle.hung_unwoken_miss(ctx, name)

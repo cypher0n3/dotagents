@@ -10,7 +10,7 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-from agent_fleet_test_support import RULE, agent, lib, make_work_root
+from agent_fleet_test_support import NO_XDG_ENV, RULE, agent, lib, make_work_root
 from test_agent_fleet_daemon import DaemonCase
 
 leader_wake = lib("leader_wake")
@@ -77,7 +77,7 @@ class StopSignalTests(DaemonCase):
 
     def test_signal_during_a_send_lets_it_finish_and_skips_the_next_lead(self) -> None:
         other = make_work_root(Path(self.tmp.name) / "two", agents=("boss",))
-        second = policy_mod.new_lead("work_area", str(other))
+        second = policy_mod.new_lead("work_area", str(other), NO_XDG_ENV)
         second.update(name="boss", inbox=str(other / "agent_files" / "_inbox" / "boss"), workspace_id="w2",
                       worker_workspace_id="w2")
         self.policy["leads"].append(second)

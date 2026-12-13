@@ -15,7 +15,7 @@ import unittest.mock
 from datetime import datetime
 from pathlib import Path
 
-from agent_fleet_test_support import (FakeHerdrRun, agent, agent_list_json, git, lib, make_repo,
+from agent_fleet_test_support import (NO_XDG_ENV, FakeHerdrRun, agent, agent_list_json, git, lib, make_repo,
                                       make_work_root, run_script, script)
 from git_test_support import scrubbed_os_environ
 
@@ -77,7 +77,7 @@ class KickoffCase(unittest.TestCase):
         (self.root / "agent_files" / "lead" / "decisions.yaml").write_text("", encoding="utf-8")
         self.run = FakeHerdrRun({("agent", "list"): agent_list_json(agent("w1:p1", "lead"),
                                                                     agent("w1:p2", "coder", status="working"))})
-        self.env = {"HERDR_ENV": "1"}
+        self.env = {"HERDR_ENV": "1", **NO_XDG_ENV}
 
     def tearDown(self) -> None:
         self.tmp.cleanup()
@@ -130,7 +130,8 @@ class KickoffTests(KickoffCase):
     def fleet_policy(self, **work: object) -> None:
         base = Path(self.tmp.name)
         policy = copy.deepcopy(policy_mod.DEFAULT_POLICY)
-        policy["leads"] = [policy_mod.new_lead("work_area", str(self.root)), policy_mod.new_lead("work_area", "/x")]
+        policy["leads"] = [policy_mod.new_lead("work_area", str(self.root), NO_XDG_ENV),
+                           policy_mod.new_lead("work_area", "/x", NO_XDG_ENV)]
         policy["leads"][0]["name"] = "boss"
         policy["leads"][1].update(name="lead", workspace_id="w2", worker_workspace_id="w2")
         policy["work"].update(work)
@@ -171,7 +172,7 @@ class KickoffTests(KickoffCase):
         doc = self.parsed(self.kick([])[1])
         expected = {"pane": "w1:p2", "state": "working", "name": "coder", "you": True}
         self.assertEqual(doc["liveness"]["agents"][1], expected)
-        self.env = {}
+        self.env = dict(NO_XDG_ENV)
         doc = self.parsed(self.kick([])[1])
         self.assertEqual(doc["liveness"]["agents"], "(not inside herdr - skipped)")
 
@@ -214,7 +215,7 @@ class KickoffTests(KickoffCase):
         (inbox / "read" / "old.md").write_text("x", encoding="utf-8")
         doc = self.parsed(self.kick([])[1])["inbox"]
         self.assertEqual(doc["unread"], ["2026-12-11-lead-task.md"])
-        self.assertEqual(doc["convention"], "move drained items to _inbox/coder/read/")
+        self.assertEqual(doc["convention"], "move drained items to agent_files/_inbox/coder/read/")
 
     def test_unreadable_inbox_is_reported(self) -> None:
         code, out, err = self.kick(["--as", "ghost"], cwd=self.root)
@@ -285,7 +286,8 @@ class AuditTests(unittest.TestCase):
     def test_clean_and_dirty_homes(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             root = make_work_root(Path(tmp))
-            self.assertEqual(audit.raw_herdr_hits(root), [])
+            config = lib("workroot").config_for(NO_XDG_ENV, root)
+            self.assertEqual(audit.raw_herdr_hits(config), [])
             home = root / "agent_files" / "coder"
             (home / "notes.md").write_text("ok\nherdr agent prompt lead hi\n"
                                            "python3 herdr_send.py prompt lead --text x\nherdr pane run w1:p1 ls\n",
@@ -294,7 +296,7 @@ class AuditTests(unittest.TestCase):
             (home / "big.txt").write_text("send-text\n" * 200_000, encoding="utf-8")
             (home / "link.md").symlink_to(home / "notes.md")
             (root / "agent_files" / "_inbox" / "coder" / "x.md").write_text("send-text", encoding="utf-8")
-            self.assertEqual(audit.raw_herdr_hits(root),
+            self.assertEqual(audit.raw_herdr_hits(config),
                              ["agent_files/coder/notes.md:2", "agent_files/coder/notes.md:4"])
 
 
@@ -400,7 +402,8 @@ class RepoHygieneTests(unittest.TestCase):
     def run_cli(self, argv: list[str], cwd: Path | None = None,
                 env: dict | None = None) -> tuple[int, dict | None, str]:
         out, err = io.StringIO(), io.StringIO()
-        code = repo_hygiene.main(argv, env=env or {}, cwd=cwd or self.root, git=hygiene.git_runner, out=out, err=err)
+        code = repo_hygiene.main(argv, env={**NO_XDG_ENV, **(env or {})}, cwd=cwd or self.root, git=hygiene.git_runner,
+                                 out=out, err=err)
         parsed = yamlio.plain(yamlio.yaml_lite.loads(out.getvalue())) if out.getvalue() else None
         return code, parsed, err.getvalue()
 
@@ -446,7 +449,7 @@ class RepoHygieneTests(unittest.TestCase):
     def fleet_env(self, hygiene_caps: dict | None) -> dict:
         base = Path(self.tmp.name)
         policy = copy.deepcopy(policy_mod.DEFAULT_POLICY)
-        policy["leads"] = [policy_mod.new_lead("work_area", str(self.root))]
+        policy["leads"] = [policy_mod.new_lead("work_area", str(self.root), NO_XDG_ENV)]
         if hygiene_caps is not None:
             policy["coordinator"] = {
                 "name": "coord", "inbox": str(base / "c"), "operator_inbox": str(base / "c"), "urgent_push": [],
@@ -497,7 +500,7 @@ class EntryPointTests(unittest.TestCase):
     def test_scripts_run_as_main(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             root = make_work_root(Path(tmp))
-            env = {"AGENT_WORK_ROOT": str(root), "PATH": os.environ.get("PATH", "")}
+            env = {"AGENT_WORK_ROOT": str(root), "PATH": os.environ.get("PATH", ""), **NO_XDG_ENV}
             code, out, _ = run_script("kickoff.py", ["--as", "coder"], env, Path(tmp))
             self.assertEqual(code, 0)
             self.assertIn("kickoff:", out)

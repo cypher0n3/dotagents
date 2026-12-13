@@ -7,15 +7,16 @@ import itertools
 import json
 import os
 import re
-from collections.abc import Callable, Iterator
+from collections.abc import Callable, Iterator, Mapping
 from pathlib import Path
 
-from . import backends, budget, schema_lite, yaml_lite
+from . import backends, budget, fleet_config, schema_lite, yaml_lite
 from .errors import FleetError
 from .lockfile import locked
 from .names import is_safe_name
 from .paths import REFERENCES
 from .wakefile import WakeBody, render
+from .workroot import config_for
 from .yamlio import atomic_write, dump_yaml, load_mapping, plain_mapping
 
 POLICY_SCHEMA_SOURCE = REFERENCES / "policy-schema.yaml"
@@ -26,7 +27,7 @@ CLOCK = re.compile(r"([01]\d|2[0-3]):[0-5]\d")
 # Values from the policy schema's example; the leads list starts empty until a lead's work_area is set.
 DEFAULT_POLICY: dict = {
     "leads": [],
-    "work": {"todos": "agent_files/_todos/todos.yaml", "statuses": ["pending", "in_progress"],
+    "work": {"statuses": ["pending", "in_progress"],
              "assignee_kinds": ["agent"]},
     "gates": {"min_other_agents_working": 3, "running_review_max_agents": 3},
     "evergreen": {"min_units": 3},
@@ -163,9 +164,9 @@ class PolicyStore:
         if not self.schema_path.exists():
             atomic_write(self.schema_path, json.dumps(policy_schema(), indent=2) + "\n")
 
-    def update(self, key: str, value: object) -> None:
+    def update(self, key: str, value: object, env: Mapping[str, str]) -> None:
         """Set one key under the lock, validate the result, and replace policy.yaml; the one writer (R-FLEET-020)."""
-        self.edit(lambda policy: set_key(policy, key, value))
+        self.edit(lambda policy: set_key(policy, key, value, env))
 
     def edit(self, change: Callable[[dict], object]) -> None:
         """Apply change to the policy under the lock, validate the whole result, and replace policy.yaml."""
@@ -243,16 +244,22 @@ def get_key(policy: dict, key: str) -> object:
     return node
 
 
-def default_inbox(work_area: str, name: str) -> str:
-    """Return the inbox a lead named name gets by default: <work_area>/agent_files/_inbox/<name>."""
-    return os.path.join(work_area, "agent_files", "_inbox", name)
+def default_inbox(work_area: str, name: str, env: Mapping[str, str]) -> str:
+    """Return the inbox a lead named name gets by default: the work area's layout.inbox for that name (R-FLEET-076)."""
+    return str(config_for(env, Path(work_area), work_root=Path(work_area)).inbox_dir(name))
+
+
+def board_path(policy: dict, config: fleet_config.FleetConfig) -> Path:
+    """Return the board: work.todos under the work root when set, else {root}/_todos/todos.yaml (R-FLEET-073)."""
+    todos = policy["work"].get("todos")
+    return config.require_work_root() / todos if todos else config.root_dir() / "_todos" / "todos.yaml"
 
 
 def _first_unused(candidates: Iterator[str], used: set[str]) -> str:
     return next(candidate for candidate in candidates if candidate not in used)
 
 
-def new_lead(field: str, value: object, existing: list | None = None) -> dict:
+def new_lead(field: str, value: object, env: Mapping[str, str], existing: list | None = None) -> dict:
     """Return a new leads item seeded from its work_area; any other first field is refused.
 
     The name is the first of lead, lead2, lead3, ... and the workspace the first of w1, w2, ... that no existing
@@ -265,19 +272,21 @@ def new_lead(field: str, value: object, existing: list | None = None) -> dict:
                          {str(lead.get("name")) for lead in leads})
     workspace = _first_unused((f"w{n}" for n in itertools.count(1)),
                               {str(lead.get(key)) for lead in leads for key in ("workspace_id", "worker_workspace_id")})
-    return {"name": name, "work_area": value, "inbox": default_inbox(value, name),
+    return {"name": name, "work_area": value, "inbox": default_inbox(value, name, env),
             "workspace_id": workspace, "worker_workspace_id": workspace}
 
 
-def _rename_lead(lead: dict, name: object) -> None:
+def _rename_lead(lead: dict, name: object, env: Mapping[str, str]) -> None:
     """Rename a lead; an inbox still at the old name's default follows the new name, a chosen one is kept."""
     work_area = str(lead.get("work_area", ""))
-    if lead.get("inbox") == default_inbox(work_area, str(lead.get("name"))):
-        lead["inbox"] = default_inbox(work_area, str(name))
+    inbox = lead.get("inbox")
+    old_default = default_inbox(work_area, str(lead.get("name")), env)
+    if isinstance(inbox, str) and Path(inbox).resolve() == Path(old_default).resolve():
+        lead["inbox"] = default_inbox(work_area, str(name), env)
     lead["name"] = name
 
 
-def _list_item(name: str, items: list, index: int, field: str, value: object) -> dict:
+def _list_item(name: str, items: list, index: int, field: str, value: object, *, env: Mapping[str, str]) -> dict:
     """Return items[index], appending a new lead when index is the next free slot."""
     if index > len(items):
         raise FleetError(f"list index {index} is past the end; the next new item is {len(items)}")
@@ -285,11 +294,11 @@ def _list_item(name: str, items: list, index: int, field: str, value: object) ->
         if name == "local":
             raise FleetError("add a seats.local entry whole with: local add --backend <name> "
                              "(--name-pattern <glob> | --kind <kind> --model <model>)")
-        items.append(new_lead(field, value, items))
+        items.append(new_lead(field, value, env, items))
     return items[index]
 
 
-def set_key(policy: dict, key: str, value: object) -> dict:
+def set_key(policy: dict, key: str, value: object, env: Mapping[str, str]) -> dict:
     """Set a dotted key in policy, creating missing sections; leads.<len>.work_area appends a new lead."""
     kind = _walk_schema(policy_schema(), key).get("type")
     parts = key.split(".")
@@ -303,13 +312,13 @@ def set_key(policy: dict, key: str, value: object) -> dict:
         if following.isdigit():
             if not isinstance(node.get(part), list):
                 node[part] = []
-            node = _list_item(part, node[part], int(following), parts[index + 2], value)
+            node = _list_item(part, node[part], int(following), parts[index + 2], value, env=env)
         else:
             if not isinstance(node.get(part), dict):
                 node[part] = {}
             node = node[part]
     if parts[0] == "leads" and parts[-1] == "name" and len(parts) == 3:
-        _rename_lead(node, value)
+        _rename_lead(node, value, env)
     else:
         node[parts[-1]] = value
     return policy

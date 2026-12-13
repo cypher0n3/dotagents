@@ -9,7 +9,7 @@ import plistlib
 import unittest
 from pathlib import Path
 
-from agent_fleet_test_support import SKILL, FakeNotifyHost, lib, run_script
+from agent_fleet_test_support import NO_XDG_ENV, SKILL, FakeNotifyHost, lib, run_script
 from test_agent_fleet_daemon import DaemonCase
 
 watchdog = lib("watchdog")
@@ -400,7 +400,7 @@ class ScriptTests(unittest.TestCase):
         self.assertEqual(units.real_runner(["/nonexistent/systemctl-missing"])[0], 127)
 
     def test_policy_operator_inbox_must_be_absolute(self) -> None:
-        policy = dict(policy_mod.DEFAULT_POLICY, leads=[policy_mod.new_lead("work_area", "/srv/x")],
+        policy = dict(policy_mod.DEFAULT_POLICY, leads=[policy_mod.new_lead("work_area", "/srv/x", NO_XDG_ENV)],
                       operator_inbox="relative")
         self.assertTrue(policy_mod.policy_errors(policy))
 
