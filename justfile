@@ -76,9 +76,18 @@ lint-md *PATHS:
     esac
     if [ -z "{{ PATHS }}" ]; then
         excludes=()
+        repo_real="$(pwd -P)"
         while IFS= read -r link; do
             excludes+=("!${link}/**" "!${link}")
+            resolved="$(readlink -f "$link" || true)"
+            if [ ! -e "$link" ]; then
+                echo "warning: skipping ${link}: dangling link -> $(readlink "$link")" >&2
+            elif [ "${resolved#"$repo_real"/}" = "$resolved" ]; then
+                echo "warning: skipping ${link}: external link -> $(readlink "$link")" >&2
+            fi
         done < <(find skills -mindepth 1 -maxdepth 1 -type l | sort)
+        # Claude Code's untracked synced-skill cache is never linted.
+        excludes+=("!skills/synced/**")
         # Generated agents are not committed; their sources in agent_sources/ are linted instead.
         excludes+=("!generated/**" "!.generated.*/**")
         markdownlint-cli2 "${fix[@]}" '**/*.md' "${excludes[@]}"
@@ -132,7 +141,9 @@ lint-python:
         echo "Error: ${missing[*]} not found. Run: just venv" >&2
         exit 1
     fi
-    read -r -a roots <<< "{{ python_roots }}"
+    # skills/ is expanded so skills/synced and external skill links are never checked.
+    roots=()
+    while IFS= read -r root; do roots+=("$root"); done < <(python3 .ci_scripts/python_lint_roots.py {{ python_roots }})
     failed=()
     check() {
         local name=$1
@@ -169,7 +180,9 @@ test-python:
         if [ -d "$bin" ]; then PATH="$PWD/$bin:$PATH"; fi
     done
     python3 .ci_scripts/python_quality_gate.py
-    read -r -a roots <<< "{{ python_roots }}"
+    # skills/ is expanded so skills/synced and external skill links are never checked.
+    roots=()
+    while IFS= read -r root; do roots+=("$root"); done < <(python3 .ci_scripts/python_lint_roots.py {{ python_roots }})
     python3 -m compileall -q "${roots[@]}"
     cd .ci_scripts
     modules=()

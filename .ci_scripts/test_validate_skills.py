@@ -3,6 +3,8 @@
 
 from __future__ import annotations
 
+import contextlib
+import io
 import tempfile
 import unittest
 from pathlib import Path
@@ -167,6 +169,77 @@ class ValidateSkillsTest(unittest.TestCase):
         (self.root / "_lib" / "yaml_lite").mkdir(parents=True)
         self.assertEqual(validate_skills.discover_skill_dirs(self.root), [self.root / "sample-skill"])
         self.assertEqual(validate_skills.main([str(self.root)]), 0)
+
+    def test_synced_cache_is_not_a_skill(self) -> None:
+        write_skill(self.root, "sample-skill", VALID_SKILL)
+        (self.root / "synced" / "vendor").mkdir(parents=True)
+        self.assertEqual(validate_skills.discover_skill_dirs(self.root), [self.root / "sample-skill"])
+
+
+class ExternalLinkTests(unittest.TestCase):
+    """Entries another tool manages under skills/ are skipped with a warning, never validated."""
+
+    def setUp(self) -> None:
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        base = Path(temp.name).resolve()
+        self.skills = base / "repo" / "skills"
+        write_skill(self.skills, "sample-skill", VALID_SKILL)
+        self.outside = base / "outside"
+        self.outside.mkdir()
+
+    def discover(self) -> tuple[list[Path], str]:
+        stderr = io.StringIO()
+        with contextlib.redirect_stderr(stderr):
+            found = validate_skills.discover_skill_dirs(self.skills)
+        return found, stderr.getvalue()
+
+    def test_skipped_links_warn_once_each_and_main_passes(self) -> None:
+        (self.outside / "empty").mkdir()
+        write_skill(self.outside, "omarchy-tool", VALID_SKILL.replace("sample-skill", "omarchy-tool"))
+        cases = (("diagnose-crash", self.outside / "gone", "dangling link"),
+                 ("omarchy-diagnose-crash", self.outside / "empty", "external link without SKILL.md"),
+                 ("omarchy-tool", self.outside / "omarchy-tool", "external link"))
+        for name, target, _ in cases:
+            (self.skills / name).symlink_to(target, target_is_directory=True)
+        found, warnings = self.discover()
+        self.assertEqual(found, [self.skills / "sample-skill"])
+        lines = warnings.splitlines()
+        self.assertEqual(len(lines), len(cases))
+        for (name, target, reason), line in zip(cases, lines):
+            self.assertEqual(line, f"warning: skipping {self.skills / name}: {reason} -> {target}")
+        with contextlib.redirect_stderr(io.StringIO()), contextlib.redirect_stdout(io.StringIO()):
+            self.assertEqual(validate_skills.main([str(self.skills)]), 0)
+
+    def test_link_inside_the_repository_is_validated(self) -> None:
+        (self.skills.parent / "elsewhere").mkdir()
+        (self.skills / "alias").symlink_to(self.skills.parent / "elsewhere", target_is_directory=True)
+        found, warnings = self.discover()
+        self.assertEqual(found, [self.skills / "alias", self.skills / "sample-skill"])
+        self.assertEqual(warnings, "")
+
+    def test_looping_links_are_skipped_as_dangling(self) -> None:
+        (self.skills / "loop-self").symlink_to(self.skills / "loop-self")
+        (self.skills / "loop-a").symlink_to(self.skills / "loop-b")
+        (self.skills / "loop-b").symlink_to(self.skills / "loop-a")
+        found, warnings = self.discover()
+        self.assertEqual(found, [self.skills / "sample-skill"])
+        self.assertEqual([line.split(": ")[2] for line in warnings.splitlines()], ["dangling link -> "
+                         + str(self.skills / name) for name in ("loop-b", "loop-a", "loop-self")])
+
+    def test_skills_root_reached_through_a_symlink_classifies_links_by_real_path(self) -> None:
+        write_skill(self.outside, "tool", VALID_SKILL.replace("sample-skill", "tool"))
+        (self.skills.parent / "inner").symlink_to(self.outside / "tool", target_is_directory=True)
+        (self.skills / "sneaky").symlink_to(self.skills.parent / "inner", target_is_directory=True)
+        (self.skills / "alias").symlink_to(self.skills / "sample-skill", target_is_directory=True)
+        inner = self.skills.parent / "inner"
+        via = self.outside / "via"
+        via.symlink_to(self.skills.parent, target_is_directory=True)
+        self.skills = via / "skills"
+        found, warnings = self.discover()
+        self.assertEqual(found, [self.skills / "alias", self.skills / "sample-skill"])
+        self.assertEqual(warnings.splitlines(), [f"warning: skipping {self.skills / 'sneaky'}: external link -> "
+                                                 f"{inner}"])
 
 
 if __name__ == "__main__":

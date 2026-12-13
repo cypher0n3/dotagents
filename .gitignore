@@ -15,6 +15,7 @@ generated/
 .vscode/
 node_modules/
 output/
+skills/synced/
 temp/
 tmp/
 wip/
