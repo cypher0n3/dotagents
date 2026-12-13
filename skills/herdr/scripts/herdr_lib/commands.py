@@ -13,7 +13,7 @@ import time
 from argparse import Namespace
 from typing import Any, Callable
 
-from . import pending
+from . import cli_tolerance, pending
 from .backoff import DEFAULT_PROMPT_WAIT, delays
 from .checks import (
     check_herdr_env,
@@ -38,7 +38,7 @@ from .exit_codes import (
     EXIT_SUCCESS,
     EXIT_TARGET_ERROR,
 )
-from .message import format_message, validate_message
+from .message import LEADER_WAKE_ROLE, fit_line_breaks, format_message, validate_message
 from .runner import HerdrRunner
 
 Report = dict[str, Any]
@@ -51,6 +51,8 @@ RECHECK = "recheck"
 # Refusals that say the profile or detection does not fit the target, not that the target is busy.
 # Only these let --raw-fallback (tier 3) send; see references/safe-send.md.
 RAW_FALLBACK_REASONS = {"no_profile", "unrecognized_chrome", "target_missing"}
+# Kinds whose herdr agent prompt is verified to deliver a multi-line message as one bracketed paste.
+MULTI_LINE_KINDS = {"claude", "pi", "codex"}
 PANE_ID = re.compile(r"^w[0-9A-Za-z]+:p[0-9A-Za-z]+$")
 
 NEXT_STEPS = {
@@ -295,6 +297,12 @@ def _resolve(runner: HerdrRunner, args: Namespace) -> Target:
     return Target(runner, args, pane_id, agent_kind)
 
 
+def _keeps_line_breaks(target: Target) -> bool:
+    """Whether the send path delivers line breaks as one message: tier 1 to a verified kind only."""
+    return (target.tui_override is None and not target.raw_fallback and target.undetected is None
+            and target.tui in MULTI_LINE_KINDS)
+
+
 def _base_report(command: str, target: Target, waiter: Waiter) -> Report:
     return {
         "command": command,
@@ -372,7 +380,7 @@ class Delivery:
         """Return the final state of this caller's message if another sender settled it."""
         if any(r["message_id"] == self.own_id for r in self.store.waiting()):
             return None
-        sent = self.store.take_sent(self.own_id)
+        sent = self.store.sent(self.own_id)
         if sent is not None:
             return {"result": "sent", "delivered_by": sent.get("delivered_by")}
         dead = self.store.dead(self.own_id)
@@ -402,7 +410,6 @@ class Delivery:
         if record["message_id"] != self.own_id:
             self.delivered_first.append(record["message_id"])
             raise SendError(EXIT_BUSY, "Delivered an older saved message first", RECHECK)
-        self.store.take_sent(self.own_id)
         self.outcome = {"result": "sent", "delivered_by": self.sender}
 
     def note_refusal(self, error: SendError, attempts: int) -> None:
@@ -459,7 +466,8 @@ def run_prompt(args: Namespace, runner: HerdrRunner) -> tuple[Report, int]:
                 store.kill(record["message_id"], "target_gone")
         raise
     own_pane = _own_pane(args)
-    text = format_message(validated, args.from_role, own_pane, bool(args.reply), args.no_header,
+    fitted = fit_line_breaks(validated, _keeps_line_breaks(target), sys.stderr)
+    text = format_message(fitted, args.from_role, own_pane, bool(args.reply), args.no_header,
                           external=args.external_caller)
     if args.dry_run:
         return _dry_run(args, target, text)
@@ -467,9 +475,15 @@ def run_prompt(args: Namespace, runner: HerdrRunner) -> tuple[Report, int]:
     wait = DEFAULT_PROMPT_WAIT if args.wait is None else args.wait
     store = pending.PaneStore(target.pane_id)
     store.sweep(time.time())
-    record = _new_record(target, text, wait, args)
-    store.save(record)
-    delivery = Delivery(target, store, record["message_id"], own_pane)
+    leader_wake = args.external_caller and args.from_role == LEADER_WAKE_ROLE
+    short = len(fitted) < pending.MIN_REPEAT_LENGTH
+    existing = None if leader_wake or short else store.recent(text, args.from_role, time.time())
+    if existing is None:
+        existing = _new_record(target, text, wait, args)
+        store.save(existing)
+    else:
+        cli_tolerance.note_fix(sys.stderr, "returned the existing message, which already holds this request")
+    delivery = Delivery(target, store, existing["message_id"], own_pane)
     waiter = Waiter(wait, args.interval, delivery.note_refusal)
     error, timed_out = None, False
     try:
@@ -526,7 +540,7 @@ def _prompt_report(
 def run_run(args: Namespace, runner: HerdrRunner) -> tuple[Report, int]:
     """Send a command line to a shell pane via herdr pane run."""
     check_herdr_env()
-    validated = validate_message(read_message_text(args))
+    validated = fit_line_breaks(validate_message(read_message_text(args)), False, sys.stderr)
     pane_id = args.pane
 
     for agent in list_agents(runner):

@@ -21,11 +21,8 @@ class ValidateMessageTest(unittest.TestCase):
         self.assertEqual(validate_message("Hello"), "Hello")
         self.assertEqual(validate_message("  Hello  "), "Hello")
 
-    def test_rejects_newlines(self) -> None:
-        with self.assertRaises(MessageError) as ctx:
-            validate_message("Line 1\nLine 2")
-        self.assertEqual(ctx.exception.exit_code, EXIT_INVALID_INPUT)
-        self.assertIn("newlines", ctx.exception.message)
+    def test_keeps_line_breaks_for_the_delivery_path_to_decide(self) -> None:
+        self.assertEqual(validate_message("Line 1\nLine 2\r\n"), "Line 1\nLine 2")
 
     def test_fails_when_empty(self) -> None:
         with self.assertRaises(MessageError) as ctx:

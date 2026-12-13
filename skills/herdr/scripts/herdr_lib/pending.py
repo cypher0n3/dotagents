@@ -5,7 +5,7 @@ Layout under the state root (HERDR_SEND_STATE_DIR, else $XDG_STATE_HOME/herdr-se
 
     <server>/<pane>/<id>.json        waiting for delivery
     <server>/<pane>/<id>.sending     claimed by one sender (atomic rename) while it sends
-    <server>/<pane>/sent/<id>.json   delivered; read once by the original sender
+    <server>/<pane>/sent/<id>.json   delivered; kept for SENT_KEEP so a repeated prompt can find it
     <server>/<pane>/dead/<id>.json   never sent (expired, pane gone, interrupted, failed, or dropped)
 
 Files are JSON because the scripts are stdlib-only; `pending list --yaml` shows them as YAML.
@@ -27,6 +27,10 @@ MIN_TTL = 1800.0
 SENDING_STALE = 60.0
 SENT_KEEP = 3600.0
 DEAD_KEEP = 7 * 86400.0
+# A repeated identical prompt within this many seconds is not saved again (spec: cli-tolerance.md, Retried Commands).
+REPEAT_WINDOW = 60.0
+# A message shorter than this, after the header, is never treated as a repeat, so a second "OK" is sent.
+MIN_REPEAT_LENGTH = 20
 
 
 def state_root() -> Path:
@@ -156,13 +160,22 @@ class PaneStore:
         _write(self._path(message_id, sub="sent"), record)
         src.unlink(missing_ok=True)
 
-    def take_sent(self, message_id: str) -> dict[str, Any] | None:
-        """Read and remove the delivery record for a message another sender delivered."""
-        path = self._path(message_id, sub="sent")
-        record = _read(path)
-        if record is not None:
-            path.unlink(missing_ok=True)
-        return record
+    def sent(self, message_id: str) -> dict[str, Any] | None:
+        """Return the delivery record of a message; it stays until the sweep of delivered records."""
+        return _read(self._path(message_id, sub="sent"))
+
+    def recent(self, text: str, from_role: str | None, now: float) -> dict[str, Any] | None:
+        """Return a waiting record created, or a delivered record delivered, within REPEAT_WINDOW with the same
+        text and from_role; a delivered one has delivered_at set."""
+        sent_dir = self.dir / "sent"
+        delivered = [r for r in (_read(p) for p in sorted(sent_dir.glob("*.json"))) if r] if sent_dir.is_dir() else []
+        candidates = [(r, "created") for r in self.waiting()] + [(r, "delivered_at") for r in delivered]
+        for record, stamp in candidates:
+            when = record.get(stamp)
+            if (record.get("text") == text and record.get("from_role") == from_role and when
+                    and now - datetime.fromisoformat(when).timestamp() <= REPEAT_WINDOW):
+                return record
+        return None
 
     def kill(self, message_id: str, reason: str, suffix: str = ".json") -> dict[str, Any] | None:
         """Move a message to dead/ with a reason; it is never sent."""

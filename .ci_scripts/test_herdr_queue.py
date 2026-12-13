@@ -151,7 +151,7 @@ class CheckTest(HerdrSendTestCase):
 class PromptTest(HerdrSendTestCase):
     """prompt: save, wait with backoff, deliver oldest first, report."""
 
-    def test_sends_and_clears_saved_copy(self) -> None:
+    def test_sends_and_keeps_the_delivered_record(self) -> None:
         herdr = FakeHerdr()
         result, code = self.run_cmd(herdr, "prompt", "coder", "--text", "hello", "--from-role", "tester")
         self.assertEqual(code, EXIT_SUCCESS)
@@ -161,7 +161,7 @@ class PromptTest(HerdrSendTestCase):
         self.assertIn("hello", herdr.sent[0][3])
         self.assertEqual(result["pending_for_target"], 0)
         self.assertEqual(self.store().waiting(), [])
-        self.assertFalse(list(Path(self.state).rglob("sent/*.json")))
+        self.assertEqual(len(list(Path(self.state).rglob("sent/*.json"))), 1)
         self.assertEqual(result["status_at_return"]["input"], "submitted")
 
     def test_xorc_uses_pane_run(self) -> None:

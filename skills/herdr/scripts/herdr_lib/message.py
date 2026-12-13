@@ -3,7 +3,9 @@
 from __future__ import annotations
 
 import re
+from typing import TextIO
 
+from . import cli_tolerance
 from .errors import SendError
 from .exit_codes import EXIT_INVALID_INPUT, EXIT_USAGE_ERROR
 
@@ -12,6 +14,8 @@ LEADER_WAKE_ROLE = "leader-wake"
 # The daemon's pings: `WAKE <path>: <reasons>` to a lead, `REPORT: <path>` to a coordinator
 # (spec: Leader-Wake Daemon).
 WAKE_PING = re.compile(r"WAKE .+: .+|REPORT: .+")
+# A later line that could pose as a sender's header (spec: Safe-Send Integration).
+HEADER_LOOKALIKE = re.compile(r"\s*\[(agent|operator)", re.IGNORECASE)
 # A slash command needs a command token; its free arguments arrive unlabelled.
 SLASH_COMMAND = re.compile(r"/[A-Za-z][\w:.-]*( .*)?")
 
@@ -30,12 +34,31 @@ def validate_message(text: str) -> str:
         raise MessageError(EXIT_INVALID_INPUT, "Message text is empty")
 
     for c in text:
-        if c in "\n\r":
-            raise MessageError(EXIT_INVALID_INPUT, "Message contains newlines or carriage returns")
-        if not c.isprintable() and c not in " \t":
+        if not c.isprintable() and c not in " \t\n\r":
             raise MessageError(EXIT_INVALID_INPUT, "Message contains non-printable characters")
 
     return stripped
+
+
+def fit_line_breaks(text: str, multi_line: bool, stream: TextIO) -> str:
+    """Return text ready for its delivery path, reporting each fix on stream (spec: Safe-Send Integration).
+
+    A carriage return becomes a line feed on every path. A path that keeps line breaks refuses a later line that
+    imitates a message header; any other path folds the line breaks into one line.
+    """
+    unified = text.replace("\r\n", "\n").replace("\r", "\n")
+    if unified != text:
+        cli_tolerance.note_fix(stream, "read carriage returns in --text as line feeds")
+    if multi_line:
+        for number, line in enumerate(unified.split("\n")[1:], start=2):
+            if HEADER_LOOKALIKE.match(line):
+                raise MessageError(EXIT_USAGE_ERROR, f"line {number} of the message starts like a message header "
+                                                     "([agent or [operator); only the first line holds the header")
+        return unified
+    folded = cli_tolerance.fold_breaks(unified)
+    if folded != unified:
+        cli_tolerance.note_fix(stream, 'folded line breaks in --text into " / "')
+    return folded
 
 
 def _headerless(text: str, from_role: str | None, external: bool) -> str:

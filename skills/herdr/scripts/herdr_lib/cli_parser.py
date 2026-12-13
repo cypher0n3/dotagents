@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+import sys
 from pathlib import Path
 
 from . import cli_tolerance
@@ -10,6 +11,11 @@ from .backoff import DEFAULT_PROMPT_WAIT
 from .checks import load_profiles
 
 TolerantParser = cli_tolerance.TolerantParser
+
+
+def _free_text(value: str) -> str:
+    """Read an escaped line break in --text as a line break."""
+    return cli_tolerance.read_escaped_breaks("--text", value, sys.stderr)
 
 
 def setup_arg_parser() -> TolerantParser:
@@ -104,7 +110,7 @@ def _command(
 
     if text:
         group = cmd.add_mutually_exclusive_group(required=True)
-        group.add_argument("--text", help="Message text")
+        group.add_argument("--text", type=_free_text, help="Message text; \\n is read as a line break")
         group.add_argument("--file", type=Path, help="Read message from file")
         group.add_argument("-", dest="stdin", action="store_true", help="Read from stdin")
 
