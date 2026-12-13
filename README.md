@@ -103,6 +103,8 @@ Use `just --list` to see every recipe.
   A tool can write its own skills next to yours (Claude Code syncs vendored ones into `~/.claude/skills`), and a symlink to `skills/` as a whole would land that content in this repository.
   An older install that linked `skills/` as a whole is migrated to a real directory, a `skills/` entry without a `SKILL.md` is never linked, and a link to a skill that no longer exists is reported and left in place.
   Migration does not move out anything a tool already wrote through the old link, so every `skills/` directory without a `SKILL.md` is reported for you to remove.
+  A `skills/` entry that is a symlink resolving outside the clone, or a dangling one, belongs to another tool, such as the `omarchy-*` links Omarchy manages, and is skipped with one warning line per entry.
+  Those entries are listed in a marked block in the clone's git exclude file (`git rev-parse --git-path info/exclude`), which each install rewrites to match the current links, so they never show as untracked; the block is keyed by the checkout's real path, so worktrees sharing one exclude file keep separate blocks, and no line outside it is touched.
 - Instruction-file links, one symlink pointing at `AGENTS.md`: `~/.claude/AGENTS.md`, `~/.codex/AGENTS.md`, `~/.cursor/rules/AGENTS.md`, `~/.gemini/GEMINI.md`, `~/.grok/AGENTS.md`, and `~/.pi/agent/AGENTS.md`.
   The Gemini link uses that tool's own filename, which is what it reads by default.
 
