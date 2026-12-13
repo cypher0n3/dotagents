@@ -16,6 +16,8 @@ ROLE = "leader-wake"
 ProcRunner = Callable[[list[str], Mapping[str, str] | None], Completed]
 
 DELIVERED, SKIP, LEAD_MISSING, FATAL = "delivered", "skip", "lead-missing", "fatal"
+# A send that may or may not have landed: a timeout or an exit the spec does not list (spec: Wake Identity).
+AMBIGUOUS = "ambiguous"
 # A herdr_send.py or decision-log call that runs this long is killed (spec: Leader-Wake Daemon, failure classes).
 PROC_TIMEOUT_SECONDS = 120.0
 TIMEOUT_EXIT = 124
@@ -50,17 +52,22 @@ def _report(stdout: str) -> dict:
 
 
 FATAL_CODES = (2, 14, 21)
+# Every herdr_send.py exit the spec lists; any other exit cannot be classified as delivered or not delivered.
+LISTED_CODES = frozenset({0, 2, 10, 11, 12, 13, 14, 20, 21})
 
 
 def classify(code: int, report: dict) -> str:
-    """Sort a herdr_send exit into delivered, skip, lead-missing, or fatal.
+    """Sort a herdr_send exit into delivered, skip, lead-missing, fatal, or ambiguous.
 
-    Only the exits the spec names are fatal; any code it does not list is a logged skip retried next tick.
+    Only the exits the spec names are fatal; a timeout or any code it does not list is ambiguous, retried next tick
+    under the same wake id.
     """
     refusal = report.get("last_refusal") or {}
     reason = refusal.get("reason") or ""
     if not code:
         return DELIVERED
+    if code == TIMEOUT_EXIT or code not in LISTED_CODES:
+        return AMBIGUOUS
     if code in FATAL_CODES or (code == 10 and reason == "no_profile"):
         return FATAL
     return _classify_missing(report, reason, refusal.get("detail") or "") if code == 13 else SKIP
@@ -121,7 +128,7 @@ DRAFT_CHANGED = "The draft in the lead's input box changed; a new card tracks th
 
 
 class DecisionLog:
-    """The decision-log CLI, used only to open and close the stuck-input operator card."""
+    """The decision-log CLI, used to open and close the stuck-input and no-idle operator cards."""
 
     def __init__(self, decision_log: Path, run: ProcRunner, env: Mapping[str, str]) -> None:
         self.base = [sys.executable, str(decision_log)]
@@ -144,6 +151,56 @@ class DecisionLog:
                 "--reason", "A stale draft blocks every send to the lead, wakes included.",
                 "--default", "leader-wake keeps re-checking each tick and closes this card once the box is empty.",
                 "--requester", ROLE, "--key", key]
+        return self.run(argv, self._env(work_area))
+
+    def open_no_idle_card(self, work_area: str, key: str, lead: str, reason: str, count: int) -> Completed:
+        """Open (or report the already open) no-idle operator card for a lead that keeps missing its outcome."""
+        argv = [*self.base, "add", "--fleet",
+                f"Lead {lead} has missed {count} no-idle outcome windows after a {reason} wake. Inspect it?",
+                "--option", "Inspect the lead", "--option", "Leave it to the daemon", "--recommend", "A",
+                "--reason", "A lead that ends its wakes idle leaves the fleet stalled.",
+                "--default", "leader-wake keeps checking and closes this card once a visible outcome appears.",
+                "--requester", ROLE, "--key", key]
+        return self.run(argv, self._env(work_area))
+
+    def open_hung_lead_card(self, work_area: str, key: str, lead: str) -> Completed:
+        """Open (or report the already open) no-idle card for a lead hung before any delivered wake."""
+        argv = [*self.base, "add", "--fleet",
+                f"Lead {lead}'s pane has been blocked or unknown for one outcome window before any delivered wake. "
+                "Inspect it?",
+                "--option", "Inspect the lead", "--option", "Leave it to the daemon", "--recommend", "A",
+                "--reason", "No wake reaches a hung lead, so the fleet stalls until it is unblocked.",
+                "--default", "leader-wake keeps checking and closes this card once a visible outcome appears.",
+                "--requester", ROLE, "--key", key]
+        return self.run(argv, self._env(work_area))
+
+    def open_lead_missing_card(self, work_area: str, key: str, lead: str, detail: str) -> Completed:
+        """Open (or report the already open) operator card for a lead missing by name for one outcome window."""
+        argv = [*self.base, "add", "--fleet",
+                f"Lead {lead} has been missing for one outcome window: {detail}. Repair its herdr name?",
+                "--option", "Rename the lead's pane", "--option", "Update leads[].name", "--recommend", "A",
+                "--reason", "No wake reaches a missing lead, so the fleet stalls until it is found.",
+                "--default", "leader-wake keeps looking each tick and closes this card once it finds the lead.",
+                "--requester", ROLE, "--key", key]
+        return self.run(argv, self._env(work_area))
+
+    def open_board_card(self, work_area: str, key: str, lead: str, detail: str) -> Completed:
+        """Open (or report the already open) operator card for a board that does not parse (R-FLEET-066)."""
+        argv = [*self.base, "add", "--fleet",
+                f"Lead {lead}'s task board does not parse: {detail}. Repair the board?",
+                "--option", "Repair the board", "--option", "Restore the last good copy", "--recommend", "A",
+                "--reason", "The daemon is reading the board's last good copy, which misses every later change.",
+                "--default", "leader-wake keeps using the last good copy and closes this card once the board parses.",
+                "--requester", ROLE, "--key", key]
+        return self.run(argv, self._env(work_area))
+
+    def open_watchdog_card(self, work_area: str, key: str, fleet: str, reason: str) -> Completed:
+        """Open (or report the already open) watchdog card when the policy names no operator inbox."""
+        argv = [*self.base, "add", "--fleet", f"Fleet {fleet}: {reason}. Inspect and restart the daemon?",
+                "--option", "Inspect and restart the daemon", "--option", "Leave it", "--recommend", "A",
+                "--reason", "A silent daemon disables every no-idle check.",
+                "--default", "The watchdog keeps checking and closes this card once the daemon recovers.",
+                "--requester", "leader-wake-watchdog", "--key", key]
         return self.run(argv, self._env(work_area))
 
     def close_card(self, work_area: str, key: str, reason: str) -> Completed:

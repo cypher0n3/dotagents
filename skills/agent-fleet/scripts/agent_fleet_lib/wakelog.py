@@ -26,13 +26,16 @@ class Entry:
     wake_file: str = ""
     warnings: list[str] = field(default_factory=list)
     alarm: str = ""
+    # herdr's focused flag for the lead's pane, logged for information only (spec: Deferral and Inert Wakes).
+    focused: bool | None = None
 
     def as_dict(self) -> dict:
         """Return the entry with empty optional keys left out."""
         full = {"time": self.time, "decision": self.decision, "lead": self.lead, "reasons": self.reasons,
                 "skip_reason": self.skip_reason, "send": self.send, "wake_file": self.wake_file,
-                "warnings": self.warnings, "alarm": self.alarm}
-        return {key: value for key, value in full.items() if value or key in ("time", "decision")}
+                "warnings": self.warnings, "alarm": self.alarm, "focused": self.focused}
+        return {key: value for key, value in full.items()
+                if value or key in ("time", "decision") or (key == "focused" and value is not None)}
 
 
 class WakeLog:
