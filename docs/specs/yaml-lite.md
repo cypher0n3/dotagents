@@ -60,7 +60,7 @@ Scalars resolve with the YAML 1.2 core schema.
 - Every other plain scalar is a string, including dates and timestamps, which stay strings.
 - A plain scalar may hold `:` when no space follows it, so a URL such as `https://example.com/a` or the value `x:y` loads as a string; a `:` followed by a space inside it, or a `:` at its end, is rejected.
 - Single-quoted strings use `''` for a quote; double-quoted strings use the YAML escapes `\0 \a \b \t \n \v \f \r \e \" \/ \\ \N \_ \L \P \xHH \uHHHH \UHHHHHHHH`, a backslash before a space, and a backslash before a tab, which is a tab.
-- A quoted or plain scalar must end on its own line.
+- A quoted or plain scalar must end on its own line; the error for an unclosed quote points to block scalars for multi-line text.
 - Block scalars use `|` (literal) or `>` (folded), each with an optional `-` or `+` chomping indicator; an explicit indentation indicator is rejected.
 - A whitespace-only line inside a block scalar may hold at most the block's indentation in spaces, and reads as an empty line; one with more spaces than that, or with a tab, is rejected rather than read in a way a full YAML reader would not.
   Before the first content line, the block's indentation is not yet known, so any whitespace-only line there is rejected.
