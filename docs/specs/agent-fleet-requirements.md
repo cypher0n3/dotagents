@@ -49,7 +49,7 @@ All agent-to-agent and lead-to-agent sends typed into a pane SHALL go through th
 Native agent messaging SHALL be preferred when both sides support it, under the rules of R-FLEET-040, and `herdr_send.py` SHALL be the path for anything typed into a pane.
 The safe-send gate SHALL refuse sends when the target has unsubmitted input text in its TUI input box, when the target is in a blocked approval dialog, or when the input frame cannot be verified.
 The safe-send gate SHALL send to a working target by default, relying on the queuing or steering every supported agent applies to a message it receives while working, and no fleet caller SHALL force-refuse working targets or rebuild that queuing; refusing a working target SHALL be a rare explicit opt-in.
-Multi-line messages, including the daemon's wake prompts, SHALL be delivered as file drops in the target's inbox directory, followed by a fixed single-line ping through the safe-send gate that carries no free text from the board or from pane output.
+Long or structured content, including the daemon's wake prompts, SHALL be delivered as file drops in the target's inbox directory, followed by a fixed single-line ping through the safe-send gate that carries no free text from the board or from pane output.
 The daemon's wake ping SHALL be `WAKE <path>: <reason>, <reason>`, with the wake file path relative to the lead's work root, and SHALL be sent without the message header, since the reserved `leader-wake` role and the `WAKE` prefix identify it.
 A wake file SHALL carry only what varies per wake (the reasons, any alarm, the evidence, the board-blocked items, any warnings, and duty results), with a one-line pointer to the lead's standing instructions in place of each fixed instruction paragraph.
 
@@ -461,7 +461,7 @@ Notional work is speculative work a lead proposes on its own initiative.
 Notional work SHALL be allowed only when both hold:
 
 - its output lands as a separate branch, draft, or report that the operator can reject without unwinding anything else, and it never merges, publishes, or changes shared state on its own;
-- it runs on a seat backed by local inference, or on a cloud-backed seat only inside a budget allowance or operator grant under R-FLEET-056 and R-FLEET-057.
+- it runs on a seat backed by local inference, or on a cloud-backed seat only inside a budget allowance or grant under R-FLEET-056 and R-FLEET-057.
 
 Notional work SHALL be labeled as notional on the board and in its output, and SHALL yield at once when directed work arrives.
 
@@ -530,8 +530,8 @@ Rationale: A coordinator that goes quiet needs the same check, and only the oper
 A lead whose policy points to no coordinator inbox has no coordinator, and nothing SHALL be inferred from what happens to be running.
 Without a coordinator, the lead SHALL take the coordinator's small calls for its own fleet: pool target adjustments within the small-adjustment limit of R-FLEET-031, and reading the timed budget pace and backend check results as the coordinator would.
 The small-adjustment limit SHALL cover pool targets only.
-Allowances, reserves, reset-eve windows, and grants SHALL be operator settings that neither a coordinator nor a self-coordinating lead changes.
-Larger calls, money, hard caps, and grants SHALL still go to the operator.
+Allowances, reserves, and reset-eve windows SHALL be operator settings that neither a coordinator nor a self-coordinating lead changes, and a grant SHALL be made only as R-FLEET-098 states.
+Larger calls, money, and hard caps SHALL still go to the operator.
 On the ladder of R-FLEET-049, the coordinator rung SHALL be skipped for such a lead, so a second miss, or a hung or unreadable pane, goes to the operator.
 
 Rationale: A fleet with no coordinator still needs its small calls made, and it must not widen settings only the operator owns.
@@ -589,23 +589,23 @@ Rationale: Closing seats at a hard cap overshoots it, and a leftover allocation 
 
 ### R-FLEET-057: Operator Grants and Lower-Only Overrides
 
-An operator grant SHALL be a time-boxed decision card naming a pool, an amount, and an expiry, and SHALL cite its ruling as `<log-id>:<number>` under the evidence rule of R-FLEET-035.
+A grant SHALL be a time-boxed entry in the leader-wake policy naming a pool, an amount, an expiry, and who made it, as R-FLEET-099 states, and SHALL NOT be a decision-log card.
 A grant SHALL replace the reserve, pace gate, and reset-eve limits, and only those, for its pool, amount, and expiry.
 Notional work under a grant SHALL still use only the pool's cheap models, unless the grant itself names models, and the burn check SHALL stay in force.
 A grant whose recorded start baseline is missing SHALL be treated as fully spent, and a grant on a pool whose meter cannot be read SHALL NOT start.
 A fleet MAY lower a pool's allowance and SHALL NOT raise it.
 
-Rationale: A grant needs a recorded ruling so spending beyond the allowance stays an operator decision, and a fleet that can only lower an allowance cannot widen it.
+Rationale: A grant that records who made it keeps spending beyond the allowance a deliberate call, and a fleet that can only lower an allowance cannot widen it.
 
 ### R-FLEET-058: Never-Automatic Notional Work
 
-Notional work SHALL run on these only under an operator grant and never automatically:
+Notional work SHALL run on these only under a grant and never automatically:
 
 - a money pool, such as paid extra usage or API credit;
 - a pool whose meter cannot be read or reads stale;
 - an overnight or quiet-hours burst with no one watching.
 
-Rationale: Spending money or working blind on usage, or with no one watching, is the operator's call each time.
+Rationale: Spending money or working blind on usage, or with no one watching, needs a deliberate grant each time.
 
 ### R-FLEET-059: Budget Meter Reader
 
@@ -677,7 +677,7 @@ Rationale: Without an id, a retried wake looks like a second wake and doubles th
 ### R-FLEET-066: Safe Board and State Writes
 
 Every board write, including the todos tool's, and the daemon's state writes SHALL go through the one shared YAML writer for each file.
-The board and the daemon's state file SHALL be written only through the YAML writer, to a temporary file that is parsed back before it is renamed into place, keeping the last good copy.
+The board and the daemon's state file SHALL be written only through the YAML writer, to a temporary file that is parsed back before it is renamed into place, keeping the last good copy in the user's state directory, never beside the file.
 A board that fails to parse SHALL raise one operator card per episode, the daemon SHALL keep using the last good copy and say so as degraded in each wake, and it SHALL NOT skip the board silently.
 
 Rationale: A half-written or hand-damaged board must not stop the fleet, and the stoppage must not go unseen.
@@ -823,13 +823,260 @@ Rationale: An agent that sees a working command can retry once instead of search
 ### R-FLEET-083: Ambiguity Stays an Error
 
 A tool SHALL NOT choose between two plausible meanings of an argument, and an ambiguous argument SHALL be a usage error that names the candidates.
-Prefix abbreviation of switches SHALL stay exactly as the standard argument parser provides it, and no tool SHALL add abbreviation matching of its own.
 
 Rationale: A wrong guess runs the wrong command; an error costs one retry.
 
 ### R-FLEET-084: One Shared Helper
 
-The tolerance behavior of R-FLEET-077 through R-FLEET-083 SHALL be implemented once, in a shared standard-library-only helper under `skills/_lib`, and no tool SHALL carry its own copy.
+The tolerance behavior of R-FLEET-077 through R-FLEET-083 and R-FLEET-088 through R-FLEET-090, and the reporting of every fix that R-FLEET-085 requires, SHALL be implemented once, in a shared standard-library-only helper under `skills/_lib`, and no tool SHALL carry its own copy.
 Each tool SHALL supply only its synonym table, its letter arguments, and its derived defaults.
 
 Rationale: One mechanism per concern keeps every tool's tolerance identical and testable once.
+
+### R-FLEET-085: Clear Intent is Fixed and Reported
+
+When an agent's input to a tool has one clear intent, the tool SHALL fix it automatically and SHALL report each fix on standard error.
+Only an input with two plausible meanings SHALL be an error, and that error SHALL name the candidates and show a corrected example.
+A tool that keeps history SHALL keep the exact input there.
+
+Rationale: A fixed and reported slip costs no retry and hides nothing, while a guess between two meanings runs the wrong command.
+
+### R-FLEET-086: Answers Resolve and Add Options
+
+The decision log SHALL resolve the option an answer names, whether it is given as a letter or as text, to an option of the card.
+It SHALL add an option to the card only when the answer gives the new option's text with `--option-text`, or gives text that is not a letter and matches no option exactly, and a letter the card lacks SHALL be an error that lists the card's options.
+It SHALL keep the card's option list from before each addition in the card's history.
+An option text that matches several options SHALL be an error that names them.
+
+Rationale: An operator who picks something the card did not list has made a clear choice that the log should record, not refuse, but a bare letter the card lacks is more likely a slip than a new option.
+
+### R-FLEET-087: Option Input is Cleaned
+
+The decision log SHALL resolve a recommendation given as text by the same rules as an answer's option, and SHALL strip a letter prefix from each option text given to `add` or `promote` and collapse option texts that differ only in case.
+It SHALL report each such fix on standard error.
+
+Rationale: `A) foo` as an option text would otherwise be stored with its letter twice, and a repeated option would offer the same choice twice.
+
+### R-FLEET-088: Switch Prefixes Are Not Expanded
+
+A tool SHALL NOT accept a prefix of a switch name in place of the switch, and a switch it does not recognise SHALL be a usage error.
+
+Rationale: An agent writes the whole switch, and a prefix that matches today may name a different switch after the tool gains one.
+
+### R-FLEET-089: Escaped Line Breaks Are Read as Line Breaks
+
+A tool SHALL read a literal backslash followed by `n` in the value of a free-text switch as a line break, and SHALL report the fix on standard error.
+The specification names the free-text switches of each tool.
+
+Rationale: An agent that cannot type a newline into a shell argument writes `\n` and means a line break.
+
+### R-FLEET-090: Event Text is Folded to One Line
+
+The event log writer SHALL replace each run of line breaks in an event with one separator, SHALL report the fix on standard error, and SHALL still refuse an empty event and an event with a non-printable character.
+
+Rationale: The log holds one line per event, and an event with a line break has one clear meaning once folded.
+
+### R-FLEET-091: Retried Adds Return the Existing Item
+
+A retried `decision_log add` that has no key SHALL return the open card that has the same type, question, and options, and a retried `todos add` that has no id SHALL return the not-done task at the same parent with the same title.
+Each SHALL report that it returned the existing item and SHALL succeed without writing a duplicate.
+
+Rationale: An agent that cannot tell whether its first call landed repeats it, and the repeat should change nothing.
+
+### R-FLEET-092: A Retried Send is Not Saved Twice
+
+`herdr_send.py prompt` SHALL return the existing message identifier, and SHALL NOT save or send a second copy, when an identical message to the same target from the same role was saved or sent within the last 60 seconds, except for the external leader-wake sender and for a message shorter than 20 characters after the header, which is always sent.
+
+Rationale: A repeated prompt after a timeout would otherwise deliver the same text twice.
+
+### R-FLEET-093: Todos Output Follows the Other Tools
+
+`todos.py` SHALL write each error to standard error, and `todos.py add` SHALL print the identifier of the task as YAML on standard output.
+
+Rationale: An agent reads the identifier from a result it can parse, and tells an error from a result by the stream.
+
+## Tool-Maintained File Repair Requirements
+
+These requirements keep a file that a tool maintains usable after an agent edits it by hand.
+The [Tool-Maintained File Repair](file-repair.md) specification describes how each requirement is met and lists the files in scope.
+
+### R-FLEET-094: Hand-Edited Tool Files Are Repaired
+
+Every run of a tool that maintains a file in scope SHALL repair unambiguous drift in that file, such as formatting, indentation, quoting, key order, the case of an enumerated value, a timestamp form, identical duplicate keys, and a derivable missing field.
+The repair SHALL be implemented once, in a shared helper, and SHALL be reported on standard error, one line per repair.
+
+Rationale: An agent that edited a file by hand meant a valid file, and a fix that costs no retry hides nothing when it is reported.
+
+### R-FLEET-095: A Copy Precedes Every Repair
+
+Before it rewrites a file, a tool SHALL copy the original to the system temporary directory, and SHALL NOT write a copy beside the file.
+The report SHALL name the copy, say that the temporary directory may be cleared, and advise moving the copy to a permanent location to keep it.
+
+Rationale: These files often live in a git repository, where a stray copy would be committed, and the original is still needed if the repair was wrong.
+
+### R-FLEET-096: Ambiguous File Content is Never Guessed
+
+A tool SHALL NOT repair content that has two plausible meanings, such as duplicate keys with different values, an unknown field, or a reference to something that does not exist, and SHALL NOT drop it.
+It SHALL fail with an error that names the file, the line, and the remedy, and SHALL leave the file unchanged.
+
+Rationale: A wrong guess silently changes state that other agents rely on, and an error costs one edit.
+
+## Multi-Line Text Requirements
+
+This requirement keeps text with line breaks from being typed into a pane in a way that submits it early or lets it pose as another sender.
+The [Safe-Send Integration](agent-fleet.md#safe-send-integration) specification describes how it is met.
+
+### R-FLEET-097: Typed Multi-Line Text Follows the Delivery Path
+
+`herdr_send.py` SHALL deliver text that holds line breaks only through a path that delivers it as one message, and SHALL fold the line breaks of text bound for any other path into one line.
+It SHALL read a carriage return as a line feed, SHALL report each fix on standard error, and SHALL refuse with a usage error a later line that imitates a message header.
+
+Rationale: One path pastes the text as a block, while another types it key by key, where a line break submits the message early, and a later line that looks like a header could pose as another sender.
+
+## Budget Grant Requirements
+
+These requirements move budget grants out of the decision log into the leader-wake policy, where only the coordinator or the operator can write them.
+
+### R-FLEET-098: Only the Coordinator or the Operator Grants
+
+The grant command SHALL accept a caller outside any herdr pane, which is the operator, and, except for a money pool, the caller in the coordinator's own pane, and SHALL refuse every other caller with the message `budget decisions belong to the coordinator (<name>)`.
+This is a guard against mistakes and overreach and not a security boundary, since every caller runs as the same Unix user and its environment can be faked, like the `HERDR_ENV` check of the safe-send gate.
+
+Rationale: A lead that could grant itself budget would remove the limit the grant exists to apply.
+
+### R-FLEET-099: Grants Live in the Policy and Are Recorded
+
+A grant SHALL be written only by the grant command, SHALL record who made it, and SHALL be appended to the fleet event log when made.
+No other command SHALL write a grant.
+
+Rationale: One writer and one log line leave a record of every spend decision, without a second source of state.
+
+### R-FLEET-100: The Gate Asks the Coordinator for a Grant
+
+When the notional work gate denies a seat for lack of a grant, it SHALL name the exact grant command the coordinator would run, and the lead SHALL send that request to the coordinator's inbox and SHALL NOT open a decision card for it.
+A request that the existing escalation rules send to the operator SHALL still go there.
+
+Rationale: The coordinator decides budget, and a card would put budget tracking back in the decision log.
+
+## Budget Records and Watch Requirements
+
+These requirements replace hand-kept budget notes, hand-edited budget configuration, and the single straight line with one record store for the operator's pacing and cost rules, one honest reading of each pool's window, and a watch that tells the right agents in time.
+The [Fleet Budget](fleet-budget.md) specification describes how each requirement is met.
+
+### R-FLEET-101: Budget Rules Live in One Append-Only Record Store
+
+The fleet SHALL keep every budget rule as a record in one store that only the budget command writes.
+A rule is a target, a hard cap, a ceiling, a grant, a hold, or a cost hint, and its record SHALL name the pool, the kind, the value where the kind has one, the scope, the expiry where it has one, the source, who set it, when it was set, and the record it supersedes.
+A record SHALL NOT be edited or deleted after it is written, and a change SHALL be a new record that supersedes the old one, so the store is the history.
+
+Rationale: Pacing rules kept as comments in a hand-edited file, in notes, and in memory lose their source and their history, and a rule that cannot be traced to the operator's words cannot be checked.
+
+### R-FLEET-102: A Record Carries the Operator's Words
+
+A record SHALL carry, as its source, the operator's words and the date they were given, verbatim, or SHALL be marked as the coordinator's own call.
+The coordinator's own call SHALL be allowed only for a hold, a cost hint, a grant on a pool that is not a money pool, and a target or ceiling that moves the effective target by no more than the small-adjustment limit of R-FLEET-031.
+
+Rationale: The operator relays rules and does not edit budget configuration, so the quoted words are the evidence, and a small call needs no quotation.
+
+### R-FLEET-103: Only the Coordinator or the Operator Records
+
+The budget command SHALL accept a record only from a caller outside any herdr pane, which is the operator, or from the coordinator's own pane, and SHALL refuse every other caller.
+A hard cap, and any target, ceiling, or grant on a money pool such as paid extra usage, API credit, or a plan, SHALL be accepted only from the operator.
+The refusal and the guard SHALL be those of R-FLEET-098.
+
+Rationale: Money and hard caps are the operator's, and a seat that could record its own budget would remove the limit the record applies.
+
+### R-FLEET-104: Records Expire and Are Shown
+
+A record SHALL stop applying when its expiry passes, with no one needed to remove it.
+Every coordinator check-in and every budget pace result SHALL list the active records, each with its expiry.
+
+Rationale: A grant or hold that is forgotten keeps spending or blocking, and a rule the coordinator cannot see in its check-in is a rule it will not apply.
+
+### R-FLEET-105: Targets Above 100 Are Supported Everywhere
+
+A pool's target, day line, projection, and usage reading SHALL accept and report values above 100 percent, and SHALL NOT limit them to 100.
+
+Rationale: A target such as 100.5 or 101 spends the last allowance before a reset, and a clamp at 100 hides it.
+
+### R-FLEET-106: A Pool's Window Carries the Vendor's Reset
+
+Each pool SHALL have a window with the start and reset time that the pool's own meter reports.
+Every reading SHALL be checked against the pool's expected window length and against the previous reading, and a window that does not match SHALL raise an alarm to the coordinator.
+
+Rationale: Pace against the wrong window reads a pool as over or behind when it is neither, and several pools move their reset with the plan.
+
+### R-FLEET-107: A Pool Whose Meter is Stale or Unknown is Loud
+
+A pool whose meter cannot be read, or whose last reading is stale, SHALL stay in every check-in and every watch run, marked stale or unknown with its last good reading and its age.
+The first such run of a day, and the first run that recovers, SHALL be reported to the coordinator.
+A pool SHALL NOT be dropped, and its usage SHALL NOT be taken as zero.
+
+Rationale: A meter that fails silently leaves the pool unwatched while it is spent, and a pool that disappears from a report reads as a pool that is fine.
+
+### R-FLEET-108: Day Lines Rebase at Midnight and Follow Waking Hours
+
+Each day's line for a pool SHALL start from the pool's actual usage at local midnight and end at the day's share of the pool's target, and its slope SHALL follow the hours outside the configured quiet hours, so a pool is not read as behind at the start of a morning.
+
+Rationale: A line fixed at the start of the window carries every earlier miss forward and reads the quiet hours as idle time.
+
+### R-FLEET-109: Projections Respect Whole-Percent Steps
+
+A projection of a pool's usage SHALL be a range from a rate measured over the most recent three hours, widened by the meter's step, and SHALL NOT come from the change between two readings.
+A pool with less than three hours of history SHALL project from the history it has, say so, and report the projection as unknown when that history is under one hour.
+
+Rationale: A meter that moves in whole percents makes a single step look like a surge or a stall.
+
+### R-FLEET-110: A Five-Minute Watch Alerts Once per Day and Records Delivery
+
+A watch SHALL read every pool at most every five minutes, SHALL send a STOP to the seats on a pool once per day when the pool reaches the day's target, and SHALL send a BREACH to the coordinator and the operator when it passes the target by a margin or passes a hard cap.
+A STOP SHALL cover workers and routine subagents only and SHALL say that leads' coordination and the coordinator's work are not stopped.
+A day that begins at or over the day's target SHALL send no STOP, since the pool is already paused.
+The watch SHALL record the outcome of every delivery, retry a blocked delivery, and log each alert with who was prompted and who relays.
+
+Rationale: A check that runs hourly cannot catch an overshoot of a few minutes, and a stop that reaches coordination hides the very reports needed to recover.
+
+### R-FLEET-111: A Jump in Usage is Alerted
+
+When a pool's usage rises by more than a configured number of points between two watch readings, the watch SHALL alert the coordinator and the lead of each seat that could have caused it.
+
+Rationale: A single seat can burn a day's allowance between two hourly checks.
+
+### R-FLEET-112: A Pool Used Only for Coordination Gets a Floor Report
+
+For a pool marked as used only for coordination, the watch SHALL NOT send a STOP, and SHALL send the coordinator one report per day of the usage, the day's target, and the projected usage that coordination alone reaches.
+A BREACH on such a pool SHALL come only from a hard cap.
+
+Rationale: A stop that cannot be obeyed without ending coordination only adds traffic, and the coordinator needs the floor to decide.
+
+### R-FLEET-113: A Money Pool is Tracked as an Amount
+
+A pool of credit or other money SHALL be tracked as an amount in its own unit, with a budget, and the watch SHALL alert the coordinator at each configured share of that budget and SHALL send a stop at the budget.
+
+Rationale: Credit that does not roll over is spent in full, and an amount needs thresholds where a percent needs a line.
+
+### R-FLEET-114: An Early or Free Reset is Detected
+
+When a pool's window starts before the previous reset time, the watch SHALL report an early reset to the coordinator the same run, with the pool's usage at that moment.
+
+Rationale: A reset that comes early or free gives back an allowance that is lost if it is not spent before the next one.
+
+### R-FLEET-115: Cost Hints Are Shown When a Seat is Offered
+
+A cost hint SHALL give the usage a seat of a model and effort spends on a pool in an hour, and the notional work gate SHALL show the matching hint, or a hint learned from past burn checks, when it answers for a seat.
+
+Rationale: The cost of one action differs by a large factor between models on the same pool, and a lead that does not see it cannot size a seat.
+
+### R-FLEET-116: Budget Reuses the Existing Mechanisms
+
+Budget tracking SHALL read pools through the meter reader, keep its audit trail in the fleet event log, deliver every message through the existing sender and inbox paths, and leave the decision of whether to open a notional cloud seat to the notional work gate.
+The watch SHALL NOT open or close a seat.
+
+Rationale: A second reader, log, or delivery path would disagree with the first, and an alert is not a decision to open or close a seat.
+
+### R-FLEET-117: A Pool's Meter Command is Limited to an Allowlist
+
+The coordinator SHALL set a pool's meter command only to an executable on a fixed allowlist shipped in the skill, which holds the skill's own meter readers and the supported vendor command-line tools, with arguments checked against that executable's known switches.
+Any other meter command SHALL be set only by the operator, and every change of a meter command SHALL be appended to the coordinator's event log.
+
+Rationale: A meter command is run as the user on every tick, so a caller that could name any command could run anything, and a short list of known readers keeps the coordinator's budget tool from becoming a way to run arbitrary code.

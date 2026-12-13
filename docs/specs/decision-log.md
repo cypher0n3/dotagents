@@ -80,7 +80,8 @@ A card is a mapping with these keys, written in this order:
 - `question`: what needs deciding or answering, with enough context to answer without reading anything else.
 - `context`: what the answerer needs to know; required on a question and optional on a decision.
 - `owner`: who answers: `operator`, an agent's name, or `research`; required on a question and optional on a decision.
-- `options`: two to 26 choices, each a mapping with an `id` and a `text`.
+- `options`: one to 26 choices, each a mapping with an `id` and a `text`; `add` and `promote` still require two or more, and only an [answer that adds an option](#option-references) can leave a card with one.
+- `option_history`: optional; a list, oldest first, of mappings that each hold `at`, the timestamp of the change, `options`, the card's option list before an answer added an option, and `given`, the exact `--option` value that caused the change, or the `--option-text` value when the answer gave no `--option`.
 - `recommendation`: a mapping with `option`, the `id` of the recommended choice, and `reason`, one sentence of reasoning.
 - `silent_default`: a mapping with `text`, what happens if no answer arrives, and an optional `deadline` timestamp after which that default applies.
 - `status`: one of `open`, `answered`, `withdrawn`, or `superseded`.
@@ -162,6 +163,50 @@ Each option's `id` is an uppercase letter assigned in order, `A` for the first `
 A card has between two and 26 options.
 The recommendation names one of the card's option IDs.
 
+### Option References
+
+An option reference is a value that names one option: `answer --option` and `--recommend` of `add` and `promote` take one.
+The same rules apply to every such place, and each fix is reported on standard error as a `Note:` line, as [Tolerant CLI](cli-tolerance.md#golden-rule) requires.
+A command that takes a card letter, such as `close --superseded-by`, does not name an option, so these rules do not apply to it.
+
+A reference is resolved in this order:
+
+1. Trim it.
+   Strip one leading prefix, which is one ASCII letter written as `(b)`, with or without whitespace after it, as `b` followed by `)`, `.`, `:`, or `-` and then whitespace or the end, or as the word `option` and whitespace before it, such as `option b` or `Option B)`.
+   `B-tree` has no prefix, and `(b)foo` has the prefix `(b)`.
+2. When the value is a single ASCII letter, or the prefix was all of it, the reference is that letter, upper-cased.
+   Otherwise it is the text after the prefix.
+3. A letter that an option of the card holds names that option.
+4. A text is compared with each option's text, ignoring case and surrounding whitespace, and names the option whose text equals it.
+   Only an equal text names an option, so `node` does not name `Use node`, `no` does not name `Use node`, and a near miss such as `Postgress 15` or `Postgres 16` against `Postgres 15` names none.
+   When it equals several options, the reference is an error that names them.
+5. A letter that no option of the card holds is an error on `add`, `promote`, and `answer` alike: a usage error that lists the card's options, such as `options are A (x1), B (y1)`, and whose example uses the first option's letter.
+   A letter never adds an option and never skips ahead to the next unused letter.
+6. A text that step 4 left unresolved names no option.
+   `add` and `promote` refuse it with the same usage error as step 5.
+   `answer` adds an option, as below.
+
+`answer` adds an option only in two cases, since the evidence shows the operator chose something new: `--option-text` is given without `--option`, or `--option` is a text, not a letter, that names no option.
+
+- The new option's ID is the next unused letter, the letter after the card's last option ID, or `A` on a card with none.
+  A card that already holds 26 options refuses the answer.
+- The option's text is `--option-text` when given, otherwise the text after the prefix of the reference.
+- The card's option list from before is appended to `option_history`, with the exact `--option` value as `given`, or the `--option-text` value when there is no `--option`, in the same write as the answer.
+- The answer's `option` is the resolved or added option ID.
+
+`add` and `promote` strip a letter prefix, in the form of step 1, from each `--option` text with a `Note:` line, whatever letter it names.
+They then collapse option texts equal ignoring case and whitespace into the first, with a `Note:` line, before counting options and resolving `--recommend`.
+
+When `--option` resolves to an existing option and `--option-text` is also given, a text equal to that option's text, ignoring case and surrounding whitespace, is accepted without a line.
+Any other text is ambiguous between answering the existing option and adding a new one, so it is a usage error that names the option and its text and shows both corrections: `--option` alone, and `--option-text` alone.
+
+Each fix is reported in one of these forms:
+
+- a reference that is not exactly the ID it names: `Note: read <given> as option <ID>`.
+- an added option: `Note: added option <ID>: <text>`.
+- a stripped prefix on `add` or `promote`: `Note: read option <given> as <text>`.
+- a collapsed option text: `Note: collapsed option <given> into <text>`.
+
 ### Answers
 
 An `answer` mapping holds:
@@ -175,7 +220,7 @@ An `answer` mapping holds:
 - `recorded_by`: a mapping with `pane` and an optional `agent`; see [Evidence](#evidence).
 - `at`: the timestamp the answer was recorded.
 
-An answer holds at least one of `option` and `note`, and an `option` must be one of the card's options.
+An answer holds at least one of `option` and `note`, and an `option` must be one of the card's options, which an [added option](#option-references) is.
 
 ### Answer Revisions
 
@@ -202,6 +247,7 @@ A key lets an automated requester open a card once and close it later without tr
 - `add --key KEY` with an open card already holding that key changes nothing and reports the existing card.
 - A key on a resolved card does not block a new card with the same key, so a condition that clears and recurs opens a fresh card.
 - `close --key KEY` closes every open card holding the key.
+- `add` without `--key` follows [Retried Commands](cli-tolerance.md#retried-commands), which return an open card that already holds the same request.
 
 The leader-wake daemon's `stuck-input` card uses a key naming the fleet and the stuck draft, so it opens one card per stuck draft and closes that card itself once the lead's input box is empty, as the [leader-wake daemon](agent-fleet.md#leader-wake-daemon) requires.
 
@@ -220,12 +266,12 @@ It fails when the file already exists; it checks that while holding the lock, so
 
 ### `add`
 
-`add QUESTION [--type decision|question] [--option TEXT ...] [--recommend ID --reason TEXT] [--default TEXT [--deadline WHEN]]` opens a card; the type defaults to `decision`.
+`add QUESTION [--type decision|question] [--option TEXT ...] [--recommend OPTION --reason TEXT] [--default TEXT [--deadline WHEN]]` opens a card; the type defaults to `decision`.
 
 - A decision needs `--option` at least twice, `--recommend`, `--reason`, and `--default`.
 - A question needs `--owner NAME` and `--context TEXT`, may take options and a recommendation, and refuses `--default`.
 - `--option` is repeated once per choice, and a card with options has between two and 26.
-- `--recommend` takes an option ID; an ID outside the card's options is an error, and `--recommend` and `--reason` go together.
+- `--recommend` takes an [option reference](#option-references) to one of the card's options, and `--recommend` and `--reason` go together.
 - `--deadline` needs `--default` and takes either a timestamp or a duration from now, a whole number followed by `m`, `h`, or `d`, such as `24h`.
 - `--owner NAME` and `--context TEXT` are optional on a decision.
 - `--session NAME`, `--parent LETTER`, and `--follows LETTER` place the card; see [Sessions](#sessions).
@@ -235,7 +281,7 @@ The output names the card's letter, its `ask` label when the new card is in a se
 
 ### `promote`
 
-`promote LETTER [--option TEXT ...] [--recommend ID --reason TEXT] --default TEXT [--deadline WHEN]` turns an open question into a decision.
+`promote LETTER [--option TEXT ...] [--recommend OPTION --reason TEXT] --default TEXT [--deadline WHEN]` turns an open question into a decision.
 The card keeps its letter, session, ask label, context, and owner; it keeps its options and recommendation unless the flags replace them, and options given without `--recommend` drop the old recommendation.
 The result must hold everything a decision needs, or nothing is written.
 `promote` refuses a card that is already a decision or is not open.
@@ -266,11 +312,11 @@ The citation is a letter, `<log-id>:<letter>`, or a ruling citation `<log-id>:<n
 
 ### `answer`
 
-`answer LETTER --evidence QUOTE [--evidence-where TEXT] [--evidence-when TIMESTAMP] [--option ID] [--note TEXT] [--by NAME] [--record REF] [--operator] [--revise]` records the answer with its evidence and recorder, assigns a ruling number to an operator ruling, and sets the status to `answered`.
+`answer LETTER --evidence QUOTE [--evidence-where TEXT] [--evidence-when TIMESTAMP] [--option OPTION] [--option-text TEXT] [--note TEXT] [--by NAME] [--record REF] [--operator] [--revise]` records the answer with its evidence and recorder, assigns a ruling number to an operator ruling, and sets the status to `answered`.
 `--operator` states that the evidence quotes the operator; it makes a question's answer a ruling, and a decision's answer is a ruling with or without it.
 `--revise` replaces the answer of an answered card; see [Answer Revisions](#answer-revisions).
 The output names the letter, the status, the ruling number when one was assigned, and, after a revision, the number of `revisions`.
-It needs `--option` or `--note`, refuses an option ID the card does not have, refuses an answered card without `--revise`, and refuses a withdrawn or superseded card.
+It needs `--option` or `--note`, resolves `--option` as an [option reference](#option-references) and adds the option when none matches, adds an option with the next letter, with a `Note:` line, when `--option-text` comes without `--option`, refuses an answered card without `--revise`, and refuses a withdrawn or superseded card.
 
 ### `close`
 
@@ -321,7 +367,7 @@ Only `check` uses `3` and `4`.
 Every command except `export` prints YAML on standard output, because the output is read by people as often as by agents.
 The output is a mapping that starts with `file`, the resolved path of the log, and `log`, its identifier.
 Errors go to standard error as one line starting with `Error:`.
-A `yaml_lite` repair of a hand-written inline list is reported on standard error when a command writes the file, as task-management does.
+A repair of a hand-edited log is reported on standard error as [Tool-Maintained File Repair](file-repair.md) defines.
 
 ## Concurrency
 
@@ -338,6 +384,7 @@ Readers take no lock: `list`, `show`, and `check` read whichever whole file the 
 ## Validation Schema
 
 `skills/decision-log/assets/decision-log-schema.json` is the JSON Schema for the file, within the [schema subset](yaml-lite.md#schema-subset).
+The subset has no `minItems` or `maxItems`, so the schema leaves the option count to the tool's own checks below.
 It checks the shape and types of the file and of every card.
 
 The tool checks what the schema subset cannot express:
@@ -349,7 +396,9 @@ The tool checks what the schema subset cannot express:
 - A decision holds options, a recommendation, a silent default, and a ruling number on every answer; a question holds an owner and context and no silent default.
 - A card holds an ask label exactly when it is in a session, a `parent` names a top-level card of the same session, and `follows` names a card in the file.
 - Every card in `answered` is resolved.
+- A card with options has between 1 and 26.
 - The recommendation and every answer, revisions included, name option IDs the card has.
+- Each `option_history` entry holds a list of options that is a prefix of the card's current options.
 
 ## Traceability
 
@@ -363,5 +412,11 @@ The skill implements these parts of the agent fleet specification and requiremen
 - [R-FLEET-075: Agent Identity Follows the Layout](agent-fleet-requirements.md#r-fleet-075-agent-identity-follows-the-layout)
 - [Operator Rulings](../../skills/agent-fleet/references/coordinator-interfaces.md#operator-rulings)
 - [Tolerant CLI](cli-tolerance.md)
+- [R-FLEET-085: Clear Intent Is Fixed and Reported](agent-fleet-requirements.md#r-fleet-085-clear-intent-is-fixed-and-reported)
+- [R-FLEET-086: Answers Resolve and Add Options](agent-fleet-requirements.md#r-fleet-086-answers-resolve-and-add-options)
+- [R-FLEET-087: Option Input Is Cleaned](agent-fleet-requirements.md#r-fleet-087-option-input-is-cleaned)
+- [R-FLEET-089: Escaped Line Breaks Are Read as Line Breaks](agent-fleet-requirements.md#r-fleet-089-escaped-line-breaks-are-read-as-line-breaks)
+- [R-FLEET-091: Retried Adds Return the Existing Item](agent-fleet-requirements.md#r-fleet-091-retried-adds-return-the-existing-item)
+- [R-FLEET-094: Hand-Edited Tool Files Are Repaired](agent-fleet-requirements.md#r-fleet-094-hand-edited-tool-files-are-repaired)
 - [R-FLEET-011: Operator Decision Queue](agent-fleet-requirements.md#r-fleet-011-operator-decision-queue)
 - [R-FLEET-035: Peer Messages Are Not Approval](agent-fleet-requirements.md#r-fleet-035-peer-messages-are-not-approval)

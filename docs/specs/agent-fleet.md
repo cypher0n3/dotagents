@@ -7,7 +7,7 @@ The system builds on `skills/herdr/scripts/herdr_send.py` for safe sends and `sk
 The `agent-fleet` skill covers fleet setup, the leader-wake daemon, the kickoff ritual, and the dispatch protocol.
 The operator decision queue is kept with the standalone `decision-log` skill, which the [Decision Log](decision-log.md) specification defines; this specification depends on it without defining it.
 
-Traces To: R-FLEET-001 through R-FLEET-041 and R-FLEET-044 through R-FLEET-084 in [Agent Fleet Coordination Requirements](agent-fleet-requirements.md)
+Traces To: R-FLEET-001 through R-FLEET-041 and R-FLEET-044 through R-FLEET-100 in [Agent Fleet Coordination Requirements](agent-fleet-requirements.md)
 
 ## Directory Layout
 
@@ -106,7 +106,7 @@ The in-repository library counts as part of the repository, not as a dependency,
 
 ## Safe-Send Integration
 
-Traces To: R-FLEET-005, R-FLEET-016, R-FLEET-024, R-FLEET-040
+Traces To: R-FLEET-005, R-FLEET-016, R-FLEET-024, R-FLEET-040, R-FLEET-092, R-FLEET-097
 
 The system uses the existing `skills/herdr/scripts/herdr_send.py` for every agent-to-agent send typed into a pane.
 Native agent messaging is preferred when both sides support it (R-FLEET-040): the first line of a native message copies the standard header form, `[agent <role>@<pane id>, not operator]`, durable content such as reports and briefs still goes to inbox files, and the sender logs each native message (target, time, and topic) in its event log.
@@ -116,8 +116,14 @@ The herdr skill implements:
 - Fail-closed policy: unverifiable input frame, unsubmitted text, or blocked dialog all refuse the send.
 - Working target handling: working targets are allowed by default, because every supported agent queues or steers a message it receives while working, so senders rely on that built-in handling and never rebuild queuing on top.
   Only `--disable-working` refuses them with exit 12; it is a rare opt-in, not for routine use, and no caller in this repository passes it.
-- Multi-line refusal: only single-line sends are allowed; long content goes to file drops.
-  The daemon's wake prompts follow this rule too: the wake body is a file drop and the typed line is a fixed one-liner (see Leader-Wake Daemon).
+- Multi-line text follows the delivery path, because the two paths treat a line break differently.
+  `herdr agent prompt`, which tier 1 uses, delivers the text as one bracketed paste followed by Enter for claude, pi, and codex, the only kinds verified, so a multi-line message stays one message and tier 1 accepts it for those kinds; every other kind, cursor and agy included, folds line breaks as the raw paths do until it is verified.
+  `herdr pane run` and `pane send-text` type raw characters, so a line break submits the message early; tier 2, tier 3, `--tui`, `--raw-fallback`, xorc, and the `run` command use `pane run`, and for them `herdr_send.py` folds each run of line breaks into ` / ` with a `Note:` line, as [Single-Line Text](cli-tolerance.md#single-line-text) defines.
+  The path is known before the message is saved, so the saved text is the text that path will send.
+  A carriage return or `\r\n` in the text becomes a line feed with a `Note:` line first, on every path.
+  On tier 1, a line after the first that starts with `[agent` or `[operator`, ignoring leading spaces and case, is refused with a usage error that names its line number, because the first line of a delivered message holds the sender's header and a later line must not imitate one.
+  The empty-input-box check is unchanged: a multi-line draft, or the placeholder a TUI shows for a pasted block, is a line the profile does not know as chrome, so it is refused as `typed_text`.
+  Long or structured content still goes to file drops, and the daemon's wake prompts follow this too: the wake body is a file drop and the typed line is a fixed one-liner (see Leader-Wake Daemon).
 - Wait and retry: `--wait SECONDS` retries while busy up to a timeout.
 
 Sends follow three tiers, each tried only when the one before refused for a profile or detection reason ([Safe Sends](../../skills/herdr/references/safe-send.md) is authoritative):
@@ -164,6 +170,7 @@ Exits 10 (except `no_profile` reason), 11, and 12 trigger retries; exits 13, 14,
 Once environment, validation, and target resolution succeed, `prompt` saves the message first, then waits for delivery.
 On timeout or refusal, the message stays saved and `prompt` returns the last refusal code (not 0).
 A later `prompt` to the same target delivers saved messages oldest first.
+A repeated identical `prompt` of 20 characters or more within 60 seconds does not save or send a second copy, as [Retried Commands](cli-tolerance.md#retried-commands) defines.
 
 Exit codes are:
 
@@ -281,7 +288,8 @@ Policy validation runs at three points:
 - Hot reload: an invalid edit is rejected, the daemon keeps running on the last good policy, and the error is recorded in `wake_log.yaml`.
 
 The CLI is the one validating writer for the policy (R-FLEET-020).
-An operator's direct hand edit of `policy.yaml` is outside that rule and is not a supported path, but it is covered by the start and hot-reload validation, so an invalid edit never takes effect.
+Change `policy.yaml` only through the CLI; a direct edit is not allowed.
+Start and hot-reload validation still reject an invalid file, so a direct edit that slips through never takes effect.
 When a reload changes a lead's `work_area` or `name`, the daemon resets that lead's state (see Restart and growth below), since the old state describes a different fleet or lead.
 
 XDG layout:
@@ -673,7 +681,7 @@ Durable state lives in the coordinator's own state directory, never in shared te
 Every durable file has one writer command, which takes the shared lock, writes a temporary file, renames it into place, and validates the result, using the locked-file helper in the shared library folder `skills/_lib/`.
 
 - Event log: an append-only YAML list with one quoted line per event, carrying a timestamp and the decision and why, kept at `~/.local/state/leader-wake/<fleet>/event_log.yaml` and written only by the `event_log.py append` command (`event-log append`) of the agent-fleet skill, which validates the file after every append and restores the previous content if validation fails.
-  The command refuses an event that is empty or holds a line break or any other non-printable character, such as a carriage return or a terminal escape.
+  The command folds each run of line breaks in an event into ` / ` with a `Note:` line, as [Single-Line Text](cli-tolerance.md#single-line-text) defines, and refuses an event that is empty or holds any other non-printable character, such as a terminal escape.
   When the log exceeds `coordinator.event_log.max_entries` (default 2000), the command renames it to a timestamped file and starts a new one, and rotations beyond `backups.keep` are deleted.
   Before it deletes anything, the new log starts with each ladder's newest `MISS` or `CHECKED` line carried forward with a `carried-from <backup name>` suffix, as the No-Idle Protocol's escalation ladder defines.
   Native messages sent are logged here.
@@ -961,7 +969,7 @@ A lead with no coordinator takes these on for its own fleet:
 - the coordinator's small calls: a change to a pool's target up to `coordinator.budget.small_adjustment_max_percent` (default 2, the key's definition in the coordinator section), applied to pool targets only;
 - reading the timed budget pace and backend check results from the same state-path result files the coordinator would read, with `leader-wake-policy` and the meter reader as its tools.
 
-Allowances, reserves, reset-eve windows, grants, larger changes, money, and hard caps are not the lead's to change and go to the operator.
+Allowances, reserves, reset-eve windows, grants, larger changes, money, and hard caps are not the lead's to change; a grant goes to the coordinator, and the rest go to the operator.
 The outcome checks in this section stay in the daemon, and on the lead ladder the coordinator rung is skipped for such a lead.
 
 ### Local Seats in Policy
@@ -1048,7 +1056,7 @@ A backend registry that cannot be read is a degraded state under R-FLEET-041's r
 
 ### Budget Allowance Policy
 
-Traces To: R-FLEET-056, R-FLEET-057, R-FLEET-058, R-FLEET-059
+Traces To: R-FLEET-056, R-FLEET-057, R-FLEET-058, R-FLEET-059, R-FLEET-098, R-FLEET-099
 
 The policy gains `budget`, an optional mapping, holding the shared budget settings and the pools.
 Its keys are:
@@ -1073,10 +1081,39 @@ Its keys are:
 The effective allowance is each key's more restrictive value, and a fleet override on a pool with no allowance is invalid.
 Only the operator changes `allowance` keys; the coordinator, a self-coordinating lead, and the lead's small calls never do (R-FLEET-051).
 
-An operator grant is an answered `decision` card in the decision log, keyed `notional-grant:<pool>:<amount>:<expiry>` with an optional fifth segment `<models>`, a comma-separated model list, where `<amount>` is a whole number of percentage points of the pool and `<expiry>` is a colon-free UTC timestamp such as `20261212T1000Z`, and whose answer cites its ruling as `<log-id>:<number>` with the evidence of R-FLEET-035.
-The pool `name` matches `[a-z][a-z0-9_-]{0,31}`, so it never holds a colon.
-The gate finds candidates with `decision-log list --status answered --search notional-grant:<pool>:`, then splits each card's key on `:` into at most five segments, so a model name with a colon stays whole in the last segment, and accepts a candidate only when its second segment equals the pool name exactly, so pool `a` never matches pool `ab`.
-A grant counts only while its expiry is in the future and its ruling is present.
+A grant is an entry of `budget.grants`, a list in the policy, and never a decision-log card.
+Each entry is a mapping with:
+
+- `id`: string; `<pool>-<granted_at as YYYYMMDDTHHMMSSZ>`, assigned by the grant command, which the event log's `GRANT-START` line cites.
+- `pool`: string; the name of a pool in `budget.pools`.
+- `amount`: integer, 1 to 100; the percentage points of the pool the grant opens above its baseline.
+- `until`: UTC timestamp, `YYYY-MM-DDTHH:MM:SSZ`; the expiry, after which the grant is ignored.
+- `models`: list of strings, optional; models that replace the pool's `cheap_models` for this grant.
+- `granted_by`: mapping with `role`, `coordinator` or `operator`, `name`, the coordinator's name or `operator`, and `pane`, the caller's `HERDR_PANE_ID` or `outside herdr`.
+- `granted_at`: UTC timestamp.
+
+`leader-wake-policy grant add POOL AMOUNT --until TIME [--models LIST]` appends one entry, `grant list` prints the entries with their `id` and whether each is expired, and `grant remove ID` deletes one.
+`TIME` is a timestamp of the forms of [Timestamps](cli-tolerance.md#timestamps) or a duration from now, a whole number followed by `m`, `h`, or `d`, and is stored as a UTC timestamp; `LIST` is comma-separated.
+`grant add` refuses an unknown pool, an `AMOUNT` outside 1 to 100, and an `--until` that is not in the future.
+`grant list` is open to every caller, and `grant add` and `grant remove` follow the guard below.
+`leader-wake-policy set` refuses a key under `budget.grants`, so the grant command is the only writer of a grant.
+Each `grant add` and `grant remove` appends one line to the fleet event log through the event log writer: `GRANT-ADD <id> <pool> <amount> <until> by <name>` or `GRANT-REMOVE <id> by <name>`.
+
+The guard decides who may run `grant add` and `grant remove`, in this order, and money stays the operator's, so a pool with `money: true` skips step 3 and refuses every pane caller:
+
+1. A caller whose `HERDR_PANE_ID` is unset or empty is outside herdr, which is the operator, and is allowed.
+2. The coordinator's name is `coordinator.name` of the policy, else the one name that every lead's `coordinator` entry shares; with none or several names no pane caller is allowed.
+3. The coordinator's seat is read live, as `herdr agent get <name>` reports its pane; a caller whose `HERDR_PANE_ID` equals that pane is allowed.
+   When herdr cannot be reached or the name is not a live seat, the guard cannot confirm the seat and refuses.
+4. Any other caller is refused with exit code `1` and the message `budget decisions belong to the coordinator (<name>)`, where `<name>` is the coordinator's name, or `the operator` when there is none.
+
+The guard is a protection against mistakes and overreach and not a security boundary: every caller runs as the same Unix user, and a caller can set `HERDR_PANE_ID` to anything.
+It is the same kind of check as the `HERDR_ENV` guard of the safe-send gate.
+
+When the gate denies a seat for lack of a grant, its output also carries `grant_command`, the exact command with the pool filled in and `<AMOUNT>` and `<TIME>` for the lead to fill with what it asks for.
+The lead drops one inbox file for the coordinator, in `leads[].coordinator_inbox` and pinged as every other report is, that names the seat, the pool, the reason, and that command, and opens no decision card.
+The coordinator decides, and when the existing rules send the decision to the operator, such as money, the coordinator forwards the request to its `operator_inbox` and the operator runs the command outside herdr.
+A lead with no coordinator inbox sends nothing and takes the operator rung of its escalation ladder.
 
 ### Meter Reader
 
@@ -1106,7 +1143,7 @@ The budget pace check and the gate both take the mark from one shared function, 
 
 ### Notional Work Gate
 
-Traces To: R-FLEET-046, R-FLEET-056, R-FLEET-057, R-FLEET-058
+Traces To: R-FLEET-046, R-FLEET-056, R-FLEET-057, R-FLEET-058, R-FLEET-100
 
 Before a lead opens a notional seat, it asks the gate, `leader-wake-policy notional-gate <seat-name> --kind <kind> --model <model> --effort <effort> [--pool <pool>]`, which prints YAML with `allowed` (boolean) and `reason`, and exits 0 when allowed and 3 when not.
 The gate decides in this order, and the first rule that ends in a decision ends the gate:
@@ -1117,7 +1154,7 @@ The lead SHALL open the seat with exactly the facts it declared.
 1. A seat that `seats.local` marks as local is allowed, matched by the declared `kind` and `model` or by the seat name against `name_pattern`.
    Its backend's lane limit is visibility only, so the gate does not check it.
 2. A seat that matches no local entry is cloud and must name `--pool`, a pool that exists in `budget.pools`; a seat with no pool, or with an unknown pool, is denied.
-3. Look for an unexpired operator grant on the pool.
+3. Look for an unexpired grant on the pool in `budget.grants`, the first in list order.
    A grant replaces the reserve, pace gate, and reset-eve limits and nothing else, so the cheap-model list, the grant's own line, and the burn check in rules 5 through 8 still apply to a grant's pool.
 4. Without a grant, a pool with `money: true` is denied, a pool with no effective allowance is denied, and a time inside `budget.quiet_hours` is denied.
    This is how a money pool or a quiet-hours burst runs only under a grant (R-FLEET-058).
@@ -1127,7 +1164,7 @@ The lead SHALL open the seat with exactly the facts it declared.
 6. A seat whose declared model and effort are not in the pool's `cheap_models` is denied; when a grant names models, the grant's models replace that list.
 7. Compute the mark and the line:
    - With a grant, the line is the grant's baseline plus its amount, where the baseline is the `used` value in the pool's `GRANT-START` entry, and the gate denies at or past the line.
-     The first time a grant is used, the gate writes `GRANT-START <pool> <grant key> <read_at> used=<used_percent>` to the event log.
+     The first time a grant is used, the gate writes `GRANT-START <pool> <grant id> <read_at> used=<used_percent>` to the event log.
    - Without a grant, the reserve points are `reserve_percent / 100 * (100 - used_percent)`.
      If `used_percent` exceeds the mark by more than `budget.over_pace_percent`, the pool is flagged over pace and the gate denies.
      Inside the reset-eve window, meaning `resets_at - now` is no more than `reset_eve_hours`, the line is `100 - reserve_percent`, the reserve being `reserve_percent` points of the pool's whole capacity because a reserve of what remains would never bind.
@@ -1146,8 +1183,17 @@ The lead SHALL open the seat with exactly the facts it declared.
    A running task with no `NOTIONAL-START` line, such as after a rotation, means the burn check has not passed for that pool, so the gate allows no further seat there until that task ends.
    A grant whose `GRANT-START` line has rotated out of the log is treated as fully spent: no notional work runs under it, and it is never given a new baseline.
 
+A denial by rule 4 carries the `grant_command` of [Budget Allowance Policy](#budget-allowance-policy).
+
 The gate runs at each wake, and a running notional seat is also stopped by the lead when a later reading denies it.
 The lead keeps notional work labeled and yields it to directed work at once, as R-FLEET-046 requires.
+
+### Budget Records and Watch
+
+Traces To: R-FLEET-101 through R-FLEET-117
+
+The budget record store, the pool window and day lines, the step-aware projections, the five-minute watch, the cost hints, and the changes they make to the Notional Work Gate are specified in [Fleet Budget](fleet-budget.md).
+Where that document and the Budget Allowance Policy, Meter Reader, or Notional Work Gate sections above disagree, it is the newer design.
 
 ### Resolved Design Decisions
 
@@ -1166,7 +1212,7 @@ Each decision below records the operator's answer from the review that settled i
 - A backend registry, lane limits, and a backend section in wakes: lane limits exist for a backend shared by several hosts that run different fleets, and they are visibility and not enforcement (Backend Registry).
 - The rule binds leads and the coordinator, worded once: workers are not bound, since a worker that finishes reports done and waits and keeping workers fed stays the lead's duty under R-FLEET-010.
   The short form of the rule that the prompts carry reads "No idleness (agent-fleet skill rule): refill the board from directed sources, queue labeled notional work on local seats or within a cloud allowance, or record a blocked card and escalate, in this wake." (Rule and Single Home).
-- Operator budgets let cloud seats run notional work: an allowance on each budget pool, with a reserve, a pace gate, a reset-eve window, cheap models, and a burn check, widened by an operator grant and only lowered by a fleet override (Budget Allowance Policy, Notional Work Gate).
+- Operator budgets let cloud seats run notional work: an allowance on each budget pool, with a reserve, a pace gate, a reset-eve window, cheap models, and a burn check, widened by a grant and only lowered by a fleet override (Budget Allowance Policy, Notional Work Gate).
   Money pools, a pool whose meter cannot be read or reads stale, and an overnight burst with no one watching run only under a grant.
   Meters move in whole-percent steps, so pace decisions use the window's straight-line mark and not the hourly rate (Meter Reader).
 - With no coordinator, the lead coordinates itself: nothing is inferred from what is running, the lead takes the coordinator's small calls for its own fleet, and the daemon's outcome checks stay independent of the lead, so it never judges its own misses (Self-Coordinating Lead, Outcome Checks).
@@ -1180,8 +1226,8 @@ The operator settled these conflicts with the earlier requirements and specifica
 - The pace gate and the pace check use one straight-line mark.
   The hourly check keeps flagging pools, and the gate, read at each wake, stops notional work at the day mark minus the reserve and as soon as the pool is flagged over pace.
 - The 2 percent small-adjustment rule covers pool targets only.
-  Allowances, reserves, reset-eve windows, and grants are operator settings that neither a coordinator nor a self-coordinating lead changes, and a fleet override may only lower them.
-- A grant cites its ruling as `<log-id>:<number>`.
+  Allowances, reserves, and reset-eve windows are operator settings that neither a coordinator nor a self-coordinating lead changes, and a fleet override may only lower them; a grant is made only by the coordinator or the operator.
+- A grant lives in the policy and not in the decision log, because the operator ruled the decision log is not the place for budget tracking; it records who made it instead of citing a ruling.
 - R-FLEET-030 gains a clause: with no coordinator configured, the lead takes its small calls for its own fleet and reads the timed check results.
 - `leader-wake-policy` is the short name for `leader_wake_policy.py`, so the tool name is not a conflict.
 - One small meter reader lives inside the skill: each budget pool in the policy names the command that prints its usage, the reader runs it within a timeout and records the reading with a timestamp, and the gate, the pace check, and a self-coordinating lead share it.
@@ -1191,13 +1237,17 @@ The operator settled these conflicts with the earlier requirements and specifica
 
 Traces To: R-FLEET-020, R-FLEET-066
 
-The board and the daemon's `state.yaml` are written only through the repository's YAML writer, the in-repository `yaml_lite` dump: the writer dumps to a temporary file beside the target, parses the temporary file back and checks it equals what it dumped, writes the same parsed-back text to `<name>.good` as the last good copy, and only then renames the temporary file into place, so `.good` always holds the newest board known to parse and a crash at any step leaves the target or `.good` parsable.
+The board and the daemon's `state.yaml` are written only through the repository's YAML writer, the in-repository `yaml_lite` dump: the writer dumps to a temporary file beside the target, parses the temporary file back and checks it equals what it dumped, writes the same parsed-back text as the last good copy, and only then renames the temporary file into place, so the last good copy always holds the newest board known to parse and a crash at any step leaves the target or the last good copy parsable.
+The last good copy is never written beside the file, because these files often live in a git repository.
+It is `$XDG_STATE_HOME/agent-tool-good/<path hash>-<name>`, `~/.local/state` when the variable is unset or empty, where `<path hash>` is the first 12 hex digits of the SHA-256 of the file's resolved path and `<name>` is the file name, so the todos tool, the fleet code, and the daemon find the same copy from the path alone.
+Upgrade: older tools kept the last good copy beside the file as `<name>.good`.
+A read that finds no copy in the state directory falls back to that legacy `<name>.good`, and the next good write writes the copy in the state directory and deletes the legacy one, so an upgrade loses no good copy and leaves no stray file behind.
 Changed: the todos tool is the board's writer and is bound by the same rule, so every board write, from the todos tool or from fleet code, goes through the one shared writer with these steps: temporary file, parse back, rename, and keep the last good copy.
 The daemon's state writes go through the daemon's writer with the same steps.
 No fleet code writes either file any other way.
 
 A board that fails to parse raises one operator card per episode, keyed `board-unparsable:<lead>`, and ends the episode with a recovery note when the board parses again.
-While it does not parse, the daemon keeps using the last good copy, the board's `.good` file, and every wake it writes carries the warning `degraded: board unparsable, using last good copy`.
+While it does not parse, the daemon keeps using the last good copy, kept in the state directory above, and every wake it writes carries the warning `degraded: board unparsable, using last good copy`.
 When there is no last good copy, the lead's tick is logged as a skip with the reason `board-unparsable`, and the card is still raised, so a bad board is never silently skipped.
 
 ## Daemon Liveness

@@ -6,9 +6,15 @@ This specification defines the tolerant command-line rules that every Python too
 It was prompted by an agent that needed eight tool calls to update a decision log because it wrote `answer --choice A` for `--option A`, left out the `--evidence-where` and `--evidence-when` values the tool could have derived, and put `--file` where the parser did not accept it.
 The requirements are in [Agent Fleet Coordination Requirements](agent-fleet-requirements.md#tolerant-cli-requirements).
 
-Traces To: R-FLEET-077 through R-FLEET-084
+Traces To: R-FLEET-077 through R-FLEET-093 and R-FLEET-097
 
-The rules forgive a slip only when exactly one meaning is plausible.
+## Golden Rule
+
+When an agent's input has a clear intent, the tool fixes it automatically and reports each fix on standard error in the style of `note_default`, a line that starts `Note:`.
+Only genuine ambiguity, two plausible meanings, stays an error; the error names the candidates and shows a corrected example.
+Where the tool keeps history, it keeps the exact input there.
+Every fix reports, including each rewrite of [Argument Rewrite](#argument-rewrite) and each fold of [Case Folding](#case-folding).
+Every rule below applies this one, and each forgives a slip only when exactly one meaning is plausible.
 Each rule below is a contract that the tests in `.ci_scripts/` check, once for the helper and once per tool for its table.
 
 ## Scope
@@ -29,11 +35,14 @@ The helper is the package `skills/_lib/cli_tolerance/`, standard library only, i
 It provides these parts, and a tool uses nothing else for tolerance.
 
 - `TolerantParser`, a subclass of `argparse.ArgumentParser` used for the root parser and, through `parser_class`, for every subparser.
+  It sets `allow_abbrev=False` on every instance, so a prefix of a switch is never expanded, as [Argument Rewrite](#argument-rewrite) states.
   It takes an optional `synonyms` mapping of synonym switch to canonical switch for its own command, and overrides `error` as [Usage Errors](#usage-errors) describes.
 - `parse(parser, argv)`, which rewrites `argv` as [Argument Rewrite](#argument-rewrite) orders, keeps the rewritten vector on the root parser, points every parser in the tree at that root, and calls the parser's own `parse_args` on the vector.
 - `fold_choice(choices)` and `fold_letter`, the `type` callables of [Case Folding](#case-folding).
 - `parse_timestamp(text)`, of [Timestamps](#timestamps).
 - `note_default(stream, switch, value)`, which writes the line of [Derived Defaults](#derived-defaults).
+- `read_escaped_breaks(switch, value, stream)` and `fold_breaks(value)`, of [Escaped Line Breaks](#escaped-line-breaks) and [Single-Line Text](#single-line-text).
+- `note_fix(stream, text)`, which writes `Note: <text>` for any other fix, as [Golden Rule](#golden-rule) requires.
 
 A tool's table is data passed to these parts, and its code adds no tolerance logic of its own.
 
@@ -61,10 +70,17 @@ A tool's table is data passed to these parts, and its code adds no tolerance log
    Equal values collapse to one.
    A switch repeated only at its own level is left to `argparse`, so an `append` switch still collects every value.
 
-Prefix abbreviation is left to `argparse`.
-Every tool keeps `allow_abbrev` at its default, `True`, and the helper never passes `False` and never matches an abbreviation itself.
-An ambiguous prefix is therefore `argparse`'s own error, which names the candidates.
-A synonym in a table is never equal to a canonical switch of its command and is never a prefix of one, so a synonym cannot hide an abbreviation.
+Each replacement made by steps 1 to 3 is reported with `note_fix`, one line per token changed, and a switch that did not change is not reported:
+
+- a command name: `Note: read <given> as command <canonical>`.
+- a synonym: `Note: read <given> as <canonical>`.
+- a relocated switch: `Note: moved <switch> to <position>`, with `<position>` `the start` or `after <command>`.
+
+Each switch whose equal values step 4 collapses is reported once, before the relocation lines, as `Note: collapsed repeated <switch> into one`.
+
+Prefix abbreviation is off.
+`TolerantParser` passes `allow_abbrev=False` to `argparse` for the root parser and every subparser, and the helper never matches an abbreviation itself, so `--evid` is an unrecognised switch and not `--evidence`.
+An unrecognised switch is a usage error whose example drops it, as [Usage Errors](#usage-errors) orders, and a switch is accepted only as its canonical name or as a synonym of the command's table.
 
 ## Case Folding
 
@@ -72,11 +88,44 @@ A synonym in a table is never equal to a canonical switch of its command and is 
 `fold_choice` returns the value unchanged when it is a choice.
 Otherwise it returns the single choice equal to it ignoring case, raises an error that names every candidate when two or more are equal ignoring case, and returns the value unchanged when none is, so `argparse` reports the invalid choice and lists the valid ones.
 Command names are folded by [Argument Rewrite](#argument-rewrite).
+Each fold, of a choice or of a letter, is reported with `note_fix` as `Note: read <given> as <folded>` when the folded value differs from the given one.
 
 A letter argument is one a tool lists in its section as holding a card letter or an option ID.
 Each listed argument takes `fold_letter` as its `type`.
 `fold_letter` upper-cases a value made only of ASCII letters, and upper-cases the part after the last `:` of a value shaped `<prefix>:<letters>`, so `alpha:c` becomes `alpha:C` and `alpha:12` is unchanged.
 Every other value is returned unchanged.
+
+## Escaped Line Breaks
+
+A free-text switch is a switch or positional that a tool section lists as holding free text.
+The helper reads the value of each one as the caller typed it, before any other rule of the tool applies, and turns each two-character sequence of a backslash and `n` into one line feed when that backslash is not itself preceded by a backslash, so `\\n` stays as written.
+Each switch whose value changed is reported once with `note_fix` as `Note: read \n in <switch> as a line break`.
+A value read from a file or standard input is never converted, and history keeps the converted value, since that is the input the tool used.
+
+## Single-Line Text
+
+Free text that must stay on one line, the event log's `TEXT` and the `--text` that `herdr_send.py` sends by a raw path, is folded and not refused, so a line break is one clear intent.
+`fold_breaks(value)` replaces each maximal run of line feeds and carriage returns, with the spaces and tabs beside it, by ` / `, and drops a run at the start or end of the value.
+A value that is empty after folding, or that holds a non-printable character other than the line breaks it folded, is refused as before.
+Each fold is reported with `note_fix` as `Note: folded line breaks in <switch> into " / "`.
+The text is one line afterwards, so the event log's own timestamp prefix and the herdr header, which sit on the first line, cannot be imitated by a later line.
+
+## Retried Commands
+
+An agent that cannot tell whether a command landed repeats it, so a repeat that is exactly the first command changes nothing.
+Each rule applies only when the caller gave no key or id, since a key or id is already the caller's own way to say it, and each is decided under the lock the write takes.
+A repeat is reported with `note_fix` as `Note: returned the existing <item>, which already holds this request`.
+
+- `decision_log.py add` without `--key`, after the option cleaning of [Option References](decision-log.md#option-references), returns an open card of the same `type`, `question`, and option texts in the same order.
+  It writes nothing, exits `0`, and prints `created: false` with that card's letter, as for a repeated key.
+  A card that is answered, withdrawn, or superseded never matches.
+- `todos.py add` without `--id` returns a task at the same parent, or at the root when there is no `--parent`, whose title equals the given one after trimming surrounding whitespace and whose status is neither `done` nor `cancelled`.
+  It writes nothing, exits `0`, and prints the task's `id` with `created: false`.
+- `herdr_send.py prompt`, except from the external `leader-wake` sender, looks in the target's store for a record with the same `from_role` and `text` that is waiting and was created, or was delivered, within the last 60 seconds.
+  A dead record never matches, and neither does a message shorter than 20 characters after the header, so a second short reply such as `OK` or `done` is sent.
+  A waiting match saves no new copy, and the command waits for delivery of that message as if it were its own; a delivered match sends nothing, reports the result `sent`, and exits `0`.
+  Either way the report carries the existing `message_id`.
+  So that a delivered match can be found, the record of a delivered message is not removed when its sender reads it, and stays until the one-hour sweep of delivered records.
 
 ## Timestamps
 
@@ -113,10 +162,9 @@ It follows these steps, in order:
 
 1. Drop each unrecognised switch with the one value token that follows it when that token is not a switch.
 2. Replace a value rejected as an invalid choice with `<a|b|c>`, listing the valid choices, and any other rejected value with `<NAME>`, the upper-cased metavar or destination of its switch; a timestamp switch declares the metavar `TIMESTAMP`.
-3. Replace an ambiguous abbreviation with `<--a|--b>`, listing the candidates.
-4. Append `--switch <NAME>` for each required switch that is still missing, with `NAME` the upper-cased metavar or destination, and `<NAME>` for each missing positional.
+3. Append `--switch <NAME>` for each required switch that is still missing, with `NAME` the upper-cased metavar or destination, and `<NAME>` for each missing positional.
    A switch the tool can derive counts as present, unless its derivation yielded nothing.
-5. Quote each token that needs it for a POSIX shell.
+4. Quote each token that needs it for a POSIX shell.
 
 The command is `<prog>` followed by the command path and the remaining tokens.
 When no command path was located, the command is `<prog> <a|b|c>` listing the commands.
@@ -145,15 +193,19 @@ Command synonyms:
 
 Letter arguments:
 
-- `add`: `--recommend`, `--parent`, and `--follows`.
-- `promote`: `LETTER` and `--recommend`.
-- `answer`: `LETTER` and `--option`.
+- `add`: `--parent` and `--follows`.
+- `promote`: `LETTER`.
+- `answer`: `LETTER`.
 - `close`: `LETTER` and `--superseded-by`.
 - `check`: `LETTER`.
 - `archive`: each `LETTER`.
 - `show`: `CITATION`.
 
 The `--option` of `add` and `promote` is option text and is never folded.
+The `--recommend` of `add` and `promote` and the `--option` of `answer` hold an option reference, which may be a letter or text, so none of them is folded; the [option rules](decision-log.md#option-references) resolve them and report each fix as a `Note:` line.
+`answer` also takes `--option-text`, the text of an option the answer adds; without `--option` it adds an option with the next letter and a `Note:` line.
+
+Free-text switches: the `QUESTION` of `add`, `--context`, `--reason`, `--note`, `--evidence`, and `--option-text`.
 
 Derived defaults, for `answer`, which declares both switches not required:
 
@@ -173,10 +225,10 @@ Argument errors are usage errors that keep exit code `1`:
 - a question card missing `--owner` or `--context`, and `--superseded-by` with `--key`.
 - a timestamp outside the accepted forms or more than 5 minutes in the future.
 - the option rules of a card: at least two `--option` for a decision, between 2 and 26 options, `--recommend` with `--reason`, a recommendation naming one of the options, `--deadline` with `--default`, and no silent default on a question.
-- an answer without `--option` or `--note`.
+- an answer without `--option` or `--note`, an answer that would add an option to a card holding 26, and an `--option` or `--recommend` that is a letter, or a letter prefix with no text, that the card lacks, which lists the card's options.
 - an invalid citation, a citation of another log, a ruling where a letter is needed, a letter where a ruling is needed, and an invalid `--log-id`.
 
-An error about the log's state, such as an unknown letter, a card that is not open, or an option the card lacks, is not a usage error.
+An error about the log's state, such as an unknown letter or a card that is not open, is not a usage error.
 
 ### `herdr_send.py`
 
@@ -190,6 +242,8 @@ Command synonyms:
 - `prompt`, `pending list`, and `pending drop`: `--role` resolves to `--from-role`.
 
 Letter arguments: none.
+Free-text switches: `--text`.
+A line break in the text follows the delivery path, as [Safe-Send Integration](agent-fleet.md#safe-send-integration) defines: tier 1 accepts it for claude, pi, and codex, every other kind and every raw path folds it as [Single-Line Text](#single-line-text) orders, a carriage return becomes a line feed, and a later line that imitates a header is a usage error with exit code `2`.
 Derived defaults: none; the sender's role is not in the environment, so `--from-role` stays explicit.
 The `-` token that reads standard input is a positional and is never treated as a switch.
 Usage errors keep the exit code `2`.
@@ -205,6 +259,8 @@ Command synonyms:
 - `add`, `update`, and `list`: `--state` resolves to `--status`.
 
 Letter arguments: none.
+Free-text switches: the `TITLE` of `add`, `--title` of `update` and `meta`, `--description`, and `--blocked-reason`.
+Output and errors: each error is written to standard error as one line starting `Error:`, with the exit code it had, and `add` prints a YAML mapping on standard output, as the decision log's output does, holding `id`, the identifier of the task added or returned, and `created`, `true` or `false` as [Retried Commands](#retried-commands) defines.
 Derived defaults: none beyond the existing `$TODOS_FILE` default.
 Timestamps: the `--created` of `update` and `meta` goes through `parse_timestamp` and is stored in the canonical UTC form; an empty value still clears the field.
 `--due` stays a calendar date, `YYYY-MM-DD`, since a due date has no time of day.
@@ -235,16 +291,19 @@ Command synonyms:
 - `set`: `--from-file` resolves to `--file`.
 - `local add`: `--backend-name` resolves to `--backend`, and `--pattern` to `--name-pattern`.
 - `notional-gate`: `--reasoning-effort` resolves to `--effort`, and `--budget-pool` to `--pool`.
+- `grant add`: `--expires` and `--expiry` resolve to `--until`.
 
 Letter arguments: none.
 Derived defaults: `--fleet` from `LEADER_WAKE_FLEET`, as before, reported with `note_default` when used.
 Argument errors, each a usage error that keeps exit code `1`: a `notional-gate` seat name, `--kind`, `--model`, or `--effort` that is not one word of printable characters, and a `local add` with `--kind` but no `--model` or with `--model` and `--name-pattern`.
 The tool declares `--fleet` on the root parser only, so `show --fleet NAME` is made valid by relocation.
+Argument errors, each a usage error that keeps exit code `1`: a `grant add` amount outside 1 to 100, an unknown pool, and an `--until` that is not in the future; the guard's refusal is a refused state change and not a usage error.
 
 ### Fleet Tools With Only Tool-Wide Synonyms
 
 `meter_reader.py`, `event_log.py`, `leader_wake_watchdog.py`, and `seat_watch.py` add `--fleet-name`, resolving to `--fleet`, and nothing else; `--fleet` from `LEADER_WAKE_FLEET` is reported with `note_default` when used.
 `event_log.py` declares `--fleet` on its `append` command only, so `--fleet NAME append TEXT` is made valid by relocation.
+Its free-text argument is the `TEXT` of `append`, which is read as [Escaped Line Breaks](#escaped-line-breaks) orders and then folded as [Single-Line Text](#single-line-text) orders.
 
 `leader_wake.py` adds `--fleet-name`, resolving to `--fleet`, and `--agents-dir`, resolving to `--agents-root`; its `status` command name is folded.
 
@@ -260,3 +319,13 @@ The tool declares `--fleet` on the root parser only, so `show --fleet NAME` is m
 - [R-FLEET-082: Usage Errors Show a Corrected Example](agent-fleet-requirements.md#r-fleet-082-usage-errors-show-a-corrected-example)
 - [R-FLEET-083: Ambiguity Stays an Error](agent-fleet-requirements.md#r-fleet-083-ambiguity-stays-an-error)
 - [R-FLEET-084: One Shared Helper](agent-fleet-requirements.md#r-fleet-084-one-shared-helper)
+- [R-FLEET-085: Clear Intent Is Fixed and Reported](agent-fleet-requirements.md#r-fleet-085-clear-intent-is-fixed-and-reported)
+- [R-FLEET-086: Answers Resolve and Add Options](agent-fleet-requirements.md#r-fleet-086-answers-resolve-and-add-options)
+- [R-FLEET-087: Option Input Is Cleaned](agent-fleet-requirements.md#r-fleet-087-option-input-is-cleaned)
+- [R-FLEET-088: Switch Prefixes Are Not Expanded](agent-fleet-requirements.md#r-fleet-088-switch-prefixes-are-not-expanded)
+- [R-FLEET-089: Escaped Line Breaks Are Read as Line Breaks](agent-fleet-requirements.md#r-fleet-089-escaped-line-breaks-are-read-as-line-breaks)
+- [R-FLEET-090: Event Text Is Folded to One Line](agent-fleet-requirements.md#r-fleet-090-event-text-is-folded-to-one-line)
+- [R-FLEET-091: Retried Adds Return the Existing Item](agent-fleet-requirements.md#r-fleet-091-retried-adds-return-the-existing-item)
+- [R-FLEET-092: A Retried Send Is Not Saved Twice](agent-fleet-requirements.md#r-fleet-092-a-retried-send-is-not-saved-twice)
+- [R-FLEET-093: Todos Output Follows the Other Tools](agent-fleet-requirements.md#r-fleet-093-todos-output-follows-the-other-tools)
+- [R-FLEET-097: Typed Multi-Line Text Follows the Delivery Path](agent-fleet-requirements.md#r-fleet-097-typed-multi-line-text-follows-the-delivery-path)
