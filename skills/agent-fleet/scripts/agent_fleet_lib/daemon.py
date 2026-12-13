@@ -8,7 +8,7 @@ from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from . import coordinator_tick, eventlog, lead_tick, sender
+from . import backends, coordinator_tick, eventlog, heartbeat, lead_tick, noidle_lead, notify, sender
 from .degraded import DegradedStates
 from .errors import ConfigFatal, FleetError
 from .herdr import Herdr, HerdrUnavailable, seats
@@ -18,12 +18,12 @@ from .policy import PolicyStore, require_valid
 from .wakefile import tidy_inbox, utc_iso
 from .wakelog import Entry, WakeLog
 from .watchlist import load_watch
-from .yamlio import atomic_write, dump_yaml, load_mapping, plain_mapping
+from .yamlio import load_mapping, plain_mapping, write_checked
 
 STATE_FILE = "state.yaml"
 COMPONENT = "leader-wake"
 HERDR_DOWN = "herdr unreachable, backing off"
-MAX_BACKOFF = 3600
+MAX_BACKOFF = heartbeat.MAX_SLEEP_SECONDS
 STOP_POLL_SECONDS = 0.5
 
 
@@ -59,6 +59,7 @@ class Deps:
     sleep: Callable[[float], None]
     env: Mapping[str, str]
     stop: StopFlag = field(default_factory=StopFlag)
+    notify_host: notify.Host | None = None
 
 
 class Daemon:
@@ -79,6 +80,11 @@ class Daemon:
         self.reload_error = ""
         self.noted: set[str] = set()
         self.degraded_warnings: list[str] = []
+        self.pane_bad: dict[str, float] = {}
+        self.lead_missing: dict[str, dict] = {}
+        self.rename_ok = True
+        self.instance_tried: dict[str, float] = {}
+        self.heartbeat_warning = ""
 
     def start(self) -> None:
         """Validate the policy and load state; any failure is configuration-fatal (Q8)."""
@@ -88,6 +94,7 @@ class Daemon:
         except FleetError as error:
             raise ConfigFatal(str(error)) from error
         self.state.setdefault("leads", {})
+        self.rename_ok = self.deps.herdr.rename_available()
         self.log.max_entries = self.policy["log"]["max_entries"]
 
     def _event(self, text: str) -> None:
@@ -131,7 +138,7 @@ class Daemon:
             self.backoff = min(max(self.backoff * 2, self.policy["tick_seconds"]), MAX_BACKOFF)
             self.need_sweep = True
             self._record_state(self.degraded.enter, COMPONENT, HERDR_DOWN, str(error))
-            self.log.append(self._entry("skip", f"herdr-unreachable: {error}; next try in {self.backoff:g}s"))
+            self._append(self._entry("skip", f"herdr-unreachable: {error}; next try in {self.backoff:g}s"))
             return None
         if self.backoff:
             self._reset_baselines()
@@ -164,28 +171,61 @@ class Daemon:
             fleet=self.fleet, policy=self.policy, kinds=kinds, seats=seats(agents, kinds), watch=load_watch(watch_path),
             reserved=reserved, herdr=self.deps.herdr, gate=self.deps.gate, decisions=self.deps.decisions,
             profiles=self.deps.profiles, watch_path=watch_path, now=now, time=utc_iso(now), degraded=self.degraded,
-            degraded_warnings=self.degraded_warnings, noted=self.noted)
+            event=self._event, event_log=self.event_log, degraded_warnings=self.degraded_warnings, noted=self.noted,
+            outcome_checks=self.state.setdefault("outcome_checks", {}), pane_bad=self.pane_bad,
+            lead_missing=self.lead_missing, anchors=self.state.setdefault("lead_anchor", {}),
+            rename_ok=self.rename_ok, instance_tried=self.instance_tried,
+            registry_path=backends.registry_path(self.policy, self.store.directory), notifier=self._notifier(),
+            pending_wakes=self.state.setdefault("pending_wake", {}))
+
+    def _notifier(self) -> notify.Notifier:
+        host = self.deps.notify_host or notify.real_host(self.deps.env)
+        return notify.Notifier(self.policy, host, self._event, self.degraded)
 
     def tick(self) -> None:
-        """Run one tick: reload, read the fleet, run every lead and the coordinator duties, save state."""
+        """Run one tick: reload, read the fleet, run every lead and the coordinator duties, save state.
+
+        Every tick that completes records the heartbeat, a herdr-unreachable skip included, and a stale previous one
+        warns in this tick's entries and wakes.
+        """
         self.reload()
+        self.heartbeat_warning = heartbeat.stale_warning(self.state, self.deps.now(), self.policy["tick_seconds"])
         agents = self._read_fleet()
         if agents is None:
+            self._beat()
+            self._save_state()
             return
         if self.need_sweep:
             self._sweep()
-        self.degraded_warnings = self._degraded_warnings()
+        self.degraded_warnings = [*([self.heartbeat_warning] if self.heartbeat_warning else []),
+                                  *self._degraded_warnings()]
         try:
+            lead_entries: list[Entry] = []
             for lead in self.policy["leads"]:
                 if self.deps.stop:
                     return
                 for entry in self._lead_entries(lead, agents):
-                    self.log.append(entry)
+                    self._append(entry)
+                    lead_entries.append(entry)
             if "coordinator" in self.policy and not self.deps.stop:
-                for entry in self._coordinator_entries(agents):
-                    self.log.append(entry)
+                for entry in self._coordinator_entries(agents, lead_entries):
+                    self._append(entry)
+            self._beat()
         finally:
             self._save_state()
+
+    def _beat(self) -> None:
+        """Record the heartbeat and the planned next wake for a tick that completes; a stopped tick records none."""
+        if not self.deps.stop:
+            now = self.deps.now()
+            self.state[heartbeat.KEY] = utc_iso(now)
+            self.state[heartbeat.NEXT_KEY] = utc_iso(now + self._sleep_seconds())
+
+    def _append(self, entry: Entry) -> None:
+        """Log one of this tick's entries, carrying the stale-heartbeat warning when the tick has one."""
+        if self.heartbeat_warning and self.heartbeat_warning not in entry.warnings:
+            entry.warnings = [self.heartbeat_warning, *entry.warnings]
+        self.log.append(entry)
 
     def _degraded_warnings(self) -> list[str]:
         """Return this tick's wake-file warnings for every active degraded state, read once from the event log."""
@@ -197,7 +237,7 @@ class Daemon:
     def _save_state(self) -> None:
         """Write state.yaml, so the wake stamps already recorded this tick survive even a fatal exit."""
         with locked(self.state_path):
-            atomic_write(self.state_path, dump_yaml(self.state))
+            write_checked(self.state_path, self.state)
 
     def _lead_entries(self, lead: dict, agents: list) -> list[Entry]:
         record = self.state["leads"].setdefault(lead["name"], {"work_area": lead["work_area"]})
@@ -206,12 +246,14 @@ class Daemon:
             ctx = self._context(agents, kinds)
         except FleetError as error:
             return [self._entry("error", str(error), lead["name"])]
-        return lead_tick.run_lead(ctx, lead, record)
+        return [*lead_tick.run_lead(ctx, lead, record), *noidle_lead.check_lead(ctx, lead),
+                *noidle_lead.check_missing_lead(ctx, lead)]
 
-    def _coordinator_entries(self, agents: list) -> list[Entry]:
+    def _coordinator_entries(self, agents: list, lead_entries: list[Entry]) -> list[Entry]:
         """Run the coordinator duties; a FleetError is an error entry, as for a lead, and ConfigFatal still stops."""
         try:
-            return coordinator_tick.run(self._context(agents, load_kinds(None)), self.state, self.deps.env)
+            return coordinator_tick.run(self._context(agents, load_kinds(None)), self.state, self.deps.env,
+                                        lead_entries)
         except ConfigFatal:
             raise
         except FleetError as error:
@@ -237,7 +279,10 @@ class Daemon:
             self.tick()
             count += 1
             if not self.deps.stop:
-                self.deps.sleep(self.backoff or self.policy["tick_seconds"])
+                self.deps.sleep(self._sleep_seconds())
+
+    def _sleep_seconds(self) -> float:
+        return self.backoff or self.policy["tick_seconds"]
 
 
 def load_profiles(herdr_send: Path) -> dict:

@@ -4,15 +4,17 @@ from __future__ import annotations
 
 import argparse
 from collections.abc import Callable, Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import datetime
 from pathlib import Path
 from typing import TextIO
 
+from . import backends, meter_cli
 from .errors import FleetError
 from .names import require_fleet, require_name
 from .paths import config_dir
-from .policy import PolicyStore, backups_keep, get_key, parse_value, policy_errors, render_wake_sample
+from .policy import (PolicyStore, add_local, backups_keep, get_key, parse_value, policy_errors, remove_local,
+                     render_wake_sample)
 from .watchlist import WatchEdit, edit_watch, load_watch, require_watch_entry
 from .yamlio import dump_yaml, plain
 
@@ -26,6 +28,7 @@ class Io:
     now: Callable[[], datetime]
     out: TextIO
     err: TextIO
+    cwd: Path = field(default_factory=Path.cwd)
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -50,6 +53,27 @@ def build_parser() -> argparse.ArgumentParser:
         edit.add_argument("lead")
         edit.add_argument("name", help="An agent name, or pane:<pane id> for a seat herdr shows without a name")
     actions.add_parser("show", help="Print the hang watch list")
+    local = sub.add_parser("local", help="List, add, or remove whole seats.local entries")
+    local_actions = local.add_subparsers(dest="local_command", required=True)
+    local_actions.add_parser("list", help="Print the seats.local entries with their indexes")
+    add = local_actions.add_parser("add", help="Append one seats.local entry")
+    add.add_argument("--backend", required=True, help="A backend name in the registry")
+    match = add.add_mutually_exclusive_group(required=True)
+    match.add_argument("--name-pattern", help="Shell-style pattern for the seat's herdr name")
+    match.add_argument("--kind", help="Agent kind; needs --model")
+    add.add_argument("--model", help="Model a seat of that kind runs; needs --kind")
+    remove = local_actions.add_parser("remove", help="Remove the entry at an index")
+    remove.add_argument("index", type=int)
+    gate = sub.add_parser("notional-gate", help="Ask whether a notional seat may open; exit 0 allowed, 3 denied")
+    gate.add_argument("seat", help="The seat's herdr name")
+    gate.add_argument("--kind", required=True)
+    gate.add_argument("--model", required=True)
+    gate.add_argument("--effort", required=True)
+    gate.add_argument("--pool", help="The budget pool a cloud seat draws on")
+    registry = sub.add_parser("backends", help="Show or check the backend registry")
+    registry_actions = registry.add_subparsers(dest="backends_command", required=True)
+    registry_actions.add_parser("show", help="Print the backend registry")
+    registry_actions.add_parser("check", help="Validate the backend registry and the seats.local backend names")
     return parser
 
 
@@ -86,6 +110,40 @@ def _watch(store: PolicyStore, args: argparse.Namespace, now: datetime) -> str:
     return dump_yaml(watch) if watch else "{}\n"
 
 
+def _backends(store: PolicyStore, command: str) -> str:
+    policy = store.load_valid()
+    path = backends.registry_path(policy, store.directory)
+    registry = backends.load_registry(path)
+    if command == "show":
+        return dump_yaml({"backends": registry})
+    unknown = backends.unknown_backends(policy, registry)
+    if unknown:
+        raise FleetError(f"seats.local names backends not in {path}: {', '.join(unknown)}")
+    return f"backend registry OK: {path}\n"
+
+
+def _local_entry(args: argparse.Namespace) -> dict:
+    if args.name_pattern is not None:
+        if args.model is not None:
+            raise FleetError("--model goes with --kind, not --name-pattern")
+        return {"backend": args.backend, "name_pattern": args.name_pattern}
+    if args.model is None:
+        raise FleetError("--kind needs --model")
+    return {"backend": args.backend, "kind": args.kind, "model": args.model}
+
+
+def _local(store: PolicyStore, args: argparse.Namespace) -> str:
+    if args.local_command == "list":
+        entries = (store.load_valid().get("seats") or {}).get("local") or []
+        return dump_yaml([{"index": index, **entry} for index, entry in enumerate(entries)]) if entries else "[]\n"
+    if args.local_command == "add":
+        entry = _local_entry(args)
+        store.edit(lambda policy: add_local(policy, entry))
+        return f"added seats.local entry for backend {args.backend} in {store.policy_path}\n"
+    store.edit(lambda policy: remove_local(policy, args.index))
+    return f"removed seats.local entry {args.index} in {store.policy_path}\n"
+
+
 def run(args: argparse.Namespace, store: PolicyStore, now: datetime) -> str:
     """Run one command and return what it prints."""
     if args.command == "show":
@@ -99,6 +157,10 @@ def run(args: argparse.Namespace, store: PolicyStore, now: datetime) -> str:
         return render_wake_sample(store.load_valid())
     if args.command == "check":
         return _check(store)
+    if args.command == "local":
+        return _local(store, args)
+    if args.command == "backends":
+        return _backends(store, args.backends_command)
     return _watch(store, args, now)
 
 
@@ -106,6 +168,9 @@ def main(argv: list[str], io: Io) -> int:
     """Run the command; print `Error:` and return 1 on any failure."""
     args = build_parser().parse_args(argv)
     try:
+        if args.command == "notional-gate":
+            return meter_cli.gate_main(args, meter_cli.Io(env=io.env, home=io.home, cwd=io.cwd, now=io.now,
+                                                          out=io.out, err=io.err))
         fleet = require_fleet(args.fleet, io.env)
         io.out.write(run(args, PolicyStore(config_dir(io.env, io.home, fleet)), io.now()))
     except FleetError as error:

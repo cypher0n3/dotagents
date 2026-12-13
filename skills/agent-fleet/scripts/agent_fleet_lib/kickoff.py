@@ -17,6 +17,7 @@ from .kinds import load_kinds
 from .names import require_fleet
 from .paths import config_dir
 from .policy import PolicyStore
+from .wakefile import NO_IDLE
 from .workroot import AGENT_FILES, resolve_work_root
 from .yamlio import dump_yaml
 
@@ -53,7 +54,8 @@ LEAD_PROCEDURE = (
     "   decision-log check --fleet <letter>, or a named artifact); an unnamable blocker means dispatch now.\n"
     "4. Too few agents running plus zero dispatch this wake: write ALARM: under-dispatch in the ledger.\n"
     "5. Resource caps get explicit GO-pings, never silent holds.\n"
-    "6. Every operator answer landing triggers a blocker-staleness scan.\n")
+    "6. Every operator answer landing triggers a blocker-staleness scan.\n"
+    f"7. {NO_IDLE}\n")
 
 
 @dataclass

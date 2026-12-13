@@ -112,6 +112,7 @@ class KickoffTests(KickoffCase):
         self.assertIn("--tag pool", doc["evergreen"]["pool"])
         self.assertEqual(doc["evergreen"]["audit"], [])
         self.assertIn("ALARM: under-dispatch", doc["evergreen"]["procedure"])
+        self.assertIn(lib("wakefile").NO_IDLE, doc["evergreen"]["procedure"])
 
     def test_missing_fleet_decision_log_is_reported_with_the_fix(self) -> None:
         (self.root / "agent_files" / "lead" / "decisions.yaml").unlink()

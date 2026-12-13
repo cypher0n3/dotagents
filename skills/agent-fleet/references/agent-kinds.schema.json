@@ -117,6 +117,10 @@
           "stall_ignore_reason": {
             "type": "string"
           },
+          "worker_only": {
+            "type": "boolean",
+            "description": "True for a kind that only ever runs workers; lead lookup fallbacks skip seats of this kind. Default false."
+          },
           "compacting": {
             "type": "string"
           },

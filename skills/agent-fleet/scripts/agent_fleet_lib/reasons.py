@@ -5,6 +5,7 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 
 from . import board
+from .wakefile import PaneOutput
 
 WORKING = "working"
 READY = frozenset({"idle", "done"})
@@ -28,7 +29,7 @@ class Found:
     """The reasons that fire, with the evidence and board lines that go only into the wake file."""
 
     reasons: list[str] = field(default_factory=list)
-    evidence: list[str] = field(default_factory=list)
+    evidence: list[str | PaneOutput] = field(default_factory=list)
     board_blocked: list[str] = field(default_factory=list)
     duties: bool = False
     running_review: bool = False
@@ -77,7 +78,7 @@ def _fleet_reasons(found: Found, snap: Snapshot, policy: dict, clock: dict, hang
     if hang_open:
         for agent, evidence in snap.stalled:
             found.reasons.append(f"stall-likely:{agent}")
-            found.evidence += [f"{agent} output unchanged:", *(f"    {line}" for line in evidence)]
+            found.evidence.append(PaneOutput(agent, list(evidence)))
         found.reasons += [f"blocked:{agent}" for agent in snap.blocked_agents]
     running = snap.workers_running
     if (snap.lead_state in READY and 1 <= running < policy["gates"]["running_review_max_agents"]

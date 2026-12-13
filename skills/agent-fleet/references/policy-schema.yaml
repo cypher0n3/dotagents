@@ -50,10 +50,19 @@ properties:
           description: Absolute path of the lead's inbox directory, where wake files are written (normally agent_files/_inbox/<lead> under its work_area).
         workspace_id:
           type: string
-          description: Herdr workspace ID where the lead runs.
+          description: Herdr workspace ID where the lead runs; used only when workspace_label is not set, because an ID lasts one herdr server lifetime.
+        workspace_label:
+          type: string
+          description: Optional label of the lead's herdr workspace, resolved to its ID with herdr workspace list and compared case-insensitively.
         worker_workspace_id:
           type: string
           description: Herdr workspace ID where this lead's worker agents run; seat-watch maps a new seat in this workspace to this lead.
+        coordinator:
+          type: string
+          description: Optional coordinator agent name, matching [a-z][a-z0-9_-]{0,31}; requires coordinator_inbox, and the second no-idle miss also sends a REPORT ping to this seat.
+        coordinator_inbox:
+          type: string
+          description: Optional absolute path of a coordinator's inbox; without it the lead has no coordinator, and the no-idle ladder skips the coordinator rung.
   work:
     type: object
     required:
@@ -316,6 +325,224 @@ properties:
               type: integer
               minimum: 1
               description: A result file older than this is a missed run, logged as missed in wake_log.yaml and reported in the next wake file.
+  seats:
+    type: object
+    additionalProperties: false
+    description: Optional seat settings.
+    properties:
+      local:
+        type: array
+        default: []
+        description: Seats that run on local inference; the first entry that matches a seat, in list order, names its backend, and a seat no entry matches counts as cloud. Each entry names either name_pattern, or both kind and model.
+        items:
+          type: object
+          additionalProperties: false
+          required:
+            - backend
+          properties:
+            backend:
+              type: string
+              description: The name of a backend in the backend registry; leader-wake-policy set refuses a name the registry does not hold.
+            kind:
+              type: string
+              description: An agent kind from the agent-kinds data.
+            model:
+              type: string
+              description: The model a seat of that kind runs; a seat whose model cannot be read matches only a name_pattern entry.
+            name_pattern:
+              type: string
+              description: A shell-style pattern matched against the seat's herdr name.
+  backends:
+    type: object
+    additionalProperties: false
+    description: Optional backend registry settings; lane limits are visibility only and nothing enforces them.
+    properties:
+      registry:
+        type: string
+        description: Absolute or ~-relative path of the backend registry YAML (default ~/.config/leader-wake/<fleet>/backends.yaml, beside the policy); its schema is backend-registry-schema.yaml.
+      holders:
+        type: array
+        items:
+          type: string
+        description: The lane_limits holders this fleet counts as (default the fleet name); this fleet's limit on a backend is the entry whose holder is the first of these names that has one.
+      timeout_seconds:
+        type: integer
+        minimum: 1
+        default: 3
+        description: Seconds that bound each live load read from a backend's status endpoint.
+  budget:
+    type: object
+    additionalProperties: false
+    description: Optional budget allowance settings for notional work; the gate and the meter reader read them.
+    properties:
+      over_pace_percent:
+        type: integer
+        minimum: 0
+        default: 5
+        description: Points above the mark at which a pool counts as flagged over pace for the gate.
+      quiet_hours:
+        type: object
+        additionalProperties: false
+        required:
+          - start
+          - end
+        description: Local HH:MM window in which no notional work opens without a grant.
+        properties:
+          start:
+            type: string
+          end:
+            type: string
+      pools:
+        type: array
+        items:
+          type: object
+          additionalProperties: false
+          required:
+            - name
+            - meter
+          properties:
+            name:
+              type: string
+              description: Unique pool name matching [a-z][a-z0-9_-]{0,31}.
+            money:
+              type: boolean
+              default: false
+              description: True for a money pool, which opens notional work only under a grant.
+            meter:
+              type: object
+              additionalProperties: false
+              required:
+                - command
+              properties:
+                command:
+                  type: array
+                  items:
+                    type: string
+                  description: Argv, run without a shell, that prints used_percent, window_start, and resets_at as YAML.
+                timeout_seconds:
+                  type: integer
+                  minimum: 1
+                  default: 10
+                max_age_seconds:
+                  type: integer
+                  minimum: 1
+                  default: 1800
+                  description: Age past which a recorded METER line is stale.
+            allowance:
+              type: object
+              additionalProperties: false
+              description: The operator's allowance; a pool without it opens no notional work except under a grant.
+              properties:
+                reserve_percent:
+                  type: integer
+                  minimum: 0
+                  default: 15
+                  description: Points held back, 0 to 100; outside the reset-eve window a share of what remains, inside it a share of the whole pool.
+                reset_eve_hours:
+                  type: integer
+                  minimum: 0
+                  default: 0
+                  description: Hours before resets_at that form the reset-eve window; zero turns the window off.
+                cheap_models:
+                  type: array
+                  description: The models, and optional effort levels, that notional work on the pool may use.
+                  items:
+                    type: object
+                    additionalProperties: false
+                    required:
+                      - model
+                    properties:
+                      model:
+                        type: string
+                      effort:
+                        type: string
+                burn_check_minutes:
+                  type: integer
+                  minimum: 1
+                  default: 15
+                  description: Minutes of running notional work before the burn check measures the burn.
+            fleet_override:
+              type: object
+              additionalProperties: false
+              description: The allowance keys, each present key lowering the allowance for this fleet only.
+              properties:
+                reserve_percent:
+                  type: integer
+                  minimum: 0
+                  default: 15
+                  description: Points held back, 0 to 100; outside the reset-eve window a share of what remains, inside it a share of the whole pool.
+                reset_eve_hours:
+                  type: integer
+                  minimum: 0
+                  default: 0
+                  description: Hours before resets_at that form the reset-eve window; zero turns the window off.
+                cheap_models:
+                  type: array
+                  description: The models, and optional effort levels, that notional work on the pool may use.
+                  items:
+                    type: object
+                    additionalProperties: false
+                    required:
+                      - model
+                    properties:
+                      model:
+                        type: string
+                      effort:
+                        type: string
+                burn_check_minutes:
+                  type: integer
+                  minimum: 1
+                  default: 15
+                  description: Minutes of running notional work before the burn check measures the burn.
+  no_idle:
+    type: object
+    description: Optional no-idle outcome check settings.
+    properties:
+      outcome_window_minutes:
+        type: integer
+        minimum: 1
+        default: 10
+        description: Minutes after a review or duty wake within which the daemon looks for a visible outcome.
+      missing_lead_refire_hours:
+        type: integer
+        minimum: 1
+        default: 4
+        description: Hours between re-fired missing-lead operator cards while the lead stays missing.
+  operator_inbox:
+    type: string
+    description: Absolute path where the outside watchdog writes its operator alert files; coordinator.operator_inbox serves when absent, else the first lead's decision log.
+  notify:
+    type: object
+    additionalProperties: false
+    description: Optional desktop notification of operator cards and alerts.
+    properties:
+      desktop:
+        type: string
+        enum:
+          - auto
+          - 'on'
+          - 'off'
+        default: auto
+        description: auto sends when a notifier and session are reachable, on always tries, off sends nothing.
+      urgency:
+        type: string
+        enum:
+          - low
+          - normal
+          - critical
+        description: notify-send urgency; absent means the notifier's default.
+      quiet_hours:
+        type: object
+        additionalProperties: false
+        required:
+          - start
+          - end
+        description: Local HH:MM window in which notifications are skipped, except daemon-down and herdr-unreachable.
+        properties:
+          start:
+            type: string
+          end:
+            type: string
   tick_seconds:
     type: integer
     minimum: 10
@@ -344,6 +571,10 @@ properties:
         type: string
         default: ""
         description: Instruction written after the board-blocked items in place of the pointer line.
+      no_idle_violation:
+        type: string
+        default: ""
+        description: Violation prompt body written in place of the no-idle short form when no-idle-violation fires.
 
 # Example policy:
 #
@@ -395,3 +626,4 @@ properties:
 #   hourly_duties: ''
 #   running_review: ''
 #   board_blocked: ''
+#   no_idle_violation: ''

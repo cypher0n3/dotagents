@@ -2,11 +2,12 @@
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from pathlib import Path
 
-from . import yaml_lite
+from . import noidle_log, yaml_lite
 from .errors import FleetError
 from .lockfile import locked, prune_backups
 from .yamlio import atomic_write
@@ -55,21 +56,59 @@ def quoted_line(text: str) -> str:
     return f'- "{escaped}"\n'
 
 
-def _rotate(path: Path, now: float, keep: int) -> None:
-    rotated = path.with_name(f"{path.name}.bak-{datetime.fromtimestamp(now, timezone.utc):%Y%m%dT%H%M%S}-rotate")
-    path.replace(rotated)
+def _rotate(path: Path, current: list[str], now: float, keep: int) -> str:
+    """Rename the log to a backup, start the new log with the carried ladder lines, then prune; return its text.
+
+    The backup is named by its second and a sequence, so same-second rotations sort and never clash.
+    """
+    second = f"{path.name}.bak-{datetime.fromtimestamp(now, timezone.utc):%Y%m%dT%H%M%S}"
+    taken = [old.name.removeprefix(f"{second}-").removesuffix("-rotate")
+             for old in path.parent.glob(f"{second}-*-rotate")]
+    sequence = max((int(number) for number in taken if number.isdigit()), default=-1) + 1
+    backup = path.with_name(f"{second}-{sequence:06d}-rotate")
+    path.replace(backup)
+    carried = "".join(quoted_line(line) for line in noidle_log.carry(current, backup.name))
+    atomic_write(path, carried)
     prune_backups(path, keep)
+    return carried
 
 
 def append(path: Path, text: str, now: float, bounds: Limits) -> str:
     """Append one event stamped with now (read before the lock is taken); return the line written."""
-    quoted_line(text)
-    line = quoted_line(f"{stamp(now)} {text}")
+    return decide_append(path, lambda _lines: text, now, bounds)
+
+
+def backups(path: Path) -> list[Path]:
+    """Return the kept rotation backups of the log, oldest first."""
+    return sorted(path.parent.glob(f"{path.name}.bak-*-rotate"))
+
+
+def _read(path: Path) -> list[str]:
+    try:
+        return entries(path.read_text(encoding="utf-8"))
+    except OSError as error:
+        raise FleetError(f"cannot read {path}: {error.strerror}") from error
+
+
+def decide_append(path: Path, decide: Callable[[list[str]], str | None], now: float, bounds: Limits,
+                  history: bool = False) -> str:
+    """Read the backups and the log, let decide return the event or None, and append it, all under one lock.
+
+    decide sees the log's lines, after every kept backup's when history is set, oldest first, so a
+    read-decide-write cannot race another writer.
+    Return the line written, or an empty string when decide returned None.
+    """
     with locked(path):
         before = path.read_text(encoding="utf-8") if path.is_file() else ""
-        if len(entries(before)) >= bounds.max_entries:
-            _rotate(path, now, bounds.keep)
-            before = ""
+        current = entries(before)
+        older = [line for old in backups(path) for line in _read(old)] if history else []
+        text = decide(older + current)
+        if text is None:
+            return ""
+        quoted_line(text)
+        line = quoted_line(f"{stamp(now)} {text}")
+        if len(current) >= bounds.max_entries:
+            before = _rotate(path, current, now, bounds.keep)
         atomic_write(path, before + ("" if before.endswith("\n") or not before else "\n") + line)
         try:
             entries(path.read_text(encoding="utf-8"))
