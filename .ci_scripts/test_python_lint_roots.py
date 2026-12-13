@@ -6,6 +6,7 @@ from __future__ import annotations
 import contextlib
 import io
 import os
+import re
 import subprocess
 import sys
 import tempfile
@@ -75,6 +76,18 @@ class ExtraRootsTests(unittest.TestCase):
         self.write_extras("extra/tool\nextra/gone\n")
         with self.assertRaisesRegex(ValueError, "extra/gone"):
             python_lint_roots.extra_roots(self.base)
+
+    def test_a_trailing_slash_is_dropped(self) -> None:
+        self.write_extras("extra/tool/\n")
+        self.assertEqual(python_lint_roots.extra_roots(self.base), ["extra/tool"])
+
+    def test_entries_outside_the_repository_are_errors_naming_them(self) -> None:
+        (self.base / "extra/out").symlink_to(self.base.parent, target_is_directory=True)
+        for entry in ("/etc", "../", "extra/../..", "extra/out"):
+            with self.subTest(entry=entry):
+                self.write_extras(entry + "\n")
+                with self.assertRaisesRegex(ValueError, f"lists {re.escape(entry)}, which is outside"):
+                    python_lint_roots.extra_roots(self.base)
 
     def test_justfile_without_python_roots_is_an_error(self) -> None:
         (self.base / "justfile").write_text("default:\n", encoding="utf-8")

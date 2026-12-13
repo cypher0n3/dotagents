@@ -10,7 +10,7 @@ from __future__ import annotations
 
 import re
 import sys
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 
 SKILLS_ROOT = "skills"
 IGNORED_SKILL_ENTRIES = ("synced",)
@@ -21,18 +21,22 @@ JUSTFILE_ROOTS = re.compile(r'^python_roots := "([^"]*)"$', re.MULTILINE)
 def extra_roots(base: Path) -> list[str]:
     """Return the roots listed in the extras file under base, ignoring blank lines and # comments.
 
-    A missing file means no extras; a listed root that does not exist raises ValueError naming it.
+    A missing file means no extras. A listed root that does not exist, is absolute, or resolves
+    outside base raises ValueError naming it.
     """
     extras_file = base / EXTRA_ROOTS_FILE
     if not extras_file.is_file():
         return []
     roots = []
     for line in extras_file.read_text(encoding="utf-8").splitlines():
-        root = line.split("#", 1)[0].strip()
-        if not root:
+        entry = line.split("#", 1)[0].strip()
+        if not entry:
             continue
+        root = PurePosixPath(entry).as_posix()
+        if PurePosixPath(root).is_absolute() or not (base / root).resolve().is_relative_to(base.resolve()):
+            raise ValueError(f"{EXTRA_ROOTS_FILE} lists {entry}, which is outside the repository")
         if not (base / root).exists():
-            raise ValueError(f"{EXTRA_ROOTS_FILE} lists {root}, which does not exist")
+            raise ValueError(f"{EXTRA_ROOTS_FILE} lists {entry}, which does not exist")
         roots.append(root)
     return roots
 
