@@ -5,8 +5,10 @@ from __future__ import annotations
 import re
 from collections.abc import Mapping
 from dataclasses import dataclass
+from functools import cached_property
 from pathlib import Path
 
+from . import fleet_config
 from .errors import DecisionLogError
 
 LOG_ID_PATTERN = re.compile(r"^[a-z0-9][a-z0-9._-]*$")
@@ -21,22 +23,15 @@ class Context:
     env: Mapping[str, str]
     cwd: Path
     strict: bool = False
+    config_file: str | None = None
 
-    def work_root(self) -> Path | None:
-        """Return the fleet work root as kickoff resolves it, or None outside a fleet.
-
-        AGENT_WORK_ROOT must hold agent_files/; otherwise the nearest directory at or
-        above cwd holding agent_files/ is the root.
-        """
-        if self.env.get("AGENT_WORK_ROOT"):
-            root = Path(self.env["AGENT_WORK_ROOT"]).expanduser()
-            if not (root / "agent_files").is_dir():
-                raise DecisionLogError(f"AGENT_WORK_ROOT={root} holds no agent_files/ directory")
-            return root.resolve()
-        for directory in (self.cwd, *self.cwd.parents):
-            if (directory / "agent_files").is_dir():
-                return directory
-        return None
+    @cached_property
+    def fleet(self) -> fleet_config.FleetConfig:
+        """Return the fleet configuration's root and layout, found as kickoff finds it; kinds are not used."""
+        try:
+            return fleet_config.load(self.env, self.cwd, self.config_file, legacy=False)
+        except fleet_config.FleetConfigError as error:
+            raise DecisionLogError(str(error)) from error
 
     def log_path(self, file_arg: Path | None) -> Path:
         """Return the log path: --file, $DECISION_LOG_FILE, the fleet log, or the per-user XDG log."""
@@ -44,12 +39,12 @@ class Context:
             return file_arg
         if self.env.get("DECISION_LOG_FILE"):
             return Path(self.env["DECISION_LOG_FILE"])
-        root = self.work_root()
-        if root is not None:
-            return root / "agent_files" / "lead" / "decisions.yaml"
+        config = self.fleet
+        if config.work_root is not None:
+            return config.root_dir() / "lead" / "decisions.yaml"
         if self.strict:
-            raise DecisionLogError("strict fleet mode: AGENT_WORK_ROOT is not set and no agent_files/ found above "
-                                   f"{self.cwd}")
+            raise DecisionLogError(f"strict fleet mode: AGENT_WORK_ROOT is not set and no {fleet_config.CONFIG_NAME} "
+                                   f"or {config.root}/ found above {self.cwd}")
         return self.data_home() / "decision-log" / "decisions.yaml"
 
     def data_home(self) -> Path:
@@ -64,21 +59,15 @@ class Context:
             return USER_LOG_ID
         if self.env.get("LEADER_WAKE_FLEET"):
             return derive_log_id(self.env["LEADER_WAKE_FLEET"])
-        root = self.work_root()
+        root = self.fleet.work_root
         return derive_log_id(root.name if root is not None else path.resolve().parent.name)
 
     def recorded_by(self) -> dict[str, str]:
         """Return who is recording an answer: the herdr pane, and the agent whose home cwd is in."""
         recorder = {"pane": self.env.get("HERDR_PANE_ID") or OUTSIDE_HERDR}
-        root = self.work_root()
-        if root is None:
-            return recorder
-        try:
-            relative = self.cwd.resolve().relative_to((root / "agent_files").resolve())
-        except ValueError:
-            return recorder
-        if relative.parts and not relative.parts[0].startswith("_"):
-            recorder["agent"] = relative.parts[0]
+        agent = self.fleet.infer_agent(self.cwd) if self.fleet.work_root is not None else None
+        if agent is not None:
+            recorder["agent"] = agent
         return recorder
 
 
