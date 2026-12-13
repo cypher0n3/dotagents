@@ -30,3 +30,5 @@ Name the repositories a task touches with `--repo NAME ...`, and mark a multi-re
 The CLI needs only Python 3 and the shared `skills/_lib` folder beside this skill in the repository.
 
 See `assets/todos-example.yaml` for an example and `assets/todos-schema.json` for the JSON Schema specification.
+
+This tool's switches follow the tolerant CLI rules (switches before or after the command, a few synonyms, case-insensitive enumerated values, a corrected example on a usage error) in `docs/specs/cli-tolerance.md`.

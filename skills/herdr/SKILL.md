@@ -65,3 +65,5 @@ Use `--trust-repository` only after the user verifies the repository.
 Never run `herdr server stop` unless the user means to stop every pane, never kill the main process, and use a named `--session` for tests.
 Check `herdr status` before relying on newer features; a missing method is not permission to stop or upgrade the server.
 Change machine profiles only when asked.
+
+This tool's switches follow the tolerant CLI rules (switches before or after the command, a few synonyms, case-insensitive enumerated values, a corrected example on a usage error) in `docs/specs/cli-tolerance.md`.

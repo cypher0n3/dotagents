@@ -767,3 +767,69 @@ The default inbox derived for a lead in the leader-wake policy SHALL be the `lay
 An inbox set explicitly in the policy SHALL be kept as written.
 
 Rationale: A lead's wake files belong in the same inbox place as every other agent's reports.
+
+## Tolerant CLI Requirements
+
+These requirements make every command-line tool that an agent invokes from a published skill forgiving of the slips an agent makes, and only of those slips.
+The [Tolerant CLI](cli-tolerance.md) specification describes how each requirement is met.
+The tools in scope are `decision_log.py`, `herdr_send.py`, `todos.py`, `kickoff.py`, `leader_wake_policy.py`, `meter_reader.py`, `event_log.py`, `leader_wake.py`, `leader_wake_watchdog.py`, `seat_watch.py`, and `repo_hygiene.py`.
+
+### R-FLEET-077: Switches Are Position-Independent
+
+A tool SHALL accept each of its switches before or after its command name, whichever command level its parser declares the switch on.
+A switch given at both positions with different values SHALL be a usage error that names both values.
+
+Rationale: An agent that puts `--file` before the subcommand should not fail because the parser declares `--file` after it.
+
+### R-FLEET-078: Closed Synonym Table per Tool
+
+A tool SHALL accept the synonyms listed for its command in its specification section, each resolving to the one canonical switch it names.
+A tool SHALL NOT accept a synonym that is absent from that table, and SHALL NOT list a synonym that could mean two switches of the same command.
+
+Rationale: A closed table keeps every accepted spelling reviewable, so tolerance never becomes guessing.
+
+### R-FLEET-079: Letters and Enum Values Are Case-Insensitive
+
+A tool SHALL accept command names, enumerated values, and the letters it uses as identifiers in any case, and SHALL resolve each to its canonical form.
+A value that matches two canonical forms once case is ignored SHALL be a usage error that names both candidates.
+
+Rationale: `c` for card `C`, or `Decision` for `decision`, is the same request.
+
+### R-FLEET-080: Derivable Values Are Defaulted
+
+A tool SHALL default a required value that it can derive from the clock or the environment, and the specification section of each tool SHALL name the exact source of each derived default.
+A tool SHALL report each defaulted value on standard error, naming the switch and the value used.
+A required value that cannot be derived SHALL remain a usage error.
+
+Rationale: An agent should not have to type what the tool already knows, but the record must show what the tool chose.
+
+### R-FLEET-081: Common Timestamp Forms Are Accepted
+
+A tool that takes a timestamp SHALL accept the common ISO 8601 forms, with or without a trailing `Z`, with a numeric offset, and with a space in place of the `T`, and SHALL normalise each to the tool's canonical form.
+A timestamp without a zone SHALL be read as UTC.
+A tool SHALL NOT refuse a timestamp form it accepted before this requirement.
+A text that is not one of those forms SHALL remain a usage error.
+
+Rationale: The strict canonical form stays what is stored, while the form an agent types is forgiven.
+
+### R-FLEET-082: Usage Errors Show a Corrected Example
+
+Every usage error SHALL print the tool's normal usage line and one corrected example command built from the arguments that were given, mapping a wrong switch to its right one where the specification allows it.
+An argument error that a tool detects itself, after the parser has run, SHALL be reported the same way.
+Each usage error SHALL keep the exit code it had before this requirement.
+
+Rationale: An agent that sees a working command can retry once instead of searching the help text.
+
+### R-FLEET-083: Ambiguity Stays an Error
+
+A tool SHALL NOT choose between two plausible meanings of an argument, and an ambiguous argument SHALL be a usage error that names the candidates.
+Prefix abbreviation of switches SHALL stay exactly as the standard argument parser provides it, and no tool SHALL add abbreviation matching of its own.
+
+Rationale: A wrong guess runs the wrong command; an error costs one retry.
+
+### R-FLEET-084: One Shared Helper
+
+The tolerance behavior of R-FLEET-077 through R-FLEET-083 SHALL be implemented once, in a shared standard-library-only helper under `skills/_lib`, and no tool SHALL carry its own copy.
+Each tool SHALL supply only its synonym table, its letter arguments, and its derived defaults.
+
+Rationale: One mechanism per concern keeps every tool's tolerance identical and testable once.
