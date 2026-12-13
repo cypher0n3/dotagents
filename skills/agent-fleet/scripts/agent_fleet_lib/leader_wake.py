@@ -3,20 +3,23 @@
 from __future__ import annotations
 
 import argparse
+import platform
 import contextlib
 import signal
+import sys
 from collections.abc import Callable, Iterator, Mapping
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import TextIO
 
-from . import lockfile, sender
+from . import lockfile, notify, sender, status, units
 from .daemon import Daemon, Deps, StopFlag, load_profiles
 from .errors import ConfigFatal, FleetError
 from .herdr import Herdr, Runner
 from .names import require_fleet
 from .paths import DECISION_LOG, HERDR_SEND, agents_root, config_dir, resolve_tool, state_dir
 from .policy import PolicyStore
+from .yamlio import dump_yaml
 
 INSTANCE_LOCK = "daemon"
 STOP_SIGNALS = (signal.SIGTERM, signal.SIGINT)
@@ -34,6 +37,10 @@ class Io:
     sleep: Callable[[float], None]
     err: TextIO
     stop: StopFlag = field(default_factory=StopFlag)
+    out: TextIO = field(default_factory=lambda: sys.stdout)
+    notify_host: notify.Host | None = None
+    system: str = field(default_factory=platform.system)
+    units: units.Runner = units.real_runner
 
 
 def build_daemon(fleet: str, io: Io, root: Path | None = None) -> Daemon:
@@ -43,7 +50,7 @@ def build_daemon(fleet: str, io: Io, root: Path | None = None) -> Daemon:
     decision_log = resolve_tool(tools, *DECISION_LOG)
     deps = Deps(herdr=Herdr(io.herdr_run), gate=sender.Gate(herdr_send, io.proc),
                 decisions=sender.DecisionLog(decision_log, io.proc, io.env), profiles=load_profiles(herdr_send),
-                now=io.now, sleep=io.sleep, env=io.env, stop=io.stop)
+                now=io.now, sleep=io.sleep, env=io.env, stop=io.stop, notify_host=io.notify_host)
     return Daemon(fleet, PolicyStore(config_dir(io.env, io.home, fleet)), state_dir(io.env, io.home, fleet), deps)
 
 
@@ -80,6 +87,8 @@ def serve(daemon: Daemon, max_ticks: int | None) -> None:
 def parse_args(argv: list[str]) -> argparse.Namespace:
     parser = argparse.ArgumentParser(prog="leader_wake.py", description="Wake the fleet's leads when they "
                                      "should act.")
+    parser.add_argument("command", nargs="?", choices=("status",),
+                        help="status: print the daemon's heartbeat as YAML and exit 3 when it is stale")
     parser.add_argument("--fleet", help="Fleet name (default: $LEADER_WAKE_FLEET)")
     parser.add_argument("--agents-root", type=Path,
                         help="Root holding skills/herdr and skills/decision-log (default: $AGENTS_HOME, else this "
@@ -94,7 +103,9 @@ def main(argv: list[str], io: Io, max_ticks: int | None = None) -> int:
         fleet = require_fleet(args.fleet, io.env)
     except FleetError as error:
         print(f"Error: {error}", file=io.err)
-        return ConfigFatal.exit_code
+        return 1 if args.command == "status" else ConfigFatal.exit_code
+    if args.command == "status":
+        return print_status(fleet, io)
     try:
         serve(build_daemon(fleet, io, args.agents_root), max_ticks)
     except FleetError as error:
@@ -104,3 +115,16 @@ def main(argv: list[str], io: Io, max_ticks: int | None = None) -> int:
         print(f"Error: {error}", file=io.err)
         return 1
     return 0
+
+
+def print_status(fleet: str, io: Io) -> int:
+    """Print `leader-wake status` YAML; exit 0 when fresh, 3 when stale, and 1 on a bad policy."""
+    try:
+        report, code = status.status(fleet, io.env, io.home, io.now(), io.notify_host or notify.real_host(io.env),
+                                     herdr_unit=units.herdr_unit_info(io.system, io.units),
+                                     daemon_check=units.daemon_check_note(io.system))
+    except FleetError as error:
+        print(f"Error: {error}", file=io.err)
+        return 1
+    io.out.write(dump_yaml(report))
+    return code
