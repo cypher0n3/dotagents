@@ -17,13 +17,13 @@ from datetime import datetime
 from pathlib import Path
 from typing import TextIO
 
-from . import eventlog, herdr_events
+from . import cli_tolerance, eventlog, herdr_events
 from .degraded import DegradedStates
-from .errors import FleetError, InstanceHeld
+from .errors import EXIT_ERROR, FleetError, InstanceHeld
 from .herdr import Herdr, HerdrUnavailable, Runner, Seat, seats
 from .kinds import load_kinds
 from .lockfile import single_instance
-from .names import is_safe_name, require_fleet
+from .names import FLEET_SYNONYMS, default_fleet, is_safe_name, require_fleet
 from .paths import config_dir, state_dir
 from .policy import PolicyStore, backups_keep, miss_ticks
 from .watchlist import WatchEdit, edit_watch, load_watch
@@ -260,7 +260,8 @@ def held(fleet: str) -> Callable[[str], InstanceHeld]:
 def main(argv: list[str], io: Io) -> int:
     """Run one lease as the fleet's one watcher; a bad policy is exit 1, a running watcher is exit 3, and a
     herdr outage is ridden out."""
-    parser = argparse.ArgumentParser(prog="seat_watch.py", description="Follow herdr seat changes for a lease.")
+    parser = cli_tolerance.TolerantParser(prog="seat_watch.py", description="Follow herdr seat changes for a lease.",
+                                          synonyms=FLEET_SYNONYMS)
     parser.add_argument("--fleet", help="Fleet name (default: $LEADER_WAKE_FLEET)")
     parser.add_argument("--lease-minutes", type=_positive, default=30)
     parser.add_argument("--poll-seconds", type=_positive, default=10,
@@ -269,7 +270,8 @@ def main(argv: list[str], io: Io) -> int:
                         help="Full listing diff interval while subscribed (default: 60)")
     parser.add_argument("--retry-max-seconds", type=_positive, default=300,
                         help="Longest wait between subscription retries (default: 300)")
-    args = parser.parse_args(argv)
+    args = cli_tolerance.parse(parser, argv)
+    default_fleet(parser, args, io.env, io.err, EXIT_ERROR)
     timing = Timing(args.lease_minutes, args.poll_seconds, args.reconcile_seconds, args.retry_max_seconds)
     try:
         fleet = require_fleet(args.fleet, io.env)

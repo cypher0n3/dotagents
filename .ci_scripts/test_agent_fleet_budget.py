@@ -15,7 +15,7 @@ import unittest.mock
 from datetime import datetime, time, timedelta, timezone
 from pathlib import Path
 
-from agent_fleet_test_support import NO_XDG_ENV, lib, run_script
+from agent_fleet_test_support import NO_XDG_ENV, call_main, lib, run_script
 
 budget = lib("budget")
 meter = lib("meter")
@@ -488,10 +488,8 @@ class CliTests(unittest.TestCase):
         self.assertEqual((code, "ok used=40" in out), (0, True))
 
     def gate(self, *argv: str) -> tuple[int, str, str]:
-        out, err = io.StringIO(), io.StringIO()
-        code = policy_cli.main(["notional-gate", *argv], policy_cli.Io(
+        return call_main(policy_cli.main, ["notional-gate", *argv], lambda out, err: policy_cli.Io(
             env=self.env, home=self.home, now=lambda: NOW, out=out, err=err, cwd=self.work))
-        return code, out.getvalue(), err.getvalue()
 
     def test_notional_gate_cli(self) -> None:
         code, out, _ = self.gate("w1", "--kind", "pi", "--model", "small", "--effort", "low", "--pool", "pro")

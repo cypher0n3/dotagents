@@ -3,7 +3,6 @@
 
 from __future__ import annotations
 
-import io
 import json
 import tempfile
 import unittest
@@ -11,7 +10,7 @@ import unittest.mock
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
-from agent_fleet_test_support import NO_XDG_ENV, lib, run_script, script
+from agent_fleet_test_support import NO_XDG_ENV, call_main, lib, run_script, script
 
 policy = lib("policy")
 policy_cli = lib("policy_cli")
@@ -34,10 +33,13 @@ class CliCase(unittest.TestCase):
         self.tmp.cleanup()
 
     def cli(self, *argv: str) -> tuple[int, str, str]:
-        out, err = io.StringIO(), io.StringIO()
-        code = policy_cli.main(list(argv), policy_cli.Io(env=self.env, home=self.home, now=lambda: NOW,
-                                                         out=out, err=err))
-        return code, out.getvalue(), err.getvalue()
+        """Run the policy CLI; the note that --fleet defaulted to $LEADER_WAKE_FLEET is checked and dropped."""
+        code, out, err = call_main(policy_cli.main, list(argv), lambda out, err: policy_cli.Io(
+            env=self.env, home=self.home, now=lambda: NOW, out=out, err=err))
+        note = f"Note: defaulted --fleet to {self.env['LEADER_WAKE_FLEET']}\n" if "--fleet" not in argv and \
+            self.env.get("LEADER_WAKE_FLEET") else ""
+        self.assertTrue(err.startswith(note), err)
+        return code, out, err.removeprefix(note)
 
     def seed(self) -> None:
         self.assertEqual(self.cli("set", "leads.0.work_area", str(self.home))[0], 0)
@@ -154,7 +156,10 @@ class PolicyCliTests(CliCase):
 
     def test_fleet_name_rules(self) -> None:
         self.env.pop("LEADER_WAKE_FLEET")
-        self.assertIn("pass --fleet or set LEADER_WAKE_FLEET", self.cli("show")[2])
+        code, _, err = self.cli("show")
+        self.assertEqual(code, 1)
+        self.assertIn("the following arguments are required: --fleet", err)
+        self.assertIn("Example: leader_wake_policy.py show --fleet <FLEET>", err)
         self.assertEqual(self.cli("--fleet", "Bad!", "show")[0], 1)
         self.assertEqual(self.cli("--fleet", "beta", "set", "leads.0.work_area", str(self.home))[0], 0)
         self.assertTrue((self.home / "cfg" / "leader-wake" / "beta" / "policy.yaml").is_file())

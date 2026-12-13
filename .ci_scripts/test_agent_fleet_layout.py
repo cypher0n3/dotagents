@@ -3,13 +3,12 @@
 
 from __future__ import annotations
 
-import io
 import tempfile
 import unittest
 from datetime import datetime
 from pathlib import Path
 
-from agent_fleet_test_support import NO_XDG_ENV, FakeHerdrRun, lib
+from agent_fleet_test_support import NO_XDG_ENV, FakeHerdrRun, call_main, lib
 from git_test_support import scrubbed_os_environ
 
 kickoff = lib("kickoff")
@@ -42,19 +41,17 @@ class LayoutCase(unittest.TestCase):
         self.env = dict(NO_XDG_ENV)
 
     def kick(self, argv: list[str], cwd: Path) -> tuple[int, dict, str]:
-        out, err = io.StringIO(), io.StringIO()
-        code = kickoff.main(argv, kickoff.Io(env=self.env, cwd=cwd, herdr=herdr.Herdr(FakeHerdrRun()),
-                                             git=hygiene.git_runner, now=lambda: datetime(2026, 1, 1), out=out,
-                                             err=err))
-        text = out.getvalue()
-        return code, yamlio.plain(yamlio.yaml_lite.loads(text)) if text else {}, err.getvalue()
+        code, text, err = call_main(kickoff.main, argv, lambda out, err: kickoff.Io(
+            env=self.env, cwd=cwd, herdr=herdr.Herdr(FakeHerdrRun()), git=hygiene.git_runner,
+            now=lambda: datetime(2026, 1, 1), out=out, err=err))
+        return code, yamlio.plain(yamlio.yaml_lite.loads(text)) if text else {}, err
 
 
 class KickoffLayoutTests(LayoutCase):
     def test_identity_inbox_and_rules_follow_the_layout(self) -> None:
         (self.root / "agent_files" / "_inbox" / "fleetlead" / "a.md").write_text("x", encoding="utf-8")
         code, doc, err = self.kick(["--lead-name", "FleetLead"], self.root / "agents" / "FleetLead")
-        self.assertEqual((code, err), (0, ""))
+        self.assertEqual((code, err), (0, "Note: defaulted --as to FleetLead\n"))
         self.assertEqual(doc["kickoff"]["agent"], "FleetLead")
         self.assertEqual(doc["kickoff"]["home_agents_md"], "agents/FleetLead/AGENTS.md")
         self.assertEqual(doc["inbox"]["path"], "agent_files/_inbox/fleetlead/")
@@ -72,7 +69,8 @@ class KickoffLayoutTests(LayoutCase):
 
     def test_cwd_outside_a_home_needs_as(self) -> None:
         code, _, err = self.kick([], self.root / "agent_files")
-        self.assertEqual((code, err), (1, "Error: cannot infer agent name from cwd; pass --as <name>\n"))
+        self.assertEqual(code, 1)
+        self.assertIn("error: the following arguments are required: --as\nExample: kickoff.py --as <AGENT>\n", err)
 
     def test_case_collision_is_an_error(self) -> None:
         (self.root / "agents" / "Coder").mkdir()

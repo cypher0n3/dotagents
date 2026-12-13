@@ -394,7 +394,7 @@ class ScriptTests(unittest.TestCase):
     def test_entry_point_needs_a_fleet(self) -> None:
         code, _, err = run_script("leader_wake_watchdog.py", [], {"HOME": "/nonexistent"}, Path.cwd())
         self.assertEqual(code, 1)
-        self.assertIn("no fleet name", err)
+        self.assertIn("the following arguments are required: --fleet", err)
 
     def test_real_runner_reports_a_missing_command(self) -> None:
         self.assertEqual(units.real_runner(["/nonexistent/systemctl-missing"])[0], 127)

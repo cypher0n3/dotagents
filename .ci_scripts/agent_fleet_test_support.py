@@ -104,6 +104,17 @@ def run_script(name: str, argv: list[str], env: dict[str, str], cwd: Path) -> tu
     return code, out.getvalue(), err.getvalue()
 
 
+def call_main(main, argv: list[str], make_io) -> tuple[int, str, str]:
+    """Call a fleet tool's main with make_io(out, err); a usage error's exit code and stderr are returned too."""
+    out, err = io.StringIO(), io.StringIO()
+    with contextlib.redirect_stderr(err):
+        try:
+            code = main(argv, make_io(out, err))
+        except SystemExit as stop:
+            code = int(stop.code or 0)
+    return code, out.getvalue(), err.getvalue()
+
+
 RULE = "─" * 30
 EMPTY_PI_SCREEN = f"working output\n{RULE}\n> \n{RULE}\n"
 

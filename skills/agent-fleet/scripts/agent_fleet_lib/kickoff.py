@@ -9,12 +9,12 @@ from datetime import datetime
 from pathlib import Path
 from typing import TextIO
 
-from . import board, fleet_config, hygiene
+from . import board, cli_tolerance, fleet_config, hygiene
 from .audit import raw_herdr_hits
 from .errors import FleetError
 from .herdr import Herdr, seats
 from .kinds import load_kinds
-from .names import require_fleet
+from .names import FLEET_SYNONYMS, require_fleet
 from .paths import config_dir
 from .policy import PolicyStore
 from .wakefile import NO_IDLE
@@ -71,14 +71,6 @@ class Context:
     kinds: dict[str, dict]
     board: str
     errors: list[str] = field(default_factory=list)
-
-
-def infer_agent(config: fleet_config.FleetConfig, cwd: Path) -> str:
-    """Return the agent whose home, by the layout's agents file template, holds cwd."""
-    name = config.infer_agent(cwd)
-    if name is None:
-        raise FleetError("cannot infer agent name from cwd; pass --as <name>")
-    return name
 
 
 def _relative(ctx: Context, path: Path) -> str:
@@ -228,8 +220,9 @@ def build(ctx: Context) -> dict:
     return document
 
 
-def parse_args(argv: list[str]) -> argparse.Namespace:
-    parser = argparse.ArgumentParser(prog="kickoff.py", description="Print live fleet state as YAML.")
+def build_parser() -> cli_tolerance.TolerantParser:
+    parser = cli_tolerance.TolerantParser(prog="kickoff.py", description="Print live fleet state as YAML.", synonyms={
+        **FLEET_SYNONYMS, "--agent": "--as", "--name": "--as", "--fleet-config": "--config"})
     parser.add_argument("--as", dest="agent",
                         help="Agent name in any case (default: inferred from the agent home holding cwd)")
     parser.add_argument("--config", help="Project fleet-config.yaml (default: $AGENT_FLEET_CONFIG, else discovered)")
@@ -237,7 +230,7 @@ def parse_args(argv: list[str]) -> argparse.Namespace:
                         help="Name of the lead agent (default: the fleet policy's lead for this work root, else lead)")
     parser.add_argument("--fleet", help="Fleet whose policy names the lead and the board (default: "
                                         "$LEADER_WAKE_FLEET; without either, the defaults apply)")
-    return parser.parse_args(argv)
+    return parser
 
 
 @dataclass(frozen=True)
@@ -274,20 +267,38 @@ class Io:
     err: TextIO
 
 
-def _identify(args: argparse.Namespace, io: Io) -> tuple[fleet_config.FleetConfig, str]:
+def _default_from_env(args: argparse.Namespace, io: Io) -> None:
+    """Fill --fleet from $LEADER_WAKE_FLEET and --config from $AGENT_FLEET_CONFIG, reporting each one used."""
+    for switch, variable in (("--fleet", "LEADER_WAKE_FLEET"), ("--config", "AGENT_FLEET_CONFIG")):
+        dest = switch[2:]
+        if getattr(args, dest) is None and io.env.get(variable):
+            setattr(args, dest, io.env[variable])
+            cli_tolerance.note_default(io.err, switch, io.env[variable])
+
+
+def _identify(parser: cli_tolerance.TolerantParser, args: argparse.Namespace,
+              io: Io) -> tuple[fleet_config.FleetConfig, str]:
     """Return the fleet configuration and the agent: --as in any case, else the home holding cwd."""
     config = resolve_config(io.env, io.cwd, args.config)
+    if not args.agent:
+        agent = config.infer_agent(io.cwd)
+        if agent is None:
+            parser.error("the following arguments are required: --as", FleetError.exit_code)
+        cli_tolerance.note_default(io.err, "--as", agent)
+        return config, agent
     try:
-        return config, config.canonical_name(args.agent) if args.agent else infer_agent(config, io.cwd)
+        return config, config.canonical_name(args.agent)
     except fleet_config.FleetConfigError as error:
         raise FleetError(str(error)) from error
 
 
 def main(argv: list[str], io: Io) -> int:
     """Print the kickoff YAML; return 1 when any section could not be read."""
-    args = parse_args(argv)
+    parser = build_parser()
+    args = cli_tolerance.parse(parser, argv)
+    _default_from_env(args, io)
     try:
-        config, agent = _identify(args, io)
+        config, agent = _identify(parser, args, io)
         kinds = load_kinds(config.kinds)
     except FleetError as error:
         print(f"Error: {error}", file=io.err)

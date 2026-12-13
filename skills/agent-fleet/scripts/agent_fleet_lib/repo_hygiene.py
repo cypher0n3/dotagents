@@ -7,10 +7,11 @@ from collections.abc import Mapping
 from pathlib import Path
 from typing import TextIO
 
+from . import cli_tolerance
 from .errors import FleetError
 from .hygiene import GitRunner, hygiene_report
 from .lockfile import locked
-from .names import require_name
+from .names import FLEET_SYNONYMS, require_name
 from .paths import config_dir
 from .policy import PolicyStore
 from .workroot import resolve_work_root
@@ -29,17 +30,19 @@ def _cap(text: str) -> int:
 
 
 def parse_args(argv: list[str]) -> argparse.Namespace:
-    parser = argparse.ArgumentParser(prog="repo_hygiene.py",
-                                     description="Count branches and worktrees per declared repository.",
-                                     epilog=f"Exit status: 0 when every repository is within its caps, 1 when a "
-                                            f"repository could not be counted or on any other error, and "
-                                            f"{OVER_CAP_EXIT} when a repository is over a cap.")
+    synonyms = {**FLEET_SYNONYMS, "--max-branches": "--branch-cap", "--max-worktrees": "--worktree-cap",
+                "--output": "--result"}
+    parser = cli_tolerance.TolerantParser(prog="repo_hygiene.py", synonyms=synonyms,
+                                          description="Count branches and worktrees per declared repository.",
+                                          epilog=f"Exit status: 0 when every repository is within its caps, 1 "
+                                                 f"when a repository could not be counted or on any other error, and "
+                                                 f"{OVER_CAP_EXIT} when a repository is over a cap.")
     parser.add_argument("--branch-cap", type=_cap, help=f"Branch cap (default: policy, else {DEFAULT_BRANCH_CAP})")
     parser.add_argument("--worktree-cap", type=_cap,
                         help=f"Worktree cap (default: policy, else {DEFAULT_WORKTREE_CAP})")
     parser.add_argument("--fleet", help="Count every lead's work area from this fleet's policy")
     parser.add_argument("--result", help="Also write the YAML here; a relative path is under $XDG_STATE_HOME")
-    return parser.parse_args(argv)
+    return cli_tolerance.parse(parser, argv)
 
 
 def state_home(env: Mapping[str, str], home: Path) -> Path:

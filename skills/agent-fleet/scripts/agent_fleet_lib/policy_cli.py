@@ -9,9 +9,9 @@ from datetime import datetime
 from pathlib import Path
 from typing import TextIO
 
-from . import backends, meter_cli
-from .errors import FleetError
-from .names import require_fleet, require_name
+from . import backends, cli_tolerance, meter_cli
+from .errors import EXIT_ERROR, FleetError
+from .names import FLEET_SYNONYMS, default_fleet, require_fleet, require_name
 from .paths import config_dir
 from .policy import (PolicyStore, add_local, backups_keep, get_key, parse_value, policy_errors, remove_local,
                      render_wake_sample)
@@ -31,15 +31,17 @@ class Io:
     cwd: Path = field(default_factory=Path.cwd)
 
 
-def build_parser() -> argparse.ArgumentParser:
-    parser = argparse.ArgumentParser(prog="leader_wake_policy.py", description="Read and change the leader-wake "
-                                     "policy and hang watch list for one fleet.")
+def build_parser() -> cli_tolerance.TolerantParser:
+    parser = cli_tolerance.TolerantParser(prog="leader_wake_policy.py", synonyms=FLEET_SYNONYMS,
+                                          description="Read and change the leader-wake policy and hang watch list "
+                                                      "for one fleet.")
     parser.add_argument("--fleet", help="Fleet name (default: $LEADER_WAKE_FLEET)")
     sub = parser.add_subparsers(dest="command", required=True)
     sub.add_parser("show", help="Print the policy")
     get = sub.add_parser("get", help="Print one dotted key")
     get.add_argument("key")
-    setter = sub.add_parser("set", help="Set one dotted key; arrays take comma-separated values")
+    setter = sub.add_parser("set", synonyms={"--from-file": "--file"},
+                            help="Set one dotted key; arrays take comma-separated values")
     setter.add_argument("key")
     value = setter.add_mutually_exclusive_group(required=True)
     value.add_argument("value", nargs="?")
@@ -56,7 +58,8 @@ def build_parser() -> argparse.ArgumentParser:
     local = sub.add_parser("local", help="List, add, or remove whole seats.local entries")
     local_actions = local.add_subparsers(dest="local_command", required=True)
     local_actions.add_parser("list", help="Print the seats.local entries with their indexes")
-    add = local_actions.add_parser("add", help="Append one seats.local entry")
+    add = local_actions.add_parser("add", synonyms={"--backend-name": "--backend", "--pattern": "--name-pattern"},
+                                   help="Append one seats.local entry")
     add.add_argument("--backend", required=True, help="A backend name in the registry")
     match = add.add_mutually_exclusive_group(required=True)
     match.add_argument("--name-pattern", help="Shell-style pattern for the seat's herdr name")
@@ -64,7 +67,8 @@ def build_parser() -> argparse.ArgumentParser:
     add.add_argument("--model", help="Model a seat of that kind runs; needs --kind")
     remove = local_actions.add_parser("remove", help="Remove the entry at an index")
     remove.add_argument("index", type=int)
-    gate = sub.add_parser("notional-gate", help="Ask whether a notional seat may open; exit 0 allowed, 3 denied")
+    gate = sub.add_parser("notional-gate", synonyms={"--reasoning-effort": "--effort", "--budget-pool": "--pool"},
+                          help="Ask whether a notional seat may open; exit 0 allowed, 3 denied")
     gate.add_argument("seat", help="The seat's herdr name")
     gate.add_argument("--kind", required=True)
     gate.add_argument("--model", required=True)
@@ -124,11 +128,7 @@ def _backends(store: PolicyStore, command: str) -> str:
 
 def _local_entry(args: argparse.Namespace) -> dict:
     if args.name_pattern is not None:
-        if args.model is not None:
-            raise FleetError("--model goes with --kind, not --name-pattern")
         return {"backend": args.backend, "name_pattern": args.name_pattern}
-    if args.model is None:
-        raise FleetError("--kind needs --model")
     return {"backend": args.backend, "kind": args.kind, "model": args.model}
 
 
@@ -142,6 +142,19 @@ def _local(store: PolicyStore, args: argparse.Namespace) -> str:
         return f"added seats.local entry for backend {args.backend} in {store.policy_path}\n"
     store.edit(lambda policy: remove_local(policy, args.index))
     return f"removed seats.local entry {args.index} in {store.policy_path}\n"
+
+
+def _check_arguments(parser: cli_tolerance.TolerantParser, args: argparse.Namespace) -> None:
+    """Report the notional-gate word errors and the local add pairing errors as usage errors, keeping exit code 1."""
+    word_error = meter_cli.gate_word_error(args) if args.command == "notional-gate" else None
+    if word_error:
+        parser.error(word_error, EXIT_ERROR)
+    if args.command != "local" or args.local_command != "add":
+        return
+    if args.name_pattern is not None and args.model is not None:
+        parser.error("--model goes with --kind, not --name-pattern", EXIT_ERROR)
+    if args.kind is not None and args.model is None:
+        parser.error("the following arguments are required: --model", EXIT_ERROR)
 
 
 def run(args: argparse.Namespace, store: PolicyStore, now: datetime, env: Mapping[str, str]) -> str:
@@ -166,7 +179,10 @@ def run(args: argparse.Namespace, store: PolicyStore, now: datetime, env: Mappin
 
 def main(argv: list[str], io: Io) -> int:
     """Run the command; print `Error:` and return 1 on any failure."""
-    args = build_parser().parse_args(argv)
+    parser = build_parser()
+    args = cli_tolerance.parse(parser, argv)
+    default_fleet(parser, args, io.env, io.err, EXIT_ERROR)
+    _check_arguments(parser, args)
     try:
         if args.command == "notional-gate":
             return meter_cli.gate_main(args, meter_cli.Io(env=io.env, home=io.home, cwd=io.cwd, now=io.now,
