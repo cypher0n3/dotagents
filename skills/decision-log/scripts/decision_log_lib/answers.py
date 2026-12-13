@@ -2,10 +2,13 @@
 
 from __future__ import annotations
 
+import shlex
+import string
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 from typing import Any
 
+from . import option_refs
 from .cards import TIMESTAMP_FORMAT, reorder, require, timestamp
 from .errors import ArgumentError, DecisionLogError
 
@@ -20,6 +23,7 @@ class Answer:
     evidence: dict[str, str]
     recorded_by: dict[str, str]
     option: str | None = None
+    option_text: str | None = None
     note: str | None = None
     by: str | None = None
     record: str | None = None
@@ -27,7 +31,8 @@ class Answer:
     revise: bool = False
 
 
-def answer_card(data: dict[str, Any], letter: str, answer: Answer, now: datetime) -> dict[str, Any]:
+def answer_card(data: dict[str, Any], letter: str, answer: Answer, now: datetime,
+                notes: list[str]) -> dict[str, Any]:
     """Record an answer and return the card; a revision keeps the previous answer in the card's revisions.
 
     A decision's answer is always an operator ruling and takes the next ruling number; a question's answer takes
@@ -35,10 +40,12 @@ def answer_card(data: dict[str, Any], letter: str, answer: Answer, now: datetime
     """
     _, card = require(data, letter)
     _check_state(card, letter, answer.revise)
-    _check_choice(card, letter, answer)
+    if answer.option is None and answer.note is None and answer.option_text is None:
+        raise ArgumentError("An answer needs --option or --note")
     _check_evidence_time(answer.evidence["when"], now)
+    option = _answer_option(card, answer, now, notes)
     recorded: dict[str, Any] = {name: value for name, value in
-                                (("option", answer.option), ("note", answer.note), ("by", answer.by))
+                                (("option", option), ("note", answer.note), ("by", answer.by))
                                 if value is not None}
     if card["type"] == "decision" or answer.operator:
         data["meta"]["last_ruling"] += 1
@@ -75,8 +82,38 @@ def _check_state(card: dict[str, Any], letter: str, revise: bool) -> None:
         raise DecisionLogError(f"Card {letter} is {card['status']}, not open")
 
 
-def _check_choice(card: dict[str, Any], letter: str, answer: Answer) -> None:
-    if answer.option is None and answer.note is None:
-        raise ArgumentError("An answer needs --option or --note")
-    if answer.option is not None and answer.option not in {item["id"] for item in card.get("options", [])}:
-        raise DecisionLogError(f"Card {letter} has no option {answer.option}")
+def _answer_option(card: dict[str, Any], answer: Answer, now: datetime, notes: list[str]) -> str | None:
+    """Return the ID of the option the answer names, adding the option to the card when it has none such."""
+    if answer.option is None:
+        if answer.option_text is None:
+            return None
+        return _add_option(card, answer.option_text, now, notes, given=answer.option_text)
+    found = option_refs.resolve(card.get("options", []), answer.option, "--option", notes)
+    if found is not None:
+        _check_option_text(card, found, answer.option_text)
+        return found
+    text = answer.option_text or option_refs.parse_reference(answer.option)[1]
+    return _add_option(card, text, now, notes, given=answer.option)
+
+
+def _check_option_text(card: dict[str, Any], found: str, option_text: str | None) -> None:
+    """Refuse --option-text that differs from the text of the existing option --option names."""
+    text = next(option["text"] for option in card["options"] if option["id"] == found)
+    if option_text is None or option_text.strip().casefold() == text.strip().casefold():
+        return
+    raise ArgumentError(f"argument --option-text: invalid {option_text!r}: --option names option {found} ({text}); "
+                        f"answer it with --option {found} alone, or add the new option with "
+                        f"--option-text {shlex.quote(option_text)} alone")
+
+
+def _add_option(card: dict[str, Any], text: str, now: datetime, notes: list[str], given: str) -> str:
+    """Append an option with the next unused letter, keeping the option list from before in option_history."""
+    options = card.get("options", [])
+    if len(options) >= 26 or (options and options[-1]["id"] == "Z"):
+        raise ArgumentError(f"Card {card['letter']} already holds 26 options, so the answer cannot add one")
+    added = string.ascii_uppercase[string.ascii_uppercase.index(options[-1]["id"]) + 1] if options else "A"
+    notes.append(f"added option {added}: {text}")
+    card["option_history"] = [*card.get("option_history", []),
+                              {"at": timestamp(now), "options": [dict(option) for option in options], "given": given}]
+    card["options"] = [*options, {"id": added, "text": text}]
+    return added

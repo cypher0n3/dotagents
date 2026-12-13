@@ -59,14 +59,15 @@ class AddTests(LogTestCase):
         for given, stored in (("30m", "2026-12-11T10:30:00Z"), ("2d", "2026-12-13T10:00:00Z"),
                               ("2027-01-01T00:00:00Z", "2027-01-01T00:00:00Z")):
             with self.subTest(given=given):
-                letter = self.add("Q", "--deadline", given)["letter"]
+                letter = self.add(f"Q {given}", "--deadline", given)["letter"]
                 self.assertEqual(self.ok("show", letter)["card"]["silent_default"]["deadline"], stored)
 
     def test_add_errors(self) -> None:
         base = ("add", "Q", "--reason", "r", "--default", "d")
         self.arg_fails(*base, "--option", "only", "--recommend", "A", message="at least two --option")
         self.arg_fails("add", "Q", "--option", "a", "--option", "b", message="A decision needs")
-        self.arg_fails(*base, "--option", "a", "--option", "b", "--recommend", "C", message="not one of")
+        self.arg_fails(*base, "--option", "a", "--option", "b", "--recommend", "C",
+                       message="argument --recommend: 'C' names none of the card's options; options are A (a), B (b)")
         self.usage_fails(*base, "--option", "a", "--option", "b", "--recommend", "A", "--deadline", "soon", code=1,
                          message="argument --deadline: invalid timestamp 'soon'")
         self.fails(*base, "--option", "a", "--option", "", "--recommend", "A", message="Schema validation")
@@ -118,7 +119,6 @@ class AnswerTests(LogTestCase):
 
     def test_answer_errors(self) -> None:
         self.arg_fails("answer", "A", message="--option or --note")
-        self.fails("answer", "A", "--option", "Q", message="has no option Q")
         self.fails("answer", "Z", "--note", "x", message="No card with letter Z")
         self.ok("answer", "A", "--option", "A")
         self.fails("answer", "A", "--option", "A", message="already answered; pass --revise")

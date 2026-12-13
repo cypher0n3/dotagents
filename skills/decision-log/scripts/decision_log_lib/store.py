@@ -4,12 +4,11 @@ from __future__ import annotations
 
 import contextlib
 import json
-import sys
 from collections.abc import Iterator
 from pathlib import Path
 from typing import Any
 
-from . import locked_file, schema_lite, yaml_lite
+from . import file_repair, locked_file, schema_lite, yaml_lite
 from .cards import card_answers, card_rulings
 from .errors import DecisionLogError
 
@@ -128,8 +127,11 @@ def _check_type(card: dict[str, Any]) -> None:
 def _check_options(card: dict[str, Any]) -> None:
     letter = card["letter"]
     option_ids = [option["id"] for option in card.get("options", [])]
-    if "options" in card and not 2 <= len(option_ids) <= 26:
-        raise DecisionLogError(f"Card {letter} must have between 2 and 26 options")
+    if "options" in card and not 1 <= len(option_ids) <= 26:
+        raise DecisionLogError(f"Card {letter} must have between 1 and 26 options")
+    for entry in card.get("option_history", []):
+        if entry["options"] != card.get("options", [])[:len(entry["options"])]:
+            raise DecisionLogError(f"Card {letter} has option_history that is not a prefix of its options")
     if len(set(option_ids)) != len(option_ids):
         raise DecisionLogError(f"Card {letter} repeats an option ID")
     if "recommendation" in card and card["recommendation"]["option"] not in option_ids:
@@ -155,10 +157,8 @@ def locked(path: Path) -> Iterator[Path]:
 def write(data: dict[str, Any], path: Path) -> None:
     """Validate data, then replace path with it in one synced rename; raise DecisionLogError on failure."""
     validate(data)
+    file_repair.schema_order(data, json.loads(SCHEMA_PATH.read_text(encoding="utf-8")))
     try:
         locked_file.write_text_atomic(path, yaml_lite.dumps(data))
     except OSError as e:
         raise DecisionLogError(f"Cannot write {path}: {e}") from e
-    repairs = getattr(data, "yaml_repairs", [])
-    if repairs:
-        print(f"repaired {len(repairs)} inline list(s) in {path}", file=sys.stderr)

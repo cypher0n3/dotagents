@@ -11,6 +11,7 @@ from dataclasses import dataclass, field
 from datetime import datetime, timedelta, timezone
 from typing import Any
 
+from . import option_refs
 from .errors import ArgumentError, DecisionLogError
 
 STATUSES = ("open", "answered", "withdrawn", "superseded")
@@ -18,7 +19,8 @@ TYPES = ("decision", "question")
 TIMESTAMP_FORMAT = "%Y-%m-%dT%H:%M:%SZ"
 # The order a card's keys are written in.
 CARD_KEYS = ("letter", "type", "key", "session", "ask", "parent", "follows", "question", "context", "owner",
-             "options", "recommendation", "silent_default", "status", "requester", "blocks", "created", "answer",
+             "options", "option_history", "recommendation", "silent_default", "status", "requester", "blocks",
+             "created", "answer",
              "revisions", "closed")
 _LETTER = re.compile(r"[A-Z]+")
 _DURATION = re.compile(r"^(\d+)([mhd])$")
@@ -207,13 +209,19 @@ def session_cards(data: dict[str, Any], session: str) -> list[dict[str, Any]]:
     return sorted((card for _, card in all_cards(data) if card.get("session") == session), key=ask_key)
 
 
-def add_card(data: dict[str, Any], new: NewCard, now: datetime) -> dict[str, Any]:
+def add_card(data: dict[str, Any], new: NewCard, now: datetime, notes: list[str]) -> dict[str, Any]:
     """Open a card, or report the open card that already holds new.key; return the add result."""
     if new.key is not None:
         for card in data["open"]:
             if card["status"] == "open" and card.get("key") == new.key:
                 return {"letter": card["letter"], "created": False}
-    card = _build_card(data, new, next_letter(data), now)
+    new.choices.options = option_refs.clean_texts(new.choices.options, notes)
+    if new.key is None:
+        for card in data["open"]:
+            if card["status"] == "open" and _same_request(card, new):
+                notes.append("returned the existing card, which already holds this request")
+                return {"letter": card["letter"], "created": False}
+    card = _build_card(data, new, next_letter(data), now, notes)
     data["open"].append(card)
     result = {"letter": card["letter"], "created": True}
     if "ask" in card:
@@ -221,7 +229,14 @@ def add_card(data: dict[str, Any], new: NewCard, now: datetime) -> dict[str, Any
     return result
 
 
-def _build_card(data: dict[str, Any], new: NewCard, letter: str, now: datetime) -> dict[str, Any]:
+def _same_request(card: dict[str, Any], new: NewCard) -> bool:
+    """Return whether card holds the type, question, and option texts of new, in the same order."""
+    texts = [option["text"] for option in card.get("options", [])]
+    return card["type"] == new.type and card["question"] == new.question and texts == new.choices.options
+
+
+def _build_card(data: dict[str, Any], new: NewCard, letter: str, now: datetime,
+                notes: list[str]) -> dict[str, Any]:
     if new.type == "question" and new.choices.default is not None:
         raise ArgumentError("A question has no silent default; promote it to a decision to give one")
     card: dict[str, Any] = {"letter": letter, "type": new.type, "question": new.question, "status": "open",
@@ -230,7 +245,7 @@ def _build_card(data: dict[str, Any], new: NewCard, letter: str, now: datetime) 
                 "blocks": list(new.blocks) or None}
     card.update({name: value for name, value in optional.items() if value is not None})
     card.update(_placement(data, new.placement))
-    card.update(_choices(new.choices, now, decision=new.type == "decision"))
+    card.update(_choices(new.choices, now, notes, decision=new.type == "decision"))
     reorder(card)
     return card
 
@@ -265,7 +280,7 @@ def _next_ask(data: dict[str, Any], session: str, parent: str | None) -> str:
     return f"{require(data, parent)[1]['ask']}{string.ascii_lowercase[len(children)]}"
 
 
-def _choices(choices: Choices, now: datetime, *, decision: bool) -> dict[str, Any]:
+def _choices(choices: Choices, now: datetime, notes: list[str], *, decision: bool) -> dict[str, Any]:
     """Return a card's options, recommendation, and silent default; a decision needs all three."""
     if decision and (len(choices.options) < 2 or None in (choices.recommend, choices.reason, choices.default)):
         raise ArgumentError("A decision needs at least two --option, --recommend, --reason, and --default")
@@ -277,9 +292,11 @@ def _choices(choices: Choices, now: datetime, *, decision: bool) -> dict[str, An
     if (choices.recommend is None) != (choices.reason is None):
         raise ArgumentError("--recommend and --reason go together")
     if choices.recommend is not None:
-        if choices.recommend not in {option["id"] for option in fields.get("options", [])}:
-            raise ArgumentError(f"Recommended option {choices.recommend} is not one of the card's options")
-        fields["recommendation"] = {"option": choices.recommend, "reason": choices.reason}
+        options = fields.get("options", [])
+        found = option_refs.resolve(options, choices.recommend, "--recommend", notes)
+        if found is None:
+            raise option_refs.unknown_option(options, choices.recommend, "--recommend")
+        fields["recommendation"] = {"option": found, "reason": choices.reason}
     if choices.default is None:
         if choices.deadline is not None:
             raise ArgumentError("--deadline needs --default")
@@ -290,7 +307,8 @@ def _choices(choices: Choices, now: datetime, *, decision: bool) -> dict[str, An
     return fields
 
 
-def promote_card(data: dict[str, Any], letter: str, choices: Choices, now: datetime) -> dict[str, Any]:
+def promote_card(data: dict[str, Any], letter: str, choices: Choices, now: datetime,
+                 notes: list[str]) -> dict[str, Any]:
     """Turn an open question into a decision, keeping its options and recommendation unless choices replace them."""
     card = require_open(data, letter)
     if card["type"] != "question":
@@ -298,11 +316,12 @@ def promote_card(data: dict[str, Any], letter: str, choices: Choices, now: datet
     recommendation = card.get("recommendation", {})
     if choices.options and choices.recommend is None:
         recommendation = {}
-    merged = Choices(options=choices.options or [option["text"] for option in card.get("options", [])],
+    given = option_refs.clean_texts(choices.options, notes)
+    merged = Choices(options=given or [option["text"] for option in card.get("options", [])],
                      recommend=choices.recommend or recommendation.get("option"),
                      reason=choices.reason or recommendation.get("reason"),
                      default=choices.default, deadline=choices.deadline)
-    card.update(_choices(merged, now, decision=True), type="decision")
+    card.update(_choices(merged, now, notes, decision=True), type="decision")
     reorder(card)
     return card
 

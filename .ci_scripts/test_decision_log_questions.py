@@ -51,7 +51,7 @@ class AddQuestionTests(QuestionCase):
         self.arg_fails("add", "Q?", "--type", "question", "--owner", "o", "--context", "c", "--option", "a",
                        "--option", "b", "--recommend", "A", message="go together")
         self.arg_fails("add", "Q?", "--type", "question", "--owner", "o", "--context", "c", "--recommend", "A",
-                       "--reason", "r", message="not one of the card's options")
+                       "--reason", "r", message="names none of the card's options")
         self.arg_fails("add", "Q?", "--option", "a", "--option", "b", "--recommend", "A", "--reason", "r",
                        "--default", "d", "--deadline", "1h", "--type", "question", "--owner", "o", "--context", "c",
                        message="no silent default")
@@ -101,8 +101,8 @@ class SessionTests(QuestionCase):
 
     def test_twenty_six_sub_questions_at_most(self) -> None:
         self.question("Parent?", "--session", "s")
-        for _ in range(26):
-            self.question("Sub?", "--parent", "A")
+        for index in range(26):
+            self.question(f"Sub {index}?", "--parent", "A")
         self.assertEqual(self.card("AA")["ask"], "Q1z")
         self.fails("add", "x", "--type", "question", "--owner", "o", "--context", "c", "--parent", "A",
                    message="already has 26 sub-questions")
@@ -190,7 +190,7 @@ class AnswerTests(QuestionCase):
 
     def test_question_option_must_exist(self) -> None:
         self.question()
-        self.fails("answer", "A", "--option", "A", message="has no option A")
+        self.arg_fails("answer", "A", "--option", "A", message="'A' names none of the card's options")
 
     def test_revise_keeps_the_full_history(self) -> None:
         self.add()

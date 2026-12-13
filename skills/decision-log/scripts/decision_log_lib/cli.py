@@ -6,12 +6,12 @@ import argparse
 import os
 import sys
 from collections.abc import Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
-from . import answers, cards, cli_tolerance, export, store, yaml_lite
+from . import answers, cards, cli_tolerance, export, file_repair, repair, store, yaml_lite
 from .errors import ArgumentError, DecisionLogError
 from .location import Context, check_log_id
 
@@ -25,6 +25,11 @@ _ANSWER_SYNONYMS = {"--choice": "--option", "--chosen": "--option", "--quote": "
                     "--where": "--evidence-where", "--when": "--evidence-when", "--comment": "--note",
                     "--answered-by": "--by", "--ref": "--record"}
 _UTC_FORM = "YYYY-MM-DDTHH:MM:SSZ"
+
+
+def _free_text(switch: str) -> Callable[[str], str]:
+    """Return the type of a free-text switch, which reads an escaped line break as a line break."""
+    return lambda value: cli_tolerance.read_escaped_breaks(switch, value, sys.stderr)
 
 
 def build_parser() -> TolerantParser:
@@ -43,11 +48,12 @@ def build_parser() -> TolerantParser:
 
     add = sub.add_parser("add", parents=[common], help="Open a decision or question card",
                          synonyms={**_CHOICE_SYNONYMS, "--asker": "--requester"})
-    add.add_argument("question")
+    add.add_argument("question", type=_free_text("QUESTION"))
     add.add_argument("--type", choices=cards.TYPES, default="decision", help="Default: decision")
     _add_choice_flags(add)
     add.add_argument("--owner", help="Who answers a question: operator, an agent name, or research")
-    add.add_argument("--context", help="What the answerer needs to know; required for a question")
+    add.add_argument("--context", type=_free_text("--context"),
+                     help="What the answerer needs to know; required for a question")
     add.add_argument("--session", help="The grill-me session the card belongs to")
     add.add_argument("--parent", type=fold_letter, help="Letter of the session card this sub-question belongs to")
     add.add_argument("--follows", type=fold_letter, help="Letter of the card this one follows up")
@@ -75,13 +81,15 @@ def build_parser() -> TolerantParser:
     answer = sub.add_parser("answer", parents=[common], help="Record the operator's answer",
                             synonyms=_ANSWER_SYNONYMS)
     answer.add_argument("letter", type=fold_letter)
-    answer.add_argument("--evidence", required=True, help="The operator's words, quoted verbatim")
+    answer.add_argument("--evidence", required=True, type=_free_text("--evidence"),
+                        help="The operator's words, quoted verbatim")
     answer.add_argument("--evidence-where", help="Where the words were given, such as a session "
                         "(default: herdr pane $HERDR_PANE_ID)")
     answer.add_argument("--evidence-when", metavar="TIMESTAMP",
                         help=f"When they were given, normalised to {_UTC_FORM} (default: now)")
-    answer.add_argument("--option", type=fold_letter)
-    answer.add_argument("--note")
+    answer.add_argument("--option", help="The chosen option's letter or text; one the card lacks is added")
+    answer.add_argument("--option-text", type=_free_text("--option-text"), help="The text of an option the answer adds")
+    answer.add_argument("--note", type=_free_text("--note"))
     answer.add_argument("--by")
     answer.add_argument("--record", help="Reference to the ruling in an external record repository")
     answer.add_argument("--operator", action="store_true",
@@ -102,7 +110,7 @@ def build_parser() -> TolerantParser:
     which = close.add_mutually_exclusive_group(required=True)
     which.add_argument("letter", nargs="?", type=fold_letter)
     which.add_argument("--key")
-    close.add_argument("--reason", required=True)
+    close.add_argument("--reason", required=True, type=_free_text("--reason"))
     close.add_argument("--superseded-by", type=fold_letter)
 
     archive = sub.add_parser("archive", parents=[common], help="Move resolved cards to the answered section")
@@ -115,8 +123,8 @@ def build_parser() -> TolerantParser:
 
 def _add_choice_flags(parser: TolerantParser) -> None:
     parser.add_argument("--option", action="append", default=[], help="A choice; repeat for each, at least twice")
-    parser.add_argument("--recommend", type=fold_letter, help="Recommended option ID, such as A")
-    parser.add_argument("--reason", help="One sentence on why")
+    parser.add_argument("--recommend", help="The recommended option's letter or text, such as A")
+    parser.add_argument("--reason", type=_free_text("--reason"), help="One sentence on why")
     parser.add_argument("--default", help="What happens if no answer arrives; decisions only")
     parser.add_argument("--deadline", metavar="TIMESTAMP",
                         help="When the silent default applies: a timestamp or a duration such as 24h")
@@ -135,6 +143,7 @@ class Run:
     path: Path
     context: Context
     now: datetime
+    notes: list[str] = field(default_factory=list)
 
     def emit(self, data: dict[str, Any], body: dict[str, Any]) -> None:
         """Print body after the resolved file path and the log id."""
@@ -145,7 +154,10 @@ class Run:
         with store.locked(self.path):
             data = store.load(self.path)
             body = change(data)
-            store.write(data, self.path)
+            if body.get("created") is not False:
+                store.write(data, self.path)
+        for note in self.notes:
+            cli_tolerance.note_fix(sys.stderr, note)
         self.emit(data, body)
 
 
@@ -180,7 +192,7 @@ def _add(run: Run) -> int:
     def change(data: dict[str, Any]) -> dict[str, Any]:
         new.placement.parent = cards.cited_letter(data, args.parent) if args.parent else None
         new.placement.follows = cards.cited_letter(data, args.follows) if args.follows else None
-        return cards.add_card(data, new, run.now)
+        return cards.add_card(data, new, run.now, run.notes)
 
     run.mutate(change)
     return 0
@@ -188,7 +200,8 @@ def _add(run: Run) -> int:
 
 def _promote(run: Run) -> int:
     def change(data: dict[str, Any]) -> dict[str, Any]:
-        card = cards.promote_card(data, cards.cited_letter(data, run.args.letter), _choices(run.args), run.now)
+        card = cards.promote_card(data, cards.cited_letter(data, run.args.letter), _choices(run.args), run.now,
+                                  run.notes)
         return {"letter": card["letter"], "type": card["type"]}
 
     run.mutate(change)
@@ -228,11 +241,11 @@ def _answer(run: Run) -> int:
     args = run.args
     answer = answers.Answer(
         evidence={"quote": args.evidence, "where": args.evidence_where, "when": args.evidence_when},
-        recorded_by=run.context.recorded_by(), option=args.option, note=args.note, by=args.by, record=args.record,
-        operator=args.operator, revise=args.revise)
+        recorded_by=run.context.recorded_by(), option=args.option, option_text=args.option_text, note=args.note,
+        by=args.by, record=args.record, operator=args.operator, revise=args.revise)
 
     def change(data: dict[str, Any]) -> dict[str, Any]:
-        card = answers.answer_card(data, cards.cited_letter(data, args.letter), answer, run.now)
+        card = answers.answer_card(data, cards.cited_letter(data, args.letter), answer, run.now, run.notes)
         result = {"letter": card["letter"], "status": card["status"]}
         if "ruling" in card["answer"]:
             result["ruling"] = card["answer"]["ruling"]
@@ -328,6 +341,12 @@ def _check_arguments(parser: TolerantParser, args: argparse.Namespace, now: date
         parser.error("--superseded-by needs a letter, not --key", 1)
 
 
+def _correct_vector(vector: list[str], switch: str, value: str) -> None:
+    """Put value in place of the last value given to switch, so the usage example shows the correction."""
+    index = max(i for i, word in enumerate(vector) if word == switch)
+    vector[index + 1] = value
+
+
 def main(argv: list[str] | None = None, now: datetime | None = None) -> int:
     """Run one command and return its exit code."""
     parser = build_parser()
@@ -338,9 +357,16 @@ def main(argv: list[str] | None = None, now: datetime | None = None) -> int:
                       config_file=args.config)
     try:
         run = Run(args, context.log_path(args.file), context, now)
+        if args.command != "init" and run.path.is_file():
+            file_repair.load_repaired(run.path, repair.KIND, "decision_log", sys.stderr)
         return _HANDLERS[args.command](run)
+    except file_repair.RepairError as e:
+        print(f"Error: {e}", file=sys.stderr)
+        return 1
     except DecisionLogError as e:
         if isinstance(e, ArgumentError):
+            if e.fix is not None:
+                _correct_vector(parser.vector, *e.fix)
             parser.error(str(e), 1)
         print(f"Error: {e}", file=sys.stderr)
         return 1

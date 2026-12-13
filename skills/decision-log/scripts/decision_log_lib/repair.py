@@ -1,0 +1,41 @@
+"""The decision log's kind for the shared file repair (spec: docs/specs/file-repair.md, Files in Scope)."""
+
+from __future__ import annotations
+
+import json
+import re
+from typing import Any
+
+from . import file_repair, store
+from .cards import card_rulings
+from .errors import DecisionLogError
+
+_WRITTEN = re.compile(r"\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z")
+
+
+def _check(data: Any) -> str | None:
+    try:
+        store.validate(data)
+    except DecisionLogError as error:
+        return str(error)
+    return None
+
+
+def _extra(data: Any, _text: str) -> list[str]:
+    """Derive meta.last_ruling from the highest ruling a card holds."""
+    if not isinstance(data, dict):
+        return []
+    repairs = []
+    cards = [card for section in store.SECTIONS for card in data.get(section) or [] if isinstance(card, dict)]
+    highest = max((ruling for card in cards for ruling in card_rulings(card)), default=0)
+    meta = data.get("meta")
+    if isinstance(meta, dict) and (not isinstance(meta.get("last_ruling"), int) or meta["last_ruling"] < highest):
+        meta["last_ruling"] = highest
+        repairs.append(f"set meta.last_ruling to {highest}, the highest ruling a card holds")
+    return repairs
+
+
+KIND = file_repair.Kind(lock=store.locked, write=store.write,
+                        schema=json.loads(store.SCHEMA_PATH.read_text(encoding="utf-8")), check=_check,
+                        timestamp_keys=frozenset({"created", "at", "when", "deadline"}),
+                        timestamp_written=lambda value: bool(_WRITTEN.fullmatch(value)), normalise=_extra)

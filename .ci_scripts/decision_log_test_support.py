@@ -14,6 +14,10 @@ from datetime import datetime, timezone
 from pathlib import Path
 from unittest import mock
 
+import scratch_env
+
+scratch_env.isolate()
+
 SCRIPTS = Path(__file__).resolve().parent.parent / "skills" / "decision-log" / "scripts"
 ENTRY = SCRIPTS / "decision_log.py"
 if str(SCRIPTS) not in sys.path:
@@ -36,6 +40,7 @@ class LogTestCase(unittest.TestCase):
         self.root = Path(tempfile.mkdtemp())
         self.addCleanup(shutil.rmtree, self.root)
         self.path = self.root / "decisions.yaml"
+        self.adds = 0
         env = {f"XDG_{name}_HOME": str(self.root / "xdg" / name.lower()) for name in ("DATA", "STATE", "CONFIG")}
         env["HOME"] = str(self.root / "home")
         patcher = mock.patch.dict(os.environ, env)
@@ -95,7 +100,8 @@ class LogTestCase(unittest.TestCase):
 
     def add(self, *args: str) -> object:
         """Add a two-option card recommending A, with an optional question and extra flags; return the result."""
-        question, *extra = args or ("Which way?",)
+        self.adds += 1
+        question, *extra = args or ("Which way?" if self.adds == 1 else f"Which way {self.adds}?",)
         return self.ok("add", question, "--option", "Left", "--option", "Right",
                        "--recommend", "A", "--reason", "Shorter.", "--default", "Go left.", *extra)
 

@@ -127,14 +127,19 @@ class ValidationTests(LogTestCase):
                 ANSWER_BLOCK, "    closed:\n      reason: x\n      superseded_by: Q\n"
                               "      at: '2026-12-11T10:00:00Z'\n"),
             "repeats an option ID": VALID.replace("id: B", "id: A"),
-            "between 2 and 26 options": VALID.replace("      - id: B\n        text: y\n", "", 1),
+            "between 1 and 26 options": VALID.replace(
+                "    options:\n      - id: A\n        text: x\n      - id: B\n        text: y\n",
+                "    options: []\n", 1),
+            "not a prefix of its options": VALID.replace(
+                "    recommendation:", "    option_history:\n      - at: '2026-12-11T10:00:00Z'\n        options:\n"
+                "          - id: A\n            text: z\n    recommendation:", 1),
             "recommends an unknown option": VALID.replace("option: A\n      reason", "option: C\n      reason", 1),
             "neither option nor note": VALID.replace("      option: B\n      ruling", "      ruling"),
             "answers with an unknown option": VALID.replace("      option: B\n      ruling", "      option: C\n"
                                                             "      ruling"),
-            "exceeds meta.last_ruling": VALID.replace("last_ruling: 1", "last_ruling: 0"),
-            "Schema validation failed": VALID.replace("status: open", "status: maybe"),
-            "Cannot parse": "meta: [unclosed\n",
+            "decisions.yaml:19: $.open[0].status: \"maybe\" is not one of":
+                VALID.replace("status: open", "status: maybe"),
+            "decisions.yaml:1: multi-line flow collections are not supported": "meta: [unclosed\n",
         }
         for message, text in cases.items():
             with self.subTest(message=message):
@@ -196,7 +201,7 @@ class StorageTests(LogTestCase):
         self.path.write_text(VALID.replace("    key: k\n", "    key: k\n    blocks: [t1, t2]\n"), encoding="utf-8")
         code, _, err = self.run_cli("answer", "A", "--option", "A")
         self.assertEqual(code, 0)
-        self.assertIn("repaired 1 inline list(s)", err)
+        self.assertIn("rewrote the inline collection at line 21 in block style", err)
         self.assertEqual(self.data()["open"][0]["blocks"], ["t1", "t2"])
 
     def test_second_writer_waits_for_the_lock(self) -> None:
