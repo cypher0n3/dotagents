@@ -23,6 +23,9 @@ fi
 
 WORK=$(mktemp -d)
 export TODOS_FILE=$WORK/todos.yaml
+# Keep the last good copy and any repair copy out of the user's real state and temporary directories.
+export XDG_STATE_HOME=$WORK/state TMPDIR=$WORK/tmp
+mkdir -p "$TMPDIR"
 LOG=$WORK/log.txt
 pass=0
 fail=0
@@ -75,13 +78,13 @@ step 1 'invalid timestamp' -- meta --created yesterday
 step 0 'No action' -- meta
 
 # Add
-step 0 "Added task 'design'" -- add "Design schema" --id design --priority critical --description "Schema first" \
+step 0 "id: design" -- add "Design schema" --id design --priority critical --description "Schema first" \
   --assignee-kind human --assignee-name Ann --tags spec --acceptance-criteria "Schema validates" --due 2026-12-01
-step 0 "Added task 'build-cli'" -- add "Build CLI" --priority high --depends-on design \
+step 0 "id: build-cli" -- add "Build CLI" --priority high --depends-on design \
   --assignee-kind agent --agent-type coder --requires-human-review \
   --files 'src/cli.py:create' 'C:\win\path.py:update' --file-reason 'src/cli.py=Entry point'
-step 0 "Added task 'write-tests'" -- add "Write tests" --id write-tests --parent build-cli --status in_progress
-step 0 "status=blocked|Added task 'wait'" -- add "Wait on vendor" --id wait --blocked-reason "Vendor reply"
+step 0 "id: write-tests" -- add "Write tests" --id write-tests --parent build-cli --status in_progress
+step 0 "status=blocked|id: wait" -- add "Wait on vendor" --id wait --blocked-reason "Vendor reply"
 step 0 'Dry run: would add' -- add "Not added" --dry-run
 step 1 'already exists' -- add "Dup" --id design
 step 1 'not found' -- add "Orphan" --parent ghost
@@ -90,7 +93,7 @@ step 1 'YYYY-MM-DD' -- add "Bad due" --due 2026-02-30
 step 1 'cannot be combined' -- add "Conflict" --status pending --blocked-reason x
 step 1 'agent-type required' -- add "No agent type" --assignee-kind agent
 step 1 'Invalid file op' -- add "Bad op" --files 'a.py:move'
-step 0 "Added task 'pool-docs'" -- add "Tidy docs" --id pool-docs --tag pool --repo api web --lands-together
+step 0 "id: pool-docs" -- add "Tidy docs" --id pool-docs --tag pool --repo api web --lands-together
 
 # Read
 step 0 'Open todos' -- list
@@ -179,7 +182,7 @@ step 1 'Must specify' -- move write-tests
 step 1 'Cannot specify both' -- move write-tests --root --parent wait
 
 # Remove
-step 0 "Added task 'temp'" -- add "Temp" --id temp --parent wait
+step 0 "id: temp" -- add "Temp" --id temp --parent wait
 step 1 'has subtasks' -- remove wait
 step 0 'Dry run: would remove' -- remove wait --recursive --dry-run
 step 0 "Removed task 'wait' and 1 subtask" -- remove wait --recursive

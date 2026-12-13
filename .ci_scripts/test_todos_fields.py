@@ -9,6 +9,10 @@ import tempfile
 import unittest
 from pathlib import Path
 
+import scratch_env
+
+scratch_env.isolate()
+
 sys.path.insert(0, str(Path(__file__).parent.parent / "skills" / "task-management" / "scripts"))
 
 from todos_lib import advanced_commands, basic_commands, io_ops, list_show, update_command  # noqa: E402
@@ -92,7 +96,7 @@ class TagsTest(unittest.TestCase):
                     content = MINIMAL.replace("kind: human", f"kind: human\n    {line}")
                     path.write_text(content, encoding="utf-8")
                     out = io.StringIO()
-                    with contextlib.redirect_stdout(out):
+                    with contextlib.redirect_stderr(out):
                         result = update_command.update_todo(path, "task-1", argparse.Namespace(**flags), dry_run=False)
                     self.assertEqual(result, 1)
                     self.assertIn("Error: tags must be a list of strings", out.getvalue())

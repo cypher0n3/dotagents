@@ -8,9 +8,10 @@ import sys
 from pathlib import Path
 from typing import Any
 
-from . import schema_lite, yaml_lite
+from . import file_repair, schema_lite, yaml_lite
 
 SCHEMA_PATH = Path(__file__).resolve().parent.parent.parent / "assets" / "todos-schema.json"
+_SCHEMA = json.loads(SCHEMA_PATH.read_text(encoding="utf-8"))
 
 
 def load_yaml(path: Path) -> dict[str, Any]:
@@ -22,7 +23,8 @@ def load_yaml(path: Path) -> dict[str, Any]:
 
 
 def dump_yaml(data: dict[str, Any], path: Path) -> None:
-    """Write data to path as YAML through the checked writer, keeping any loaded comments."""
+    """Write data to path as YAML through the checked writer in the schema's key order, keeping any loaded comments."""
+    file_repair.schema_order(data, _SCHEMA)
     yaml_lite.dump_checked(data, path)
 
 
@@ -77,7 +79,7 @@ def write_data(data: dict[str, Any], file_path: Path, validate_after: bool = Tru
     """Validate data, then write it atomically; return 0, or print the error and return 1.
 
     yaml_lite.dump_checked writes a synced temporary file beside the target, parses it back, keeps
-    the previous board as <name>.good, and renames it over the target, so a failed write never
+    the last good copy in the state directory, and renames it over the target, so a failed write never
     leaves a partial file (R-FLEET-066).
     """
     if validate_after:
@@ -85,24 +87,15 @@ def write_data(data: dict[str, Any], file_path: Path, validate_after: bool = Tru
             validate_schema(data, SCHEMA_PATH)
             validate_todos_structure(data)
         except ValueError as e:
-            print(f"Error: Validation failed: {e}", file=sys.stderr)
-            print("Changes not written to preserve file integrity.", file=sys.stderr)
+            print(f"Error: Validation failed: {e}; changes not written to preserve file integrity", file=sys.stderr)
             return 1
 
     try:
-        yaml_lite.dump_checked(data, file_path)
+        dump_yaml(data, file_path)
     except (OSError, yaml_lite.YamlLiteError) as e:
         print(f"Error writing file: {e}", file=sys.stderr)
         return 1
-    _report_repairs(data, file_path)
     return 0
-
-
-def _report_repairs(data: dict[str, Any], file_path: Path) -> None:
-    """Say on stderr when this write turned hand-written inline lists into block style."""
-    repairs = getattr(data, "yaml_repairs", [])
-    if repairs:
-        print(f"repaired {len(repairs)} inline list(s) in {file_path}", file=sys.stderr)
 
 
 def get_default_path() -> Path:

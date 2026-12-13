@@ -89,7 +89,7 @@ def show_todo(file_path: Path, task_id: str) -> int:
 
     task_result = find_task_by_id(data["todos"], task_id)
     if not task_result:
-        print(f"Error: Task '{task_id}' not found")
+        print(f"Error: Task '{task_id}' not found", file=sys.stderr)
         return 1
 
     task, _ = task_result

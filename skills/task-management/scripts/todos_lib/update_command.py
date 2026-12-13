@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+import sys
 from pathlib import Path
 
 from .io_ops import load_and_validate_file, write_data
@@ -18,7 +19,7 @@ def update_todo(file_path: Path, task_id: str, args: argparse.Namespace, dry_run
 
     task_result = find_task_by_id(data["todos"], task_id)
     if not task_result:
-        print(f"Error: Task '{task_id}' not found")
+        print(f"Error: Task '{task_id}' not found", file=sys.stderr)
         return 1
 
     task, _ = task_result
@@ -26,7 +27,7 @@ def update_todo(file_path: Path, task_id: str, args: argparse.Namespace, dry_run
     try:
         task_id, updates = apply_field_updates(task, data, task_id, args)
     except ValueError as e:
-        print(f"Error: {e}")
+        print(f"Error: {e}", file=sys.stderr)
         return 1
 
     if not updates:

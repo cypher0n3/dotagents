@@ -12,13 +12,14 @@ from pathlib import Path
 if not __package__:
     sys.path.insert(0, str(Path(__file__).parent))
 
-from todos_lib import cli_tolerance, locked_file
+from todos_lib import cli_tolerance, file_repair, locked_file
 from todos_lib.advanced_commands import clean_todos, meta_command, move_todo
 from todos_lib.basic_commands import add_todo, init_file, remove_todo
 from todos_lib.cli_parser import setup_arg_parser
 from todos_lib.io_ops import get_default_path
 from todos_lib.list_show import list_todos, show_todo
 from todos_lib.mutations import check_date
+from todos_lib.repair import KIND
 from todos_lib.update_command import update_todo
 
 # Commands that only set a status, mapped to the status they set.
@@ -73,6 +74,12 @@ def main() -> int:
     check_arguments(parser, args)
     path = args.file or get_default_path()
     command = args.command
+    if command != "init" and path.is_file():
+        try:
+            file_repair.load_repaired(path, KIND, "todos", sys.stderr, bool(getattr(args, "dry_run", False)))
+        except file_repair.RepairError as e:
+            print(f"Error: {e}", file=sys.stderr)
+            return 1
 
     if command in _STATUS_SHORTCUTS:
         status_args = argparse.Namespace(status=_STATUS_SHORTCUTS[command])

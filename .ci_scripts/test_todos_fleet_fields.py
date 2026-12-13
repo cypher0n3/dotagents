@@ -11,6 +11,10 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
+import scratch_env
+
+scratch_env.isolate()
+
 SCRIPTS = Path(__file__).parent.parent / "skills" / "task-management" / "scripts"
 sys.path.insert(0, str(SCRIPTS))
 
@@ -29,9 +33,9 @@ todos:
 # pool work
 - id: docs
   title: Tidy docs
-  created: '2026-12-01T00:00:00+00:00'
   tags:
   - pool
+  created: '2026-12-01T00:00:00+00:00'
 - id: busy
   title: Assigned pool unit
   assignee:
@@ -67,7 +71,7 @@ class FleetFieldsTest(unittest.TestCase):
         self.assertEqual(self.task("x")["tags"], ["pool"])
         self.assertIs(self.task("x")["lands_together"], True)
         text = self.path.read_text(encoding="utf-8")
-        self.assertIn("  lands_together: true\n  tags:\n  - pool\n  repos:\n  - api\n  - web\n", text)
+        self.assertIn("  tags:\n  - pool\n  repos:\n  - api\n  - web\n  lands_together: true\n", text)
         self.assertIn("todos:\n# pool work\n- id: docs\n", text)
 
     def test_update_repos_and_lands_together(self) -> None:
@@ -137,8 +141,8 @@ class ExistingFilesTest(unittest.TestCase):
 FLOW_FILE = """todos:
   - id: a
     title: A
-    tags: [pool, 'x, y']
     assignee: {kind: human, name: Ann}
+    tags: [pool, 'x, y']
 """
 
 
@@ -156,25 +160,24 @@ class FlowRepairTest(unittest.TestCase):
             code = todos.main()
         return code, out.getvalue(), err.getvalue()
 
-    def test_read_only_commands_leave_the_file_alone(self) -> None:
-        for argv in (("list", "--tag", "pool"), ("show", "a")):
-            code, out, err = self.cli(*argv)
-            self.assertEqual(code, 0)
-            self.assertIn("a", out)
-            self.assertEqual(err, "")
-        self.assertEqual(self.path.read_text(encoding="utf-8"), FLOW_FILE)
-
-    def test_next_write_saves_block_form_and_says_so_once(self) -> None:
-        code, _, err = self.cli("update", "a", "--priority", "high")
+    def test_read_only_commands_repair_the_file_and_report_each_repair(self) -> None:
+        code, out, err = self.cli("list", "--tag", "pool")
         self.assertEqual(code, 0)
-        self.assertEqual(err, f"repaired 2 inline list(s) in {self.path}\n")
+        self.assertIn("a", out)
+        lines = err.splitlines()
+        self.assertEqual(len(lines), 3, err)
+        self.assertTrue(all(line.startswith(f"Note: repaired {self.path}: rewrote the inline collection at line ")
+                            for line in lines[:2]))
+        self.assertTrue(lines[2].startswith("Note: saved the original as "))
         text = self.path.read_text(encoding="utf-8")
         self.assertIn("    tags:\n      - pool\n      - x, y\n", text)
         self.assertIn("    assignee:\n      kind: human\n      name: Ann\n", text)
-        self.assertEqual(self.cli("update", "a", "--priority", "low")[2], "")
+        self.assertEqual(self.cli("show", "a")[2], "")
 
-    def test_dry_run_does_not_repair(self) -> None:
-        self.assertEqual(self.cli("update", "a", "--priority", "high", "--dry-run")[2], "")
+    def test_dry_run_reports_what_it_would_repair_and_writes_nothing(self) -> None:
+        err = self.cli("update", "a", "--priority", "high", "--dry-run")[2]
+        self.assertIn(f"Note: would repair {self.path}: rewrote the inline collection", err)
+        self.assertNotIn("saved the original", err)
         self.assertEqual(self.path.read_text(encoding="utf-8"), FLOW_FILE)
 
 

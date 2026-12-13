@@ -14,6 +14,10 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
+import scratch_env
+
+scratch_env.isolate()
+
 SCRIPTS = Path(__file__).parent.parent / "skills" / "task-management" / "scripts"
 sys.path.insert(0, str(SCRIPTS))
 
@@ -68,6 +72,10 @@ class CliTestCase(unittest.TestCase):
         self.addCleanup(self._tempdir.cleanup)
         self.path = Path(self._tempdir.name) / "todos.yaml"
         self.path.write_text(FIXTURE, encoding="utf-8")
+        # The fixture's inline lists are drift every command repairs, so tests start from the repaired file.
+        with contextlib.redirect_stderr(io.StringIO()):
+            todos.file_repair.load_repaired(self.path, todos.KIND, "todos", sys.stderr)
+        self.original = self.path.read_text(encoding="utf-8")
 
     def cli(self, *argv: str, file: bool = True) -> tuple[int, str, str]:
         """Run todos.main with argv; return (exit code, stdout, stderr)."""
@@ -84,7 +92,7 @@ class CliTestCase(unittest.TestCase):
     def assert_unchanged(self, code: int) -> None:
         """Assert a failed command left the file as it was."""
         self.assertEqual(code, 1)
-        self.assertEqual(self.path.read_text(encoding="utf-8"), FIXTURE)
+        self.assertEqual(self.path.read_text(encoding="utf-8"), self.original)
 
 
 class EntryPointTest(CliTestCase):
@@ -158,9 +166,9 @@ class ShowTest(CliTestCase):
         self.assertNotIn("Completed:", out)
 
     def test_show_unknown_task(self) -> None:
-        code, out, _ = self.cli("show", "ghost")
+        code, _, err = self.cli("show", "ghost")
         self.assertEqual(code, 1)
-        self.assertIn("not found", out)
+        self.assertIn("Error: Task 'ghost' not found", err)
 
 
 class ListTest(CliTestCase):
@@ -204,7 +212,7 @@ class MoveTest(CliTestCase):
         for argv in (["move", "keep", "--root"], ["move", "child", "--parent", "parent"],
                      ["move", "child", "--root", "--dry-run"], ["move", "keep", "--parent", "parent", "--dry-run"]):
             self.assertEqual(self.cli(*argv)[0], 0, argv)
-        self.assertEqual(self.path.read_text(encoding="utf-8"), FIXTURE)
+        self.assertEqual(self.path.read_text(encoding="utf-8"), self.original)
 
     def test_move_into_parent_with_subtasks_and_back(self) -> None:
         self.assertEqual(self.cli("move", "keep", "--parent", "parent")[0], 0)
@@ -281,7 +289,7 @@ class AddRemoveTest(CliTestCase):
         self.assertEqual(self.data()["todos"][0]["subtasks"][-1]["id"], "sub")
 
     def test_generated_id_avoids_collision(self) -> None:
-        self.assertEqual(self.cli("add", "Keep")[0], 0)
+        self.assertEqual(self.cli("add", "Keep!")[0], 0)
         self.assertEqual(self.data()["todos"][-1]["id"], "keep-1")
         self.assertEqual(models.generate_id("!!!", set()), "task")
 
@@ -289,7 +297,7 @@ class AddRemoveTest(CliTestCase):
         self.assert_unchanged(self.cli("remove", "ghost")[0])
         _, out, _ = self.cli("remove", "parent", "--recursive", "--dry-run")
         self.assertIn("and 2 subtask(s)", out)
-        self.assertEqual(self.path.read_text(encoding="utf-8"), FIXTURE)
+        self.assertEqual(self.path.read_text(encoding="utf-8"), self.original)
         code, out, _ = self.cli("remove", "parent", "--recursive")
         self.assertEqual(code, 0)
         self.assertIn("and 2 subtask(s)", out)
@@ -393,8 +401,8 @@ class WriteFailureTest(CliTestCase):
         with mock.patch("os.replace", side_effect=OSError("disk full")), contextlib.redirect_stderr(err):
             self.assertEqual(io_ops.write_data(self.data(), self.path), 1)
         self.assertIn("disk full", err.getvalue())
-        self.assertEqual(self.path.read_text(encoding="utf-8"), FIXTURE)
-        self.assertEqual([p.name for p in self.path.parent.iterdir()], ["todos.yaml"])
+        self.assertEqual(self.path.read_text(encoding="utf-8"), self.original)
+        self.assertEqual(sorted(p.name for p in self.path.parent.iterdir()), ["todos.yaml", "todos.yaml.lock"])
 
     def test_write_without_validation(self) -> None:
         self.assertEqual(io_ops.write_data({"todos": [{"id": "x"}]}, self.path, validate_after=False), 0)
@@ -447,7 +455,7 @@ class CheckedWriteTest(CliTestCase):
     """Every board write goes through the checked writer: parse back, rename, keep the last good copy (R-FLEET-066)."""
 
     def good(self) -> Path:
-        return self.path.with_name(self.path.name + ".good")
+        return io_ops.yaml_lite.checked.good_path(self.path)
 
     def test_a_write_keeps_the_board_just_written_as_the_last_good_copy(self) -> None:
         self.assertEqual(self.cli("update", "parent", "--status", "in_progress")[0], 0)

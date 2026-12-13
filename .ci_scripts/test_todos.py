@@ -10,6 +10,10 @@ import unittest
 from datetime import datetime, timezone
 from pathlib import Path
 
+import scratch_env
+
+scratch_env.isolate()
+
 sys.path.insert(0, str(Path(__file__).parent.parent / "skills" / "task-management" / "scripts"))
 
 import todos  # noqa: E402

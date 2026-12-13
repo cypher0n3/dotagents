@@ -1,6 +1,8 @@
 """CLI argument parser."""
 
 import argparse
+import sys
+from collections.abc import Callable
 from pathlib import Path
 
 from . import cli_tolerance
@@ -16,6 +18,11 @@ _LIST_FIELDS = (
 _FILE_SPEC = f"'PATH:OP', OP one of {'/'.join(FILE_OPS)}"
 # The command synonym table of docs/specs/cli-tolerance.md, todos.py section.
 _STATE = {"--state": "--status"}
+
+
+def _free_text(switch: str) -> Callable[[str], str]:
+    """Return the type of a free-text switch, which reads an escaped line break as a line break."""
+    return lambda value: cli_tolerance.read_escaped_breaks(switch, value, sys.stderr)
 
 
 def setup_arg_parser() -> cli_tolerance.TolerantParser:
@@ -42,14 +49,14 @@ def setup_arg_parser() -> cli_tolerance.TolerantParser:
     _command(sub, "show", "Show a task with all fields and subtasks", task_id=True, dry_run=False)
 
     add = _command(sub, "add", "Add a new task", synonyms=_STATE)
-    add.add_argument("title", help="Task title")
+    add.add_argument("title", type=_free_text("TITLE"), help="Task title")
     add.add_argument("--id", help="Custom task ID (generated from the title if omitted)")
     add.add_argument("--parent", help="Parent task ID (creates a subtask)")
     _add_field_args(add, update=False)
 
     upd = _command(sub, "update", "Update a task's fields", task_id=True, synonyms=_STATE)
     upd.add_argument("--new-id", help="Rename the task ID (rewrites depends_on references)")
-    upd.add_argument("--title", help="New task title")
+    upd.add_argument("--title", type=_free_text("--title"), help="New task title")
     upd.add_argument("--created", help="Created timestamp, ISO 8601 with time zone (empty string to clear)")
     _add_field_args(upd, update=True)
 
@@ -67,7 +74,7 @@ def setup_arg_parser() -> cli_tolerance.TolerantParser:
 
     meta = _command(sub, "meta", "Show or update the meta section", dry_run=False)
     meta.add_argument("--show", action="store_true", help="Show the meta section")
-    meta.add_argument("--title", help="Set meta title (empty string to clear)")
+    meta.add_argument("--title", type=_free_text("--title"), help="Set meta title (empty string to clear)")
     meta.add_argument("--created", help="Set meta created timestamp (empty string to clear)")
     return parser
 
@@ -94,8 +101,9 @@ def _add_field_args(cmd: argparse.ArgumentParser, update: bool) -> None:
     clear = " (empty string to clear)" if update else ""
     cmd.add_argument("--status", choices=STATUSES, help="Task status")
     cmd.add_argument("--priority", choices=PRIORITIES, help="Task priority")
-    cmd.add_argument("--description", help=f"Task description{clear}")
-    cmd.add_argument("--blocked-reason", help=f"Reason the task is blocked; sets status to blocked{clear}")
+    cmd.add_argument("--description", type=_free_text("--description"), help=f"Task description{clear}")
+    cmd.add_argument("--blocked-reason", type=_free_text("--blocked-reason"),
+                     help=f"Reason the task is blocked; sets status to blocked{clear}")
     cmd.add_argument("--due", help=f"Due date, YYYY-MM-DD{clear}")
     cmd.add_argument("--assignee-kind", choices=ASSIGNEE_KINDS,
                      help="Assignee kind" + ("; omit to edit the current assignee" if update else ""))

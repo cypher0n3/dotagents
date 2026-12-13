@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+import sys
 from pathlib import Path
 from typing import Any
 
@@ -21,7 +22,7 @@ def move_todo(
 
     task_result = find_task_by_id(data["todos"], task_id)
     if not task_result:
-        print(f"Error: Task '{task_id}' not found")
+        print(f"Error: Task '{task_id}' not found", file=sys.stderr)
         return 1
 
     task, old_parent_list = task_result
@@ -40,7 +41,7 @@ def move_todo(
     else:
         parent_result = find_task_by_id(data["todos"], parent_id)  # type: ignore
         if not parent_result:
-            print(f"Error: Parent task '{parent_id}' not found")
+            print(f"Error: Parent task '{parent_id}' not found", file=sys.stderr)
             return 1
         parent_task, _ = parent_result
         if task in parent_task.get("subtasks", []):
