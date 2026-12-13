@@ -20,7 +20,6 @@ from .screen import InputBox, draft_hash, is_compacting, read_input_box
 from .tracking import Tracked, label, stall_check, track
 from .wakefile import WakeBody, one_line, render, stamp, tidy_inbox, write_wake
 from .wakelog import Entry
-from .workroot import AGENT_FILES
 from .watchlist import WatchEdit, edit_watch
 
 HOUR = 3600
@@ -62,6 +61,7 @@ class Context:
     fetch: backends.Fetch = backends.fetch_url
     notifier: notify.Notifier | None = None
     pending_wakes: dict[str, dict] = field(default_factory=dict)
+    board: Path | None = None
 
 
 def pane_entry(seat: Seat) -> str:
@@ -345,12 +345,11 @@ class Wake:
     retry_id: str = ""
 
 
-def ping_path(path: Path) -> str:
-    """Return the wake file path relative to its work root, the folder holding agent_files/, else absolute."""
-    for parent in path.parents:
-        if parent.name == AGENT_FILES:
-            return str(path.relative_to(parent.parent))
-    return str(path)
+def ping_path(path: Path, work_area: str | None) -> str:
+    """Return the wake file path relative to the lead's work area when it lies inside, else absolute."""
+    if work_area is None or not path.is_relative_to(Path(work_area).resolve()):
+        return str(path)
+    return str(path.relative_to(Path(work_area).resolve()))
 
 
 def deliver(ctx: Context, lead: dict, record: dict, seat: Seat, wake: Wake) -> Entry:
@@ -367,7 +366,7 @@ def deliver(ctx: Context, lead: dict, record: dict, seat: Seat, wake: Wake) -> E
     target = lead["name"] if seat.name == lead["name"] else seat.pane
     ctx.gate.sweep(target)
     path = write_wake(inbox, wake_id, render(replace(wake.body, wake_id=wake_id), ctx.policy.get("prompt") or {}))
-    line = sender.wake_ping(ping_path(path), list(wake.found.reasons))
+    line = sender.wake_ping(ping_path(path, lead.get("work_area")), list(wake.found.reasons))
     result = ctx.gate.prompt(target, line, ctx.kinds.get(seat.kind) or {})
     entry = Entry(time=ctx.time, decision="wake", lead=lead["name"], reasons=wake.found.reasons,
                   send={"exit": result.code, "kept": result.kept, "tier": result.tier},
@@ -563,7 +562,7 @@ def read_board(ctx: Context, lead: dict, record: dict,
     Tasks are None when neither the board nor its good copy parses; the tick is then a board-unparsable skip.
     A missing board is still a FleetError for the caller.
     """
-    path = Path(lead["work_area"]) / ctx.policy["work"]["todos"]
+    path = ctx.board
     try:
         tasks, why = board.load_board_or_good(path)
     except board.BoardUnparsable as error:

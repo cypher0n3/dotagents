@@ -16,8 +16,8 @@ from .errors import FleetError
 from .names import require_fleet
 from .notional_gate import Facts, GateIo, decide
 from .paths import DECISION_LOG, agents_root, config_dir, resolve_tool, state_dir
-from .policy import PolicyStore
-from .workroot import resolve_work_root
+from .policy import PolicyStore, board_path
+from .workroot import resolve_config
 from .yamlio import dump_yaml
 
 EXIT_DENIED = 3
@@ -130,13 +130,14 @@ def grant_cards(io: Io, work_root: Path, pool: str) -> list[tuple[object, object
 
 def gate_io(fleet: Fleet, io: Io) -> GateIo:
     """Wire the gate to the fleet's event log, board, decision log, and meters."""
-    work_root = resolve_work_root(io.env, io.cwd)
+    config = resolve_config(io.env, io.cwd)
+    work_root = config.require_work_root()
     now = io.now().astimezone(timezone.utc)
     return GateIo(policy=fleet.policy, now=now, local_time=io.now().astimezone().time(),
                   entries=lambda: log_entries(fleet.log), log_started=lambda: log_started(fleet.log),
                   cards=lambda pool: grant_cards(io, work_root, pool),
                   read_meter=lambda pool: read_pool(pool, io.now), append=appender(fleet, io.now),
-                  tasks=lambda: board.load_board(work_root / fleet.policy["work"]["todos"]))
+                  tasks=lambda: board.load_board(board_path(fleet.policy, config)))
 
 
 def gate_main(args: argparse.Namespace, io: Io) -> int:

@@ -11,7 +11,7 @@ import unittest.mock
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
-from agent_fleet_test_support import lib, run_script, script
+from agent_fleet_test_support import NO_XDG_ENV, lib, run_script, script
 
 policy = lib("policy")
 policy_cli = lib("policy_cli")
@@ -160,7 +160,7 @@ class PolicyCliTests(CliCase):
         self.assertTrue((self.home / "cfg" / "leader-wake" / "beta" / "policy.yaml").is_file())
 
     def test_default_xdg_location(self) -> None:
-        self.env = {"LEADER_WAKE_FLEET": "alpha"}
+        self.env = {"LEADER_WAKE_FLEET": "alpha", "HOME": str(self.home)}
         self.seed()
         self.assertTrue((self.home / ".config" / "leader-wake" / "alpha" / "policy.yaml").is_file())
 
@@ -265,7 +265,7 @@ class WatchListTests(unittest.TestCase):
 
 class PolicyFunctionTests(unittest.TestCase):
     def valid(self, **changes: object) -> dict:
-        return {**policy.DEFAULT_POLICY, "leads": [policy.new_lead("work_area", "/srv/work")], **changes}
+        return {**policy.DEFAULT_POLICY, "leads": [policy.new_lead("work_area", "/srv/work", NO_XDG_ENV)], **changes}
 
     def test_default_policy_is_valid_once_a_lead_exists(self) -> None:
         self.assertEqual(policy.policy_errors(self.valid()), [])
@@ -319,13 +319,13 @@ class PolicyFunctionTests(unittest.TestCase):
             policy.get_key({}, "nope")
 
     def test_set_key_creates_sections_and_lists(self) -> None:
-        self.assertEqual(policy.set_key({"stall": 1}, "stall.seconds", 60), {"stall": {"seconds": 60}})
-        created = policy.set_key({"leads": "x"}, "leads.0.work_area", "/w")
+        self.assertEqual(policy.set_key({"stall": 1}, "stall.seconds", 60, NO_XDG_ENV), {"stall": {"seconds": 60}})
+        created = policy.set_key({"leads": "x"}, "leads.0.work_area", "/w", NO_XDG_ENV)
         self.assertEqual(created["leads"][0]["work_area"], "/w")
         with self.assertRaises(errors.FleetError):
-            policy.new_lead("work_area", 5)
+            policy.new_lead("work_area", 5, NO_XDG_ENV)
         with self.assertRaises(errors.FleetError):
-            policy.set_key({}, "leads.0", {"name": "x"})
+            policy.set_key({}, "leads.0", {"name": "x"}, NO_XDG_ENV)
 
 
 class LockTests(unittest.TestCase):

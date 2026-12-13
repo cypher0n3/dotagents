@@ -11,6 +11,7 @@ from pathlib import Path
 
 from .bounded import Completed, run_bounded
 from .errors import ConfigFatal
+from .workroot import config_for
 
 ROLE = "leader-wake"
 ProcRunner = Callable[[list[str], Mapping[str, str] | None], Completed]
@@ -218,10 +219,10 @@ class DecisionLog:
         argv = [*self.base, "close", "--fleet", "--key", key, "--reason", reason]
         return self.run(argv, self._env(work_area))
 
-    @staticmethod
-    def fleet_log(work_area: str) -> Path:
-        """Return the fleet decision log that --fleet resolves for this work area."""
-        return Path(work_area) / "agent_files" / "lead" / "decisions.yaml"
+    def fleet_log(self, work_area: str) -> Path:
+        """Return the fleet decision log that --fleet resolves for this work area: {root}/lead/decisions.yaml."""
+        return config_for(self._env(work_area), Path(work_area), work_root=Path(work_area)).root_dir() / "lead" / \
+            "decisions.yaml"
 
     def init_log(self, work_area: str) -> Completed:
         """Create the work area's fleet decision log."""

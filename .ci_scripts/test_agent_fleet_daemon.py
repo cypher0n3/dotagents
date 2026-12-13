@@ -10,7 +10,8 @@ import time
 import unittest
 from pathlib import Path
 
-from agent_fleet_test_support import (RULE, FakeNotifyHost, FleetWorld, agent, lib, make_work_root, run_script, script)
+from agent_fleet_test_support import (NO_XDG_ENV, RULE, FakeNotifyHost, FleetWorld, agent, lib, make_work_root,
+                                      run_script, script)
 
 leader_wake = lib("leader_wake")
 daemon_mod = lib("daemon")
@@ -35,7 +36,7 @@ class DaemonCase(unittest.TestCase):
         self.config = base / "cfg" / "leader-wake" / "alpha"
         self.state = base / "state" / "leader-wake" / "alpha"
         self.policy = copy.deepcopy(policy_mod.DEFAULT_POLICY)
-        self.policy["leads"] = [policy_mod.new_lead("work_area", str(self.root))]
+        self.policy["leads"] = [policy_mod.new_lead("work_area", str(self.root), NO_XDG_ENV)]
         self.policy["prompting"]["cooldown_seconds"] = 300
         self.write_policy()
         self.world.agents = [agent("w1:p1", "lead", status="idle"), agent("w1:p2", "coder", status="idle")]

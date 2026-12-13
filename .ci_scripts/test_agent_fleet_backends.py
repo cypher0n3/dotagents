@@ -12,7 +12,7 @@ import unittest
 from datetime import datetime, timezone
 from pathlib import Path
 
-from agent_fleet_test_support import SKILL, lib
+from agent_fleet_test_support import NO_XDG_ENV, SKILL, lib
 
 backends = lib("backends")
 policy = lib("policy")
@@ -296,7 +296,7 @@ class SectionTests(unittest.TestCase):
 class PolicyTests(unittest.TestCase):
     def base(self, **extra: object) -> dict:
         data = copy.deepcopy(policy.DEFAULT_POLICY)
-        data["leads"] = [policy.new_lead("work_area", "/w")]
+        data["leads"] = [policy.new_lead("work_area", "/w", NO_XDG_ENV)]
         data.update(extra)
         return data
 

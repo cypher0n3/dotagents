@@ -5,17 +5,11 @@ from __future__ import annotations
 import re
 from pathlib import Path
 
-from .workroot import AGENT_FILES
+from . import fleet_config
 
 RAW_SEND = re.compile(r"herdr agent prompt|send-text|herdr pane run")
 WRAPPER = "herdr_send.py"
 MAX_FILE_BYTES = 1_000_000
-
-
-def _homes(work_root: Path) -> list[Path]:
-    """Return the agent homes: agent_files/ subdirectories not starting with '_'."""
-    base = work_root / AGENT_FILES
-    return sorted(path for path in base.iterdir() if path.is_dir() and not path.name.startswith("_"))
 
 
 def _file_hits(path: Path, work_root: Path) -> list[str]:
@@ -31,10 +25,11 @@ def _file_hits(path: Path, work_root: Path) -> list[str]:
             if RAW_SEND.search(line) and WRAPPER not in line]
 
 
-def raw_herdr_hits(work_root: Path) -> list[str]:
-    """Return every raw herdr send outside the wrapper in agent homes; an empty list means pass."""
+def raw_herdr_hits(config: fleet_config.FleetConfig) -> list[str]:
+    """Return every raw herdr send outside the wrapper in the agent homes the layout finds (R-FLEET-072)."""
+    work_root = config.require_work_root()
     hits: list[str] = []
-    for home in _homes(work_root):
+    for _, home in config.agents():
         for path in sorted(home.rglob("*")):
             if path.is_file() and not path.is_symlink():
                 hits.extend(_file_hits(path, work_root))

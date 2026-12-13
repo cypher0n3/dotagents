@@ -77,7 +77,7 @@ def build_parser() -> argparse.ArgumentParser:
     return parser
 
 
-def _set(store: PolicyStore, args: argparse.Namespace) -> str:
+def _set(store: PolicyStore, args: argparse.Namespace, env: Mapping[str, str]) -> str:
     if args.file is not None:
         try:
             value: object = args.file.read_text(encoding="utf-8")
@@ -85,7 +85,7 @@ def _set(store: PolicyStore, args: argparse.Namespace) -> str:
             raise FleetError(f"cannot read {args.file}: {error.strerror}") from error
     else:
         value = parse_value(args.key, args.value)
-    store.update(args.key, value)
+    store.update(args.key, value, env)
     return f"set {args.key} in {store.policy_path}\n"
 
 
@@ -144,7 +144,7 @@ def _local(store: PolicyStore, args: argparse.Namespace) -> str:
     return f"removed seats.local entry {args.index} in {store.policy_path}\n"
 
 
-def run(args: argparse.Namespace, store: PolicyStore, now: datetime) -> str:
+def run(args: argparse.Namespace, store: PolicyStore, now: datetime, env: Mapping[str, str]) -> str:
     """Run one command and return what it prints."""
     if args.command == "show":
         return dump_yaml(store.load())
@@ -152,7 +152,7 @@ def run(args: argparse.Namespace, store: PolicyStore, now: datetime) -> str:
         value = plain(get_key(plain(store.load()), args.key))
         return dump_yaml(value) if isinstance(value, (dict, list)) else f"{value}\n"
     if args.command == "set":
-        return _set(store, args)
+        return _set(store, args, env)
     if args.command == "prompt":
         return render_wake_sample(store.load_valid())
     if args.command == "check":
@@ -172,7 +172,7 @@ def main(argv: list[str], io: Io) -> int:
             return meter_cli.gate_main(args, meter_cli.Io(env=io.env, home=io.home, cwd=io.cwd, now=io.now,
                                                           out=io.out, err=io.err))
         fleet = require_fleet(args.fleet, io.env)
-        io.out.write(run(args, PolicyStore(config_dir(io.env, io.home, fleet)), io.now()))
+        io.out.write(run(args, PolicyStore(config_dir(io.env, io.home, fleet)), io.now(), io.env))
     except FleetError as error:
         print(f"Error: {error}", file=io.err)
         return error.exit_code

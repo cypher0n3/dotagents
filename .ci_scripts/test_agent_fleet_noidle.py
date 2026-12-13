@@ -10,7 +10,7 @@ import time
 import unittest
 from pathlib import Path
 
-from agent_fleet_test_support import RULE, agent, lib
+from agent_fleet_test_support import NO_XDG_ENV, RULE, agent, lib
 from test_agent_fleet_daemon import PENDING_TASK, DaemonCase
 
 eventlog = lib("eventlog")
@@ -479,7 +479,7 @@ class CoordinatorLadderTests(CoordinatorCase):
 class PolicyTests(unittest.TestCase):
     def test_coordinator_inbox_must_be_absolute_and_no_idle_is_accepted(self) -> None:
         policy = dict(policy_mod.DEFAULT_POLICY)
-        lead = policy_mod.new_lead("work_area", "/w")
+        lead = policy_mod.new_lead("work_area", "/w", NO_XDG_ENV)
         policy["leads"] = [{**lead, "coordinator_inbox": "rel"}]
         policy["no_idle"] = {"outcome_window_minutes": 5}
         errors = policy_mod.policy_errors(policy)
@@ -490,7 +490,7 @@ class PolicyTests(unittest.TestCase):
 
     def test_coordinator_requires_coordinator_inbox(self) -> None:
         policy = dict(policy_mod.DEFAULT_POLICY)
-        policy["leads"] = [{**policy_mod.new_lead("work_area", "/w"), "coordinator": "coord"}]
+        policy["leads"] = [{**policy_mod.new_lead("work_area", "/w", NO_XDG_ENV), "coordinator": "coord"}]
         self.assertEqual(policy_mod.policy_errors(policy), ["$.leads[0]: coordinator requires coordinator_inbox"])
         policy["leads"][0].update(coordinator="Bad Name", coordinator_inbox="/c")
         self.assertEqual(len(policy_mod.policy_errors(policy)), 1)

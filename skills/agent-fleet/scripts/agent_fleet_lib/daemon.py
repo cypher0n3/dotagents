@@ -5,7 +5,7 @@ from __future__ import annotations
 import json
 import time
 from collections.abc import Callable, Mapping
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 
 from . import backends, coordinator_tick, eventlog, heartbeat, lead_tick, noidle_lead, notify, sender
@@ -14,10 +14,11 @@ from .errors import ConfigFatal, FleetError
 from .herdr import Herdr, HerdrUnavailable, seats
 from .kinds import load_kinds
 from .lockfile import locked
-from .policy import PolicyStore, require_valid
+from .policy import PolicyStore, board_path, require_valid
 from .wakefile import tidy_inbox, utc_iso
 from .wakelog import Entry, WakeLog
 from .watchlist import load_watch
+from .workroot import config_for
 from .yamlio import load_mapping, plain_mapping, write_checked
 
 STATE_FILE = "state.yaml"
@@ -242,8 +243,8 @@ class Daemon:
     def _lead_entries(self, lead: dict, agents: list) -> list[Entry]:
         record = self.state["leads"].setdefault(lead["name"], {"work_area": lead["work_area"]})
         try:
-            kinds = load_kinds(Path(lead["work_area"]))
-            ctx = self._context(agents, kinds)
+            config = config_for(self.deps.env, Path(lead["work_area"]), work_root=Path(lead["work_area"]))
+            ctx = replace(self._context(agents, load_kinds(config.kinds)), board=board_path(self.policy, config))
         except FleetError as error:
             return [self._entry("error", str(error), lead["name"])]
         return [*lead_tick.run_lead(ctx, lead, record), *noidle_lead.check_lead(ctx, lead),

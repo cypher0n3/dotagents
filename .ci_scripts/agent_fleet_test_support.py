@@ -16,6 +16,8 @@ from unittest import mock
 from git_test_support import clean_git_env
 
 SKILL = Path(__file__).resolve().parent.parent / "skills" / "agent-fleet"
+# An XDG_CONFIG_HOME that never exists, so no test reads a real user-wide fleet-config.yaml.
+NO_XDG_ENV = {"XDG_CONFIG_HOME": str(Path(__file__).resolve().parent / "fixtures" / "no-xdg-config")}
 SCRIPTS = SKILL / "scripts"
 if str(SCRIPTS) not in sys.path:
     sys.path.insert(0, str(SCRIPTS))
