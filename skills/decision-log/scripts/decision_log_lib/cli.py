@@ -11,39 +11,52 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
-from . import answers, cards, export, store, yaml_lite
-from .errors import DecisionLogError
+from . import answers, cards, cli_tolerance, export, store, yaml_lite
+from .errors import ArgumentError, DecisionLogError
 from .location import Context, check_log_id
 
+TolerantParser = cli_tolerance.TolerantParser
+fold_letter = cli_tolerance.fold_letter
 
-def build_parser() -> argparse.ArgumentParser:
+# The synonym tables of docs/specs/cli-tolerance.md, decision_log.py section.
+_CHOICE_SYNONYMS = {"--choice": "--option", "--why": "--reason", "--recommendation": "--recommend",
+                    "--silent-default": "--default", "--due": "--deadline"}
+_ANSWER_SYNONYMS = {"--choice": "--option", "--chosen": "--option", "--quote": "--evidence", "--words": "--evidence",
+                    "--where": "--evidence-where", "--when": "--evidence-when", "--comment": "--note",
+                    "--answered-by": "--by", "--ref": "--record"}
+_UTC_FORM = "YYYY-MM-DDTHH:MM:SSZ"
+
+
+def build_parser() -> TolerantParser:
     """Return the parser for every decision-log command."""
     common = argparse.ArgumentParser(add_help=False)
     common.add_argument("--file", type=Path, help="Decision log path (default: see SKILL.md)")
     common.add_argument("--config", help="Fleet configuration file (default: $AGENT_FLEET_CONFIG, else discovered)")
     common.add_argument("--fleet", action="store_true", help="Fail instead of using the per-user log outside a fleet")
-    parser = argparse.ArgumentParser(prog="decision_log.py",
-                                     description="Keep a YAML log of lettered operator decisions.")
+    parser = TolerantParser(prog="decision_log.py", description="Keep a YAML log of lettered operator decisions.",
+                            synonyms={"--path": "--file", "--log-file": "--file"})
     sub = parser.add_subparsers(dest="command", required=True)
 
     init = sub.add_parser("init", parents=[common], help="Create the decision log")
     init.add_argument("--title")
     init.add_argument("--log-id", help="The log's identifier (default: the fleet or folder name, or coordinator)")
 
-    add = sub.add_parser("add", parents=[common], help="Open a decision or question card")
+    add = sub.add_parser("add", parents=[common], help="Open a decision or question card",
+                         synonyms={**_CHOICE_SYNONYMS, "--asker": "--requester"})
     add.add_argument("question")
     add.add_argument("--type", choices=cards.TYPES, default="decision", help="Default: decision")
     _add_choice_flags(add)
     add.add_argument("--owner", help="Who answers a question: operator, an agent name, or research")
     add.add_argument("--context", help="What the answerer needs to know; required for a question")
     add.add_argument("--session", help="The grill-me session the card belongs to")
-    add.add_argument("--parent", help="Letter of the session card this sub-question belongs to")
-    add.add_argument("--follows", help="Letter of the card this one follows up")
+    add.add_argument("--parent", type=fold_letter, help="Letter of the session card this sub-question belongs to")
+    add.add_argument("--follows", type=fold_letter, help="Letter of the card this one follows up")
     add.add_argument("--requester")
     add.add_argument("--blocks", nargs="+", default=[], help="IDs of the work this card blocks")
     add.add_argument("--key", help="Idempotency key: an open card with this key is reported, not duplicated")
 
-    listing = sub.add_parser("list", parents=[common], help="List card summaries")
+    listing = sub.add_parser("list", parents=[common], help="List card summaries",
+                             synonyms={"--query": "--search", "--state": "--status"})
     listing.add_argument("--status", action="append", choices=[*cards.STATUSES, "all"],
                          help="Default: open, or every status with --ruling, --session, or --key")
     listing.add_argument("--overdue", action="store_true", help="Only open cards past their deadline")
@@ -55,15 +68,19 @@ def build_parser() -> argparse.ArgumentParser:
 
     show = sub.add_parser("show", parents=[common], help="Show one card")
     target = show.add_mutually_exclusive_group(required=True)
-    target.add_argument("citation", nargs="?", help="A letter, <log-id>:<letter>, or <log-id>:<ruling>")
+    target.add_argument("citation", nargs="?", type=fold_letter,
+                        help="A letter, <log-id>:<letter>, or <log-id>:<ruling>")
     target.add_argument("--ruling", help="A ruling number or <log-id>:<number>")
 
-    answer = sub.add_parser("answer", parents=[common], help="Record the operator's answer")
-    answer.add_argument("letter")
+    answer = sub.add_parser("answer", parents=[common], help="Record the operator's answer",
+                            synonyms=_ANSWER_SYNONYMS)
+    answer.add_argument("letter", type=fold_letter)
     answer.add_argument("--evidence", required=True, help="The operator's words, quoted verbatim")
-    answer.add_argument("--evidence-where", required=True, help="Where the words were given, such as a session")
-    answer.add_argument("--evidence-when", required=True, help="When they were given, YYYY-MM-DDTHH:MM:SSZ")
-    answer.add_argument("--option")
+    answer.add_argument("--evidence-where", help="Where the words were given, such as a session "
+                        "(default: herdr pane $HERDR_PANE_ID)")
+    answer.add_argument("--evidence-when", metavar="TIMESTAMP",
+                        help=f"When they were given, normalised to {_UTC_FORM} (default: now)")
+    answer.add_argument("--option", type=fold_letter)
     answer.add_argument("--note")
     answer.add_argument("--by")
     answer.add_argument("--record", help="Reference to the ruling in an external record repository")
@@ -71,35 +88,38 @@ def build_parser() -> argparse.ArgumentParser:
                         help="The evidence quotes the operator, so a question's answer is a numbered ruling")
     answer.add_argument("--revise", action="store_true", help="Replace an answer, keeping the old one in history")
 
-    promote = sub.add_parser("promote", parents=[common], help="Turn an open question into a decision")
-    promote.add_argument("letter")
+    promote = sub.add_parser("promote", parents=[common], help="Turn an open question into a decision",
+                             synonyms=_CHOICE_SYNONYMS)
+    promote.add_argument("letter", type=fold_letter)
     _add_choice_flags(promote)
 
     exporting = sub.add_parser("export", parents=[common], help="Print a session as a Resolved Questions section")
     exporting.add_argument("--session", required=True)
     exporting.add_argument("--format", choices=["markdown"], default="markdown")
 
-    close = sub.add_parser("close", parents=[common], help="Withdraw or supersede open cards")
+    close = sub.add_parser("close", parents=[common], help="Withdraw or supersede open cards",
+                           synonyms={"--why": "--reason", "--replaced-by": "--superseded-by"})
     which = close.add_mutually_exclusive_group(required=True)
-    which.add_argument("letter", nargs="?")
+    which.add_argument("letter", nargs="?", type=fold_letter)
     which.add_argument("--key")
     close.add_argument("--reason", required=True)
-    close.add_argument("--superseded-by")
+    close.add_argument("--superseded-by", type=fold_letter)
 
     archive = sub.add_parser("archive", parents=[common], help="Move resolved cards to the answered section")
-    archive.add_argument("letters", nargs="*")
+    archive.add_argument("letters", nargs="*", type=fold_letter)
 
     check = sub.add_parser("check", parents=[common], help="Exit 0 if open, 3 if resolved, 4 if missing")
-    check.add_argument("letter")
+    check.add_argument("letter", type=fold_letter)
     return parser
 
 
-def _add_choice_flags(parser: argparse.ArgumentParser) -> None:
+def _add_choice_flags(parser: TolerantParser) -> None:
     parser.add_argument("--option", action="append", default=[], help="A choice; repeat for each, at least twice")
-    parser.add_argument("--recommend", help="Recommended option ID, such as A")
+    parser.add_argument("--recommend", type=fold_letter, help="Recommended option ID, such as A")
     parser.add_argument("--reason", help="One sentence on why")
     parser.add_argument("--default", help="What happens if no answer arrives; decisions only")
-    parser.add_argument("--deadline", help="When the silent default applies: a timestamp or a duration such as 24h")
+    parser.add_argument("--deadline", metavar="TIMESTAMP",
+                        help="When the silent default applies: a timestamp or a duration such as 24h")
 
 
 def _choices(args: argparse.Namespace) -> cards.Choices:
@@ -151,8 +171,6 @@ def _init(run: Run) -> int:
 
 def _add(run: Run) -> int:
     args = run.args
-    if args.type == "question" and not (args.owner and args.context):
-        raise DecisionLogError("A question needs --owner and --context")
     new = cards.NewCard(
         question=args.question, choices=_choices(args), type=args.type, owner=args.owner, context=args.context,
         placement=cards.Placement(session=args.session, parent=args.parent, follows=args.follows),
@@ -182,7 +200,7 @@ def _ruling_number(data: dict[str, Any], text: str | None) -> int | None:
         return None
     kind, value = cards.parse_citation(text, data["meta"]["id"])
     if kind != "ruling":
-        raise DecisionLogError(f"{text} is not a ruling number")
+        raise ArgumentError(f"{text} is not a ruling number")
     return int(value)
 
 
@@ -229,8 +247,6 @@ def _answer(run: Run) -> int:
 def _close(run: Run) -> int:
     args = run.args
     if args.key is not None:
-        if args.superseded_by is not None:
-            raise DecisionLogError("--superseded-by needs a letter, not --key")
         run.mutate(lambda data: {"closed": cards.close_by_key(data, args.key, args.reason, run.now)})
         return 0
 
@@ -270,14 +286,61 @@ _HANDLERS = {
 }
 
 
+def _normalise_timestamp(parser: TolerantParser, args: argparse.Namespace, switch: str) -> None:
+    """Replace a timestamp switch's value with its canonical UTC form, or report a usage error (exit 1)."""
+    dest = switch[2:].replace("-", "_")
+    text = getattr(args, dest)
+    moment = cli_tolerance.parse_timestamp(text)
+    if moment is None:
+        parser.error(f"argument {switch}: invalid timestamp {text!r}: use a timestamp such as {_UTC_FORM}", 1)
+    value = cards.timestamp(moment)
+    if value != text:
+        cli_tolerance.note_default(sys.stderr, switch, value)
+        setattr(args, dest, value)
+
+
+def _default_evidence(parser: TolerantParser, args: argparse.Namespace, now: datetime) -> None:
+    """Fill --evidence-when from the clock and --evidence-where from $HERDR_PANE_ID when they were omitted."""
+    if args.evidence_where is None:
+        pane = os.environ.get("HERDR_PANE_ID")
+        if not pane:
+            parser.error("the following arguments are required: --evidence-where")
+        args.evidence_where = f"herdr pane {pane}"
+        cli_tolerance.note_default(sys.stderr, "--evidence-where", args.evidence_where)
+    if args.evidence_when is None:
+        args.evidence_when = cards.timestamp(now)
+        cli_tolerance.note_default(sys.stderr, "--evidence-when", args.evidence_when)
+    else:
+        _normalise_timestamp(parser, args, "--evidence-when")
+
+
+def _check_arguments(parser: TolerantParser, args: argparse.Namespace, now: datetime) -> None:
+    """Report the argument errors the parser cannot express, keeping their exit code 1, and fill defaults."""
+    if args.command == "answer":
+        _default_evidence(parser, args, now)
+    if args.command in ("add", "promote") and args.deadline is not None and not cards.is_duration(args.deadline):
+        _normalise_timestamp(parser, args, "--deadline")
+    if args.command == "add" and args.type == "question":
+        missing = [switch for switch, value in (("--owner", args.owner), ("--context", args.context)) if not value]
+        if missing:
+            parser.error(f"the following arguments are required: {', '.join(missing)}", 1)
+    if args.command == "close" and args.key is not None and args.superseded_by is not None:
+        parser.error("--superseded-by needs a letter, not --key", 1)
+
+
 def main(argv: list[str] | None = None, now: datetime | None = None) -> int:
     """Run one command and return its exit code."""
-    args = build_parser().parse_args(argv)
+    parser = build_parser()
+    args = cli_tolerance.parse(parser, argv)
+    now = now or datetime.now(timezone.utc)
+    _check_arguments(parser, args, now)
     context = Context(os.environ, Path.cwd(), strict=args.fleet or bool(os.environ.get("DECISION_LOG_FLEET")),
                       config_file=args.config)
     try:
-        run = Run(args, context.log_path(args.file), context, now or datetime.now(timezone.utc))
+        run = Run(args, context.log_path(args.file), context, now)
         return _HANDLERS[args.command](run)
     except DecisionLogError as e:
+        if isinstance(e, ArgumentError):
+            parser.error(str(e), 1)
         print(f"Error: {e}", file=sys.stderr)
         return 1

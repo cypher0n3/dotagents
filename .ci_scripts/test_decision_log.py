@@ -64,17 +64,17 @@ class AddTests(LogTestCase):
 
     def test_add_errors(self) -> None:
         base = ("add", "Q", "--reason", "r", "--default", "d")
-        self.fails(*base, "--option", "only", "--recommend", "A", message="at least two --option")
-        self.fails("add", "Q", "--option", "a", "--option", "b", message="A decision needs")
-        self.fails(*base, "--option", "a", "--option", "b", "--recommend", "C", message="not one of")
-        self.fails(*base, "--option", "a", "--option", "b", "--recommend", "A", "--deadline", "soon",
-                   message="Invalid deadline")
+        self.arg_fails(*base, "--option", "only", "--recommend", "A", message="at least two --option")
+        self.arg_fails("add", "Q", "--option", "a", "--option", "b", message="A decision needs")
+        self.arg_fails(*base, "--option", "a", "--option", "b", "--recommend", "C", message="not one of")
+        self.usage_fails(*base, "--option", "a", "--option", "b", "--recommend", "A", "--deadline", "soon", code=1,
+                         message="argument --deadline: invalid timestamp 'soon'")
         self.fails(*base, "--option", "a", "--option", "", "--recommend", "A", message="Schema validation")
 
     def test_twenty_six_options_allowed_and_twenty_seven_refused(self) -> None:
         options = [arg for i in range(27) for arg in ("--option", f"o{i}")]
-        self.fails("add", "Q", *options, "--recommend", "A", "--reason", "r", "--default", "d",
-                   message="between 2 and 26")
+        self.arg_fails("add", "Q", *options, "--recommend", "A", "--reason", "r", "--default", "d",
+                       message="between 2 and 26")
         result = self.ok("add", "Q", *options[:52], "--recommend", "Z", "--reason", "r", "--default", "d")
         self.assertEqual(result["letter"], "A")
 
@@ -117,7 +117,7 @@ class AnswerTests(LogTestCase):
         self.assertEqual(self.ok("answer", "B", "--option", "A")["ruling"], 1)
 
     def test_answer_errors(self) -> None:
-        self.fails("answer", "A", message="--option or --note")
+        self.arg_fails("answer", "A", message="--option or --note")
         self.fails("answer", "A", "--option", "Q", message="has no option Q")
         self.fails("answer", "Z", "--note", "x", message="No card with letter Z")
         self.ok("answer", "A", "--option", "A")
@@ -149,7 +149,8 @@ class CloseTests(LogTestCase):
     def test_close_errors(self) -> None:
         self.fails("close", "A", "--reason", "x", "--superseded-by", "A", message="cannot supersede itself")
         self.fails("close", "A", "--reason", "x", "--superseded-by", "Q", message="No card with letter Q")
-        self.fails("close", "--key", "k", "--reason", "x", "--superseded-by", "B", message="needs a letter")
+        self.usage_fails("close", "--key", "k", "--reason", "x", "--superseded-by", "B", code=1,
+                         message="needs a letter")
         self.ok("close", "A", "--reason", "x")
         self.fails("close", "A", "--reason", "x", message="is withdrawn, not open")
 

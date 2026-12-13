@@ -73,6 +73,26 @@ class LogTestCase(unittest.TestCase):
         after = self.path.read_text(encoding="utf-8") if self.path.exists() else None
         self.assertEqual(before, after)
 
+    def usage_fails(self, *argv: str, code: int, message: str) -> str:
+        """Run a command that must stop with a usage error: code, message, and an example; return stderr."""
+        if argv[:1] == ("answer",) and "--evidence" not in argv:
+            argv = (*argv, *EVIDENCE)
+        before = self.path.read_text(encoding="utf-8") if self.path.exists() else None
+        err = io.StringIO()
+        with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(err), \
+                self.assertRaises(SystemExit) as caught:
+            cli.main([*argv, "--file", str(self.path)], now=NOW)
+        self.assertEqual(caught.exception.code, code, err.getvalue())
+        self.assertIn(message, err.getvalue())
+        self.assertIn("\nExample: decision_log.py ", err.getvalue())
+        after = self.path.read_text(encoding="utf-8") if self.path.exists() else None
+        self.assertEqual(before, after)
+        return err.getvalue()
+
+    def arg_fails(self, *argv: str, message: str) -> str:
+        """Run a command whose arguments are refused: a usage error that keeps exit code 1."""
+        return self.usage_fails(*argv, code=1, message=message)
+
     def add(self, *args: str) -> object:
         """Add a two-option card recommending A, with an optional question and extra flags; return the result."""
         question, *extra = args or ("Which way?",)

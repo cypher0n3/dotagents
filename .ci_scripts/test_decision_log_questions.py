@@ -41,19 +41,22 @@ class AddQuestionTests(QuestionCase):
         self.assertEqual(card["recommendation"], {"option": "B", "reason": "Queries."})
 
     def test_question_errors(self) -> None:
-        self.fails("add", "Q?", "--type", "question", "--owner", "operator", message="needs --owner and --context")
-        self.fails("add", "Q?", "--type", "question", "--context", "c", message="needs --owner and --context")
-        self.fails("add", "Q?", "--type", "question", "--owner", "research", "--context", "c", "--default", "d",
-                   message="no silent default")
-        self.fails("add", "Q?", "--type", "question", "--owner", "o", "--context", "c", "--option", "a",
-                   "--option", "b", "--recommend", "A", message="go together")
-        self.fails("add", "Q?", "--type", "question", "--owner", "o", "--context", "c", "--recommend", "A",
-                   "--reason", "r", message="not one of the card's options")
-        self.fails("add", "Q?", "--option", "a", "--option", "b", "--recommend", "A", "--reason", "r",
-                   "--default", "d", "--deadline", "1h", "--type", "question", "--owner", "o", "--context", "c",
-                   message="no silent default")
-        self.fails("add", "Q?", "--type", "question", "--owner", "o", "--context", "c", "--deadline", "1h",
-                   message="--deadline needs --default")
+        err = self.usage_fails("add", "Q?", "--type", "question", "--owner", "operator", code=1,
+                               message="the following arguments are required: --context")
+        self.assertIn("--context <CONTEXT>", err)
+        self.usage_fails("add", "Q?", "--type", "question", "--context", "c", code=1,
+                         message="the following arguments are required: --owner")
+        self.arg_fails("add", "Q?", "--type", "question", "--owner", "research", "--context", "c", "--default", "d",
+                       message="no silent default")
+        self.arg_fails("add", "Q?", "--type", "question", "--owner", "o", "--context", "c", "--option", "a",
+                       "--option", "b", "--recommend", "A", message="go together")
+        self.arg_fails("add", "Q?", "--type", "question", "--owner", "o", "--context", "c", "--recommend", "A",
+                       "--reason", "r", message="not one of the card's options")
+        self.arg_fails("add", "Q?", "--option", "a", "--option", "b", "--recommend", "A", "--reason", "r",
+                       "--default", "d", "--deadline", "1h", "--type", "question", "--owner", "o", "--context", "c",
+                       message="no silent default")
+        self.arg_fails("add", "Q?", "--type", "question", "--owner", "o", "--context", "c", "--deadline", "1h",
+                       message="--deadline needs --default")
 
     def test_check_uses_the_same_exit_codes(self) -> None:
         self.question()
@@ -159,11 +162,11 @@ class PromoteTests(QuestionCase):
 
     def test_promote_errors(self) -> None:
         self.question()
-        self.fails("promote", "A", "--default", "d", message="A decision needs")
-        self.fails("promote", "A", "--option", "x", "--option", "y", "--recommend", "A", "--reason", "r",
-                   message="A decision needs")
+        self.arg_fails("promote", "A", "--default", "d", message="A decision needs")
+        self.arg_fails("promote", "A", "--option", "x", "--option", "y", "--recommend", "A", "--reason", "r",
+                       message="A decision needs")
         self.question("Q?", "--option", "a", "--option", "b", "--recommend", "B", "--reason", "r")
-        self.fails("promote", "B", "--option", "x", "--option", "y", "--default", "d", message="A decision needs")
+        self.arg_fails("promote", "B", "--option", "x", "--option", "y", "--default", "d", message="A decision needs")
         self.add()
         self.fails("promote", "C", "--default", "d", message="already a decision")
         self.ok("close", "A", "--reason", "moot")

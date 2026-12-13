@@ -9,7 +9,7 @@ from functools import cached_property
 from pathlib import Path
 
 from . import fleet_config
-from .errors import DecisionLogError
+from .errors import ArgumentError, DecisionLogError
 
 LOG_ID_PATTERN = re.compile(r"^[a-z0-9][a-z0-9._-]*$")
 USER_LOG_ID = "coordinator"
@@ -82,5 +82,5 @@ def derive_log_id(name: str) -> str:
 def check_log_id(log_id: str) -> str:
     """Return log_id, or raise DecisionLogError when it is not a valid identifier."""
     if not LOG_ID_PATTERN.match(log_id):
-        raise DecisionLogError(f"invalid log id {log_id!r}: use lowercase letters, digits, '.', '_', and '-'")
+        raise ArgumentError(f"invalid log id {log_id!r}: use lowercase letters, digits, '.', '_', and '-'")
     return log_id
