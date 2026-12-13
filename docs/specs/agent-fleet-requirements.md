@@ -306,6 +306,7 @@ Rationale: Herdr session names and pane IDs are per server, so addressing cannot
 
 The system SHALL define a coordinator role above project leads that owns shared resources (host budgets, heavy-run locks, and model hosts) and cross-host messaging.
 The coordinator SHALL run the routine duties in R-FLEET-031, own no project work, and never act in place of a lead or the operator.
+When a lead's policy configures no coordinator, that lead SHALL take the coordinator's small calls for its own fleet, as R-FLEET-051 states, and SHALL read the timed check results as the coordinator would.
 
 Rationale: Several fleets, each on one host, still share scarce resources that no single project lead can arbitrate.
 
@@ -427,3 +428,256 @@ The leader-wake daemon and the seat watcher SHALL write one event-log line when 
 Every degraded state still active SHALL be listed as a warning in the next wake file the daemon writes.
 
 Rationale: A line per tick buries the event log, and a state that only reaches the journal never reaches the lead.
+
+## No-Idle Requirements
+
+These requirements define how leads and the coordinator avoid ending a wake idle, how the daemon checks the outcome, and how notional work is bounded by backends and budgets.
+
+### R-FLEET-044: No Idleness
+
+A lead or the coordinator SHALL NOT end a wake idle with nothing in motion.
+When a lead is woken for `backlog-review` and its board has no actionable work, it SHALL, in that same wake, reach one of these outcomes:
+
+- refill the board from directed sources, which are operator decisions, open issues, approved plans and specifications, and review findings on its own work;
+- queue notional work under R-FLEET-046;
+- record a `blocked: need direction` card in the decision log and escalate to the coordinator and the operator.
+
+For a `running-review` wake, work already in motion SHALL count as an outcome.
+A wake that ends with none of these outcomes SHALL be a protocol violation.
+Workers SHALL NOT be bound by this requirement: a worker that finishes reports done and waits, and keeping workers fed stays the lead's duty under R-FLEET-010.
+
+Rationale: A lead that acknowledges a wake and returns to idle leaves the fleet stalled with no signal to anyone.
+
+### R-FLEET-045: Never Invent Directed Work
+
+A lead SHALL NOT invent directed work to satisfy R-FLEET-044.
+Work that does not trace to a directed source SHALL be either labeled notional work under R-FLEET-046 or not started.
+
+Rationale: Invented work looks like an operator decision on the board and is acted on as one.
+
+### R-FLEET-046: Notional Work Limits
+
+Notional work is speculative work a lead proposes on its own initiative.
+Notional work SHALL be allowed only when both hold:
+
+- its output lands as a separate branch, draft, or report that the operator can reject without unwinding anything else, and it never merges, publishes, or changes shared state on its own;
+- it runs on a seat backed by local inference, or on a cloud-backed seat only inside a budget allowance or operator grant under R-FLEET-056 and R-FLEET-057.
+
+Notional work SHALL be labeled as notional on the board and in its output, and SHALL yield at once when directed work arrives.
+
+Rationale: Notional work must be cheap to review and discard and must not spend metered budget the operator has not opened.
+
+### R-FLEET-047: Single Home for the No-Idle Wording
+
+The no-idle rule's full wording SHALL live once, as a "No idleness" rule in the `agent-fleet` skill.
+The daemon's default review prompts, the violation prompt, the kickoff seed text, and the example `AGENTS.md` SHALL carry a short form that points to that rule.
+An existing fleet policy SHALL keep its old prompt text until its prompt keys are cleared, the upgrade note SHALL say so, and kickoff SHALL seed new leads with the new text.
+
+Rationale: One wording cannot drift from itself.
+
+### R-FLEET-048: Lead Outcome Checks
+
+After every `backlog-review` and `running-review` wake, the daemon SHALL check for a visible outcome within a configured window, 10 minutes by default.
+A visible outcome SHALL be any of: a board change, a dispatch, a notional-work entry, or a `blocked: need direction` card.
+For `running-review`, work already in motion SHALL also count as a visible outcome, so a miss means nothing is moving and the lead did nothing.
+The daemon's outcome check SHALL stay independent of the lead and SHALL NOT be judged by the lead.
+An outcome SHALL be work evidence and never pane status, and a wake deferred for an occupied input box SHALL NOT count as a miss.
+
+Rationale: A check that depends on the lead's own claim cannot catch a lead that does nothing.
+
+### R-FLEET-049: Lead Escalation Ladder
+
+A window that closes with no visible outcome SHALL be a miss, and the daemon SHALL climb this ladder:
+
+1. First miss: wake the lead again with a firmer no-idle violation prompt that names the outcome it missed.
+2. Second miss: alert the coordinator, who MAY steer or restart the lead.
+3. Third miss, or a lead pane that is hung or unreadable: alert the operator.
+
+A lead SHALL have one ladder across both review wake reasons and the violation wake, a miss SHALL be recorded once per outcome window and not per delivery attempt, and a violation wake blocked by wake preconditions SHALL be retried on later eligible ticks.
+A rotation of the event log SHALL NOT restart a ladder below its last recorded rung, and each rotation SHALL carry each ladder's newest miss or outcome-check line forward into the new log, marked as carried and otherwise unchanged.
+The daemon SHALL NOT answer an approval dialog, which is a blocked state carded to the operator.
+A lead or coordinator pane SHALL count as hung or unreadable when herdr reports it blocked or unknown, or a read fails, continuously for one outcome window.
+A lead that stays missing, not found by name in its workspace, for one full outcome window SHALL raise one operator alert per episode whether or not an outcome check is open, naming the cause and the remedy, and finding the lead SHALL end the episode.
+Before a lead counts as missing, the daemon SHALL fall back to matching the lead's name against the seat's tab label and terminal title, SHALL accept exactly one matching seat with a visible warning, and SHALL treat more than one match as missing and never guess.
+A wake that finds a lead or a watched seat only by fallback or missing by name SHALL carry the herdr rename fix for the lead to run, and the fix SHALL end once the names are fixed.
+Amended: a missing-lead operator card SHALL fire at the first full outcome window regardless of backoff and SHALL re-fire every four hours by default while the episode stays open, and the card and wake SHALL give the rename remedy only when the installed herdr has `herdr agent rename`, and otherwise say to restart the agent under the name.
+Amended: a lead pane that is hung or unreadable for one outcome window before any delivered wake, so with no outcome check open, SHALL raise the same operator alert, one per episode, unless the lead is missing, which has its own alert.
+Amended: a coordinator pane that is hung or unreadable for one outcome window before any delivered duty wake SHALL likewise raise the coordinator's operator alert, one per episode, and each such alert SHALL write its operator-rung miss line before it acts, counted in the ladder like any miss.
+Amended: for a lead or coordinator hung before any delivered wake, a card or alert that fails SHALL be logged and retried on a later tick, and the episode SHALL stay open until it succeeds.
+A visible outcome SHALL reset the ladder, and every rung SHALL be written to the fleet event log.
+The miss count SHALL be read back from the fleet event log, where the daemon records each review wake and its outcome.
+
+Rationale: Escalating by steps gives a lead one firmer chance before a human is pulled in.
+
+### R-FLEET-050: Coordinator Outcome Checks
+
+The daemon SHALL check every coordinator duty wake for a visible outcome within the same window as R-FLEET-048.
+A visible outcome SHALL be an outcome line the coordinator itself records in the fleet event log, naming the duty wake and stating that it acted, escalated, or found nothing needed doing; lines the daemon writes SHALL NOT count.
+A none-needed line SHALL count only for a duty wake that carried no flag needing action, a duty wake being flagged when a duty result it carries reports a flag or a due result is missing or stale, as read by the daemon from the result files.
+An unknown flag value, a malformed flag field, or an unreadable result file SHALL count as a flag.
+The daemon SHALL write one operator alert per escalation episode and not one per window.
+The coordinator's ladder SHALL be:
+
+1. First miss: wake the coordinator again with a firmer no-idle violation prompt.
+2. Second miss, or a coordinator pane that is hung or unreadable: alert the operator through the coordinator's operator inbox, and through an urgent push only where the policy already uses one for a real emergency.
+
+A coordinator's misses SHALL end with the operator, since no one sits above it.
+
+Rationale: A coordinator that goes quiet needs the same check, and only the operator sits above it.
+
+### R-FLEET-051: Self-Coordinating Lead
+
+A lead whose policy points to no coordinator inbox has no coordinator, and nothing SHALL be inferred from what happens to be running.
+Without a coordinator, the lead SHALL take the coordinator's small calls for its own fleet: pool target adjustments within the small-adjustment limit of R-FLEET-031, and reading the timed budget pace and backend check results as the coordinator would.
+The small-adjustment limit SHALL cover pool targets only.
+Allowances, reserves, reset-eve windows, and grants SHALL be operator settings that neither a coordinator nor a self-coordinating lead changes.
+Larger calls, money, hard caps, and grants SHALL still go to the operator.
+On the ladder of R-FLEET-049, the coordinator rung SHALL be skipped for such a lead, so a second miss, or a hung or unreadable pane, goes to the operator.
+
+Rationale: A fleet with no coordinator still needs its small calls made, and it must not widen settings only the operator owns.
+
+### R-FLEET-052: Local Seats Marked in Policy
+
+The fleet policy SHALL say which seats run on local inference and on which backend, matched by agent kind plus model or by a seat-name pattern, and SHALL be set through `leader-wake-policy`.
+A seat's backend SHALL be derived live by matching its kind and model against the policy, and not recorded in fleet state.
+A seat the policy does not mark as local SHALL count as cloud, so a missing or wrong entry can only block local notional work.
+
+Rationale: Treating an unmarked seat as cloud errs toward spending nothing.
+
+### R-FLEET-053: Backend Registry
+
+A plain YAML backend registry SHALL list, for each backend, its endpoint, the models it serves, its total lanes (the concurrent requests it can serve), its status (available, reserved, away, or suspect), and the lane limits the operator sets for each host or fleet that shares it, each citing the ruling behind it.
+The registry SHALL be configuration, like the policy, and not fleet state.
+The real registry SHALL belong to the private configuration, because it names private hosts and endpoints, and the public repository SHALL carry only its schema and an example.
+
+Rationale: Backend addresses and limits are private and change by host, so they belong in configuration and not in the public repository.
+
+### R-FLEET-054: Lane Limits Are Visibility Only
+
+The fleet SHALL give leads visibility into backends and SHALL NOT provide a checkout mechanism.
+Several backends MAY serve local models, each with its own limits such as the concurrent requests or threads it can serve, and the fleet policy and backend registry SHALL take those limits into account.
+Several fleets on one host MAY share a backend, and each lead SHALL see the backend's live load, which includes the other fleets' use.
+The daemon SHALL NOT lease, lock, or refuse a dispatch by backend capacity.
+A lead SHALL stay within its fleet's lane limit on each backend, nothing SHALL enforce it, and a wake SHALL mark a fleet that is over its limit.
+Backend use SHALL be read from the backend's own reported load and not from seat processes, because an idle local seat keeps its process but uses no lanes.
+Capacity shares between fleets SHALL stay operator rulings, and a lead that needs more than its share SHALL ask through the decision log.
+
+Rationale: Leads, not the daemon, know their work, so visibility lets them stay within a share without a lock that can strand work.
+
+### R-FLEET-055: Backend Section in Review Wakes
+
+Every `backlog-review` and `running-review` wake SHALL carry a short backend section with one line per backend the fleet uses.
+Each line SHALL give the backend's status, its live load read from the backend's own status endpoint within a short timeout or `load unknown` when no endpoint answers, and this fleet's seats on it against this fleet's lane limit there.
+
+Rationale: A lead can only stay within its share if each wake shows the backend's real load and its own seats on it.
+
+### R-FLEET-056: Cloud Notional Budget Allowance
+
+An operator MAY open cloud-backed seats to notional work through an allowance on a budget pool, which keeps its own window and reset time.
+A pool with no allowance SHALL run no notional work.
+Each pool's allowance MAY set:
+
+- a reserve of budget kept for directed work, 15 percent of what remains by default;
+- a pace gate under which notional work runs only while usage is under the pool's day mark minus the reserve, stops at the day mark and never at the hard cap, and stops as soon as the pool is flagged over pace;
+- a reset-eve window, in the last configured hours before the pool resets, in which notional work MAY spend the leftover above the reserve, where the reserve in this window is the reserve percentage taken as a share of the pool's whole capacity;
+- a list of cheap models and effort levels, to which notional work on the pool SHALL be limited;
+- a burn check, in which one notional seat runs for 15 minutes and its measured burn decides whether more notional seats open on that pool.
+
+The pace gate and the budget pace check SHALL use one straight-line mark.
+
+Rationale: Closing seats at a hard cap overshoots it, and a leftover allocation that expires at reset is free to spend.
+
+### R-FLEET-057: Operator Grants and Lower-Only Overrides
+
+An operator grant SHALL be a time-boxed decision card naming a pool, an amount, and an expiry, and SHALL cite its ruling as `<log-id>:<number>` under the evidence rule of R-FLEET-035.
+A grant SHALL replace the reserve, pace gate, and reset-eve limits, and only those, for its pool, amount, and expiry.
+Notional work under a grant SHALL still use only the pool's cheap models, unless the grant itself names models, and the burn check SHALL stay in force.
+A grant whose recorded start baseline is missing SHALL be treated as fully spent, and a grant on a pool whose meter cannot be read SHALL NOT start.
+A fleet MAY lower a pool's allowance and SHALL NOT raise it.
+
+Rationale: A grant needs a recorded ruling so spending beyond the allowance stays an operator decision, and a fleet that can only lower an allowance cannot widen it.
+
+### R-FLEET-058: Never-Automatic Notional Work
+
+Notional work SHALL run on these only under an operator grant and never automatically:
+
+- a money pool, such as paid extra usage or API credit;
+- a pool whose meter cannot be read or reads stale;
+- an overnight or quiet-hours burst with no one watching.
+
+Rationale: Spending money or working blind on usage, or with no one watching, is the operator's call each time.
+
+### R-FLEET-059: Budget Meter Reader
+
+Each budget pool in the policy SHALL name the command that prints its usage, and the fleet SHALL provide one meter reader that runs it within a timeout and records the reading with a timestamp as an entry in the fleet event log, without adding a state file.
+The pace gate, the budget pace check, and a self-coordinating lead SHALL share that reader.
+A failed command, or a reading older than a configured age, SHALL count as unreadable, meaning no notional work on that pool.
+Usage SHALL be read from each provider's own meter, and pace decisions SHALL use the window's straight-line mark and not the short-term rate, because meters move in whole-percent steps.
+
+Rationale: A guessed or stale reading can overspend a budget the operator did not open.
+
+## Liveness and Board Integrity Requirements
+
+These requirements define how a silent daemon is detected and how malformed board tags fail safe.
+
+### R-FLEET-060: Daemon Heartbeat
+
+The leader-wake daemon SHALL record a heartbeat in an existing record at the end of every completed tick, including a tick that completes with a skip, so that a heartbeat means the daemon is alive and ticking.
+A heartbeat older than two tick intervals SHALL be flagged by a status command and in every wake the daemon writes.
+Amended: the daemon SHALL record its planned next wake with the heartbeat, and a heartbeat SHALL count as stale once it is older than that planned sleep plus one tick interval, the sleep counted as at least one tick interval and at most one hour, so a herdr backoff never reads as a stalled daemon.
+
+Rationale: A daemon that stays alive but fires no wakes silently disables every no-idle check.
+
+### R-FLEET-061: Outside Watchdog
+
+A watchdog run by the platform scheduler, and not by the daemon, SHALL be installed alongside the daemon unit.
+The watchdog SHALL raise one operator alert per stale episode, as a keyed file in the operator inbox whose open file is the episode record, when the heartbeat is older than two tick intervals or when the daemon is not running while enabled, and SHALL note recovery.
+The watchdog SHALL NOT restart or kill the daemon.
+
+Amended: the watchdog SHALL also raise one card per episode when the daemon is running or enabled and the herdr server stays unreachable for one outcome window, SHALL NOT card on herdr's own service unit state, and SHALL NOT start or restart anything.
+Amended: a fresh heartbeat SHALL count as a live daemon for the herdr-unreachable alert, so a scheduler that cannot answer or does not manage the daemon SHALL NOT suppress that alert.
+
+Every operator alert file SHALL carry a key in its name and content.
+
+Rationale: A check inside the daemon cannot see that the daemon has stopped checking.
+
+### R-FLEET-062: Well-Formed Board Tags
+
+Board task tags SHALL be a list of strings, and the task tool SHALL refuse to write a tag value that is not a list of strings.
+A task whose tags are malformed SHALL be warned about visibly in the lead's wake, SHALL NOT count as a pool task, and SHALL count as notional work on every pool when it is an in-progress task on a non-local seat.
+
+Rationale: A malformed tag must only ever block work and never hide spend.
+
+### R-FLEET-063: Desktop Notification of Operator Cards
+
+Every operator card or alert the fleet raises, such as for a missed outcome, a hung or missing lead, a stuck input, a coordinator alert, or a stale daemon, SHALL send one desktop notification when the card is raised, once per episode and never per tick, and the end of a missing-lead or watchdog episode SHALL send one recovered notification.
+The notification SHALL be sent without a shell, bounded by a timeout, with text sanitized to one line and length-capped, and SHALL name the fleet, the lead, the reason, and where the card is.
+Delivery SHALL work on freedesktop desktops, macOS, and Windows under WSL, and desktop notification SHALL be configurable as auto, on, or off, SHALL be best-effort, and SHALL never block or delay the card, with one degraded warning per episode when the notifier fails.
+
+Amended: the notifier's success or failure SHALL be recorded for each card, a failed notification SHALL NOT be treated as delivered, and quiet hours SHALL suppress notifications except those for daemon-down and herdr-unreachable cards.
+
+Rationale: Repeated failures that sit in a log go unseen, and the card stays the record of truth.
+
+### R-FLEET-064: Lead Lookup Order
+
+The daemon SHALL find a lead's seat by herdr agent name in the workspace matched by its label, then by a remembered anchor of pane, terminal, kind, and working directory taken from the last name match and valid only for the same herdr server instance, then by the name, tab label, and terminal title fallback, and otherwise treat the lead as missing.
+A changed agent session on a matching anchor SHALL still be the lead and SHALL be logged and not treated as missing.
+Fallback lookups SHALL exclude worker kinds and SHALL strip control characters and spinner glyphs from titles before matching.
+
+Rationale: Herdr workspace ids and agent names do not survive a server restart, so a lead needs identity that does.
+
+### R-FLEET-065: Wake Identity
+
+Every wake SHALL carry a unique wake id, and the lead SHALL acknowledge a wake by echoing its id to the fleet event log.
+A retry after an ambiguous send, a timeout or a result that cannot be classified as delivered or not delivered, SHALL reuse the same id and SHALL be recognizable as a retry, so that outcome checks and miss counts count a wake once.
+An acknowledgement SHALL NOT count as an outcome.
+
+Rationale: Without an id, a retried wake looks like a second wake and doubles the miss count.
+
+### R-FLEET-066: Safe Board and State Writes
+
+Every board write, including the todos tool's, and the daemon's state writes SHALL go through the one shared YAML writer for each file.
+The board and the daemon's state file SHALL be written only through the YAML writer, to a temporary file that is parsed back before it is renamed into place, keeping the last good copy.
+A board that fails to parse SHALL raise one operator card per episode, the daemon SHALL keep using the last good copy and say so as degraded in each wake, and it SHALL NOT skip the board silently.
+
+Rationale: A half-written or hand-damaged board must not stop the fleet, and the stoppage must not go unseen.
