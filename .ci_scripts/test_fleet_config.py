@@ -1,0 +1,293 @@
+#!/usr/bin/env python3
+"""Offline unit tests for the shared fleet_config reader in skills/_lib (spec: docs/specs/fleet-config.md)."""
+
+from __future__ import annotations
+
+import tempfile
+import unittest
+from pathlib import Path
+from unittest import mock
+
+from yaml_lite_test_support import import_lib
+
+fleet_config = import_lib("fleet_config")
+FleetConfigError = fleet_config.FleetConfigError
+
+
+class ReaderCase(unittest.TestCase):
+    def setUp(self) -> None:
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.base = Path(self.tmp.name).resolve()
+        self.xdg = self.base / "xdg"
+        self.work = self.base / "work"
+        self.work.mkdir()
+        self.env = {"XDG_CONFIG_HOME": str(self.xdg), "HOME": str(self.base / "home")}
+
+    def write(self, path: Path, text: str) -> Path:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(text, encoding="utf-8")
+        return path
+
+    def user(self, text: str) -> Path:
+        return self.write(self.xdg / "agent-fleet" / "fleet-config.yaml", text)
+
+    def load(self, cwd: Path | None = None, flag: str | None = None, legacy: bool = True, **env: str):
+        return fleet_config.load({**self.env, **env}, cwd or self.work, flag, legacy=legacy)
+
+    def assert_error(self, *fragments: str, **kwargs) -> None:
+        with self.assertRaises(FleetConfigError) as caught:
+            self.load(**kwargs)
+        for fragment in fragments:
+            self.assertIn(fragment, str(caught.exception))
+
+
+class DefaultsTests(ReaderCase):
+    def test_no_config_keeps_the_agent_files_layout(self) -> None:
+        (self.work / "agent_files" / "coder").mkdir(parents=True)
+        config = self.load(self.work / "agent_files" / "coder")
+        self.assertEqual(config.work_root, self.work)
+        self.assertEqual((config.root, config.agents_file, config.inbox),
+                         ("agent_files", "{root}/{Name}/AGENTS.md", "{root}/_inbox/{name}/"))
+        self.assertEqual(config.agents_file_path("coder"), self.work / "agent_files" / "coder" / "AGENTS.md")
+        self.assertEqual(config.inbox_dir("Coder"), self.work / "agent_files" / "_inbox" / "coder")
+        self.assertEqual((config.kinds, config.warnings), ({}, ()))
+
+    def test_nothing_found_has_no_work_root(self) -> None:
+        config = self.load()
+        self.assertIsNone(config.work_root)
+        with self.assertRaises(FleetConfigError):
+            config.require_work_root()
+
+    def test_home_is_used_when_xdg_config_home_is_unset(self) -> None:
+        self.write(self.base / "home" / ".config" / "agent-fleet" / "fleet-config.yaml", "root: homes\n")
+        self.assertEqual(self.load(XDG_CONFIG_HOME="").root, "homes")
+        self.assertEqual(self.load().root, "agent_files")
+
+    def test_no_home_and_no_xdg_means_no_user_layer(self) -> None:
+        poisoned = self.base / "poisoned"
+        self.write(poisoned / ".config" / "agent-fleet" / "fleet-config.yaml", "root: /poisoned\n")
+        with mock.patch.object(Path, "home", return_value=poisoned):
+            config = fleet_config.load({}, self.work)
+        self.assertEqual((config.root, config.work_root), ("agent_files", None))
+
+
+class PlaceholderTests(ReaderCase):
+    def test_placeholders_expand(self) -> None:
+        self.write(self.work / "fleet-config.yaml",
+                   'root: data\nlayout:\n  agents_file: "agents/{Name}/AGENTS.md"\n  inbox: "{root}/in/{name}/"\n')
+        config = self.load()
+        self.assertEqual(config.agents_file_path("FleetLead"), self.work / "agents" / "FleetLead" / "AGENTS.md")
+        self.assertEqual(config.home("FleetLead"), self.work / "agents" / "FleetLead")
+        self.assertEqual(config.inbox_dir("FleetLead"), self.work / "data" / "in" / "fleetlead")
+        self.assertEqual(config.root_dir(), self.work / "data")
+
+    def test_unknown_placeholder_names_the_template_and_token(self) -> None:
+        self.write(self.work / "fleet-config.yaml", 'layout:\n  inbox: "{root}/{agent}/"\n')
+        self.assert_error("layout.inbox", "{agent}", "fleet-config.yaml")
+
+    def test_agents_file_needs_one_whole_name_component(self) -> None:
+        for template in ("{root}/AGENTS.md", "{root}/{Name}/{name}/AGENTS.md", "{root}/x-{Name}/AGENTS.md",
+                         "{root}/{Name}.md"):
+            with self.subTest(template=template):
+                self.write(self.work / "fleet-config.yaml", f'layout:\n  agents_file: "{template}"\n')
+                self.assert_error("layout.agents_file")
+
+    def test_escapes_name_the_key(self) -> None:
+        for text, key in (("root: /abs\n", "root"), ("root: ../out\n", "root"),
+                          ('layout:\n  inbox: "../{name}/"\n', "layout.inbox"),
+                          ('root: a\nlayout:\n  inbox: "{root}/../../{name}"\n', "layout.inbox"),
+                          ('layout:\n  agents_file: "/x/{Name}/AGENTS.md"\n', "layout.agents_file")):
+            with self.subTest(text=text):
+                self.write(self.work / "fleet-config.yaml", text)
+                self.assert_error(key)
+
+    def test_dotdot_that_stays_inside_is_allowed(self) -> None:
+        self.write(self.work / "fleet-config.yaml", 'root: a/b\nlayout:\n  inbox: "{root}/../in/{name}"\n')
+        self.assertEqual(self.load().inbox_dir("x"), self.work / "a" / "in" / "x")
+
+    def test_bad_agent_names_are_refused(self) -> None:
+        (self.work / "agent_files").mkdir()
+        config = self.load()
+        for name in ("", "..", "a/b"):
+            with self.subTest(name=name), self.assertRaises(FleetConfigError):
+                config.inbox_dir(name)
+
+
+class SchemaTests(ReaderCase):
+    def test_unknown_keys_and_wrong_types(self) -> None:
+        for text, fragment in (("board: x\n", "unknown key board"), ("layout:\n  read: x\n", "layout.read"),
+                               ("layout: [1]\n", "layout must be a mapping"), ("root: 3\n", "root must be"),
+                               ("kinds: [1]\n", "kinds must be a mapping"), ("- a\n", "must hold a YAML mapping"),
+                               ("root: [\n", "invalid YAML")):
+            with self.subTest(text=text):
+                self.write(self.work / "fleet-config.yaml", text)
+                self.assert_error(fragment)
+
+    def test_empty_file_is_all_defaults(self) -> None:
+        self.write(self.work / "agent_files" / "fleet-config.yaml", "")
+        config = self.load()
+        self.assertEqual((config.work_root, config.root), (self.work, "agent_files"))
+
+
+class CaseTests(ReaderCase):
+    def test_resolution_uses_the_folder_as_found(self) -> None:
+        (self.work / "Agents" / "FleetLead").mkdir(parents=True)
+        self.write(self.work / "fleet-config.yaml", 'layout:\n  agents_file: "agents/{name}/AGENTS.md"\n')
+        config = self.load()
+        self.assertEqual(config.home("FLEETLEAD"), self.work / "Agents" / "FleetLead")
+        self.assertEqual(config.canonical_name("fleetlead"), "FleetLead")
+        self.assertEqual(config.canonical_name("newbie"), "newbie")
+
+    def test_two_folders_differing_only_in_case_is_an_error_naming_both(self) -> None:
+        (self.work / "agent_files" / "coder").mkdir(parents=True)
+        (self.work / "agent_files" / "Coder").mkdir()
+        config = self.load()
+        for action in (lambda: config.home("coder"), config.agents):
+            with self.subTest(action=action), self.assertRaises(FleetConfigError) as caught:
+                action()
+            self.assertIn("Coder", str(caught.exception))
+            self.assertIn("coder", str(caught.exception).replace("Coder", ""))
+
+
+class InferenceTests(ReaderCase):
+    def setUp(self) -> None:
+        super().setUp()
+        self.write(self.work / "fleet-config.yaml",
+                   'layout:\n  agents_file: "agents/{Name}/AGENTS.md"\n  inbox: "agent_files/_inbox/{name}/"\n')
+        (self.work / "agents" / "Lead" / "notes" / "deep").mkdir(parents=True)
+        (self.work / "agents" / "_shared").mkdir()
+        (self.work / "repos" / "app").mkdir(parents=True)
+        self.config = self.load()
+
+    def test_cwd_and_its_ancestors_match_in_any_case(self) -> None:
+        self.assertEqual(self.config.infer_agent(self.work / "agents" / "Lead"), "Lead")
+        self.assertEqual(self.config.infer_agent(self.work / "agents" / "Lead" / "notes" / "deep"), "Lead")
+
+    def test_non_homes_match_nothing(self) -> None:
+        for cwd in (self.work, self.work / "agents", self.work / "agents" / "_shared", self.work / "repos" / "app",
+                    self.base):
+            with self.subTest(cwd=cwd):
+                self.assertIsNone(self.config.infer_agent(cwd))
+
+    def test_case_insensitive_template_components(self) -> None:
+        (self.work / "AGENTS" / "x").mkdir(parents=True)
+        self.assertEqual(self.config.infer_agent(self.work / "AGENTS" / "x"), "x")
+
+    def test_discovery_skips_underscore_names(self) -> None:
+        (self.work / "agents" / "coder").mkdir()
+        (self.work / "agents" / "file.txt").write_text("", encoding="utf-8")
+        self.assertEqual([name for name, _ in self.config.agents()], ["Lead", "coder"])
+        self.assertEqual(dict(self.config.agents())["coder"], self.work / "agents" / "coder")
+
+    def test_underscore_names_differing_in_case_are_skipped_not_an_error(self) -> None:
+        (self.work / "agents" / "_X").mkdir()
+        (self.work / "agents" / "_x").mkdir()
+        self.assertEqual([name for name, _ in self.config.agents()], ["Lead"])
+        (self.work / "agent_files" / "_inbox").mkdir(parents=True)
+        (self.work / "agent_files" / "_Inbox").mkdir()
+        with self.assertRaisesRegex(FleetConfigError, "differ only in case"):
+            self.config.inbox_dir("lead")
+
+    def test_discovery_with_a_missing_directory_finds_nothing(self) -> None:
+        self.write(self.work / "fleet-config.yaml", 'layout:\n  agents_file: "none/{Name}/AGENTS.md"\n')
+        self.assertEqual(self.load().agents(), [])
+
+
+class DiscoveryTests(ReaderCase):
+    def test_walk_finds_the_first_directory_with_a_config(self) -> None:
+        inner = self.work / "sub"
+        (inner / "agent_files").mkdir(parents=True)
+        self.write(self.work / "fleet-config.yaml", "root: data\n")
+        config = self.load(inner / "agent_files")
+        self.assertEqual((config.work_root, config.root), (self.work, "data"))
+
+    def test_agent_files_place_is_found(self) -> None:
+        self.write(self.work / "agent_files" / "fleet-config.yaml", "root: data\n")
+        self.assertEqual(self.load(self.work / "agent_files").work_root, self.work)
+
+    def test_agent_work_root_names_the_root_and_its_config(self) -> None:
+        other = self.base / "other"
+        self.write(other / "fleet-config.yaml", "root: data\n")
+        self.assert_error("holds no data/ directory", AGENT_WORK_ROOT=str(other))
+        (other / "data").mkdir()
+        config = self.load(AGENT_WORK_ROOT=str(other))
+        self.assertEqual((config.work_root, config.root), (other, "data"))
+
+    def test_known_work_root_wins(self) -> None:
+        other = self.base / "other"
+        self.write(other / "agent_files" / "fleet-config.yaml", "root: data\n")
+        self.assertEqual(fleet_config.load(self.env, self.work, work_root=other).root, "data")
+
+
+class LayerTests(ReaderCase):
+    def test_user_file_alone_activates_a_layout_and_its_root(self) -> None:
+        self.user('root: agents\nlayout:\n  agents_file: "{root}/{name}/AGENTS.md"\n')
+        (self.work / "agents" / "coder").mkdir(parents=True)
+        config = self.load(self.work / "agents" / "coder")
+        self.assertEqual((config.work_root, config.root), (self.work, "agents"))
+        self.assertEqual(config.infer_agent(self.work / "agents" / "coder"), "coder")
+
+    def test_project_merges_over_user_key_by_key_and_kinds_by_name(self) -> None:
+        self.user('root: data\nlayout:\n  inbox: "{root}/in/{name}"\n'
+                  "kinds:\n  pi:\n    command: user\n    tui: x\n  mine:\n    command: m\n")
+        self.write(self.work / "fleet-config.yaml",
+                   'layout:\n  agents_file: "homes/{Name}/AGENTS.md"\nkinds:\n  pi:\n    command: project\n')
+        config = self.load()
+        self.assertEqual((config.root, config.agents_file, config.inbox),
+                         ("data", "homes/{Name}/AGENTS.md", "{root}/in/{name}"))
+        self.assertEqual(config.kinds, {"pi": {"command": "project"}, "mine": {"command": "m"}})
+
+    def test_flag_beats_environment_beats_project(self) -> None:
+        self.write(self.work / "fleet-config.yaml", "root: project\n")
+        env_file = self.write(self.base / "env.yaml", "root: env\n")
+        flag_file = self.write(self.base / "flag.yaml", "root: flag\n")
+        self.assertEqual(self.load().root, "project")
+        self.assertEqual(self.load(AGENT_FLEET_CONFIG=str(env_file)).root, "env")
+        config = self.load(flag=str(flag_file), AGENT_FLEET_CONFIG=str(env_file))
+        self.assertEqual((config.root, config.work_root), ("flag", self.work))
+
+    def test_named_file_that_does_not_exist_is_an_error(self) -> None:
+        self.assert_error("does not exist", flag=str(self.base / "missing.yaml"))
+        self.assert_error("does not exist", AGENT_FLEET_CONFIG=str(self.base / "missing.yaml"))
+
+    def test_named_file_gives_its_work_root_when_the_walk_finds_none(self) -> None:
+        elsewhere = self.base / "elsewhere"
+        elsewhere.mkdir()
+        for path, root in ((self.base / "w1" / "fleet-config.yaml", "agent_files"),
+                           (self.base / "w2" / "agent_files" / "fleet-config.yaml", "agent_files"),
+                           (self.base / "w3" / "Data" / "fleet-config.yaml", "data")):
+            with self.subTest(path=path):
+                self.write(path, f"root: {root}\n")
+                self.assertEqual(self.load(elsewhere, flag=str(path)).work_root,
+                                 path.parent if path.parent.name.startswith("w") else path.parent.parent)
+
+
+class LegacyTests(ReaderCase):
+    def test_legacy_kinds_file_is_read_with_a_warning(self) -> None:
+        legacy = self.write(self.work / "agent_files" / "agent-kinds.yaml", "agent_kinds:\n  pi:\n    command: x\n")
+        config = self.load()
+        self.assertEqual((config.work_root, config.kinds, config.root),
+                         (self.work, {"pi": {"command": "x"}}, "agent_files"))
+        self.assertEqual(len(config.warnings), 1)
+        self.assertIn(str(legacy), config.warnings[0])
+        self.assertIn("deprecated", config.warnings[0])
+
+    def test_both_files_is_an_error_naming_both(self) -> None:
+        self.write(self.work / "agent_files" / "agent-kinds.yaml", "agent_kinds: {}\n")
+        self.write(self.work / "fleet-config.yaml", "")
+        self.assert_error("agent-kinds.yaml", "fleet-config.yaml")
+
+    def test_legacy_off_ignores_the_file(self) -> None:
+        self.write(self.work / "agent-kinds.yaml", "agent_kinds:\n  pi:\n    command: x\n")
+        self.write(self.work / "fleet-config.yaml", "")
+        config = self.load(legacy=False)
+        self.assertEqual((config.kinds, config.warnings), ({}, ()))
+
+    def test_legacy_section_must_be_a_mapping(self) -> None:
+        self.write(self.work / "agent-kinds.yaml", "agent_kinds: [1]\n")
+        self.assert_error("agent_kinds must be a mapping")
+
+
+if __name__ == "__main__":
+    unittest.main()
