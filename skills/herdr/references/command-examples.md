@@ -51,7 +51,7 @@ python3 scripts/herdr_send.py pending drop 20261125T231502123456Z-7f3a9c
 python3 scripts/herdr_send.py pending drop --target reviewer --all
 ```
 
-Send a slash command without header:
+Send a slash command without header, here pi's `/goal-direct` task command; `--no-header` accepts only a one-line slash command:
 
 ```bash
 echo "/goal-direct Fix the auth bug" | \

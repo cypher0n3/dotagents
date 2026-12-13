@@ -48,16 +48,31 @@ The flag skips only the `HERDR_ENV` check (exit `14`) and needs `--from-role`, w
 The own-pane check does not apply; every other check and saved-message rule still does.
 The flag is a usage error (`2`) when `HERDR_ENV=1` or `HERDR_PANE_ID` is set, so an agent in a pane cannot claim to be external.
 Roles are compared without regard to case, and two are reserved.
-`leader-wake` is accepted only with `--external-caller`, so a pane agent cannot pose as the leader-wake daemon.
+`leader-wake` is accepted only with `--external-caller`, so a pane agent cannot pose as the leader-wake daemon by mistake.
 `operator`, and any role starting with `operator`, is refused for every sender, so no agent message can pose as the operator.
 herdr_send keeps no send log; an external send's report carries `external_caller: true` and `from_role`, so the caller's own log, such as the service journal, records it.
 The `pending` commands never check `HERDR_ENV`.
 Dead messages are reported once, to the next `prompt` caller for that target, with their `sender_pane`.
+The `HERDR_ENV` and `HERDR_PANE_ID` check guards against mistakes and is not a security boundary.
+A pane able to unset its environment can still pose as `leader-wake`, but only for lines in the `WAKE` ping format.
+The path and reasons of a `WAKE` ping are free text and can carry operator-looking prose.
+
+## Sending Without a Header
+
+`--no-header` drops the `[agent <role>@<pane>, not operator]` header so that a slash command starts the line.
+It accepts only a one-line slash command, such as `/name builder`, after one trailing newline is stripped.
+The line must start with a command token, a `/` followed by a letter and then letters, digits, `_`, `:`, `.`, or `-`, so a bare `/` or a `/` followed by a space is refused.
+Any arguments after the token are free text that arrive unlabelled, and the target cannot tell them from operator input.
+Keep the arguments of a headerless slash command free of instructions.
+Any other text is a usage error (`2`), so only a one-line slash command or a `WAKE` ping can go without the header.
+The remaining exposure is the free arguments of a slash command and the path and reasons of a `WAKE` ping.
+The one exception is the leader-wake daemon: `--external-caller --from-role leader-wake` may send its `WAKE <path>: <reasons>` ping without a header, since the reserved role and the `WAKE` prefix identify it; any other line from that role still needs the header.
+The path and reasons of the ping are free text and can carry operator-looking prose.
 
 ## Exit Codes
 
 - `0`: sent, ready, listed, or dropped.
-- `2`: a usage error, such as a misused `--external-caller` or a reserved `--from-role`; fix the command.
+- `2`: a usage error, such as a misused `--external-caller`, a reserved `--from-role`, or `--no-header` with text that is not a one-line slash command; fix the command.
 - `10`: typed text, an unrecognized status line, no input box or prompt row, a state change during the checks, a tier-3 busy sign, or no TUI profile; wait, and pass `--tui` or add a profile if none matched.
 - `11`: a blocked dialog was still open; ask the user.
 - `12`: working with `--disable-working`, an `unknown` state, a missing state field, or not ready; report it.
