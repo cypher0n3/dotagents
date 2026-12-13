@@ -71,7 +71,7 @@ step 1 'already exists' -- init
 step 0 'title: Smoke' -- meta --show
 step 0 "title='Smoke test'" -- meta --title "Smoke test"
 step 0 "created='2026-11-01T00:00:00Z'" -- meta --created 2026-11-01T00:00:00Z
-step 1 'ISO 8601' -- meta --created yesterday
+step 1 'invalid timestamp' -- meta --created yesterday
 step 0 'No action' -- meta
 
 # Add
@@ -117,7 +117,7 @@ step 0 'priority removed' -- update design --clear-priority
 step 0 "description removed" -- update design --description ""
 step 0 "due='2027-01-15'" -- update design --due 2027-01-15
 step 0 "created='2026-10-01T09:00:00Z'" -- update design --created 2026-10-01T09:00:00Z
-step 1 'ISO 8601' -- update design --created "last week"
+step 1 'invalid timestamp' -- update design --created "last week"
 step 0 'status=blocked' -- update build-cli --blocked-reason "Waiting on design"
 step 0 'blocked_reason removed' -- update build-cli --status in_progress --blocked-reason ""
 step 0 'No updates specified' -- update build-cli

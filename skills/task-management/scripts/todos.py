@@ -12,12 +12,13 @@ from pathlib import Path
 if not __package__:
     sys.path.insert(0, str(Path(__file__).parent))
 
-from todos_lib import locked_file
+from todos_lib import cli_tolerance, locked_file
 from todos_lib.advanced_commands import clean_todos, meta_command, move_todo
 from todos_lib.basic_commands import add_todo, init_file, remove_todo
 from todos_lib.cli_parser import setup_arg_parser
 from todos_lib.io_ops import get_default_path
 from todos_lib.list_show import list_todos, show_todo
+from todos_lib.mutations import check_date
 from todos_lib.update_command import update_todo
 
 # Commands that only set a status, mapped to the status they set.
@@ -36,9 +37,40 @@ def run_locked(path: Path, handler: Callable[[], int]) -> int:
         return 1
 
 
+def _normalise_created(parser: argparse.ArgumentParser, args: argparse.Namespace) -> None:
+    """Replace --created with its canonical UTC form, reporting the change, or report a usage error (exit 1)."""
+    moment = cli_tolerance.parse_timestamp(args.created)
+    if moment is None:
+        parser.error(f"argument --created: invalid timestamp {args.created!r}: use a timestamp such as "
+                     "YYYY-MM-DDTHH:MM:SSZ", 1)
+    value = moment.strftime("%Y-%m-%dT%H:%M:%SZ")
+    if value != args.created:
+        cli_tolerance.note_default(sys.stderr, "--created", value)
+        args.created = value
+
+
+def check_arguments(parser: argparse.ArgumentParser, args: argparse.Namespace) -> None:
+    """Report the argument errors the parser cannot express as usage errors keeping exit code 1."""
+    if args.command == "move" and args.root == bool(args.parent):
+        parser.error("Cannot specify both --parent and --root" if args.root else "Must specify --parent or --root", 1)
+    if args.command in ("add", "update"):
+        if args.blocked_reason and args.status and args.status != "blocked":
+            parser.error(f"--blocked-reason sets status to blocked; it cannot be combined with --status {args.status}",
+                         1)
+        try:
+            if args.due:
+                check_date(args.due, "--due")
+        except ValueError as e:
+            parser.error(str(e), 1)
+    if args.command in ("update", "meta") and args.created:
+        _normalise_created(parser, args)
+
+
 def main() -> int:
     """Parse the command line, run the command, and return its exit code."""
-    args = setup_arg_parser().parse_args()
+    parser = setup_arg_parser()
+    args = cli_tolerance.parse(parser, sys.argv[1:])
+    check_arguments(parser, args)
     path = args.file or get_default_path()
     command = args.command
 

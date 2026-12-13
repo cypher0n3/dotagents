@@ -8,7 +8,7 @@ from typing import Any
 
 from .io_ops import load_and_validate_file, write_data
 from .models import find_task_by_id
-from .mutations import check_datetime, set_or_clear, touch_meta
+from .mutations import set_or_clear, touch_meta
 
 
 def move_todo(
@@ -18,13 +18,6 @@ def move_todo(
     data = load_and_validate_file(file_path)
     if isinstance(data, int):
         return data
-
-    if not to_root and not parent_id:
-        print("Error: Must specify --parent or --root")
-        return 1
-    if to_root and parent_id:
-        print("Error: Cannot specify both --parent and --root")
-        return 1
 
     task_result = find_task_by_id(data["todos"], task_id)
     if not task_result:
@@ -188,13 +181,6 @@ def meta_command(file_path: Path, args: argparse.Namespace) -> int:
         else:
             print("No meta section")
         return 0
-
-    if getattr(args, "created", None):
-        try:
-            check_datetime(args.created, "--created")
-        except ValueError as e:
-            print(f"Error: {e}")
-            return 1
 
     meta = data.get("meta", {})
     updates = [change for field in ("title", "created")

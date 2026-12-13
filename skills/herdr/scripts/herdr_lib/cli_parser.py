@@ -5,13 +5,16 @@ from __future__ import annotations
 import argparse
 from pathlib import Path
 
+from . import cli_tolerance
 from .backoff import DEFAULT_PROMPT_WAIT
 from .checks import load_profiles
 
+TolerantParser = cli_tolerance.TolerantParser
 
-def setup_arg_parser() -> argparse.ArgumentParser:
+
+def setup_arg_parser() -> TolerantParser:
     """Set up argument parser with all subcommands."""
-    parser = argparse.ArgumentParser(
+    parser = TolerantParser(
         description="Fail-closed safe-send gate for herdr agent messaging",
         epilog="Run 'herdr_send.py COMMAND --help' for detailed command usage.",
     )
@@ -40,14 +43,15 @@ def _pending(sub: argparse._SubParsersAction[argparse.ArgumentParser]) -> None:
     group = sub.add_parser("pending", help="List or drop saved messages", description="List or drop saved messages")
     actions = group.add_subparsers(dest="pending_command", required=True, help="Pending action")
 
-    listing = actions.add_parser("list", help="List waiting and dead messages", description="List waiting and dead "
-                                 "messages; expired ones move to dead first")
+    role = {"--role": "--from-role"}
+    listing = actions.add_parser("list", synonyms=role, help="List waiting and dead messages",
+                                 description="List waiting and dead messages; expired ones move to dead first")
     listing.add_argument("target", nargs="?", help="Agent name or pane ID (default: every target)")
     listing.add_argument("--target", dest="target_flag", help="Same as TARGET")
     _from_role_filter(listing)
     _output_flag(listing)
 
-    drop = actions.add_parser("drop", help="Drop waiting messages so they are never sent",
+    drop = actions.add_parser("drop", synonyms=role, help="Drop waiting messages so they are never sent",
                               description="Drop waiting messages so they are never sent")
     drop.add_argument("message_ids", nargs="*", help="Message IDs to drop")
     drop.add_argument("--target", help="Agent name or pane ID")
@@ -60,6 +64,18 @@ def _from_role_filter(cmd: argparse.ArgumentParser) -> None:
     cmd.add_argument("--from-role", help="Only messages saved with this sender role (drop needs --target)")
 
 
+def _synonyms(name: str, target: bool, text: bool) -> dict[str, str]:
+    """Return the command's synonym table from docs/specs/cli-tolerance.md, herdr_send.py section."""
+    synonyms = {"--profile": "--tui"}
+    if text:
+        synonyms.update({"--message": "--text", "--msg": "--text", "--text-file": "--file"})
+    if target:
+        synonyms.update({"--timeout": "--wait", "--kind": "--expect-kind"})
+    if name == "prompt":
+        synonyms["--role"] = "--from-role"
+    return synonyms
+
+
 def _command(
     sub: argparse._SubParsersAction[argparse.ArgumentParser],
     name: str,
@@ -68,7 +84,7 @@ def _command(
     text: bool,
 ) -> argparse.ArgumentParser:
     """Add a subcommand with shared options."""
-    cmd = sub.add_parser(name, help=help_text, description=help_text)
+    cmd = sub.add_parser(name, help=help_text, description=help_text, synonyms=_synonyms(name, target, text))
 
     tui_choices = list(load_profiles().keys())
 
