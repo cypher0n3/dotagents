@@ -6,17 +6,16 @@ notes recovery, and notifies through the shared notifier. It never starts, stops
 
 from __future__ import annotations
 
-import argparse
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import TextIO
 
-from . import alerts, eventlog, heartbeat, noidle, notify, sender, units
+from . import alerts, cli_tolerance, eventlog, heartbeat, noidle, notify, sender, units
 from .degraded import DegradedStates
-from .errors import FleetError
-from .names import require_fleet
+from .errors import EXIT_ERROR, FleetError
+from .names import FLEET_SYNONYMS, default_fleet, require_fleet
 from .noidle_outcome import fleet_cards
 from .paths import DECISION_LOG, agents_root, config_dir, resolve_tool, state_dir
 from .policy import PolicyStore
@@ -205,10 +204,11 @@ class CardTarget:
 
 def main(argv: list[str], io: Io) -> int:
     """Run one check; exit 0 when healthy, 3 when any alert is open, and 1 on a bad fleet name or policy."""
-    parser = argparse.ArgumentParser(prog="leader_wake_watchdog.py",
-                                     description="Check that the fleet's leader-wake daemon is alive.")
+    parser = cli_tolerance.TolerantParser(prog="leader_wake_watchdog.py", synonyms=FLEET_SYNONYMS,
+                                          description="Check that the fleet's leader-wake daemon is alive.")
     parser.add_argument("--fleet", help="Fleet name (default: $LEADER_WAKE_FLEET)")
-    args = parser.parse_args(argv)
+    args = cli_tolerance.parse(parser, argv)
+    default_fleet(parser, args, io.env, io.err, EXIT_ERROR)
     try:
         fleet = require_fleet(args.fleet, io.env)
         policy = PolicyStore(config_dir(io.env, io.home, fleet)).load_valid()
