@@ -4,7 +4,7 @@
 
 This document defines the requirements for the autonomous agent fleet system, in which a supervisor (lead) agent coordinates multiple worker agents in herdr panes through file-based coordination and enforced safe-send gates.
 The system builds on the herdr safe-send wrapper (`skills/herdr/scripts/herdr_send.py`) and the task board (`skills/task-management`) to prevent injection failures, eliminate wake starvation, and enforce rules mechanically rather than through agent memory.
-The [Agent Fleet Coordination](agent-fleet.md) specification describes how the system meets each requirement.
+The [Agent Fleet Coordination](agent-fleet.md) specification describes the target contracts.
 
 ## Architecture Requirements
 
@@ -12,7 +12,8 @@ These requirements define the core architecture for file-based agent coordinatio
 
 ### R-FLEET-001: File-Based Coordination
 
-The system SHALL coordinate agents entirely through files and scripts rather than through agent memory or status mirrors.
+The system SHALL keep durable coordination state in files maintained by scripts rather than in agent memory or status mirrors.
+Messages SHALL follow R-FLEET-040 and R-FLEET-024, including native agent messaging.
 
 Rationale: Agent context compaction causes rule and state loss.
 Mechanized checks enforced at action time survive context loss.
@@ -45,27 +46,28 @@ Rationale: Skills must not assume their own tree as the work area or they cannot
 
 ### R-FLEET-005: Fail-Closed Safe-Send Enforcement
 
-All agent-to-agent and lead-to-agent sends typed into a pane SHALL go through the existing `herdr_send.py` safe-send gate from `skills/herdr`.
-Native agent messaging SHALL be preferred when both sides support it, under the rules of R-FLEET-040, and `herdr_send.py` SHALL be the path for anything typed into a pane.
-The safe-send gate SHALL refuse sends when the target has unsubmitted input text in its TUI input box, when the target is in a blocked approval dialog, or when the input frame cannot be verified.
-The safe-send gate SHALL send to a working target by default, relying on each agent's own queuing and steering of a message it receives while working (R-FLEET-042), and no fleet caller SHALL force-refuse working targets or rebuild that queuing; refusing a working target SHALL be a rare explicit opt-in.
-Long or structured content, including the daemon's wake prompts, SHALL be delivered as file drops in the target's inbox directory, followed by a fixed single-line ping through the safe-send gate that carries no free text from the board or from pane output.
-The daemon's wake ping SHALL be `WAKE <path>: <reason>, <reason>`, with the wake file path relative to the lead's work root, and SHALL be sent without the message header, since the reserved `leader-wake` role and the `WAKE` prefix identify it.
-A wake file SHALL carry only what varies per wake (the reasons, any alarm, the evidence, the board-blocked items, any warnings, and duty results), with a one-line pointer to the lead's standing instructions in place of each fixed instruction paragraph.
+Pane sends SHALL follow R-FLEET-024, with fail-closed checks on every wrapper send.
+The safe-send gate SHALL refuse sends when the target has unsubmitted input text or a blocked approval dialog, or when the input frame cannot be verified.
+The safe-send gate SHALL send to a working target by default, relying on the queuing or steering every supported agent applies to a message it receives while working, and no fleet caller SHALL force-refuse working targets or rebuild that queuing; refusing a working target SHALL be a rare explicit opt-in.
+Short content, including wake-ups, SHALL be delivered in the message itself, and only long content SHALL use the inbox pattern of R-FLEET-006.
+A one-line-only delivery path SHALL receive a losslessly folded single-line short message rather than force a file drop merely because the source has line breaks.
+A wake SHALL carry its identity, reasons, alarms, evidence, board blockers, warnings, and duty results when present, with pointers to standing instructions instead of repeated instruction paragraphs.
 
-Rationale: Pane injection failures (sending text while the operator is typing) fuse messages and submit corrupt input.
+Rationale: Pane injection failures fuse messages and submit corrupt input, while needless file drops hide short messages behind extra reads.
 
 ### R-FLEET-006: Inbox File-Drop Pattern
 
-Each agent SHALL have an inbox directory, placed by the inbox template of R-FLEET-068, for receiving structured reports and messages from other agents.
-Senders SHALL write reports as files to the target's inbox directory, then send a single-line `REPORT:` ping through the safe-send gate to notify the target.
+Each agent SHALL have an inbox directory, placed by the inbox template of R-FLEET-068, for receiving long content from other agents.
+Senders SHALL write long content to the target's inbox and send a message pointing to that file through the routing of R-FLEET-040 and R-FLEET-024.
+A short report or brief SHALL be sent inline.
+Every inbox drop SHALL have a notification attempt with a recorded delivery result; an undelivered pointer SHALL remain visibly pending or be escalated, never counted as delivered or left silently in an inbox.
 The target agent SHALL drain inbox files by moving them to a read subdirectory after processing.
 
 ## Lead Agent Requirements
 
 These requirements define the lead agent's responsibilities and wake automation.
 
-### R-FLEET-007: Leader-Wake Daemon
+### R-FLEET-007: Fleet Monitor Daemon
 
 A standalone daemon SHALL monitor the fleet through herdr and prompt the lead agent only when wake conditions are met.
 The daemon SHALL check wake preconditions before every prompt: lead is idle, done, or working with an empty, verified input box, lead is not blocked or in an unknown state, lead is not compacting, and at least one wake reason fires.
@@ -159,7 +161,7 @@ A script replaces memory with live truth.
 ### R-FLEET-016: Submitted-Message Discipline
 
 Every agent message SHALL land submitted (Enter pressed) so it is visible in pane history and does not block operator-side wake tooling.
-The send SHALL use the wrapper's submitting send for the kind, as the kind's `delivery` data says, applied by the lead and the daemon on every send.
+A wrapper send SHALL use the kind's submitting delivery path; native sends and the documented last resort follow R-FLEET-040 and R-FLEET-024.
 The wrapper SHALL offer three tiers, each submitting the message: tier 1 is `prompt` through `herdr agent prompt` with the detected kind's profile, tier 2 is `prompt --tui <kind>` through `herdr pane run` with that kind's profile, and tier 3 is `prompt --raw-fallback`, a raw `herdr pane run` without proof that the input box is empty.
 A sender SHALL move to the next tier only when the previous one refused for a profile or detection reason (`no_profile`, `unrecognized_chrome`, or `target_missing` for a target given by exact pane ID).
 Tier 3 SHALL need the caller's explicit opt-in, SHALL still read the agent state and the visible screen, and SHALL refuse a blocked, working, unknown, or not-ready agent, typed text the profile can identify, and any visible busy or dialog sign.
@@ -171,7 +173,7 @@ Rationale: Unsubmitted text silently blocks tooling and is not greppable.
 
 Every message typed into a pane from one agent to another SHALL include a header identifying the sender's role, pane, and whether a reply is wanted.
 The header SHALL state that the message comes from an agent and not from the operator, in as few tokens as stay unambiguous.
-The sender roles `leader-wake` and `operator`, and any role starting with `operator`, SHALL be reserved, compared without regard to case: `leader-wake` only for the daemon's external-caller path, and the operator roles for no sender.
+The sender roles `fleet-monitor` and `operator`, and any role starting with `operator`, SHALL be reserved, compared without regard to case: `fleet-monitor` only for the daemon's external-caller path, and the operator roles for no sender.
 A native agent message follows R-FLEET-040 instead.
 
 Rationale: Agents must distinguish peer messages from operator commands.
@@ -229,7 +231,7 @@ These requirements define the quality and test standards for implementation.
 
 ### R-FLEET-022: Fleet Skill Coverage
 
-The skill under `skills/agent-fleet/` SHALL cover work-area and per-agent setup, inbox file drops, herdr agent lifecycle, the leader-wake daemon (systemd user service setup, policy YAML and CLI, state and decision log, wake reasons and preconditions), the lead wake procedure, tracking through the board, the kickoff ritual, the evergreen pool, and the operator decision queue kept with the `decision-log` skill.
+The skill under `skills/agent-fleet/` SHALL cover work-area and per-agent setup, inbox file drops, herdr agent lifecycle, the fleet-monitor daemon (systemd user service setup, policy YAML and CLI, state and decision log, wake reasons and preconditions), the lead wake procedure, tracking through the board, the kickoff ritual, the evergreen pool, and the operator decision queue kept with the `decision-log` skill.
 
 ### R-FLEET-023: Implementation Quality Standards
 
@@ -250,14 +252,15 @@ High test coverage catches regressions.
 
 ### R-FLEET-024: Safe-Send Wrapper Path
 
-Every send typed into a pane, including the daemon's wake prompts, SHALL go through `herdr_send.py`, never raw `herdr agent prompt` or `herdr pane send-text`.
-The raw last resort SHALL be the wrapper's tier 3 (`--raw-fallback`, see R-FLEET-016), so it keeps the wrapper's checks, saved-message handling, and report, and the raw-herdr audit still shows only the wrapper.
-The daemon SHALL NOT use tier 3; its wake prompts use the lead kind's `delivery` tier only.
-The daemon, which runs outside a herdr pane, SHALL use the wrapper's explicit external-caller mode with a role label, so every other safe-send check still applies.
-The skill text and scripts SHALL reference `herdr_send.py` and every other skill tool by the installed path `~/.agents/skills/<skill>/scripts/<tool>`, never by a relative `skills/...` or `../../skills/...` path, and the daemon SHALL resolve those paths once at start and fail fast if one is missing.
+Every agent-fleet send without a mutually supported native agent channel SHALL go through `herdr_send.py`.
+A direct herdr send SHALL be permitted only as a documented last resort when that wrapper is missing or broken, with evidence and a delivery result recorded for the raw-herdr audit of R-FLEET-027.
+A wrapper refusal, including a busy seat, unsubmitted input, a blocked dialog, an unknown state, or a profile mismatch, SHALL NOT count as a broken wrapper or permit that last resort.
+The wrapper's tier 3 remains subject to R-FLEET-016 and SHALL NOT be used by the daemon.
+The daemon SHALL use the wrapper's explicit external-caller mode with the reserved `fleet-monitor` role.
+The skill text and scripts SHALL reference skill tools by their installed absolute paths, and the daemon SHALL resolve them once at start and fail fast when a required tool is missing.
+An unattended daemon SHALL report a missing or broken wrapper instead of automatically invoking the direct-herdr last resort.
 
-Rationale: A single send path ensures the gate is never bypassed.
-Relative paths from skill context must work from agent working directories.
+Rationale: Native delivery avoids pane injection, the wrapper protects typed sends, and exceptional recovery must not turn ordinary refusals into bypasses.
 
 ## Known Limits
 
@@ -272,13 +275,16 @@ Panes without a name must be addressed by pane ID.
 
 Screen-based busy detection requires the input frame rendered.
 Alt-screen scrollback-only apps or scrolled-back targets read as BUSY (safe but conservative).
-The inbox path is the fallback.
+A long message may be saved to an inbox, but its notification stays pending until the send rules permit delivery; a short message stays pending inline.
 
 ### R-FLEET-027: Raw Herdr Audit Requirement
 
 The gate enforces per-send hygiene but cannot stop an agent that shells out to raw herdr.
 A periodic audit SHALL grep for `herdr agent prompt`, `send-text`, and `herdr pane run` outside the wrapper and the documented launch commands across agent homes.
-The lead's kickoff SHALL run this audit and print each hit as `path:line`, an empty result meaning pass.
+The lead's kickoff SHALL run this audit and identify each hit by `path:line`, classifying a documented last-resort send separately from an unexplained bypass.
+A claimed exception SHALL carry `fleet-send-exception: <id>` on the raw call saved in a file and match an entry written through `event_log.py` containing that id, target, wrapper error, and a final delivery result.
+A missing entry or unresolved result SHALL leave the hit unexplained; a mention of the wrapper alone SHALL NOT exempt it.
+An empty unexplained-hit list means pass, and documented exceptions SHALL remain visible.
 
 Rationale: Shell escapes cannot be prevented, only audited.
 
@@ -327,7 +333,7 @@ The coordinator's routine duties SHALL run as tools on timers, with the coordina
 - Status notes to the operator at three fixed times daily, with problems only during configured overnight quiet hours.
 
 Each tool SHALL write its result under an XDG state path and log its start and finish, and a run that did not happen SHALL be logged as missed and reported.
-A coordinator wake instance of the leader-wake daemon SHALL wake the coordinator on a duty schedule held in policy.
+A coordinator wake instance of the fleet-monitor daemon SHALL wake the coordinator on a duty schedule held in policy.
 A budget adjustment up to a configured percentage, 2 percent by default, SHALL be the coordinator's call, and larger changes, money, and hard caps SHALL go to the operator.
 
 ### R-FLEET-032: Seat Watcher
@@ -350,7 +356,7 @@ The hang and idle watch SHALL watch every worker agent by herdr name, using a wa
 The seat watcher SHALL map a new seat to a lead by workspace.
 A pane that looks idle SHALL be read before it is called idle, because a stalled agent (model at capacity, queue waits) can look finished.
 The watch SHALL send at most one wake per lead per configured interval, batching every watched agent's reasons into it.
-The hang watch SHALL be part of the leader-wake daemon where their behavior overlaps, and SHALL NOT be a second daemon.
+The hang watch SHALL be part of the fleet-monitor daemon where their behavior overlaps, and SHALL NOT be a second daemon.
 The daemon instance SHALL serve each lead listed in its policy, using that lead's work area and inbox.
 
 ### R-FLEET-035: Peer Messages Are Not Approval
@@ -416,16 +422,16 @@ Load and health checks in these tools SHALL read a model host's status or metric
 
 ### R-FLEET-040: Native Agent Messaging
 
-Native agent messaging SHALL be preferred between two agents when both sides support it, and `herdr_send.py` SHALL remain the path for anything typed into a pane.
+Native agent messaging SHALL be used between two agents when both sides support that channel; otherwise all fleet messages SHALL follow R-FLEET-024.
 The first line of a native message SHALL name the sender and its role and state that the message is not from the operator, by copying the standard header form of R-FLEET-017.
-Durable content, such as reports and briefs, SHALL still go to inbox files, with at most a one-line native ping.
-The sender SHALL log each native message (target, time, and topic) in its event log.
+Message length, not durability, structure, or transport choice, SHALL determine inline delivery or an inbox file under R-FLEET-005 and R-FLEET-006.
+The sender SHALL log each native message's target, time, topic, and delivery result in its event log.
 A native message SHALL NOT be treated as operator approval.
 
 ### R-FLEET-041: Degraded-State Reporting
 
-The leader-wake daemon and the seat watcher SHALL write one event-log line when a degraded state starts and one when it ends, and SHALL NOT write one per tick, for these states: the seat watcher losing herdr, the daemon in herdr-down backoff, and the daemon failing to create a lead's fleet decision log.
-Every degraded state still active SHALL be listed as a warning in the next wake file the daemon writes.
+The fleet-monitor daemon and the seat watcher SHALL write one event-log line when a degraded state starts and one when it ends, and SHALL NOT write one per tick, for these states: the seat watcher losing herdr, the daemon in herdr-down backoff, and the daemon failing to create a lead's fleet decision log.
+Every degraded state still active SHALL be listed as a warning in the next wake the daemon delivers, whether inline or by file pointer.
 
 Rationale: A line per tick buries the event log, and a state that only reaches the journal never reaches the lead.
 
@@ -449,7 +455,7 @@ The background deliverer SHALL run at most one per pane, SHALL work only through
 The background deliverer SHALL apply every safe-send check on every attempt, including the empty input box, the blocked and state checks, and the profile's steer method, and SHALL never type over text.
 Every outcome SHALL be visible: `pending list` SHALL show queued, recently sent, and dead messages, the next `prompt` to the pane SHALL report dead and expired messages, and the deliverer SHALL log each event under the XDG state directory.
 A hand-off that cannot start the deliverer SHALL be reported, with the message kept, and SHALL NOT be silent.
-A caller that drops its own stale messages, such as the leader-wake daemon, SHALL pass `--no-handoff`, and a dropped message SHALL never be delivered.
+A caller that drops its own stale messages, such as the fleet-monitor daemon, SHALL pass `--no-handoff`, and a dropped message SHALL never be delivered.
 
 Rationale: Agents spent long stretches blocked on the 180-second wait for a message that the agent's own queue would have taken later anyway.
 
@@ -562,7 +568,7 @@ Rationale: A fleet with no coordinator still needs its small calls made, and it 
 
 ### R-FLEET-052: Local Seats Marked in Policy
 
-The fleet policy SHALL say which seats run on local inference and on which backend, matched by agent kind plus model or by a seat-name pattern, and SHALL be set through `leader-wake-policy`.
+The fleet policy SHALL say which seats run on local inference and on which backend, matched by agent kind plus model or by a seat-name pattern, and SHALL be set through `fleet-monitor-policy`.
 A seat's backend SHALL be derived live by matching its kind and model against the policy, and not recorded in fleet state.
 A seat the policy does not mark as local SHALL count as cloud, so a missing or wrong entry can only block local notional work.
 
@@ -613,7 +619,7 @@ Rationale: Closing seats at a hard cap overshoots it, and a leftover allocation 
 
 ### R-FLEET-057: Operator Grants and Lower-Only Overrides
 
-A grant SHALL be a time-boxed entry in the leader-wake policy naming a pool, an amount, an expiry, and who made it, as R-FLEET-099 states, and SHALL NOT be a decision-log card.
+A grant SHALL be a time-boxed entry in the fleet-monitor policy naming a pool, an amount, an expiry, and who made it, as R-FLEET-099 states, and SHALL NOT be a decision-log card.
 A grant SHALL replace the reserve, pace gate, and reset-eve limits, and only those, for its pool, amount, and expiry.
 Notional work under a grant SHALL still use only the pool's cheap models, unless the grant itself names models, and the burn check SHALL stay in force.
 A grant whose recorded start baseline is missing SHALL be treated as fully spent, and a grant on a pool whose meter cannot be read SHALL NOT start.
@@ -646,7 +652,7 @@ These requirements define how a silent daemon is detected and how malformed boar
 
 ### R-FLEET-060: Daemon Heartbeat
 
-The leader-wake daemon SHALL record a heartbeat in an existing record at the end of every completed tick, including a tick that completes with a skip, so that a heartbeat means the daemon is alive and ticking.
+The fleet-monitor daemon SHALL record a heartbeat in an existing record at the end of every completed tick, including a tick that completes with a skip, so that a heartbeat means the daemon is alive and ticking.
 A heartbeat older than two tick intervals SHALL be flagged by a status command and in every wake the daemon writes.
 Amended: the daemon SHALL record its planned next wake with the heartbeat, and a heartbeat SHALL count as stale once it is older than that planned sleep plus one tick interval, the sleep counted as at least one tick interval and at most one hour, so a herdr backoff never reads as a stalled daemon.
 
@@ -787,7 +793,7 @@ The agent recorded in a decision-log answer SHALL be the agent whose home, as th
 
 ### R-FLEET-076: Derived Lead Inbox Follows the Layout
 
-The default inbox derived for a lead in the leader-wake policy SHALL be the `layout.inbox` template of R-FLEET-068, resolved for the lead's name under the lead's work area.
+The default inbox derived for a lead in the fleet-monitor policy SHALL be the `layout.inbox` template of R-FLEET-068, resolved for the lead's name under the lead's work area.
 An inbox set explicitly in the policy SHALL be kept as written.
 
 Rationale: A lead's wake files belong in the same inbox place as every other agent's reports.
@@ -796,7 +802,7 @@ Rationale: A lead's wake files belong in the same inbox place as every other age
 
 These requirements make every command-line tool that an agent invokes from a published skill forgiving of the slips an agent makes, and only of those slips.
 The [Tolerant CLI](cli-tolerance.md) specification describes how each requirement is met.
-The tools in scope are `decision_log.py`, `herdr_send.py`, `todos.py`, `kickoff.py`, `leader_wake_policy.py`, `meter_reader.py`, `event_log.py`, `leader_wake.py`, `leader_wake_watchdog.py`, `seat_watch.py`, and `repo_hygiene.py`.
+The tools in scope are `decision_log.py`, `herdr_send.py`, `todos.py`, `kickoff.py`, `fleet_monitor_policy.py`, `meter_reader.py`, `event_log.py`, `fleet_monitor.py`, `fleet_monitor_watchdog.py`, `seat_watch.py`, and `repo_hygiene.py`.
 
 ### R-FLEET-077: Switches Are Position-Independent
 
@@ -909,7 +915,7 @@ Rationale: An agent that cannot tell whether its first call landed repeats it, a
 
 ### R-FLEET-092: A Retried Send is Not Saved Twice
 
-`herdr_send.py prompt` SHALL return the existing message identifier, and SHALL NOT save or send a second copy, when an identical message to the same target from the same role was saved or sent within the last 60 seconds, except for the external leader-wake sender and for a message shorter than 20 characters after the header, which is always sent.
+`herdr_send.py prompt` SHALL return the existing message identifier, and SHALL NOT save or send a second copy, when an identical message to the same target from the same role was saved or sent within the last 60 seconds, except for the external fleet-monitor sender and for a message shorter than 20 characters after the header, which is always sent.
 
 Rationale: A repeated prompt after a timeout would otherwise deliver the same text twice.
 
@@ -959,7 +965,7 @@ Rationale: One path pastes the text as a block, while another types it key by ke
 
 ## Budget Grant Requirements
 
-These requirements move budget grants out of the decision log into the leader-wake policy, where only the coordinator or the operator can write them.
+These requirements move budget grants out of the decision log into the fleet-monitor policy, where only the coordinator or the operator can write them.
 
 ### R-FLEET-098: Only the Coordinator or the Operator Grants
 
@@ -977,7 +983,7 @@ Rationale: One writer and one log line leave a record of every spend decision, w
 
 ### R-FLEET-100: The Gate Asks the Coordinator for a Grant
 
-When the notional work gate denies a seat for lack of a grant, it SHALL name the exact grant command the coordinator would run, and the lead SHALL send that request to the coordinator's inbox and SHALL NOT open a decision card for it.
+When the notional work gate denies a seat for lack of a grant, it SHALL name the exact grant command the coordinator would run, and the lead SHALL send that request to the coordinator under R-FLEET-005 and R-FLEET-006 and SHALL NOT open a decision card for it.
 A request that the existing escalation rules send to the operator SHALL still go there.
 
 Rationale: The coordinator decides budget, and a card would put budget tracking back in the decision log.
@@ -1104,3 +1110,28 @@ The coordinator SHALL set a pool's meter command only to an executable on a fixe
 Any other meter command SHALL be set only by the operator, and every change of a meter command SHALL be appended to the coordinator's event log.
 
 Rationale: A meter command is run as the user on every tick, so a caller that could name any command could run anything, and a short list of known readers keeps the coordinator's budget tool from becoming a way to run arbitrary code.
+
+## Fleet Monitor Transition Requirements
+
+These requirements name the daemon consistently and give send rules one authoritative home.
+
+### R-FLEET-118: Fleet Monitor Naming
+
+The daemon SHALL be named fleet monitor across executable scripts, its library module, service units, scheduled watchdog jobs, configuration and state roots, environment variables, sender role, tests, and documentation.
+Leader wake SHALL name only the job of waking the lead; old daemon names SHALL remain only in historical records and manual replacement instructions.
+No migration command, old-install detection, command alias, module shim, environment fallback, directory symlink, or automatic read of the old configuration or state root SHALL be provided.
+
+Rationale: The daemon performs several monitoring jobs and needs one name for the whole service.
+
+### R-FLEET-119: One Home for Send Rules
+
+The send-routing, inline-content, inbox-notification, and direct-herdr exception rules SHALL have one authoritative specification section, with all dependent skills and generated instructions pointing to it instead of repeating or contradicting it.
+The agent-fleet and herdr skills, kickoff guidance, examples, and generated standing instructions SHALL remove the old unconditional raw-send alternative and unconditional file-drop rules.
+
+### R-FLEET-120: Apply Recent Decisions Before Dispatch
+
+On every wake, a lead SHALL use `decision_log.py list --fleet --status answered --since <previous wake time>` to check decisions recorded since its last wake and apply any that change dispatch or todos, updating the board before dispatching.
+
+### R-FLEET-121: Decision Log Change-Date Filters
+
+Decision-log listings SHALL support inclusive `--since` and `--until` bounds, alone or combined with existing filters and unchanged status defaults, using the latest answer or closing time for resolved cards and creation time otherwise, including archived cards and showing each matched change date; bounds SHALL accept the existing timestamp forms, UTC dates, or durations ago, and invalid values SHALL be usage errors naming those forms.

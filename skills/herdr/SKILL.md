@@ -21,15 +21,15 @@ Use pane commands for shells and agent commands when Herdr must validate the age
 Target agents by pane ID or unique name; read your own location from `HERDR_WORKSPACE_ID`, `HERDR_TAB_ID`, and `HERDR_PANE_ID`, or pass `--current`.
 `idle` and `done` are ready, `working` is busy, `blocked` is an approval or question dialog, and `unknown` is unclassified, not finished.
 
-Default to a sibling pane in the current tab; create a workspace, tab, worktree, or other working directory only when asked, and split wide panes right and narrow or tall ones down.
-Run `herdr agent start` only in an existing shell pane at its prompt, with native arguments after `--`.
+Unless the user directs otherwise, open a new tab instead of a sibling pane, and create no workspace, worktree, or other working directory; when splitting, split wide panes right and narrow or tall ones down.
+Deploy an agent in its own tab: `herdr tab create --workspace <wX> --cwd <path> --label <Name> --no-focus`, then in that tab's pane `herdr agent start <name_lower> --pane <wX:pX> --kind <kind>` at its shell prompt, with native arguments after `--`, then set its thread name to `<Name>` with its kind's `session_naming`.
+To redeploy, exit with its `exit_command` and start it again in the same pane of its existing tab; both commands are in [agent-kinds.yaml](../agent-fleet/references/agent-kinds.yaml).
 A timeout or `agent_prompt_stalled` does not prove the prompt went undelivered; read the agent before resubmitting.
 Read with `--source visible`, `recent`, `recent-unwrapped` (best for logs), or `detection`; for an alternate-screen TUI, ask the agent to write long output to a file.
 
 ## Sending to Agents
 
-Message another agent through its native agent-to-agent channel when both sides support it, starting with the standard header line `[agent <role>@<pane id>, not operator]`.
-Use `python3 scripts/herdr_send.py` when the target has no such channel or for a send across agent kinds; never type into a pane with raw `herdr agent prompt`, `send-text`, or `herdr pane run`.
+Follow [Safe-Send Integration](../../docs/specs/agent-fleet.md#safe-send-integration) for agent-message routing, content placement, and documented last-resort sends.
 Run `herdr_send.py prompt TARGET --text "MESSAGE" --from-role ROLE` to send, adding `--reply` when you expect an answer; tier 1 accepts short multi-line text for claude, pi, and codex, and every other kind and tier folds line breaks into ` / `, and a line after the first that starts with `[agent` or `[operator` is refused.
 Record an open question or review finding you send in the decision log first, as the `decision-log` skill's "When to Record" section requires.
 The wrapper prefixes the line with `[agent <role>@<pane>, not operator]`, adding `, reply wanted` before the `]` with `--reply`; `--from-role operator` and any `operator*` role are refused.
@@ -46,7 +46,7 @@ Change saved messages, kept under `$HERDR_SEND_STATE_DIR` (else `$XDG_STATE_HOME
 Never clear or submit someone's typed text, and never answer another agent's blocked dialog without the user's approval.
 Silence is not receipt; confirm delivery when it matters.
 Callers outside herdr, such as services, add `--external-caller`.
-If `prompt` refuses for `no_profile`, `unrecognized_chrome`, or `target_missing`, retry with `--tui KIND`, then with `--raw-fallback` as well; never use raw herdr sends.
+If `prompt` refuses for `no_profile`, `unrecognized_chrome`, or `target_missing`, retry with `--tui KIND`, then with `--raw-fallback` as well; follow Safe-Send Integration for the documented last resort.
 See [Safe Sends](references/safe-send.md) for retries, saved messages, and exit codes, and [Command Examples](references/command-examples.md) for usage.
 
 Use the `grok` profile for Grok Build, with `--tui grok` for tier 2; it folds line breaks and sends no extra Enter, and its verified frame shapes and steering limits are in [Safe Sends](references/safe-send.md#grok).

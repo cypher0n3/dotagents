@@ -10,15 +10,15 @@ This document is fleet usage guidance only: it shows the card fields the fleet r
 
 A fleet keeps its decision log at `{root}/lead/decisions.yaml`, which is `agent_files/lead/decisions.yaml` unless `fleet-config.yaml` sets another `root`.
 The CLI finds that file on its own from anywhere under the work root, or from `AGENT_WORK_ROOT`; a caller outside the work root sets `AGENT_WORK_ROOT`, passes `--file`, or sets `DECISION_LOG_FILE`.
-The leader-wake daemon calls `decision_log.py add --fleet <fleet> --key leader-wake:<fleet>:<lead>:stuck-input:<hash>` and `close --fleet <fleet> --key ...` with `AGENT_WORK_ROOT` set to the lead's work area, so it never falls back to the per-user log.
-Fleet agents and the leader-wake daemon run in strict mode (`--fleet` or `DECISION_LOG_FLEET=1`), so a missing work root is an error rather than a write to a per-user log.
+The fleet-monitor daemon calls `decision_log.py add --fleet <fleet> --key fleet-monitor:<fleet>:<lead>:stuck-input:<hash>` and `close --fleet <fleet> --key ...` with `AGENT_WORK_ROOT` set to the lead's work area, so it never falls back to the per-user log.
+Fleet agents and the fleet-monitor daemon run in strict mode (`--fleet` or `DECISION_LOG_FLEET=1`), so a missing work root is an error rather than a write to a per-user log.
 The fleet log's identifier defaults to the fleet name, and the lead cites a card as `<log-id>:<letter>` and a ruling as `<log-id>:<number>`.
 
 ## Commands
 
 The `decision-log` skill documents every command; the fleet relies on these:
 
-- `add`, `list` (`--overdue` lists open cards whose silent default now applies), `show`, `answer`, `archive`, and `close`, where `close --key` lets the leader-wake daemon close its own `stuck-input` card.
+- `add`, `list` (`--overdue` lists open cards whose silent default now applies), `show`, `answer`, `archive`, and `close`, where `close --key` lets the fleet-monitor daemon close its own `stuck-input` card.
 - `check --fleet <letter>`: exit 0 when the card exists and is open, 3 when it is resolved, and 4 when it does not exist, which is how the lead's blocker ledger confirms a named blocker; only 3 and 4 mark a blocker stale, and exit 1 is an error to report, never "no blocker".
 
 ## Card Fields
@@ -74,7 +74,7 @@ These cards are shown as the CLI writes them.
   silent_default:
     text: The daemon keeps re-checking each tick and closes this card once the input box is empty.
   status: open
-  requester: leader-wake
+  requester: fleet-monitor
   created: '2026-12-11T11:00:00Z'
 ```
 

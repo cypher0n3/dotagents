@@ -3,7 +3,7 @@
 ## Overview
 
 This reference holds the coordinator's durable file formats, the interfaces of the tools this skill builds, and the interfaces of tools specified here but built elsewhere.
-The fleet specification's hyphenated tool names (`leader-wake`, `leader-wake-policy`, `repo-hygiene`, `seat-watch`, `event-log append`) map to the underscored scripts `leader_wake.py`, `leader_wake_policy.py`, `repo_hygiene.py`, `seat_watch.py`, and `event_log.py append` in `skills/agent-fleet/scripts/`, each run with `python3`.
+The fleet specification's hyphenated tool names (`fleet-monitor`, `fleet-monitor-policy`, `repo-hygiene`, `seat-watch`, `event-log append`) map to the underscored scripts `fleet_monitor.py`, `fleet_monitor_policy.py`, `repo_hygiene.py`, `seat_watch.py`, and `event_log.py append` in `skills/agent-fleet/scripts/`, each run with `python3`.
 The rules and duties are in the Coordinator Role section of [Agent Fleet Coordination](../../../docs/specs/agent-fleet.md), and the requirements are R-FLEET-030 through R-FLEET-039.
 All YAML is read and written with the in-repository YAML library (`skills/_lib/yaml_lite/`), so it stays inside that library's subset: block mappings and sequences, plain and quoted scalars, block scalars, and comments; single-line flow collections are read and rewritten in block style ([flow collection repair](../../../docs/specs/yaml-lite.md#flow-collection-repair)).
 The Budget Targets field names are illustrative, because the budget tools are not built in this skill.
@@ -17,9 +17,9 @@ The coordinator keeps these durable files, and reads everything else live.
 The event log is an append-only YAML list, with one quoted line per event carrying a UTC timestamp, the decision, and why.
 Its writers are `python3 ~/.agents/skills/agent-fleet/scripts/event_log.py append [--fleet <fleet>] "text"` and `seat_watch.py`, both under the shared lock.
 A writer reads the clock before stamping, writes a temporary file and renames it into place, re-reads the file to validate it, and restores the previous content when validation fails; the locking and rename come from the locked-file helper in `skills/_lib/`.
-The file is `$XDG_STATE_HOME/leader-wake/<fleet>/event_log.yaml` (default `~/.local/state`), in the coordinator's own state directory.
+The file is `$XDG_STATE_HOME/fleet-monitor/<fleet>/event_log.yaml` (default `~/.local/state`), in the coordinator's own state directory.
 When the log reaches `coordinator.event_log.max_entries` (default 2000), the writer renames it to `event_log.yaml.bak-<timestamp>-rotate` and starts a new one, and it keeps the last `backups.keep` backups (default 10).
-Each native agent message the coordinator sends is logged here with its target, time, and topic.
+Follow [Safe-Send Integration](../../../docs/specs/agent-fleet.md#safe-send-integration) for native-message events and documented last-resort exception records.
 
 ```yaml
 - "2026-12-11T09:30Z seat opened: lead-a implementer-1 (w1:p4); added to hang watch, backup taken"
@@ -29,13 +29,13 @@ Each native agent message the coordinator sends is logged here with its target, 
 ### Hang Watch List
 
 The hang watch list is keyed by lead, with the herdr names each lead dispatches.
-It lives beside the daemon policy at `$XDG_CONFIG_HOME/leader-wake/<fleet>/hang_watch.yaml` (default `~/.config`).
+It lives beside the daemon policy at `$XDG_CONFIG_HOME/fleet-monitor/<fleet>/hang_watch.yaml` (default `~/.config`).
 The list is the one bounded exception to the no-roster rule: it holds only the mapping from a name to the lead that dispatched it.
 Every tick the daemon checks each name against the live herdr listing, flags a miss in `wake_log.yaml`, and drops the name through the writer after `hang_watch.miss_ticks` consecutive misses (default 3).
-A lead's dispatch registers a name with `leader_wake_policy.py watch add <lead> <name>`, and `seat_watch.py` maps a new seat to a lead by workspace, matching the lead's `worker_workspace_id` in policy.
-A seat herdr shows without a name is entered by its pane ID as `pane:<pane id>`, for example `leader_wake_policy.py watch add lead-a pane:wJ:p6`, and the daemon matches it against the live pane.
+A lead's dispatch registers a name with `fleet_monitor_policy.py watch add <lead> <name>`, and `seat_watch.py` maps a new seat to a lead by workspace, matching the lead's `worker_workspace_id` in policy.
+A seat herdr shows without a name is entered by its pane ID as `pane:<pane id>`, for example `fleet_monitor_policy.py watch add lead-a pane:wJ:p6`, and the daemon matches it against the live pane.
 Every seat in the lead's `worker_workspace_id` is also tracked implicitly, listed or not, so the list is what brings in seats from other workspaces.
-Its writers are `leader_wake_policy.py watch add` and `watch remove` (`watch show` reads).
+Its writers are `fleet_monitor_policy.py watch add` and `watch remove` (`watch show` reads).
 Each change takes the shared lock, writes a temporary file, copies the old file to `hang_watch.yaml.bak-<UTC timestamp>Z-<tag>`, validates the result, renames it into place, and keeps only the last `backups.keep` backups (default 10).
 A watch entry is a seat, not a unit: remove it only when the seat closes, never when its work lands; a reused name stays, and a cwd or worktree change needs no edit.
 `watch remove` of an absent name changes nothing, takes no backup, and exits 0, so a close report that arrives after `seat_watch.py` logged the seat GONE is a logged no-op.
@@ -82,9 +82,9 @@ After the change, the coordinator validates the changed file, by parsing it or b
 
 The hygiene count and seat watch run from systemd user timers, using the templates in `skills/agent-fleet/references/systemd/` that the operator copies to `$XDG_CONFIG_HOME/systemd/user/`; the coordinator only reads their results.
 The pace check and the early-reset check follow the same pattern but are not built here.
-Each tool logs its start and finish and writes its result file under `$XDG_STATE_HOME` (for example `leader-wake/<fleet>/hygiene.yaml` for the hygiene count).
-A coordinator wake instance of the leader-wake daemon holds the duty schedule in policy (`schedule.duties`, with `every_minutes` or fixed `at` times, a `result_file`, and a `max_age_minutes`), including the three daily status-note times and the overnight `schedule.quiet_hours`.
-A result older than `max_age_minutes` is a missed run, logged as missed and named in the next wake file.
+Each tool logs its start and finish and writes its result file under `$XDG_STATE_HOME` (for example `fleet-monitor/<fleet>/hygiene.yaml` for the hygiene count).
+A coordinator wake instance of the fleet-monitor daemon holds the duty schedule in policy (`schedule.duties`, with `every_minutes` or fixed `at` times, a `result_file`, and a `max_age_minutes`), including the three daily status-note times and the overnight `schedule.quiet_hours`.
+A result older than `max_age_minutes` is a missed run, logged as missed and named in the next wake body.
 
 ## Built Tool Interfaces
 
@@ -102,7 +102,7 @@ These tools are built in the agent-fleet skill.
   Any other event, and every reconcile interval, diffs `herdr agent list` against the seats already known, so a missed event is caught once and never logged twice.
 - Fallback: when the stream drops or the subscription fails, it prints a `seat-watch:` line to standard output, diffs the listing every poll interval, and retries the subscription after the poll interval, doubling up to the retry maximum; a resubscribe prints a line and diffs once.
 - Output: appended event-log entries, and `watch add` or `watch remove` calls.
-- Degraded states: losing the listing writes `DEGRADED seat-watch: herdr listing unavailable; <detail>` to the event log once, and falling back to polling writes `DEGRADED seat-watch: herdr events unavailable, polling the listing; <detail>` once; each writes a matching `RECOVERED` line once when it ends, and the daemon lists any still active as `degraded:` warnings in the next wake file.
+- Degraded states: losing the listing writes `DEGRADED seat-watch: herdr listing unavailable; <detail>` to the event log once, and falling back to polling writes `DEGRADED seat-watch: herdr events unavailable, polling the listing; <detail>` once; each writes a matching `RECOVERED` line once when it ends, and the daemon lists any still active as `degraded:` warnings in the next wake body.
 - Start: it reconciles first, adding every unwatched named seat in each lead's `worker_workspace_id`, so a gap between runs loses no seat change.
 - NEW seats are added under the lead whose `worker_workspace_id` matches the seat's workspace, and GONE seats are removed.
 - A seat in no lead's workspace is logged as not watched, and lead and coordinator names are never watched.
@@ -121,7 +121,7 @@ These tools are built in the agent-fleet skill.
 - Output: YAML with a count, a cap, and an over-cap flag per repository; `--result` also writes it to that path, and a relative path is under `$XDG_STATE_HOME`.
 - The lead deletes branches and worktrees; the coordinator only flags.
 - Caps default to 20 branches and 20 worktrees, `coordinator.hygiene.branch_cap` and `worktree_cap` in policy override them, and `--branch-cap` and `--worktree-cap` override both.
-- The shipped `coordinator-hygiene@.service` and `.timer` templates run it hourly and write `leader-wake/<fleet>/hygiene.yaml` under `$XDG_STATE_HOME`.
+- The shipped `coordinator-hygiene@.service` and `.timer` templates run it hourly and write `fleet-monitor/<fleet>/hygiene.yaml` under `$XDG_STATE_HOME`.
 
 ```yaml
 repos:

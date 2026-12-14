@@ -13,7 +13,7 @@ Each agent's AGENTS.md includes these sections:
 - Role Summary: one paragraph on the agent's primary responsibilities and scope.
 - Responsibilities: primary tasks, secondary tasks, and coordination duties.
 - Task Pickup Procedure: run the kickoff script (YAML, one top-level key per section), read the task from the todo board, set it `in_progress`, load relevant skills, begin work.
-- Completion Procedure: verify deliverables against the definition of done, write a completion report to the lead's inbox, set the todo `done`, send a `REPORT:` ping to the lead through the safe-send gate.
+- Completion Procedure: verify deliverables against the definition of done, set the todo `done`, and send the completion report under Safe-Send Integration.
 - Inbox Handling: check the inbox at the start of every wake, process files oldest to newest, move processed files to `read/`, acknowledge receipt when a reply is wanted.
 - Reporting Conventions: name files `<date>-<sender>-<topic>.md`, include artifact paths or commit hashes and evidence (test results, screenshots, logs), and state whether further action is needed.
 - Escalation Paths: operator decision, report to the lead with a decision card draft; peer, message through safe-send with a clear request; external system, report to the lead with error details; unclear requirements, query the lead with specific questions.
@@ -52,10 +52,9 @@ Focus is on writing correct, tested code that meets the documented requirements.
 1. Run relevant test suite: `just test-python` or `just test-integration`.
 2. Run narrow lint gate: `just lint-md` for docs, `just lint-python` for code.
 3. Commit changes with clear message: imperative subject, explicit pathspec.
-4. Write completion report to `../_inbox/lead/<date>-implementer-<task-id>.md`.
-   All relative paths in this example are relative to the agent home, `agent_files/implementer/` in the default layout.
+4. Prepare a completion report with artifact paths, commit hashes, and test evidence.
 5. Run `python3 ~/.agents/skills/task-management/scripts/todos.py update TASK_ID --status done --file ../_todos/todos.yaml`.
-6. Run `python3 ~/.agents/skills/herdr/scripts/herdr_send.py prompt lead --text "REPORT: ../_inbox/lead/<date>-implementer-<task-id>.md" --from-role implementer`.
+6. Send the report to the lead under [Safe-Send Integration](~/.agents/docs/specs/agent-fleet.md#safe-send-integration).
 
 ## Inbox Handling
 
@@ -78,10 +77,10 @@ Report files named `<date>-implementer-<task-id>.md`.
 
 ## Escalation Paths
 
-Blocked on operator decision: draft decision card and send to lead inbox.
+Blocked on operator decision: draft a decision card and send it to the lead under Safe-Send Integration.
 Blocked on spec clarity: send specific questions to lead.
 Blocked on test infrastructure: report to lead with error details and suggested fix.
-Blocked on peer review: request review through peer's inbox with file paths.
+Blocked on peer review: request review under Safe-Send Integration with artifact paths.
 
 ## Tool and Skill Usage
 
@@ -145,16 +144,17 @@ Focus is on keeping agents busy with dispatchable work and escalating only true 
 
 ## Handling a WAKE
 
-The leader-wake daemon types `WAKE <path>: <reasons>` and writes the details to that file under `agent_files/_inbox/lead/`.
-The file names the reasons, any alarm, the evidence, the board-blocked items, and any warnings, and points each section back here.
-Read the file, act, then move it to `read/`.
+Check the decision log for decisions recorded since your last wake, applying any that change dispatch or todos and updating the board before dispatching.
+Run `python3 ~/.agents/skills/decision-log/scripts/decision_log.py list --fleet --status answered --since <previous-wake-time>`, using the UTC timestamp encoded in your previous acknowledged wake id from the fleet event log (the part before its suffix, converted to `YYYY-MM-DDTHH:MM:SSZ`); on your first wake, omit `--since` and inspect all answers.
+Handle wakes under [Safe-Send Integration](~/.agents/docs/specs/agent-fleet.md#safe-send-integration).
+The wake body names reasons, alarms, evidence, board blockers, and warnings, and points each section back here.
 The line after `WAKE:` is `Wake id: <wake id>`; acknowledge it with `python3 ~/.agents/skills/agent-fleet/scripts/event_log.py append "ACK <your name> wake=<wake id>"`, which is never counted as an outcome.
 A wake id seen twice is one wake, because the daemon resends an id after an ambiguous send.
 
 - Verify before acting: the tool only detected conditions.
   Mine the live board and pool before writing any ledger.
   After acting, update the todo board.
-- Board blocked: chase the blockers named in the file, and update their statuses after acting.
+- Board blocked: chase the blockers named in the wake, and update their statuses after acting.
 - Running review: for each running agent, skim its goal and recent output.
   Redirect an off-track goal per `agent-kinds.yaml`.
   Nudge a long-running agent toward its next concrete step without rewriting its task.

@@ -2,7 +2,7 @@
 
 ## Overview
 
-This specification defines the fleet configuration file `fleet-config.yaml` and the configurable file layout it holds, shared by the `agent-fleet` and `decision-log` skills and the leader-wake tooling.
+This specification defines the fleet configuration file `fleet-config.yaml` and the configurable file layout it holds, shared by the `agent-fleet` and `decision-log` skills and the fleet-monitor tooling.
 It moved out of [Agent Fleet Coordination](agent-fleet.md#fleet-configuration-and-agent-file-layout) to keep that document within the line limit.
 The requirements stay in [Agent Fleet Coordination Requirements](agent-fleet-requirements.md).
 
@@ -120,7 +120,7 @@ A later, separate change removes the fallback.
 
 - The board path stays the fleet policy's `work.todos`, which wins when set, and the layout has no board key.
   When unset, it defaults to `{root}/_todos/todos.yaml` under the work root, which is `agent_files/_todos/todos.yaml` with the default `root`.
-- An explicit lead inbox in a leader-wake policy stays an absolute path, and the layout does not change it.
+- An explicit lead inbox in a fleet-monitor policy stays an absolute path, and the layout does not change it.
 
 ## Shared Reader
 
@@ -136,6 +136,6 @@ These paths follow the configured layout:
   `--file` and `DECISION_LOG_FILE` still win, and `AGENT_WORK_ROOT` must hold the configured root directory.
   See [Decision Log](decision-log.md#storage).
 - The decision log's `recorded_by.agent` is the agent whose home, by the agents file template, holds the current directory, excluding names that start with an underscore.
-- A new lead's derived default inbox in the leader-wake policy is the `layout.inbox` template resolved for the lead's name and `work_area`, which is a work root, so the layout is read from it.
+- A new lead's derived default inbox in the fleet-monitor policy is the `layout.inbox` template resolved for the lead's name and `work_area`, which is a work root, so the layout is read from it.
   Renaming the lead moves an inbox still at the derived default to the newly resolved path.
 - The raw-herdr audit, kickoff identity, the inbox section, and the report path use the resolution above.

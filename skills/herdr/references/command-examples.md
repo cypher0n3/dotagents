@@ -3,9 +3,9 @@
 ## Start and Coordinate an Agent
 
 ```bash
-herdr pane layout --pane "$HERDR_PANE_ID"
-herdr pane split --current --direction right --cwd "$PWD" --no-focus
-herdr agent start reviewer --kind codex --pane <pane-id-from-.result.pane.pane_id>
+herdr tab create --workspace "$HERDR_WORKSPACE_ID" --cwd "$PWD" --label Reviewer --no-focus
+herdr pane list --workspace "$HERDR_WORKSPACE_ID"  # find the new tab's pane ID
+herdr agent start reviewer --kind codex --pane <pane-id>
 python3 scripts/herdr_send.py prompt reviewer --text "Review the current diff." --from-role implementer --reply
 herdr agent wait reviewer --until done
 herdr agent read reviewer --source recent-unwrapped --lines 120
@@ -14,7 +14,7 @@ herdr agent read reviewer --source recent-unwrapped --lines 120
 ## Run an Ordinary Command
 
 ```bash
-herdr pane split --current --direction right --cwd "$PWD" --no-focus
+herdr tab create --workspace "$HERDR_WORKSPACE_ID" --cwd "$PWD" --label tests --no-focus
 herdr pane run <pane-id> "just test"
 herdr pane wait-output <pane-id> --regex "test result" --timeout 120000
 herdr pane read <pane-id> --source recent-unwrapped --lines 120
@@ -23,6 +23,8 @@ herdr pane read <pane-id> --source recent-unwrapped --lines 120
 wait-output also matches output that already exists.
 
 ## Cross-Agent Messaging With `herdr_send.py`
+
+Follow [Safe-Send Integration](../../../docs/specs/agent-fleet.md#safe-send-integration) for route selection and content placement.
 
 Check a target is ready:
 

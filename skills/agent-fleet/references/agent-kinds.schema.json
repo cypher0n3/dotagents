@@ -66,6 +66,10 @@
             "type": "string",
             "description": "Command that names the session, with {name}."
           },
+          "exit_command": {
+            "type": "string",
+            "minLength": 1
+          },
           "state_field": {
             "type": "string",
             "minLength": 1

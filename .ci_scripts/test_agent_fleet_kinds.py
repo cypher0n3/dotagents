@@ -141,6 +141,12 @@ class ValidationTests(unittest.TestCase):
     def test_valid_kind_passes(self) -> None:
         kinds.validate_kinds({"agent_kinds": {"k": valid_kind()}})
 
+    def test_exit_command_is_optional_and_a_nonempty_string(self) -> None:
+        kinds.validate_kinds({"agent_kinds": {"k": valid_kind(exit_command="/quit")}})
+        for value in ("", 7):
+            with self.subTest(exit_command=value):
+                self.assert_invalid(valid_kind(exit_command=value), "exit_command")
+
     def test_verified_without_patterns_or_reason_fails(self) -> None:
         self.assert_invalid(valid_kind(verified=True), "verified needs")
 

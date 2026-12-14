@@ -46,9 +46,9 @@ Exit codes: 0 for success, 3 when `check-in` or `watch` finds a pool stale or un
 
 The `budget.pools[]` entries of the coordinator's policy ([Budget Allowance Policy](agent-fleet.md#budget-allowance-policy)) are the only declarations of a pool.
 A lead fleet's policy refers to a pool by name only, and where the fleet lowers an allowance it keeps a `fleet_override` entry.
-The coordinator's policy is found by the name the lead's policy already gives its coordinator: it is the one policy at `$XDG_CONFIG_HOME/leader-wake/*/policy.yaml` (default `~/.config/leader-wake/*/policy.yaml`) whose `coordinator` section has that name.
+The coordinator's policy is found by the name the lead's policy already gives its coordinator: it is the one policy at `$XDG_CONFIG_HOME/fleet-monitor/*/policy.yaml` (default `~/.config/fleet-monitor/*/policy.yaml`) whose `coordinator` section has that name.
 None, or several, is an error that names the candidates, and so is a pool name that policy does not declare; the gate and `add` read the pool's meter, allowance, and window from it.
-A declaration gains these optional keys, set once with `leader-wake-policy set` and not part of the pacing rules the records carry:
+A declaration gains these optional keys, set once with `fleet-monitor-policy set` and not part of the pacing rules the records carry:
 
 - `unit`: `percent` (default) or `amount`; an amount pool is a pool of credit or money whose meter reports an amount.
 - `window_hours`: number, minimum 1; the expected length of the pool's window, which [Window Objects](#window-objects) checks.
@@ -59,13 +59,13 @@ A declaration gains these optional keys, set once with `leader-wake-policy set` 
 The shared `budget` mapping gains:
 
 - `breach_margin_points`: number, minimum 0, default 1; the points past the day's target at which the watch sends a BREACH.
-  This and the next two keys are the coordinator's tuning through `leader-wake-policy set`, and the defaults come from the coordinator's practice.
+  This and the next two keys are the coordinator's tuning through `fleet-monitor-policy set`, and the defaults come from the coordinator's practice.
 - `jump_points`: number, minimum 0, default 5; the rise between two watch readings that counts as a jump.
 - `amount_alert_percents`: list of numbers, default `[50, 90]`; the shares of an amount pool's budget at which the watch alerts.
 - `quiet_days`: list of local dates, optional; days on which the pool is not expected to spend (speculative, see [Optional Parts](#optional-parts)).
 
 `budget.quiet_hours` is unchanged and now also shapes the day line.
-`budget.grants` and the `leader-wake-policy grant` commands are replaced by grant records, and `leader-wake-policy set` keeps refusing any key under `budget.grants`.
+`budget.grants` and the `fleet-monitor-policy grant` commands are replaced by grant records, and `fleet-monitor-policy set` keeps refusing any key under `budget.grants`.
 
 ## Budget Records
 
@@ -336,7 +336,7 @@ These changes apply to the rules of [Notional Work Gate](agent-fleet.md#notional
   The `GRANT-START` line names the record id.
 - Rule 5 and rule 7 accept usage above 100.
 - Rule 7 takes the mark from [Window Mark for the Gate](#window-mark-for-the-gate), and the reset-eve line is `T - reserve_percent` with T the effective target, which is 100 when there is no target.
-- The denial of rule 4 carries `grant_command` as `fleet-budget add grant <pool> <AMOUNT> --until <TIME> --coordinator-call`, with the pool filled in; the request to the coordinator's inbox is unchanged.
+- The denial of rule 4 carries `grant_command` as `fleet-budget add grant <pool> <AMOUNT> --until <TIME> --coordinator-call`, with the pool filled in; the request follows [Safe-Send Integration](agent-fleet.md#safe-send-integration).
 - The output gains `cost_hint`, the points per hour of [Cost Hints](#cost-hints) for the declared model and effort, or `null`.
 
 ## Cost Hints
@@ -370,7 +370,7 @@ A pool's `meter.command` is run as the user on every tick, so who may set it is 
 - The allowlist is `skills/agent-fleet/references/meter-allowlist.yaml`, shipped with the skill and never written at run time.
   Each entry names an executable by its base name, resolved on the installed path and never from the argument's own path, and the switches the executable accepts, each with its value form (none, a pool name, a number, or one of a closed set of words).
   It holds the skill's own meter readers and the supported vendor command-line tools, and nothing else.
-- `leader-wake-policy set` on a `meter.command` key, which also covers a new pool, applies the guard of [Writing Records](#writing-records), split by caller:
+- `fleet-monitor-policy set` on a `meter.command` key, which also covers a new pool, applies the guard of [Writing Records](#writing-records), split by caller:
   a caller outside herdr, the operator, may set any command; the coordinator's pane may set a command only when its first word is on the allowlist and every later word is a switch the entry names or a value of the form that switch names; every other caller is refused with the message `budget decisions belong to the coordinator (<name>)`.
 - A command the coordinator is refused only for its content gets the message `the meter command <word> is not on the allowlist; the operator sets it`, naming the first word or switch that failed, and the file is unchanged.
   A switch is matched exactly, never by prefix or similarity.
