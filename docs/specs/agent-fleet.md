@@ -448,6 +448,12 @@ The `pending drop <message_id>` command drops exactly that one message and does 
 Any saved `fleet-monitor` message for the lead is stale by definition, because the daemon re-decides every tick.
 The daemon therefore sweeps with `python3 ~/.agents/skills/herdr/scripts/herdr_send.py pending drop --target <lead-name> --from-role fleet-monitor` at startup and before each wake, which closes the crash gap where a daemon that dies between `prompt` and `pending drop` loses the message id, without any daemon-side state.
 This sweep relies on the herdr skill storing `--from-role` on saved messages; a sender-pane match would not work, because a systemd daemon has no `HERDR_PANE_ID`.
+A pending drop that exits 13 because the lead is missing, classified by the same rule as a prompt (`target_missing`, or no agents found), does not stop the daemon and does not skip the other leads' sweeps or inbox tidies.
+That lead's sweep stays pending and is retried when herdr lists the lead again, before any wake is sent to that lead, so a saved message cannot be delivered late.
+The retry counts the lead as listed only when its herdr agent name is in the workspace resolved by [Lead Lookup Order](#lead-lookup-order), so a label follows the workspace's new id after a herdr restart and `leads[].workspace_id` is used only when no label is set.
+A workspace list that cannot be read, or a label herdr does not list, leaves that lead's sweep pending until a later tick can resolve the workspace.
+The skip is the existing `lead-missing` entry and its backoff, not a new log line on every tick.
+Any other pending-drop failure is unchanged.
 
 The daemon sorts every failure into one of three classes:
 
@@ -456,6 +462,7 @@ The daemon sorts every failure into one of three classes:
   The daemon skips ticks and retries with exponential backoff starting at `tick_seconds` and doubling up to 3600 seconds.
   While herdr is down it sends nothing, sweeps nothing, consumes no cooldown, and logs each skip.
   On the first successful read after it returns, the backoff resets, the startup sweep runs again, and stall baselines are re-established (an agent's unchanged-output clock restarts) so downtime is never read as a stall.
+  A lead that is still missing keeps that lead's sweep pending.
   systemd does not restart the daemon for this, because it keeps running.
   A `herdr` CLI call that runs longer than 30 seconds is killed together with every process it started and counts as herdr unreachable, for the daemon and the seat watcher alike.
   A `herdr_send.py` or decision-log call that runs longer than 120 seconds is killed the same way and reported as exit 124, which the daemon logs as a skip.
@@ -502,6 +509,7 @@ The daemon handles `herdr_send.py` exit codes as follows (derived from `skills/h
   When another caller dropped or expired the message, the report has `result: dead` and `kept: false`; the message is already in `dead/` and there is nothing to drop.
   For the dropped/expired case the daemon logs the skip and retries at the next tick.
   When the lead is missing or not found (no agents found, target not found), the daemon treats it as a skip: it logs it and retries with backoff until the lead returns.
+  The same classification applies to a startup or recovery sweep, which stays pending for that lead only.
   Each such skip writes a `lead-missing` entry in `wake_log.yaml` that names the cause and remedy: `herdr agent name <name> not found in workspace <id>` (for example, herdr relaunched and dropped agent names); run `herdr agent rename <pane> <name>` on the lead's pane, or update `leads[].name`.
   A lead that stays missing for one full outcome window raises an operator alert as the Escalation Ladder section defines, whether or not an outcome check is open.
   Before a lead counts as missing, the lead lookup falls back as the Lead Lookup Fallback subsection of the Escalation Ladder section defines.

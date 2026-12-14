@@ -132,16 +132,29 @@ class Gate:
         if message_id not in report.get("dropped", []):
             raise FleetError(f"pending drop did not confirm {message_id}; retain its notification file")
 
-    def sweep(self, target: str) -> None:
-        """Drop every saved fleet-monitor message for the target (Q16)."""
-        self._checked([*self.base, "pending", "drop", "--target", target, "--from-role", ROLE])
+    def sweep(self, target: str) -> str | None:
+        """Drop every saved fleet-monitor message for the target (Q16).
+
+        A missing target is lead-missing under the same classify rule as a prompt.
+        Every other failure still raises.
+        """
+        argv = [*self.base, "pending", "drop", "--target", target, "--from-role", ROLE]
+        code, stdout, stderr = self.run(argv, None)
+        if code and classify(code, _report(stdout)) == LEAD_MISSING:
+            return LEAD_MISSING
+        self._refuse(code, argv, stderr)
+        return None
 
     def _checked(self, argv: list[str]) -> dict:
         code, stdout, stderr = self.run(argv, None)
+        self._refuse(code, argv, stderr)
+        return _report(stdout)
+
+    def _refuse(self, code: int, argv: list[str], stderr: str) -> None:
+        """Raise the same error _checked always raised; a zero exit raises nothing."""
         if code:
             error = ConfigFatal if code in FATAL_CODES else FleetError
             raise error(f"herdr_send.py {' '.join(argv[2:4])} exited {code}: {stderr.strip()}")
-        return _report(stdout)
 
 
 BOX_EMPTY = "The lead's input box is empty again."

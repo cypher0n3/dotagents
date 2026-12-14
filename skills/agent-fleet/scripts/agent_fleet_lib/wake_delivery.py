@@ -28,7 +28,13 @@ def deliver(ctx: Context, lead: dict, record: dict, seat: Seat, wake: Wake) -> t
     pending = pending_wake(ctx, lead, record, wake.found.reasons)
     wake_id = pending["id"] if pending else new_id(ctx.now)
     target = lead["name"] if seat.name == lead["name"] else seat.pane
-    ctx.gate.sweep(target)
+    if ctx.gate.sweep(target) == sender.LEAD_MISSING:
+        detail = "Target not found"
+        result = sender.SendResult(sender.LEAD_MISSING, 13, False, "", detail)
+        entry = Entry(time=ctx.time, decision="skip", lead=lead["name"], reasons=wake.found.reasons,
+                      skip_reason=f"send-lead-missing: exit 13: {detail}", warnings=wake.body.warnings,
+                      focused=seat.focused)
+        return entry, result
     _tidy(ctx, lead)
     kind = {**(ctx.kinds.get(seat.kind) or {}), "name": seat.kind}
     text = render(replace(wake.body, wake_id=wake_id), ctx.policy.get("prompt") or {})
