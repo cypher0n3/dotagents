@@ -48,7 +48,7 @@ Rationale: Skills must not assume their own tree as the work area or they cannot
 All agent-to-agent and lead-to-agent sends typed into a pane SHALL go through the existing `herdr_send.py` safe-send gate from `skills/herdr`.
 Native agent messaging SHALL be preferred when both sides support it, under the rules of R-FLEET-040, and `herdr_send.py` SHALL be the path for anything typed into a pane.
 The safe-send gate SHALL refuse sends when the target has unsubmitted input text in its TUI input box, when the target is in a blocked approval dialog, or when the input frame cannot be verified.
-The safe-send gate SHALL send to a working target by default, relying on the queuing or steering every supported agent applies to a message it receives while working, and no fleet caller SHALL force-refuse working targets or rebuild that queuing; refusing a working target SHALL be a rare explicit opt-in.
+The safe-send gate SHALL send to a working target by default, relying on each agent's own queuing and steering of a message it receives while working (R-FLEET-042), and no fleet caller SHALL force-refuse working targets or rebuild that queuing; refusing a working target SHALL be a rare explicit opt-in.
 Long or structured content, including the daemon's wake prompts, SHALL be delivered as file drops in the target's inbox directory, followed by a fixed single-line ping through the safe-send gate that carries no free text from the board or from pane output.
 The daemon's wake ping SHALL be `WAKE <path>: <reason>, <reason>`, with the wake file path relative to the lead's work root, and SHALL be sent without the message header, since the reserved `leader-wake` role and the `WAKE` prefix identify it.
 A wake file SHALL carry only what varies per wake (the reasons, any alarm, the evidence, the board-blocked items, any warnings, and duty results), with a one-line pointer to the lead's standing instructions in place of each fixed instruction paragraph.
@@ -428,6 +428,30 @@ The leader-wake daemon and the seat watcher SHALL write one event-log line when 
 Every degraded state still active SHALL be listed as a warning in the next wake file the daemon writes.
 
 Rationale: A line per tick buries the event log, and a state that only reaches the journal never reaches the lead.
+
+### R-FLEET-042: Steering Sends
+
+A message the safe-send gate delivers to a working target SHALL steer the running turn, so the agent reads it at its next step instead of after the turn ends, wherever the target's agent offers a way to steer.
+The gate SHALL use each agent's own steering and queuing and SHALL NOT rebuild either.
+Each TUI profile SHALL name exactly one steer method from a closed set: `enter` (the submitting Enter steers), `enter_then_enter` (Enter queues and a second Enter on the empty input box moves the queued message into steering), `setting` (the agent is configured to steer, so no extra key is sent), or `none_verified` (no steering method is verified, so the message is sent as before and may queue).
+The gate SHALL send the message text exactly once per claimed send, SHALL press at most two Enters for it, and SHALL press the second Enter only after re-reading the screen and confirming the input box is empty and the queued message is visible.
+A send whose steering step fails or cannot be confirmed SHALL be reported as sent but not steered, and SHALL NOT be resent.
+A steer method SHALL stay `none_verified` until a live test confirms another method for that agent.
+
+Rationale: A wake or report that queues behind a long turn reaches the agent only after the work it should have changed is done.
+Some agents queue by default and steer only with an extra key, and a third Enter or a double Enter can interrupt or cancel the running turn.
+
+### R-FLEET-043: Background Delivery of Refused Sends
+
+A safe-send `prompt` SHALL wait at most 10 seconds by default for its message to land, and SHALL accept `--wait SECONDS` for a caller that wants confirmation, with `--wait 0` meaning one attempt.
+A message still refused when the wait ends SHALL stay saved, and the call SHALL hand it to a detached background deliverer for the target pane and return at once with `result: queued`, the message ID, and exit 0.
+The background deliverer SHALL run at most one per pane, SHALL work only through the saved-message store (claim, mark sent, expire), keeping no second queue, and SHALL retry each message until it lands or expires.
+The background deliverer SHALL apply every safe-send check on every attempt, including the empty input box, the blocked and state checks, and the profile's steer method, and SHALL never type over text.
+Every outcome SHALL be visible: `pending list` SHALL show queued, recently sent, and dead messages, the next `prompt` to the pane SHALL report dead and expired messages, and the deliverer SHALL log each event under the XDG state directory.
+A hand-off that cannot start the deliverer SHALL be reported, with the message kept, and SHALL NOT be silent.
+A caller that drops its own stale messages, such as the leader-wake daemon, SHALL pass `--no-handoff`, and a dropped message SHALL never be delivered.
+
+Rationale: Agents spent long stretches blocked on the 180-second wait for a message that the agent's own queue would have taken later anyway.
 
 ## No-Idle Requirements
 

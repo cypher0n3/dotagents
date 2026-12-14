@@ -5,8 +5,8 @@
 ## Checks
 
 Each attempt refuses a target that is `blocked`, reports `interactive_ready` false, or changes state during the checks.
-A `working` target passes these checks by default, because every supported agent queues or steers a message received while working.
-`--disable-working` refuses a working target with exit 12; it is a rare opt-in for a caller that must not reach a busy agent at all.
+A `working` target passes these checks by default; each agent queues or steers a message it receives while working in its own way, and sends rely on that built-in handling, through the profile's steer method below, instead of rebuilding queuing in the caller.
+`--disable-working` refuses a working target with exit 12; it is a rare opt-in for a caller that must not reach a busy agent at all, not for routine use, and forcing it on every send duplicates the agent's own queuing.
 It then reads the screen through the TUI's profile in [`tui-profiles.json`](../assets/tui-profiles.json) and accepts only known empty shapes; anything else is typed text.
 Idle prompts, placeholders, and status bars are matched by exact text, so typed text identical to one of them reads as empty.
 If `check` refuses an idle agent, report it; do not bypass the gate.
@@ -28,18 +28,58 @@ Before a tier-3 send the wrapper still reads the agent state and the visible scr
 The tier-3 report shows `input: unverified`, the message is saved and logged like any other, and older saved messages for the target go out the same way first.
 Never call `herdr agent prompt` or `herdr pane send-text` directly to message an agent; tier 3 is the raw path, so audit greps still show only the wrapper.
 
+## Steering
+
+A message to a working target should steer the running turn, so the agent reads it at its next step rather than after the turn.
+Each profile in [`tui-profiles.json`](../assets/tui-profiles.json) names one `steer` method:
+
+- `enter`: the submitting Enter steers; nothing more is sent (pi, codex, xorc).
+- `enter_then_enter`: Enter queues the message, and a second Enter on the empty input box moves it into steering (cursor).
+- `setting`: the agent is configured to steer, so nothing more is sent; no profile uses it yet.
+- `none_verified`: no steering method is verified, so the message is sent as before and may queue behind the turn (claude, agy).
+
+Claude, agy, and the cursor second Enter still await live confirmation; a method other than `none_verified` needs a live test first.
+For `enter_then_enter`, after the text and its Enter go out, the wrapper re-reads the screen up to three times and presses Enter once with `herdr pane send-keys PANE enter` only when the target was `working` at the check, the input box reads empty, and the queued message shows without a `· steering` mark.
+Current Cursor builds draw queued messages in a framed follow-ups box above the spinner and tip rows: when a box whose top border starts `┌─ follow-ups` begins within 15 rows above the prompt row and its `└` bottom border sits above the prompt row, only the rows inside it are read, without the `│` frame.
+Without that box, the queued rows are the six rows directly above the prompt row.
+The match is the message's header plus the opening of its body, so messages from one sender stay apart, and it must begin at the start of a row (after one leading glyph from `•·›>→*○-`), continuing onto the rows below when the message wraps; whitespace is ignored, a match inside a row never counts, a body shorter than 24 characters must fill its rows exactly, and a steering mark, or Cursor's `enter interrupt and send` hint, on any row of the block or below it counts as already steering.
+A headerless body that itself starts with one of those glyphs loses it to the strip, so it never matches and is reported `sent_not_steered`; that limit fails closed.
+It presses nothing, and reports `sent_not_steered`, when the match is ambiguous: the body matches more than once, it was already on the screen the passing check read before the send, or a steering mark sits ahead of it, which means an earlier message is steering and another Enter would interrupt.
+It never presses a third Enter, which would interrupt the turn, and never resends the text.
+Each send's report carries a `steer` block with `method` and `result`:
+
+- `agent_handles`: the method sends no extra key (`enter`, `setting`, or `none_verified`).
+- `steered`: the second Enter was sent after confirmation, or the message already showed as steering, so none was pressed.
+- `not_needed`: the target was not working at the check, so the message started a turn and nothing was queued.
+- `sent_not_steered`: the message was sent, but the second Enter failed or could not be confirmed; `detail` says why, and the message may be queued behind the turn.
+
 ## Retries and Saved Messages
 
-Retries back off from `--interval` (2 s), doubling to 30 s with jitter, for `--wait` seconds: 180 for `prompt` and 0 for `check`; `--wait 0` is one attempt.
-Exits `13`, `14`, `20`, and `21` and a missing TUI profile without `--raw-fallback` stop at once.
+Retries back off from `--interval` (2 s), doubling to 30 s with jitter, for `--wait` seconds: 10 for `prompt` and 0 for `check`; `--wait 0` is one attempt.
+Exits `13`, `14`, `20`, and `21` and a missing TUI profile without `--raw-fallback` stop at once and are never queued.
 
 `prompt` saves each message before sending.
-A timed-out message stays saved (`kept: true`), and the next `prompt` to that target delivers it first.
+A timed-out message stays saved (`kept: true`) and is handed to the background deliverer below; the next `prompt` to that target also delivers it first.
 A message whose send failed is never resent, since herdr may already have typed it.
 Run `pending list [TARGET]` to see saved and dead messages, which also expires old ones, and `pending drop ID` or `pending drop --target TARGET --all` to cancel.
 Saved messages keep the sender's `--from-role`; `pending list` and `pending drop --target TARGET` take `--from-role ROLE` to act only on that role's messages, and messages saved before roles were stored never match.
 Bulk drops claim each message by rename, so one another caller is sending at that moment is skipped.
 `pending drop --target TARGET --from-role ROLE` drops a subset of `--target TARGET --all`, so it grants no new power.
+
+## Background Delivery
+
+A `prompt` whose message is still refused when `--wait` runs out returns at once with `result: queued`, `kept: true`, the `message_id`, and exit 0; only `result: sent` means delivered.
+It first starts the pane's background deliverer, `herdr_send.py deliver PANE`, detached in a new session so it outlives the caller, unless one already runs; the report's `deliverer` field reads `started` or `running`, and `log` names the log file.
+Pass `--wait N` to wait for confirmation instead, and `--no-handoff` to keep the old result (`timeout` or `refused`, with the refusal's exit code) without starting a deliverer, as the leader-wake daemon does before it drops a stale wake.
+If the deliverer cannot start, as on native Windows, the report carries `handoff_error`, keeps the old result and exit code, and the message stays saved.
+
+One deliverer runs per pane: it holds an exclusive lock on the pane's `deliverer.lock` in the state directory, so a second one exits at once, and the lock goes when the process ends, even after a crash.
+It sends the pane's saved messages oldest first through the same claim, sent, and expiry steps as `prompt`, with every check on every attempt, the steer method included, so it never types over text; it keeps no queue of its own.
+A message that is still refused when it expires moves to `dead/` as `expired`, a pane that herdr no longer lists kills its messages as `target_gone`, a herdr failure is retried, and any other hard refusal kills the message as `failed_<reason>`.
+A dropped message is no longer waiting, so the deliverer never sends it.
+The deliverer exits when nothing waits.
+It sweeps before every attempt, so a claim left by a caller that crashed mid-send is retired as `interrupted_during_send` after a minute instead of holding up the messages behind it, and it logs `expired` only when its own kill moved the message.
+It logs every event, one line each, to `deliverer.log` in the state root (`$XDG_STATE_HOME/herdr-send` by default); `pending list` shows waiting, recently `sent` (kept an hour), and dead messages, and the next `prompt` to the pane reports dead ones.
 
 ## External Callers
 
@@ -69,7 +109,7 @@ The remaining exposure is a slash command's free arguments and the free-text pat
 
 ## Exit Codes
 
-- `0`: sent, ready, listed, or dropped.
+- `0`: sent, queued for the background deliverer (`result: queued`), ready, listed, or dropped.
 - `2`: a usage error, such as a misused `--external-caller`, a reserved `--from-role`, or `--no-header` with text that is not a one-line slash command; fix the command.
 - `10`: typed text, an unrecognized status line, no input box or prompt row, a state change during the checks, a tier-3 busy sign, or no TUI profile; wait, and pass `--tui` or add a profile if none matched.
 - `11`: a blocked dialog was still open; ask the user.
