@@ -1,4 +1,4 @@
-"""leader-wake-policy: the one validating writer for the policy and the hang watch list (Q8, R-FLEET-034)."""
+"""fleet-monitor-policy: the one validating writer for the policy and the hang watch list (Q8, R-FLEET-034)."""
 
 from __future__ import annotations
 
@@ -34,10 +34,10 @@ class Io:
 
 
 def build_parser() -> cli_tolerance.TolerantParser:
-    parser = cli_tolerance.TolerantParser(prog="leader_wake_policy.py", synonyms=FLEET_SYNONYMS,
-                                          description="Read and change the leader-wake policy and hang watch list "
+    parser = cli_tolerance.TolerantParser(prog="fleet_monitor_policy.py", synonyms=FLEET_SYNONYMS,
+                                          description="Read and change the fleet-monitor policy and hang watch list "
                                                       "for one fleet.")
-    parser.add_argument("--fleet", help="Fleet name (default: $LEADER_WAKE_FLEET)")
+    parser.add_argument("--fleet", help="Fleet name (default: $FLEET_MONITOR_FLEET)")
     sub = parser.add_subparsers(dest="command", required=True)
     sub.add_parser("show", help="Print the policy")
     get = sub.add_parser("get", help="Print one dotted key")
@@ -165,9 +165,9 @@ def _check_arguments(parser: cli_tolerance.TolerantParser, args: argparse.Namesp
 def _repair(store: PolicyStore, args: argparse.Namespace, err: TextIO) -> None:
     """Repair the policy for every command that reads it, and the hang watch list for every watch command."""
     if store.exists():
-        file_repair.load_repaired(store.policy_path, repair_kinds.POLICY, "leader_wake_policy", err)
+        file_repair.load_repaired(store.policy_path, repair_kinds.POLICY, "fleet_monitor_policy", err)
     if args.command == "watch" and store.hang_watch_path().is_file():
-        file_repair.load_repaired(store.hang_watch_path(), repair_kinds.WATCH, "leader_wake_policy", err)
+        file_repair.load_repaired(store.hang_watch_path(), repair_kinds.WATCH, "fleet_monitor_policy", err)
 
 
 def _grant(parser: cli_tolerance.TolerantParser, args: argparse.Namespace, store: PolicyStore, io: Io,

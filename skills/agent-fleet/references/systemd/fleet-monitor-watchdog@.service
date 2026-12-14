@@ -1,0 +1,12 @@
+# Template only: copy to $XDG_CONFIG_HOME/systemd/user/ beside fleet-monitor@.service; never installed by a tool.
+# Started by fleet-monitor-watchdog@<fleet>.timer every 5 minutes; it only reads state and never restarts anything.
+[Unit]
+Description=fleet-monitor outside watchdog for fleet %i
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/env python3 %h/.agents/skills/agent-fleet/scripts/fleet_monitor_watchdog.py --fleet %i
+# Exit status 3 means the daemon is stale and an alert was raised or is open; that is a result, not a failure.
+SuccessExitStatus=3
+# A user service has no session bus by default; desktop notifications need the user manager's bus socket.
+Environment=DBUS_SESSION_BUS_ADDRESS=unix:path=%t/bus

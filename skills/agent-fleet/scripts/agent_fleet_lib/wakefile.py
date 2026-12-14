@@ -1,16 +1,20 @@
-"""Wake files in a lead's inbox: the multi-line wake body behind the one-line WAKE ping (R-FLEET-005)."""
+"""Render complete wake bodies and retain notified long files (R-FLEET-005/006)."""
 
 from __future__ import annotations
 
 import contextlib
+import re
+import uuid
 import unicodedata
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from pathlib import Path
 
+from . import eventlog
+from .errors import FleetError
 from .yamlio import atomic_write
 
-# The glob *-wake.md also matches the old -leader-wake-wake.md names, so tidy_inbox still sweeps them.
+# The suffix also matches historical wake filenames, so tidy_inbox still sweeps them.
 SUFFIX = "-wake.md"
 # Quoted pane output is capped per agent so a screen cannot flood the wake.
 PANE_MAX_LINES = 12
@@ -33,7 +37,7 @@ class PaneOutput:
 
 @dataclass
 class WakeBody:
-    """What one wake file says; evidence and board reasons live only here, never in the typed line."""
+    """The logical wake body, rendered before choosing inline delivery or a notified file."""
 
     reasons: list[str]
     evidence: list[str | PaneOutput] = field(default_factory=list)
@@ -57,7 +61,7 @@ VIOLATION_POINTER = f"your last review wake ended with no visible outcome. {NO_I
 
 
 def _section(title: str, override: str, items: list[str], pointer: str = POINTER) -> list[str]:
-    """Return one wake file section: a pointer line, or the policy's override text when one is set."""
+    """Return one wake section: a pointer line, or the policy's override text when one is set."""
     text = override.rstrip()
     if not text:
         return ["", f"{title}: {pointer}", *items]
@@ -65,7 +69,7 @@ def _section(title: str, override: str, items: list[str], pointer: str = POINTER
 
 
 def render(body: WakeBody, prompt: dict) -> str:
-    """Return the wake file text; each prompt template is an optional override and empty means no text."""
+    """Return the complete wake body; each prompt template is an optional override and empty means no text."""
     reasons = ", ".join(body.reasons)
     header = prompt.get("header", "").replace("{reasons}", reasons).rstrip()
     parts = [*([Trusted(header)] if header else []), f"WAKE: {reasons}"]
@@ -77,7 +81,8 @@ def render(body: WakeBody, prompt: dict) -> str:
     if body.evidence:
         parts += ["", "Evidence:", *_evidence(body.evidence)]
     if body.board_blocked:
-        parts += _section("Board blocked", prompt.get("board_blocked", ""), body.board_blocked)
+        parts += _section("Board blocked", prompt.get("board_blocked", ""),
+                          ["  | " + one_line(item) for item in body.board_blocked])
     if body.backends:
         parts += ["", *body.backends]
     if "no-idle-violation" in body.reasons:
@@ -89,7 +94,9 @@ def render(body: WakeBody, prompt: dict) -> str:
     if body.duties:
         parts += _section("Hourly duties", prompt.get("hourly_duties", ""), [])
     if body.warnings:
-        parts += ["", "Warnings:", *body.warnings]
+        parts += ["", "Warnings:", *("  | " + one_line(item) for item in body.warnings)]
+    if not any(POINTER in part for part in parts):
+        parts += ["", f"Standing instructions: {POINTER}"]
     return "\n".join(part if isinstance(part, Trusted) else one_line(part) for part in parts) + "\n"
 
 
@@ -98,10 +105,10 @@ def _evidence(items: list[str | PaneOutput]) -> list[str]:
     lines = []
     for item in items:
         if not isinstance(item, PaneOutput):
-            lines.append(item)
+            lines.append("  | " + one_line(item))
             continue
         shown = item.lines[-PANE_MAX_LINES:]
-        lines += [f"{item.agent} output unchanged; {PANE_HEADER}",
+        lines += [f"{PANE_MARKER}{one_line(item.agent)} output unchanged; {PANE_HEADER}",
                   *(PANE_MARKER + one_line(line)[:PANE_MAX_WIDTH] for line in shown)]
     return lines
 
@@ -117,6 +124,28 @@ def stamp(now: float) -> str:
     return datetime.fromtimestamp(now, timezone.utc).strftime("%Y%m%dT%H%M%S%fZ")
 
 
+def new_id(now: float) -> str:
+    """Allocate a collision-resistant identity before rendering (spec: Wake Identity)."""
+    return f"{stamp(now)}-{uuid.uuid4().hex[:12]}"
+
+
+def acknowledged(log: Path) -> set[str]:
+    """Read ACK ids from retained events; an unreadable history releases no files."""
+    ids = set()
+    for path in [*eventlog.backups(log), log]:
+        if not path.is_file():
+            continue
+        try:
+            lines = eventlog.entries(path.read_text(encoding="utf-8"))
+        except (OSError, FleetError):
+            return set()
+        for line in lines:
+            match = re.fullmatch(r"\S+ ACK \S+ wake=(\S+)", line)
+            if match:
+                ids.add(match[1])
+    return ids
+
+
 def write_wake(inbox: Path, wake_id: str, text: str) -> Path:
     """Write the wake file named by its wake id into the inbox and return its absolute path (spec: Wake Identity)."""
     path = (inbox / f"{wake_id}{SUFFIX}").resolve()
@@ -124,17 +153,22 @@ def write_wake(inbox: Path, wake_id: str, text: str) -> Path:
     return path
 
 
-def tidy_inbox(inbox: Path, now: float, ttl_seconds: int, retention_days: int, superseded: bool) -> None:
+def tidy_inbox(inbox: Path, now: float, ttl_seconds: int, retention_days: int, superseded: bool, *,
+               protected: frozenset[str] = frozenset()) -> None:
     """Move unread wake files that expired (or all of them, when a new wake supersedes them) to read/,
     and delete read wake files older than the retention."""
     read = inbox / "read"
     for path in sorted(inbox.glob(f"*{SUFFIX}")):
+        if path.name.removesuffix(SUFFIX) in protected:
+            continue
         with contextlib.suppress(FileNotFoundError):  # the lead moved or removed it meanwhile
             if superseded or now - path.stat().st_mtime > ttl_seconds:
                 read.mkdir(parents=True, exist_ok=True)
                 path.replace(read / path.name)
     if read.is_dir():
         for path in read.glob(f"*{SUFFIX}"):
+            if path.name.removesuffix(SUFFIX) in protected:
+                continue
             with contextlib.suppress(FileNotFoundError):
                 if now - path.stat().st_mtime > retention_days * 86400:
                     path.unlink()

@@ -57,8 +57,8 @@ class Context:
         """Return the identifier init gives a log at path when --log-id is not passed."""
         if path.resolve() == (self.data_home() / "decision-log" / "decisions.yaml").resolve():
             return USER_LOG_ID
-        if self.env.get("LEADER_WAKE_FLEET"):
-            return derive_log_id(self.env["LEADER_WAKE_FLEET"])
+        if self.env.get("FLEET_MONITOR_FLEET"):
+            return derive_log_id(self.env["FLEET_MONITOR_FLEET"])
         root = self.fleet.work_root
         return derive_log_id(root.name if root is not None else path.resolve().parent.name)
 

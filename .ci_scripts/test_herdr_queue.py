@@ -446,27 +446,29 @@ class ExternalCallerTest(HerdrSendTestCase):
             os.environ.pop(name)
 
     def prompt(self, herdr: FakeHerdr, *extra: str) -> tuple[dict[str, Any], int]:
-        """Send as the leader-wake daemon would."""
+        """Send as the fleet-monitor daemon would."""
         return self.run_cmd(herdr, "prompt", "coder", "--text", "wake", "--external-caller",
-                            "--from-role", "leader-wake", *extra)
+                            "--from-role", "fleet-monitor", *extra)
 
     def test_sends_outside_herdr_with_labeled_header(self) -> None:
         herdr = FakeHerdr()
         result, code = self.prompt(herdr)
         self.assertEqual((code, result["result"]), (EXIT_SUCCESS, "sent"))
-        self.assertEqual(herdr.sent[0][3], "[agent leader-wake@ext, not operator] wake")
+        self.assertEqual(herdr.sent[0][3], "[agent fleet-monitor@ext, not operator] wake")
 
     def test_no_header_wake_keeps_role_for_drop_by_role(self) -> None:
         result, code = self.run_cmd(FakeHerdr(screens=[TYPED_SCREEN]), "prompt", "coder", "--text", "WAKE w.md: idle",
-                                    "--external-caller", "--from-role", "leader-wake", "--no-header", "--wait", "0")
+                                    "--external-caller", "--from-role", "fleet-monitor", "--wait", "0")
         self.assertTrue(result["kept"], (code, result))
         saved = self.store().waiting()
-        self.assertEqual([(r["text"], r["from_role"]) for r in saved], [("WAKE w.md: idle", "leader-wake")])
-        dropped, code = self.run_cmd(FakeHerdr(), "pending", "drop", "--target", "coder", "--from-role", "leader-wake")
+        self.assertEqual([(r["text"], r["from_role"]) for r in saved],
+                         [("[agent fleet-monitor@ext, not operator] WAKE w.md: idle", "fleet-monitor")])
+        dropped, code = self.run_cmd(FakeHerdr(), "pending", "drop", "--target", "coder",
+                                     "--from-role", "fleet-monitor")
         self.assertEqual((code, dropped["dropped"]), (EXIT_SUCCESS, [result["message_id"]]))
 
     def test_without_flag_needs_herdr(self) -> None:
-        result, code = self.run_cmd(FakeHerdr(), "prompt", "coder", "--text", "x", "--from-role", "leader-wake")
+        result, code = self.run_cmd(FakeHerdr(), "prompt", "coder", "--text", "x", "--from-role", "fleet-monitor")
         self.assertEqual((code, result["last_refusal"]["reason"]), (EXIT_NOT_IN_HERDR, "not_in_herdr"))
 
     def usage_error(self, *argv: str) -> str:
@@ -484,20 +486,20 @@ class ExternalCallerTest(HerdrSendTestCase):
                       self.usage_error("prompt", "coder", "--text", "x", "--external-caller"))
 
     def test_refused_inside_a_pane(self) -> None:
-        argv = ("prompt", "coder", "--text", "x", "--external-caller", "--from-role", "leader-wake")
+        argv = ("prompt", "coder", "--text", "x", "--external-caller", "--from-role", "fleet-monitor")
         for env in ({"HERDR_ENV": "1"}, {"HERDR_PANE_ID": "w1:p9"}):
             with self.subTest(env=env), mock.patch.dict(os.environ, env):
                 self.assertIn("refused inside a herdr pane", self.usage_error(*argv))
 
-    def test_leader_wake_role_is_reserved(self) -> None:
+    def test_fleet_monitor_role_is_reserved(self) -> None:
         with mock.patch.dict(os.environ, ENV):
             self.assertIn("reserved for --external-caller",
-                          self.usage_error("prompt", "coder", "--text", "x", "--from-role", "leader-wake"))
+                          self.usage_error("prompt", "coder", "--text", "x", "--from-role", "fleet-monitor"))
 
-    def test_leader_wake_reservation_ignores_case(self) -> None:
+    def test_fleet_monitor_reservation_ignores_case(self) -> None:
         with mock.patch.dict(os.environ, ENV):
             self.assertIn("reserved for --external-caller",
-                          self.usage_error("prompt", "coder", "--text", "x", "--from-role", "Leader-Wake"))
+                          self.usage_error("prompt", "coder", "--text", "x", "--from-role", "FLEET-MONITOR"))
 
     def test_operator_roles_are_reserved_for_everyone(self) -> None:
         for role in ("operator", "OPERATOR", "Operator-2", "operator_bot"):
@@ -516,7 +518,7 @@ class ExternalCallerTest(HerdrSendTestCase):
 
     def test_report_records_external_send(self) -> None:
         result, _ = self.prompt(FakeHerdr())
-        self.assertEqual((result["external_caller"], result["from_role"]), (True, "leader-wake"))
+        self.assertEqual((result["external_caller"], result["from_role"]), (True, "fleet-monitor"))
         os.environ.update(ENV)
         result, _ = self.run_cmd(FakeHerdr(), "prompt", "coder", "--text", "x", "--from-role", "coder")
         self.assertNotIn("external_caller", result)
@@ -564,7 +566,7 @@ class ExternalCallerTest(HerdrSendTestCase):
         result, code = self.prompt(FakeHerdr(screens=[TYPED_SCREEN]), "--wait", "0")
         self.assertTrue(result["kept"])
         saved = self.store().waiting()[0]
-        self.assertEqual((saved["from_role"], saved["sender_pane"]), ("leader-wake", None))
+        self.assertEqual((saved["from_role"], saved["sender_pane"]), ("fleet-monitor", None))
 
 
 class RoleFilterTest(HerdrSendTestCase):
@@ -579,11 +581,11 @@ class RoleFilterTest(HerdrSendTestCase):
         self.assertTrue(result["kept"])
 
     def test_list_filters_by_target_flag_and_role(self) -> None:
-        wake = self.save_old("a", from_role="leader-wake")
+        wake = self.save_old("a", from_role="fleet-monitor")
         self.save_old("b", from_role="coder")
         self.save_old("c")
-        self.save_old("d", pane_id="w1:p2", from_role="leader-wake")
-        listed, code = self.run_cmd(FakeHerdr(), "pending", "list", "--target", "coder", "--from-role", "leader-wake")
+        self.save_old("d", pane_id="w1:p2", from_role="fleet-monitor")
+        listed, code = self.run_cmd(FakeHerdr(), "pending", "list", "--target", "coder", "--from-role", "fleet-monitor")
         self.assertEqual(code, EXIT_SUCCESS)
         self.assertEqual([p["pane_id"] for p in listed["panes"]], ["w1:p1"])
         self.assertEqual([m["message_id"] for m in listed["panes"][0]["waiting"]], [wake])
@@ -604,13 +606,13 @@ class RoleFilterTest(HerdrSendTestCase):
             herdr_send.setup_arg_parser().parse_args(["pending", "list", "coder", "--target", "w1:p1"])))
 
     def test_drop_by_target_and_role(self) -> None:
-        first = self.save_old("a", age=90, from_role="leader-wake")
-        second = self.save_old("b", age=60, from_role="leader-wake")
+        first = self.save_old("a", age=90, from_role="fleet-monitor")
+        second = self.save_old("b", age=60, from_role="fleet-monitor")
         other = self.save_old("c", age=40, from_role="coder")
         legacy = self.save_old("d", age=20)
-        elsewhere = self.save_old("e", pane_id="w1:p2", from_role="leader-wake")
+        elsewhere = self.save_old("e", pane_id="w1:p2", from_role="fleet-monitor")
         result, code = self.run_cmd(FakeHerdr(), "pending", "drop", "--target", "coder",
-                                    "--from-role", "leader-wake")
+                                    "--from-role", "fleet-monitor")
         self.assertEqual((code, result["result"], result["dropped"]), (EXIT_SUCCESS, "dropped", [first, second]))
         self.assertEqual([r["message_id"] for r in self.store().waiting()], [other, legacy])
         self.assertEqual(self.store().dead(first)["dead_reason"], "dropped")
@@ -618,9 +620,9 @@ class RoleFilterTest(HerdrSendTestCase):
 
     def test_drop_by_role_works_outside_herdr(self) -> None:
         os.environ.pop("HERDR_ENV")
-        message_id = self.save_old("a", from_role="leader-wake")
+        message_id = self.save_old("a", from_role="fleet-monitor")
         result, code = self.run_cmd(FakeHerdr(), "pending", "drop", "--target", "coder",
-                                    "--from-role", "leader-wake")
+                                    "--from-role", "fleet-monitor")
         self.assertEqual((code, result["dropped"]), (EXIT_SUCCESS, [message_id]))
 
     def test_drop_by_role_with_nothing_matching(self) -> None:
@@ -628,12 +630,12 @@ class RoleFilterTest(HerdrSendTestCase):
         self.assertEqual((code, result["dropped"]), (EXIT_SUCCESS, []))
 
     def test_drop_by_role_needs_target(self) -> None:
-        result, code = self.run_cmd(FakeHerdr(), "pending", "drop", "--from-role", "leader-wake")
+        result, code = self.run_cmd(FakeHerdr(), "pending", "drop", "--from-role", "fleet-monitor")
         self.assertEqual(code, EXIT_INVALID_INPUT)
         self.assertIn("needs --target", result["last_refusal"]["detail"])
 
     def test_drop_skips_message_claimed_by_a_sender(self) -> None:
-        message_id = self.save_old("a", from_role="leader-wake")
+        message_id = self.save_old("a", from_role="fleet-monitor")
         real_waiting = pending.PaneStore.waiting
 
         def claim_first(store: pending.PaneStore) -> list[dict[str, Any]]:
@@ -643,7 +645,7 @@ class RoleFilterTest(HerdrSendTestCase):
 
         with mock.patch.object(pending.PaneStore, "waiting", claim_first):
             result, _ = self.run_cmd(FakeHerdr(), "pending", "drop", "--target", "w1:p1",
-                                     "--from-role", "leader-wake")
+                                     "--from-role", "fleet-monitor")
         self.assertEqual(result["dropped"], [])
         self.assertIsNone(self.store().dead(message_id))
 

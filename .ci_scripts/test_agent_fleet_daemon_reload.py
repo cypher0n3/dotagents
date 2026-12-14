@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Tests for the leader-wake daemon's policy hot reload, its wake log, and lead state resets."""
+"""Tests for the fleet-monitor daemon's policy hot reload, its wake log, and lead state resets."""
 
 from __future__ import annotations
 
@@ -7,13 +7,13 @@ import unittest
 from pathlib import Path
 
 from agent_fleet_test_support import make_work_root
-from test_agent_fleet_daemon import PENDING_TASK, DaemonCase, leader_wake
+from test_agent_fleet_daemon import PENDING_TASK, DaemonCase, fleet_monitor
 
 
 class ReloadTests(DaemonCase):
     def test_bad_reload_keeps_last_good_and_logs_once(self) -> None:
         streams = self.io()
-        daemon = leader_wake.build_daemon("alpha", streams)
+        daemon = fleet_monitor.build_daemon("alpha", streams)
         daemon.start()
         daemon.reload()
         (self.config / "policy.yaml").write_text("tick_seconds: 1\n", encoding="utf-8")

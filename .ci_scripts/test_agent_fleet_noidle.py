@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Tests for the no-idle outcome checks and escalation ladders of the leader-wake daemon."""
+"""Tests for the no-idle outcome checks and escalation ladders of the fleet-monitor daemon."""
 
 from __future__ import annotations
 
@@ -9,6 +9,7 @@ import threading
 import time
 import unittest
 from pathlib import Path
+from unittest import mock
 
 from agent_fleet_test_support import NO_XDG_ENV, RULE, agent, lib
 from test_agent_fleet_daemon import PENDING_TASK, DaemonCase
@@ -237,7 +238,7 @@ class LadderCase(DaemonCase):
         path = self.state / eventlog.EVENT_LOG
         lines = eventlog.entries(path.read_text(encoding="utf-8")) if path.is_file() else []
         texts = [line.split(" ", 1)[1] for line in lines]
-        return [text.rsplit(" /", 1)[0] for text in texts
+        return [" ".join(text.split(" ")[:3]) if text.startswith("REVIEW-WAKE ") else text for text in texts
                 if text.split(" ")[0] in ("REVIEW-WAKE", "CHECKED", "MISS") and f" {name} " in f"{text} "]
 
 
@@ -255,8 +256,8 @@ class LeadLadderTests(LadderCase):
         self.assertEqual(self.events("lead"),
                          ["REVIEW-WAKE lead backlog-review", "MISS 1 lead backlog-review: reprompt"])
         self.tick(60)
-        self.assertTrue(self.world.prompts()[-1][5].endswith(": no-idle-violation"))
-        self.assertIn("Missed outcome: backlog-review", self.wake_files()[-1].read_text(encoding="utf-8"))
+        self.assertTrue(self.world.prompt_text(self.world.prompts()[-1]).startswith("WAKE: no-idle-violation\n"))
+        self.assertIn("Missed outcome: backlog-review", self.wake_text())
         self.tick(WINDOW)
         self.tick(WINDOW)
         self.assertEqual(self.events("lead")[2:], ["REVIEW-WAKE lead no-idle-violation",
@@ -266,18 +267,19 @@ class LeadLadderTests(LadderCase):
         self.assertIn("Lead lead has missed 2 no-idle outcome windows after a backlog-review wake",
                       " ".join(self.cards("add")[0]))
 
-    def test_coordinator_rung_writes_to_its_inbox(self) -> None:
-        coord_inbox = Path(self.tmp.name) / "coord_in"
-        self.policy["leads"][0]["coordinator_inbox"] = str(coord_inbox)
+    def test_unaddressable_coordinator_is_a_visible_error(self) -> None:
+        self.policy["leads"][0].update(coordinator="coord", coordinator_inbox=str(Path(self.tmp.name) / "coord_in"))
         self.write_policy()
         self.tick()
-        self.tick(WINDOW)
-        self.tick(WINDOW)
+        # Exercise the defensive guard after loading a valid policy, simulating a lost runtime address.
+        del self.daemon.policy["leads"][0]["coordinator"]
+        with mock.patch.object(self.daemon, "reload"):
+            self.tick(WINDOW)
+            self.tick(WINDOW)
         self.assertEqual(self.events("lead")[-1], "MISS 2 lead backlog-review: coordinator")
-        alert = next(coord_inbox.glob("*-no-idle-lead.md")).read_text(encoding="utf-8")
-        self.assertIn("lead lead missed 2 outcome windows after a backlog-review wake", alert)
-        self.assertIn("not the operator", alert)
         self.assertEqual(self.cards("add"), [])
+        self.assertFalse((Path(self.tmp.name) / "coord_in").exists())
+        self.assertTrue(any("no addressable recipient" in entry.get("skip_reason", "") for entry in self.log()))
 
     def test_coordinator_rung_pings_the_named_coordinator(self) -> None:
         coord_inbox = Path(self.tmp.name) / "coord_in"
@@ -288,8 +290,12 @@ class LeadLadderTests(LadderCase):
         sent = len(self.world.prompts())
         self.tick(WINDOW)
         pings = [call for call in self.world.prompts()[sent:] if call[3] == "coord"]
-        alert = next(coord_inbox.glob("*-no-idle-lead.md"))
-        self.assertEqual([call[5] for call in pings], [f"REPORT: {alert}"])
+        self.assertEqual(list(coord_inbox.glob("*.md")), [])
+        self.assertEqual(len(pings), 1)
+        self.assertIn("no-idle: lead lead missed 2 outcome windows after a backlog-review wake",
+                      self.world.prompt_text(pings[0]))
+        self.assertIn("--external-caller", pings[0])
+        self.assertEqual(pings[0][pings[0].index("--from-role") + 1], "fleet-monitor")
 
     def test_an_outcome_resets_the_ladder_and_closes_the_card(self) -> None:
         self.tick()
@@ -340,7 +346,7 @@ class LeadLadderTests(LadderCase):
         self.assertEqual(self.events("lead")[-1], "MISS 2 lead backlog-review: operator")
 
     def test_a_hung_lead_pane_goes_to_the_operator(self) -> None:
-        self.policy["leads"][0]["coordinator_inbox"] = str(Path(self.tmp.name) / "coord_in")
+        self.policy["leads"][0].update(coordinator="coord", coordinator_inbox=str(Path(self.tmp.name) / "coord_in"))
         self.write_policy()
         self.tick()
         self.world.agents[0] = agent("w1:p1", "lead", status="blocked")
@@ -402,7 +408,7 @@ class CoordinatorCase(LadderCase):
         os.utime(path, (self.world.clock, self.world.clock))
 
     def outcome(self, kind: str) -> None:
-        wake_id = sorted(self.coord_inbox.glob("*-wake.md"))[0].name.removesuffix("-wake.md")
+        wake_id = next(entry["wake_id"] for entry in reversed(self.decisions("coord")) if "wake_id" in entry)
         eventlog.append(self.state / eventlog.EVENT_LOG, f"OUTCOME coord duty={wake_id} kind={kind}",
                         self.world.clock + 1, eventlog.Limits())
 
@@ -480,7 +486,7 @@ class PolicyTests(unittest.TestCase):
     def test_coordinator_inbox_must_be_absolute_and_no_idle_is_accepted(self) -> None:
         policy = dict(policy_mod.DEFAULT_POLICY)
         lead = policy_mod.new_lead("work_area", "/w", NO_XDG_ENV)
-        policy["leads"] = [{**lead, "coordinator_inbox": "rel"}]
+        policy["leads"] = [{**lead, "coordinator": "coord", "coordinator_inbox": "rel"}]
         policy["no_idle"] = {"outcome_window_minutes": 5}
         errors = policy_mod.policy_errors(policy)
         self.assertEqual(errors, ["$.leads[0].coordinator_inbox: 'rel' must be an absolute path"])
@@ -488,10 +494,27 @@ class PolicyTests(unittest.TestCase):
         policy["leads"] = [lead]
         self.assertTrue(policy_mod.policy_errors(policy))
 
+    def test_coordinator_and_inbox_must_be_set_together(self) -> None:
+        """No-Idle Protocol / Policy Extensions requires the pair in both directions."""
+        policy = dict(policy_mod.DEFAULT_POLICY)
+        lead = policy_mod.new_lead("work_area", "/w", NO_XDG_ENV)
+        for extra in ({}, {"coordinator": "coord", "coordinator_inbox": "/c"}):
+            with self.subTest(valid=extra):
+                policy["leads"] = [{**lead, **extra}]
+                self.assertEqual(policy_mod.policy_errors(policy), [])
+        for extra in ({"coordinator": "coord"}, {"coordinator_inbox": "/c"}):
+            with self.subTest(incomplete=extra):
+                policy["leads"] = [{**lead, **extra}]
+                errors = policy_mod.policy_errors(policy)
+                self.assertEqual(len(errors), 1)
+                self.assertIn("coordinator", errors[0])
+                self.assertIn("coordinator_inbox", errors[0])
+
     def test_coordinator_requires_coordinator_inbox(self) -> None:
         policy = dict(policy_mod.DEFAULT_POLICY)
         policy["leads"] = [{**policy_mod.new_lead("work_area", "/w", NO_XDG_ENV), "coordinator": "coord"}]
-        self.assertEqual(policy_mod.policy_errors(policy), ["$.leads[0]: coordinator requires coordinator_inbox"])
+        self.assertEqual(policy_mod.policy_errors(policy),
+                         ["$.leads[0]: coordinator and coordinator_inbox must be set together"])
         policy["leads"][0].update(coordinator="Bad Name", coordinator_inbox="/c")
         self.assertEqual(len(policy_mod.policy_errors(policy)), 1)
 

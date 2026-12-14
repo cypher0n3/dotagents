@@ -9,11 +9,9 @@ from . import cli_tolerance
 from .errors import SendError
 from .exit_codes import EXIT_INVALID_INPUT, EXIT_USAGE_ERROR
 
-# The leader-wake daemon's reserved role and WAKE prefix identify its pings (spec: Leader-Wake Daemon).
-LEADER_WAKE_ROLE = "leader-wake"
-# The daemon's pings: `WAKE <path>: <reasons>` to a lead, `REPORT: <path>` to a coordinator
-# (spec: Leader-Wake Daemon).
-WAKE_PING = re.compile(r"WAKE .+: .+|REPORT: .+")
+# The fleet-monitor daemon's reserved role and WAKE prefix identify its pings (spec: Fleet Monitor Daemon).
+FLEET_MONITOR_ROLE = "fleet-monitor"
+MULTI_LINE_KINDS = frozenset({"claude", "pi", "codex"})
 # A later line that could pose as a sender's header (spec: Safe-Send Integration).
 HEADER_LOOKALIKE = re.compile(r"\s*\[(agent|operator)", re.IGNORECASE)
 # A slash command needs a command token; its free arguments arrive unlabelled.
@@ -61,17 +59,9 @@ def fit_line_breaks(text: str, multi_line: bool, stream: TextIO) -> str:
     return folded
 
 
-def _headerless(text: str, from_role: str | None, external: bool) -> str:
-    """Allow no header only for a slash command or the external leader-wake daemon's ping."""
+def _headerless(text: str) -> str:
+    """Allow no header only for a command-first slash command."""
     line = text.removesuffix("\n")
-    if external and from_role == LEADER_WAKE_ROLE:
-        if WAKE_PING.fullmatch(line):
-            return line
-        raise MessageError(
-            EXIT_USAGE_ERROR,
-            f"--no-header from --external-caller --from-role {LEADER_WAKE_ROLE} accepts only a "
-            "'WAKE <path>: <reasons>' or 'REPORT: <path>' ping",
-        )
     if SLASH_COMMAND.fullmatch(line):
         return line
     raise MessageError(
@@ -92,7 +82,7 @@ def format_message(
 ) -> str:
     """Format message with optional header; an external caller has no pane to name."""
     if no_header:
-        return _headerless(text, from_role, external)
+        return _headerless(text)
 
     if external and from_role:
         origin = "ext"

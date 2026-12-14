@@ -22,8 +22,8 @@ from herdr_lib.errors import SendError
 from herdr_lib.report import render
 from herdr_lib.runner import HerdrRunner
 
-# Roles only an external caller may claim, so a pane agent cannot pose as the leader-wake daemon.
-EXTERNAL_ROLES = {"leader-wake"}
+# Roles only an external caller may claim, so a pane agent cannot pose as the fleet-monitor daemon.
+EXTERNAL_ROLES = {"fleet-monitor"}
 # Role prefix no sender may claim, so no agent message can pose as the operator.
 OPERATOR_PREFIX = "operator"
 
@@ -53,7 +53,7 @@ def summary_line(report: dict) -> str:
 
 
 def reserved_role_error(role: str | None, external: bool) -> str | None:
-    """Refuse a reserved --from-role, compared case-insensitively: operator* always, leader-wake from a pane."""
+    """Refuse a reserved --from-role, compared case-insensitively: operator* always, fleet-monitor from a pane."""
     folded = (role or "").casefold()
     if folded.startswith(OPERATOR_PREFIX):
         return f"--from-role {role} is reserved: no sender may claim the operator role"

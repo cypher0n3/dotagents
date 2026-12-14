@@ -111,7 +111,7 @@ class HandoffTest(HerdrSendTestCase):
         self.assertEqual([(d["message_id"], d["dead_reason"]) for d in dead], [(message_id, "expired")])
 
     def test_dropped_message_is_never_delivered(self) -> None:
-        report = self.queue("WAKE stale", "--external-caller", "--from-role", "leader-wake")
+        report = self.queue("WAKE stale", "--external-caller", "--from-role", "fleet-monitor")
         dropped, code = self.run_cmd(FakeHerdr(), "pending", "drop", report["message_id"])
         self.assertEqual((code, dropped["dropped"]), (EXIT_SUCCESS, [report["message_id"]]))
         herdr = FakeHerdr()

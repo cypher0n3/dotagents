@@ -1,4 +1,4 @@
-"""Installed-path and XDG locations used by the fleet tools (spec: Safe-Send Integration, Leader-Wake Daemon)."""
+"""Installed-path and XDG locations used by the fleet tools (spec: Safe-Send Integration, Fleet Monitor Daemon)."""
 
 from __future__ import annotations
 
@@ -13,7 +13,7 @@ REFERENCES = SKILL_ROOT / "references"
 # Every skill tool is invoked by its installed path, never a relative skills/ path (R-FLEET-024).
 HERDR_SEND = ("herdr", "herdr_send.py")
 DECISION_LOG = ("decision-log", "decision_log.py")
-LEADER_WAKE_POLICY = ("agent-fleet", "leader_wake_policy.py")
+FLEET_MONITOR_POLICY = ("agent-fleet", "fleet_monitor_policy.py")
 
 
 # The checkout this skill runs from, so a worktree finds its own sibling skills. It is found through the
@@ -50,12 +50,12 @@ def resolve_tool(root: Path, skill: str, tool: str) -> Path:
 
 
 def config_dir(env: Mapping[str, str], home: Path, fleet: str) -> Path:
-    """Return the per-fleet policy directory, ~/.config/leader-wake/<fleet>/ by default."""
+    """Return the per-fleet policy directory, ~/.config/fleet-monitor/<fleet>/ by default."""
     base = Path(env["XDG_CONFIG_HOME"]) if env.get("XDG_CONFIG_HOME") else home / ".config"
-    return base / "leader-wake" / fleet
+    return base / "fleet-monitor" / fleet
 
 
 def state_dir(env: Mapping[str, str], home: Path, fleet: str) -> Path:
-    """Return the per-fleet state directory, ~/.local/state/leader-wake/<fleet>/ by default."""
+    """Return the per-fleet state directory, ~/.local/state/fleet-monitor/<fleet>/ by default."""
     base = Path(env["XDG_STATE_HOME"]) if env.get("XDG_STATE_HOME") else home / ".local" / "state"
-    return base / "leader-wake" / fleet
+    return base / "fleet-monitor" / fleet

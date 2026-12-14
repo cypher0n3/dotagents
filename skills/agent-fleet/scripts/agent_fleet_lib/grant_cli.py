@@ -1,4 +1,4 @@
-"""leader-wake-policy grant: the one writer of budget.grants, behind the coordinator guard.
+"""fleet-monitor-policy grant: the one writer of budget.grants, behind the coordinator guard.
 
 docs/specs/agent-fleet.md, Budget Allowance Policy, defines the entries, the commands, and the guard.
 """
@@ -23,7 +23,7 @@ _UNITS = {"m": "minutes", "h": "hours", "d": "days"}
 
 
 def add_arguments(grant: argparse.ArgumentParser) -> None:
-    """Add the grant actions to the leader-wake-policy grant parser."""
+    """Add the grant actions to the fleet-monitor-policy grant parser."""
     actions = grant.add_subparsers(dest="grant_command", required=True)
     actions.add_parser("list", help="Print the grants with their ids and whether each is expired")
     add = actions.add_parser("add", synonyms={"--expires": "--until", "--expiry": "--until"},

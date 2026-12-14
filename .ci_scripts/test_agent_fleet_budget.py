@@ -298,7 +298,7 @@ class GateRuleTests(unittest.TestCase):
     def test_money_no_allowance_quiet_hours_without_grant(self) -> None:
         denial = FakeGate(base_policy(pool_entry(money=True))).decide()
         self.assertEqual(denial, gate.Decision(False, "money pool pro needs a grant",
-                                               "leader-wake-policy grant add pro <AMOUNT> --until <TIME>"))
+                                               "fleet-monitor-policy grant add pro <AMOUNT> --until <TIME>"))
         bare = {"name": "pro", "meter": {"command": ["m"]}}
         self.assertIn("no allowance", FakeGate(base_policy(bare)).decide().reason)
         quiet = base_policy(quiet_hours={"start": "22:00", "end": "06:00"})
@@ -424,12 +424,12 @@ class CliTests(unittest.TestCase):
         data = base_policy(pool_entry(meter={"command": [sys.executable, str(self.meter)]},
                                       allowance={"cheap_models": CHEAP, "reserve_percent": 0}))
         data["leads"][0].update(work_area=str(self.work), inbox=str(self.work / "i"))
-        directory = self.home / "cfg" / "leader-wake" / "alpha"
+        directory = self.home / "cfg" / "fleet-monitor" / "alpha"
         directory.mkdir(parents=True)
         (directory / "policy.yaml").write_text(yamlio.dump_yaml(data), encoding="utf-8")
         self.env = {"XDG_CONFIG_HOME": str(self.home / "cfg"), "XDG_STATE_HOME": str(self.home / "state"),
-                    "LEADER_WAKE_FLEET": "alpha", "AGENT_WORK_ROOT": str(self.work), "PATH": os.defpath}
-        self.log = self.home / "state" / "leader-wake" / "alpha" / "event_log.yaml"
+                    "FLEET_MONITOR_FLEET": "alpha", "AGENT_WORK_ROOT": str(self.work), "PATH": os.defpath}
+        self.log = self.home / "state" / "fleet-monitor" / "alpha" / "event_log.yaml"
 
     def tearDown(self) -> None:
         self.tmp.cleanup()
@@ -473,13 +473,13 @@ class CliTests(unittest.TestCase):
         self.assertIn("seat name", err)
 
     def test_gate_denial_prints_the_grant_command(self) -> None:
-        data = yamlio.load_yaml(self.home / "cfg" / "leader-wake" / "alpha" / "policy.yaml")
+        data = yamlio.load_yaml(self.home / "cfg" / "fleet-monitor" / "alpha" / "policy.yaml")
         data["budget"]["pools"][0]["money"] = True
-        (self.home / "cfg" / "leader-wake" / "alpha" / "policy.yaml").write_text(yamlio.dump_yaml(data),
-                                                                                 encoding="utf-8")
+        (self.home / "cfg" / "fleet-monitor" / "alpha" / "policy.yaml").write_text(
+            yamlio.dump_yaml(data), encoding="utf-8")
         code, out, _ = self.gate("w1", "--kind", "pi", "--model", "small", "--effort", "low", "--pool", "pro")
         self.assertEqual(code, 3)
-        self.assertIn("grant_command: leader-wake-policy grant add pro <AMOUNT> --until <TIME>", out)
+        self.assertIn("grant_command: fleet-monitor-policy grant add pro <AMOUNT> --until <TIME>", out)
 
 
 if __name__ == "__main__":

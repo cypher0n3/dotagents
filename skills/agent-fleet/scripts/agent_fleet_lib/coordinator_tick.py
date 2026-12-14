@@ -107,7 +107,7 @@ def run(ctx: lead_tick.Context, state: dict, env: Mapping[str, str], lead_entrie
     if entry.decision == "wake":
         _stamp(stamps, due, ctx.now)
         flagged = wake_flagged(due, missed, env, lead_entries)
-        entries += noidle_coordinator.record_duty_wake(ctx, name, entry.wake_file, flagged, retry_id)
+        entries += noidle_coordinator.record_duty_wake(ctx, name, entry.wake_id, flagged, retry_id)
     return entries
 
 

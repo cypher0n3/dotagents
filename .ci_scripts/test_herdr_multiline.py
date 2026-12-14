@@ -141,9 +141,9 @@ class RetriedPromptTests(MultiLineCase):
         self.assertNotEqual(result["message_id"], message_id)
         self.assertEqual(err, "")
 
-    def test_the_external_leader_wake_sender_is_exempt(self) -> None:
+    def test_the_external_fleet_monitor_sender_is_exempt(self) -> None:
         herdr = FakeHerdr()
-        argv = ("prompt", "coder", "--external-caller", "--from-role", "leader-wake", "--no-header", "--text",
+        argv = ("prompt", "coder", "--external-caller", "--from-role", "fleet-monitor", "--text",
                 "WAKE w.md: tick")
         self.run_cmd(herdr, *argv)
         self.run_cmd(herdr, *argv)

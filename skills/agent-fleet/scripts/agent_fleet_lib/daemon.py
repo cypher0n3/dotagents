@@ -1,4 +1,4 @@
-"""The leader-wake daemon: start checks, hot reload, herdr backoff, and the per-lead tick loop."""
+"""The fleet-monitor daemon: start checks, hot reload, herdr backoff, and the per-lead tick loop."""
 
 from __future__ import annotations
 
@@ -22,7 +22,7 @@ from .workroot import config_for
 from .yamlio import load_mapping, plain_mapping, write_checked
 
 STATE_FILE = "state.yaml"
-COMPONENT = "leader-wake"
+COMPONENT = "fleet-monitor"
 HERDR_DOWN = "herdr unreachable, backing off"
 MAX_BACKOFF = heartbeat.MAX_SLEEP_SECONDS
 STOP_POLL_SECONDS = 0.5
@@ -95,6 +95,10 @@ class Daemon:
         except FleetError as error:
             raise ConfigFatal(str(error)) from error
         self.state.setdefault("leads", {})
+        unresolved = self.state.setdefault("unresolved_wakes", [])
+        for pending in (self.state.get("pending_wake") or {}).values():
+            if pending["id"] not in unresolved:
+                unresolved.append(pending["id"])
         self.rename_ok = self.deps.herdr.rename_available()
         self.log.max_entries = self.policy["log"]["max_entries"]
 
@@ -155,12 +159,13 @@ class Daemon:
                 agent["since"] = now
 
     def _sweep(self) -> None:
-        """Drop saved leader-wake messages and tidy wake files for every lead (startup and after recovery)."""
+        """Drop saved fleet-monitor messages and tidy wake files for every lead (startup and after recovery)."""
         prompting = self.policy["prompting"]
         for lead in self.policy["leads"]:
             self.deps.gate.sweep(lead["name"])
             tidy_inbox(Path(lead["inbox"]), self.deps.now(), prompting["wake_file_ttl_seconds"],
-                       prompting["wake_file_retention_days"], False)
+                       prompting["wake_file_retention_days"], False,
+                       protected=frozenset(self.state.get("unresolved_wakes") or []))
         self.need_sweep = False
 
     def _context(self, agents: list, kinds: dict) -> lead_tick.Context:
@@ -177,7 +182,8 @@ class Daemon:
             lead_missing=self.lead_missing, anchors=self.state.setdefault("lead_anchor", {}),
             rename_ok=self.rename_ok, instance_tried=self.instance_tried,
             registry_path=backends.registry_path(self.policy, self.store.directory), notifier=self._notifier(),
-            pending_wakes=self.state.setdefault("pending_wake", {}))
+            pending_wakes=self.state.setdefault("pending_wake", {}),
+            unresolved_wakes=self.state.setdefault("unresolved_wakes", []))
 
     def _notifier(self) -> notify.Notifier:
         host = self.deps.notify_host or notify.real_host(self.deps.env)

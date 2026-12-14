@@ -62,7 +62,7 @@ class ContextTests(LogTestCase):
         env = {"XDG_DATA_HOME": os.environ["XDG_DATA_HOME"]}
         self.assertEqual(self.context(env, self.inside).default_log_id(xdg), "coordinator")
         self.assertEqual(self.context(env, self.inside).default_log_id(self.fleet_log), "alpha-fleet")
-        self.assertEqual(self.context({**env, "LEADER_WAKE_FLEET": "Beta_1"}, self.inside)
+        self.assertEqual(self.context({**env, "FLEET_MONITOR_FLEET": "Beta_1"}, self.inside)
                          .default_log_id(self.fleet_log), "beta_1")
         self.assertEqual(self.context(env, self.outside).default_log_id(self.root / "My Proj" / "d.yaml"), "my-proj")
 

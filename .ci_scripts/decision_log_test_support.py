@@ -47,7 +47,7 @@ class LogTestCase(unittest.TestCase):
         patcher.start()
         self.addCleanup(patcher.stop)
         for name in ("DECISION_LOG_FILE", "AGENT_WORK_ROOT", "DECISION_LOG_FLEET", "HERDR_PANE_ID",
-                     "LEADER_WAKE_FLEET"):
+                     "FLEET_MONITOR_FLEET"):
             os.environ.pop(name, None)
 
     def run_cli(self, *argv: str, now: datetime = NOW) -> tuple[int, str, str]:

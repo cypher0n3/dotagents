@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Tests for the backend section the leader-wake daemon writes into review wakes (No-Idle Protocol)."""
+"""Tests for the backend section the fleet-monitor daemon writes into review wakes (No-Idle Protocol)."""
 
 from __future__ import annotations
 
@@ -27,7 +27,7 @@ class BackendWakeTests(DaemonCase):
         (self.config / "backends.yaml").write_text(yamlio.dump_yaml(REGISTRY), encoding="utf-8")
 
     def wake_text(self) -> str:
-        return self.wake_files()[-1].read_text(encoding="utf-8")
+        return super().wake_text()
 
     def test_review_wake_carries_one_line_per_backend(self) -> None:
         self.write_registry()
@@ -52,13 +52,13 @@ class BackendWakeTests(DaemonCase):
         self.run_ticks()
         text = self.wake_text()
         self.assertNotIn("Backends:", text)
-        self.assertIn("degraded: leader-wake: backend registry unreadable", text)
+        self.assertIn("degraded: fleet-monitor: backend registry unreadable", text)
         events = (self.state / "event_log.yaml").read_text(encoding="utf-8")
-        self.assertIn("DEGRADED leader-wake: backend registry unreadable", events)
+        self.assertIn("DEGRADED fleet-monitor: backend registry unreadable", events)
         self.write_registry()
         self.world.advance(30000)
         self.run_ticks()
-        self.assertIn("RECOVERED leader-wake: backend registry unreadable",
+        self.assertIn("RECOVERED fleet-monitor: backend registry unreadable",
                       (self.state / "event_log.yaml").read_text(encoding="utf-8"))
 
     def test_no_section_without_local_seats(self) -> None:

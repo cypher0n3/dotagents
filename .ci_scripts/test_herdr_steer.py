@@ -13,7 +13,9 @@ from test_herdr_queue import HerdrSendTestCase
 
 from herdr_lib import checks, steer
 
-TEXT = "WAKE inbox/w1.md: report ready from coder"
+WAKE_BODY = "WAKE inbox/w1.md: report ready from coder"
+DAEMON_HEADER = "[agent fleet-monitor@ext, not operator] "
+TEXT = DAEMON_HEADER + WAKE_BODY
 HEADER = "[agent coder@w1:p9, not operator] "
 BODY = "review the parser change and report back before the next commit lands on the branch"
 LONG = HEADER + BODY
@@ -37,12 +39,12 @@ SECOND_ENTER = ["pane", "send-keys", "w1:p1", "enter"]
 class SteerBase(HerdrSendTestCase):
     """Helpers to run prompt end to end against one Cursor agent."""
 
-    def send_wake(self, herdr: FakeHerdr, *extra: str, text: str = TEXT) -> tuple[dict, int]:
-        """Send text headerless as the daemon's leader-wake ping from outside herdr; return (report, code)."""
+    def send_wake(self, herdr: FakeHerdr, *extra: str, text: str = WAKE_BODY) -> tuple[dict, int]:
+        """Send text with the daemon's fleet-monitor header from outside herdr; return (report, code)."""
         outside = {k: v for k, v in os.environ.items() if k not in ("HERDR_ENV", "HERDR_PANE_ID")}
         with mock.patch.dict(os.environ, outside, clear=True):
             return self.run_cmd(herdr, "prompt", "coder", "--text", text, "--external-caller",
-                                "--from-role", "leader-wake", "--no-header", *extra)
+                                "--from-role", "fleet-monitor", *extra)
 
     def send(self, herdr: FakeHerdr, *extra: str) -> dict:
         """Send TEXT to coder and return the report."""
@@ -150,7 +152,8 @@ class SteerDataTest(unittest.TestCase):
 
     def test_header_is_not_the_key(self) -> None:
         self.assertEqual(steer.message_key(LONG), ("[agentcoder@w1:p9,notoperator]reviewtheparserchangeand", False))
-        self.assertEqual(steer.message_key(TEXT), ("WAKEinbox/w1.md:reportre", False))
+        self.assertEqual(steer.message_key(TEXT),
+                         ("[agentfleet-monitor@ext,notoperator]WAKEinbox/w1.md:reportre", False))
         self.assertEqual(steer.message_key("[agent a@w1:p2, not operator] ok"), ("[agenta@w1:p2,notoperator]ok", True))
 
 
@@ -218,7 +221,7 @@ class SteerShortBodyTest(SteerBase):
         return report, herdr
 
     def send_report(self, after: str) -> tuple[dict, FakeHerdr]:
-        """Send the headerless leader-wake ping 'REPORT: a.md', under the key length; return report and herdr."""
+        """Send the headed fleet-monitor ping 'REPORT: a.md', under the key length; return report and herdr."""
         herdr = self.cursor([WORKING, after])
         report, code = self.send_wake(herdr, text="REPORT: a.md")
         self.assertEqual((code, report["result"]), (0, "sent"), report)
@@ -228,14 +231,14 @@ class SteerShortBodyTest(SteerBase):
         self.assertEqual(steer.message_key("REPORT: a.md"), ("REPORT:a.md", True))
 
     def test_headerless_short_ping_whole_row_is_steered_once(self) -> None:
-        report, herdr = self.send_report(cursor_screen("  • REPORT: a.md"))
+        report, herdr = self.send_report(cursor_screen("  • " + DAEMON_HEADER + "REPORT: a.md"))
         self.assertEqual(report["steer"]["result"], "steered")
         self.assertEqual(herdr.sent[1:], [SECOND_ENTER])
 
     def test_headerless_short_ping_elsewhere_presses_nothing(self) -> None:
-        for name, rows in (("mid-row", ["  see REPORT: a.md for details"]),
-                           ("straddle", ["  the last line was REPORT: a", ".md and then it stopped"]),
-                           ("longer row", ["  REPORT: a.md.bak was written"])):
+        for name, rows in (("mid-row", [f"  see {DAEMON_HEADER}REPORT: a.md for details"]),
+                           ("straddle", [f"  the last line was {DAEMON_HEADER}REPORT: a", ".md and then it stopped"]),
+                           ("longer row", [f"  {DAEMON_HEADER}REPORT: a.md.bak was written"])):
             with self.subTest(name):
                 report, herdr = self.send_report(cursor_screen(*rows))
                 self.assertEqual((report["steer"]["result"], len(herdr.sent)), ("sent_not_steered", 1))

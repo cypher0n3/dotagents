@@ -1,4 +1,4 @@
-"""meter-read and leader-wake-policy notional-gate: the process edges around the meter and the gate."""
+"""meter-read and fleet-monitor-policy notional-gate: the process edges around the meter and the gate."""
 
 from __future__ import annotations
 
@@ -79,7 +79,7 @@ def meter_main(argv: list[str], io: Io) -> int:
     """meter-read --fleet <name> <pool>: exit 0 for ok, 3 for unreadable, 1 for a bad fleet, pool, or policy."""
     parser = cli_tolerance.TolerantParser(prog="meter_reader.py", description="Read one budget pool's meter.",
                                           synonyms=FLEET_SYNONYMS)
-    parser.add_argument("--fleet", help="Fleet name (default: $LEADER_WAKE_FLEET)")
+    parser.add_argument("--fleet", help="Fleet name (default: $FLEET_MONITOR_FLEET)")
     parser.add_argument("pool")
     args = cli_tolerance.parse(parser, argv)
     default_fleet(parser, args, io.env, io.err, EXIT_ERROR)

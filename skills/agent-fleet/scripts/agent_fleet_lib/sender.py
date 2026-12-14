@@ -5,21 +5,22 @@ from __future__ import annotations
 import json
 import subprocess
 import sys
+import tempfile
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from pathlib import Path
 
 from .bounded import Completed, run_bounded
-from .errors import ConfigFatal
+from .errors import ConfigFatal, FleetError
 from .workroot import config_for
 
-ROLE = "leader-wake"
+ROLE = "fleet-monitor"
 ProcRunner = Callable[[list[str], Mapping[str, str] | None], Completed]
 
 DELIVERED, SKIP, LEAD_MISSING, FATAL = "delivered", "skip", "lead-missing", "fatal"
 # A send that may or may not have landed: a timeout or an exit the spec does not list (spec: Wake Identity).
 AMBIGUOUS = "ambiguous"
-# A herdr_send.py or decision-log call that runs this long is killed (spec: Leader-Wake Daemon, failure classes).
+# A herdr_send.py or decision-log call that runs this long is killed (spec: Fleet Monitor Daemon, failure classes).
 PROC_TIMEOUT_SECONDS = 120.0
 TIMEOUT_EXIT = 124
 
@@ -34,7 +35,7 @@ def proc_runner(argv: list[str], env: Mapping[str, str] | None, timeout: float =
 
 @dataclass(frozen=True)
 class SendResult:
-    """The classified outcome of one prompt to a lead (spec: Leader-Wake Daemon, exit codes)."""
+    """The classified outcome of one prompt to a lead (spec: Fleet Monitor Daemon, exit codes)."""
 
     outcome: str
     code: int
@@ -90,31 +91,35 @@ def delivery_flags(kind: dict) -> list[str]:
 
 
 def wake_ping(path: str, reasons: list[str]) -> str:
-    """The one-line WAKE ping to a lead; herdr_send.py lets leader-wake send it with no header."""
+    """Return a long wake pointer; the gate adds the standard agent header."""
     return f"WAKE {path}: {', '.join(reasons)}"
 
 
 def report_ping(path: str) -> str:
-    """The one-line REPORT ping to a coordinator; herdr_send.py lets leader-wake send it with no header."""
+    """Return a long report pointer; the gate adds the standard agent header."""
     return f"REPORT: {path}"
 
 
 class Gate:
-    """The herdr_send.py wrapper as the daemon uses it: external caller, role leader-wake."""
+    """The herdr_send.py wrapper as the daemon uses it: external caller, role fleet-monitor."""
 
     def __init__(self, herdr_send: Path, run: ProcRunner) -> None:
         self.base = [sys.executable, str(herdr_send)]
         self.run = run
 
     def prompt(self, target: str, text: str, kind: dict) -> SendResult:
-        """Send one line with no header (the reserved role and the WAKE or REPORT prefix name it); never waits.
+        """Send the complete body or file pointer with the standard header; never waits.
 
-        A working lead is sent to: the agent queues or steers the message itself (spec: Leader-Wake Daemon).
+        A working lead is sent to: the agent queues or steers the message itself (spec: Fleet Monitor Daemon).
         --no-handoff keeps a refused wake out of the background deliverer, since the daemon drops it.
         """
-        argv = [*self.base, "prompt", target, "--text", text, "--from-role", ROLE, "--external-caller",
-                "--no-header", "--wait", "0", "--no-handoff", *delivery_flags(kind)]
-        code, stdout, stderr = self.run(argv, None)
+        # --file preserves the already quoted/measured body; --text decodes literal backslash-n.
+        with tempfile.TemporaryDirectory(prefix="fleet-monitor-send-") as directory:
+            payload = Path(directory) / "message.txt"
+            payload.write_text(text, encoding="utf-8")
+            argv = [*self.base, "prompt", target, "--file", str(payload), "--from-role", ROLE, "--external-caller",
+                    "--wait", "0", "--no-handoff", *delivery_flags(kind)]
+            code, stdout, stderr = self.run(argv, None)
         report = _report(stdout)
         refusal = report.get("last_refusal") or {}
         return SendResult(outcome=classify(code, report), code=code, kept=bool(report.get("kept")),
@@ -123,16 +128,20 @@ class Gate:
 
     def drop(self, message_id: str) -> None:
         """Drop one saved message so a stale wake is never delivered later."""
-        self._checked([*self.base, "pending", "drop", message_id])
+        report = self._checked([*self.base, "pending", "drop", message_id])
+        if message_id not in report.get("dropped", []):
+            raise FleetError(f"pending drop did not confirm {message_id}; retain its notification file")
 
     def sweep(self, target: str) -> None:
-        """Drop every saved leader-wake message for the target (Q16)."""
+        """Drop every saved fleet-monitor message for the target (Q16)."""
         self._checked([*self.base, "pending", "drop", "--target", target, "--from-role", ROLE])
 
-    def _checked(self, argv: list[str]) -> None:
-        code, _, stderr = self.run(argv, None)
-        if code in (2, 14, 21):
-            raise ConfigFatal(f"herdr_send.py {' '.join(argv[2:4])} exited {code}: {stderr.strip()}")
+    def _checked(self, argv: list[str]) -> dict:
+        code, stdout, stderr = self.run(argv, None)
+        if code:
+            error = ConfigFatal if code in FATAL_CODES else FleetError
+            raise error(f"herdr_send.py {' '.join(argv[2:4])} exited {code}: {stderr.strip()}")
+        return _report(stdout)
 
 
 BOX_EMPTY = "The lead's input box is empty again."
@@ -161,7 +170,7 @@ class DecisionLog:
                 f"The {lead} input box has held the same unsubmitted draft for several ticks. Clear or submit it?",
                 "--option", "Clear the draft", "--option", "Submit the draft", "--recommend", "A",
                 "--reason", "A stale draft blocks every send to the lead, wakes included.",
-                "--default", "leader-wake keeps re-checking each tick and closes this card once the box is empty.",
+                "--default", "fleet-monitor keeps re-checking each tick and closes this card once the box is empty.",
                 "--requester", ROLE, "--key", key]
         return self.run(argv, self._env(work_area))
 
@@ -171,7 +180,7 @@ class DecisionLog:
                 f"Lead {lead} has missed {count} no-idle outcome windows after a {reason} wake. Inspect it?",
                 "--option", "Inspect the lead", "--option", "Leave it to the daemon", "--recommend", "A",
                 "--reason", "A lead that ends its wakes idle leaves the fleet stalled.",
-                "--default", "leader-wake keeps checking and closes this card once a visible outcome appears.",
+                "--default", "fleet-monitor keeps checking and closes this card once a visible outcome appears.",
                 "--requester", ROLE, "--key", key]
         return self.run(argv, self._env(work_area))
 
@@ -182,7 +191,7 @@ class DecisionLog:
                 "Inspect it?",
                 "--option", "Inspect the lead", "--option", "Leave it to the daemon", "--recommend", "A",
                 "--reason", "No wake reaches a hung lead, so the fleet stalls until it is unblocked.",
-                "--default", "leader-wake keeps checking and closes this card once a visible outcome appears.",
+                "--default", "fleet-monitor keeps checking and closes this card once a visible outcome appears.",
                 "--requester", ROLE, "--key", key]
         return self.run(argv, self._env(work_area))
 
@@ -192,7 +201,7 @@ class DecisionLog:
                 f"Lead {lead} has been missing for one outcome window: {detail}. Repair its herdr name?",
                 "--option", "Rename the lead's pane", "--option", "Update leads[].name", "--recommend", "A",
                 "--reason", "No wake reaches a missing lead, so the fleet stalls until it is found.",
-                "--default", "leader-wake keeps looking each tick and closes this card once it finds the lead.",
+                "--default", "fleet-monitor keeps looking each tick and closes this card once it finds the lead.",
                 "--requester", ROLE, "--key", key]
         return self.run(argv, self._env(work_area))
 
@@ -202,7 +211,7 @@ class DecisionLog:
                 f"Lead {lead}'s task board does not parse: {detail}. Repair the board?",
                 "--option", "Repair the board", "--option", "Restore the last good copy", "--recommend", "A",
                 "--reason", "The daemon is reading the board's last good copy, which misses every later change.",
-                "--default", "leader-wake keeps using the last good copy and closes this card once the board parses.",
+                "--default", "fleet-monitor keeps using the last good copy and closes this card once the board parses.",
                 "--requester", ROLE, "--key", key]
         return self.run(argv, self._env(work_area))
 
@@ -212,7 +221,7 @@ class DecisionLog:
                 "--option", "Inspect and restart the daemon", "--option", "Leave it", "--recommend", "A",
                 "--reason", "A silent daemon disables every no-idle check.",
                 "--default", "The watchdog keeps checking and closes this card once the daemon recovers.",
-                "--requester", "leader-wake-watchdog", "--key", key]
+                "--requester", "fleet-monitor-watchdog", "--key", key]
         return self.run(argv, self._env(work_area))
 
     def close_card(self, work_area: str, key: str, reason: str) -> Completed:

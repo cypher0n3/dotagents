@@ -7,4 +7,4 @@ Description=Repository hygiene count for fleet %i
 Type=oneshot
 # Exit 3 means a repository is over a cap: a finding in the result file, not a failed run.
 SuccessExitStatus=3
-ExecStart=/usr/bin/env python3 %h/.agents/skills/agent-fleet/scripts/repo_hygiene.py --fleet %i --result leader-wake/%i/hygiene.yaml
+ExecStart=/usr/bin/env python3 %h/.agents/skills/agent-fleet/scripts/repo_hygiene.py --fleet %i --result fleet-monitor/%i/hygiene.yaml

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Tests for the leader-wake policy, its validation, the policy CLI, and the hang watch list writer."""
+"""Tests for the fleet-monitor policy, its validation, the policy CLI, and the hang watch list writer."""
 
 from __future__ import annotations
 
@@ -26,18 +26,18 @@ class CliCase(unittest.TestCase):
     def setUp(self) -> None:
         self.tmp = tempfile.TemporaryDirectory()
         self.home = Path(self.tmp.name)
-        self.env = {"XDG_CONFIG_HOME": str(self.home / "cfg"), "LEADER_WAKE_FLEET": "alpha"}
-        self.dir = self.home / "cfg" / "leader-wake" / "alpha"
+        self.env = {"XDG_CONFIG_HOME": str(self.home / "cfg"), "FLEET_MONITOR_FLEET": "alpha"}
+        self.dir = self.home / "cfg" / "fleet-monitor" / "alpha"
 
     def tearDown(self) -> None:
         self.tmp.cleanup()
 
     def cli(self, *argv: str) -> tuple[int, str, str]:
-        """Run the policy CLI; the note that --fleet defaulted to $LEADER_WAKE_FLEET is checked and dropped."""
+        """Run the policy CLI; the note that --fleet defaulted to $FLEET_MONITOR_FLEET is checked and dropped."""
         code, out, err = call_main(policy_cli.main, list(argv), lambda out, err: policy_cli.Io(
             env=self.env, home=self.home, now=lambda: NOW, out=out, err=err))
-        note = f"Note: defaulted --fleet to {self.env['LEADER_WAKE_FLEET']}\n" if "--fleet" not in argv and \
-            self.env.get("LEADER_WAKE_FLEET") else ""
+        note = f"Note: defaulted --fleet to {self.env['FLEET_MONITOR_FLEET']}\n" if "--fleet" not in argv and \
+            self.env.get("FLEET_MONITOR_FLEET") else ""
         self.assertTrue(err.startswith(note), err)
         return code, out, err.removeprefix(note)
 
@@ -56,7 +56,7 @@ class PolicyCliTests(CliCase):
         self.seed()
         self.assertTrue((self.dir / "policy.yaml").is_file())
         schema = json.loads((self.dir / "policy.schema.json").read_text(encoding="utf-8"))
-        self.assertEqual(schema["title"], "Leader-Wake Policy")
+        self.assertEqual(schema["title"], "Fleet Monitor Policy")
         self.assertEqual(self.cli("check"), (0, f"policy OK: {self.dir / 'policy.yaml'}\n", ""))
 
     def test_set_and_get_each_type(self) -> None:
@@ -155,19 +155,19 @@ class PolicyCliTests(CliCase):
             policy.PolicyStore(self.dir).load_valid()
 
     def test_fleet_name_rules(self) -> None:
-        self.env.pop("LEADER_WAKE_FLEET")
+        self.env.pop("FLEET_MONITOR_FLEET")
         code, _, err = self.cli("show")
         self.assertEqual(code, 1)
         self.assertIn("the following arguments are required: --fleet", err)
-        self.assertIn("Example: leader_wake_policy.py show --fleet <FLEET>", err)
+        self.assertIn("Example: fleet_monitor_policy.py show --fleet <FLEET>", err)
         self.assertEqual(self.cli("--fleet", "Bad!", "show")[0], 1)
         self.assertEqual(self.cli("--fleet", "beta", "set", "leads.0.work_area", str(self.home))[0], 0)
-        self.assertTrue((self.home / "cfg" / "leader-wake" / "beta" / "policy.yaml").is_file())
+        self.assertTrue((self.home / "cfg" / "fleet-monitor" / "beta" / "policy.yaml").is_file())
 
     def test_default_xdg_location(self) -> None:
-        self.env = {"LEADER_WAKE_FLEET": "alpha", "HOME": str(self.home)}
+        self.env = {"FLEET_MONITOR_FLEET": "alpha", "HOME": str(self.home)}
         self.seed()
-        self.assertTrue((self.home / ".config" / "leader-wake" / "alpha" / "policy.yaml").is_file())
+        self.assertTrue((self.home / ".config" / "fleet-monitor" / "alpha" / "policy.yaml").is_file())
 
 
 class WatchCliTests(CliCase):
@@ -361,11 +361,11 @@ class LockTests(unittest.TestCase):
 class EntryPointTests(unittest.TestCase):
     def test_script_runs_as_main(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
-            env = {"HOME": tmp, "XDG_CONFIG_HOME": tmp, "LEADER_WAKE_FLEET": "alpha"}
-            code, _, err = run_script("leader_wake_policy.py", ["show"], env, Path(tmp))
+            env = {"HOME": tmp, "XDG_CONFIG_HOME": tmp, "FLEET_MONITOR_FLEET": "alpha"}
+            code, _, err = run_script("fleet_monitor_policy.py", ["show"], env, Path(tmp))
             self.assertEqual(code, 1)
             self.assertIn("Error: no policy", err)
-            self.assertTrue(hasattr(script("leader_wake_policy"), "__doc__"))
+            self.assertTrue(hasattr(script("fleet_monitor_policy"), "__doc__"))
 
 
 if __name__ == "__main__":

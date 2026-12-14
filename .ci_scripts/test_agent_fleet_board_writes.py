@@ -41,7 +41,7 @@ class UnparsableBoardTests(BoardEpisodeCase):
         wakes = [entry for entry in self.decisions() if entry["decision"] == "wake"]
         self.assertTrue(wakes)
         self.assertTrue(all(DEGRADED in entry["warnings"] for entry in wakes))
-        self.assertIn(DEGRADED, self.wake_files()[-1].read_text(encoding="utf-8"))
+        self.assertIn(DEGRADED, self.wake_text())
         self.assertEqual(len(self.card_calls("add")), 1)
         self.assertEqual(notify_lines(self), [f"NOTIFY {KEY} sent"])
 

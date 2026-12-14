@@ -262,7 +262,7 @@ def main(argv: list[str], io: Io) -> int:
     herdr outage is ridden out."""
     parser = cli_tolerance.TolerantParser(prog="seat_watch.py", description="Follow herdr seat changes for a lease.",
                                           synonyms=FLEET_SYNONYMS)
-    parser.add_argument("--fleet", help="Fleet name (default: $LEADER_WAKE_FLEET)")
+    parser.add_argument("--fleet", help="Fleet name (default: $FLEET_MONITOR_FLEET)")
     parser.add_argument("--lease-minutes", type=_positive, default=30)
     parser.add_argument("--poll-seconds", type=_positive, default=10,
                         help="Listing interval while the event stream is down (default: 10)")

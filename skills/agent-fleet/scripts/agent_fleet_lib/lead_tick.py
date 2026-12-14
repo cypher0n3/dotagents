@@ -8,7 +8,7 @@ from dataclasses import dataclass, field, replace
 from datetime import datetime
 from pathlib import Path
 
-from . import backends, board, lead_lookup, noidle, notify, sender
+from . import backends, board, lead_lookup, noidle, notify, sender, wake_delivery
 from .lead_find import find_lead, tab_labels
 from .degraded import DegradedStates
 from .errors import ConfigFatal, FleetError
@@ -18,7 +18,7 @@ from .kinds import ignore_patterns
 from .reasons import HANG_REASONS, READY, WORKING, Found, Snapshot, evaluate, hang_window_open, stamp_cadence
 from .screen import InputBox, draft_hash, is_compacting, read_input_box
 from .tracking import Tracked, label, stall_check, track
-from .wakefile import WakeBody, one_line, render, stamp, tidy_inbox, write_wake
+from .wakefile import WakeBody, one_line
 from .wakelog import Entry
 from .watchlist import WatchEdit, edit_watch
 
@@ -62,6 +62,7 @@ class Context:
     notifier: notify.Notifier | None = None
     pending_wakes: dict[str, dict] = field(default_factory=dict)
     board: Path | None = None
+    unresolved_wakes: list[str] = field(default_factory=list)
 
 
 def pane_entry(seat: Seat) -> str:
@@ -275,21 +276,21 @@ def ensure_fleet_log(ctx: Context, lead: dict) -> list[Entry]:
     path = ctx.decisions.fleet_log(lead["work_area"])
     what = f"fleet decision log init failed for lead {lead['name']}"
     if path.is_file():
-        return _record_state(ctx, lead, ctx.degraded.leave, "leader-wake", what)
+        return _record_state(ctx, lead, ctx.degraded.leave, "fleet-monitor", what)
     code, _, err = ctx.decisions.init_log(lead["work_area"])
     if code:
         detail = f"exit {code}: {err.strip()}" if err.strip() else f"exit {code}"
         return [Entry(time=ctx.time, decision="error", lead=lead["name"], reasons=["stuck-input"],
                       skip_reason=f"decision-log init --fleet exited {code}: {err.strip()}; create {path} with "
                                   f"AGENT_WORK_ROOT={lead['work_area']} decision_log.py init --fleet"),
-                *_record_state(ctx, lead, ctx.degraded.enter, "leader-wake", what, detail)]
-    return [*_record_state(ctx, lead, ctx.degraded.leave, "leader-wake", what),
+                *_record_state(ctx, lead, ctx.degraded.enter, "fleet-monitor", what, detail)]
+    return [*_record_state(ctx, lead, ctx.degraded.leave, "fleet-monitor", what),
             Entry(time=ctx.time, decision="skip", lead=lead["name"], reasons=["stuck-input"],
                   skip_reason=f"decision-log-init: created the fleet decision log {path}")]
 
 
 def _card_key(ctx: Context, lead: dict, digest: str) -> str:
-    return f"leader-wake:{ctx.fleet}:{lead['name']}:stuck-input:{digest}"
+    return f"fleet-monitor:{ctx.fleet}:{lead['name']}:stuck-input:{digest}"
 
 
 def _card_entry(ctx: Context, lead: dict, reason: str, code: int, err: str) -> Entry:
@@ -345,75 +346,17 @@ class Wake:
     retry_id: str = ""
 
 
-def ping_path(path: Path, work_area: str | None) -> str:
-    """Return the wake file path relative to the lead's work area when it lies inside, else absolute."""
-    if work_area is None or not path.is_relative_to(Path(work_area).resolve()):
-        return str(path)
-    return str(path.relative_to(Path(work_area).resolve()))
-
-
 def deliver(ctx: Context, lead: dict, record: dict, seat: Seat, wake: Wake) -> Entry:
-    """Write the wake file, sweep stale wakes, send the fixed one-line ping, and classify the result.
-
-    A lead found only by fallback has no herdr name to send to, so the ping goes to its pane ID. A pending wake
-    left by an ambiguous send with the same reason set is resent under its id (spec: Wake Identity).
-    """
-    inbox = Path(lead["inbox"])
-    prompting = ctx.policy["prompting"]
-    pending = pending_wake(ctx, lead, record, wake.found.reasons)
-    wake_id = pending["id"] if pending else stamp(ctx.now)
-    tidy_inbox(inbox, ctx.now, prompting["wake_file_ttl_seconds"], prompting["wake_file_retention_days"], True)
-    target = lead["name"] if seat.name == lead["name"] else seat.pane
-    ctx.gate.sweep(target)
-    path = write_wake(inbox, wake_id, render(replace(wake.body, wake_id=wake_id), ctx.policy.get("prompt") or {}))
-    line = sender.wake_ping(ping_path(path, lead.get("work_area")), list(wake.found.reasons))
-    result = ctx.gate.prompt(target, line, ctx.kinds.get(seat.kind) or {})
-    entry = Entry(time=ctx.time, decision="wake", lead=lead["name"], reasons=wake.found.reasons,
-                  send={"exit": result.code, "kept": result.kept, "tier": result.tier},
-                  wake_file=str(path), warnings=wake.body.warnings, alarm=wake.body.alarm, focused=seat.focused)
+    """Deliver one wake, recording cooldown and backoff only from its classified outcome."""
+    entry, result = wake_delivery.deliver(ctx, lead, record, seat, wake)
     if result.outcome == sender.DELIVERED:
         _record_delivery(record, wake, ctx.now)
-        _drop_pending(ctx, lead, record)
-        wake.retry_id = wake_id if pending else ""
         if lead["name"] in ctx.lead_missing:
             ctx.lead_missing[lead["name"]]["found"] = True
-        return entry
-    if result.outcome == sender.AMBIGUOUS:
-        _keep_pending(ctx, lead, record, wake_id, wake.found.reasons)
-    else:
-        path.unlink(missing_ok=True)
-    if result.kept:
-        ctx.gate.drop(result.message_id)
-    if result.outcome == sender.FATAL:
-        raise ConfigFatal(f"herdr_send.py exited {result.code} for lead {lead['name']}: {result.detail}")
-    if result.outcome == sender.LEAD_MISSING:
+    elif result.outcome == sender.LEAD_MISSING:
         _back_off(record, ctx, SEND_BACKOFF)
         note_missing(ctx, lead, [f"send-lead-missing: {one_line(result.detail)}"], send=True)
-    entry.decision, entry.alarm = "skip", ""
-    entry.wake_file = str(path) if result.outcome == sender.AMBIGUOUS else ""
-    entry.skip_reason = f"send-{result.outcome}: exit {result.code}: {result.detail}"
     return entry
-
-
-def pending_wake(ctx: Context, lead: dict, record: dict, reasons: list[str]) -> dict | None:
-    """Return the lead's pending wake when its reason set matches; a different reason set supersedes it."""
-    pending = ctx.pending_wakes.get(lead["name"])
-    if pending and record.get("pending_reasons") == list(reasons):
-        return pending
-    _drop_pending(ctx, lead, record)
-    return None
-
-
-def _keep_pending(ctx: Context, lead: dict, record: dict, wake_id: str, reasons: list[str]) -> None:
-    """Keep pending_wake.<lead> after an ambiguous send: the id, the ambiguous flag, and the first attempt's time."""
-    first = (ctx.pending_wakes.get(lead["name"]) or {}).get("first_attempt", ctx.time)
-    ctx.pending_wakes[lead["name"]] = {"id": wake_id, "ambiguous": True, "first_attempt": first}
-    record["pending_reasons"] = list(reasons)
-
-
-def _drop_pending(ctx: Context, lead: dict, record: dict) -> None:
-    ctx.pending_wakes.pop(lead["name"], None)
-    record.pop("pending_reasons", None)
 
 
 def _record_delivery(record: dict, wake: Wake, now: float) -> None:
@@ -539,7 +482,7 @@ def _assess_and_wake(ctx: Context, lead: dict, record: dict, seat: Seat, warning
     wake = Wake(found, body, snap.workers_running)
     entry = deliver(ctx, lead, record, seat, wake)
     if entry.decision == "wake":
-        entries += noidle.record_lead_wake(ctx, lead["name"], found.reasons, entry.wake_file, snap.tasks,
+        entries += noidle.record_lead_wake(ctx, lead["name"], found.reasons, entry.wake_id, snap.tasks,
                                            retry_id=wake.retry_id)
     return [*entries, entry]
 

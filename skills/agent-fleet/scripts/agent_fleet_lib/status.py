@@ -1,4 +1,4 @@
-"""`leader-wake status`: the daemon's liveness as YAML, read-only (spec: Daemon Liveness, Heartbeat)."""
+"""`fleet-monitor status`: the daemon's liveness as YAML, read-only (spec: Daemon Liveness, Heartbeat)."""
 
 from __future__ import annotations
 

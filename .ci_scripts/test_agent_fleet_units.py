@@ -39,13 +39,13 @@ class UnitTemplateTests(unittest.TestCase):
             self.assertTrue(path.with_suffix(".service").is_file(), path.name)
             self.assertIn("OnCalendar", parse(path)["Timer"])
 
-    def test_leader_wake_unit(self) -> None:
-        unit = parse(UNITS / "leader-wake@.service")
+    def test_fleet_monitor_unit(self) -> None:
+        unit = parse(UNITS / "fleet-monitor@.service")
         self.assertEqual(unit["Unit"]["After"], "herdr.service")
         self.assertEqual(unit["Service"]["Restart"], "on-failure")
         self.assertEqual(unit["Service"]["RestartPreventExitStatus"], "78")
         self.assertEqual(unit["Service"]["Environment"], "DBUS_SESSION_BUS_ADDRESS=unix:path=%t/bus")
-        self.assertNotIn("HERDR_ENV", (UNITS / "leader-wake@.service").read_text(encoding="utf-8"))
+        self.assertNotIn("HERDR_ENV", (UNITS / "fleet-monitor@.service").read_text(encoding="utf-8"))
 
     def test_hygiene_unit_treats_over_cap_as_success(self) -> None:
         unit = parse(UNITS / "coordinator-hygiene@.service")

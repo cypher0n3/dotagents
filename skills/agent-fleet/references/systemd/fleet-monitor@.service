@@ -1,13 +1,13 @@
 # Template only: copy to $XDG_CONFIG_HOME/systemd/user/ (default ~/.config/systemd/user/); never installed by a tool.
-# One instance per fleet: leader-wake@<fleet>.service reads $XDG_CONFIG_HOME/leader-wake/<fleet>/policy.yaml.
+# One instance per fleet: fleet-monitor@<fleet>.service reads $XDG_CONFIG_HOME/fleet-monitor/<fleet>/policy.yaml.
 [Unit]
-Description=leader-wake daemon for fleet %i
+Description=fleet-monitor daemon for fleet %i
 After=herdr.service
 Wants=herdr.service
 
 [Service]
 Type=simple
-ExecStart=/usr/bin/env python3 %h/.agents/skills/agent-fleet/scripts/leader_wake.py --fleet %i
+ExecStart=/usr/bin/env python3 %h/.agents/skills/agent-fleet/scripts/fleet_monitor.py --fleet %i
 Restart=on-failure
 RestartSec=30
 # A user service has no session bus by default; desktop notifications need the user manager's bus socket.

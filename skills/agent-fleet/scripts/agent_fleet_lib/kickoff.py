@@ -15,7 +15,7 @@ from .errors import FleetError
 from .herdr import Herdr, seats
 from .kinds import load_kinds
 from .names import FLEET_SYNONYMS, require_fleet
-from .paths import config_dir
+from .paths import config_dir, state_dir
 from .policy import PolicyStore
 from .wakefile import NO_IDLE
 from .workroot import resolve_config
@@ -23,8 +23,6 @@ from .yamlio import dump_yaml
 
 MAX_ITEMS = 20
 MAX_STATUS_LINES = 10
-SEND_LINE = ('python3 ~/.agents/skills/herdr/scripts/herdr_send.py prompt <target> --text "<one line>"'
-             " --from-role <role>")
 TODOS_CLI = "python3 ~/.agents/skills/task-management/scripts/todos.py"
 FLEET_LOG_INIT = "python3 ~/.agents/skills/decision-log/scripts/decision_log.py init --fleet"
 
@@ -36,9 +34,8 @@ RULES = {
         "No fleet.yaml or other status mirror exists: a second copy of state is a stale copy.\n"),
     "submitted_only": "Every message lands submitted, through the wrapper's submitting send for the target kind.\n",
     "safe_send_gate": (
-        f"Never raw herdr agent prompt, send-text, or herdr pane run. Send one line with:\n{SEND_LINE}\n"
-        "On exit 10 write the report to the target's inbox and retry the REPORT: <path> ping with --wait.\n"
-        "Reports are files, never pane text.\n"),
+        "Follow ~/.agents/docs/specs/agent-fleet.md#safe-send-integration for routing, content placement, "
+        "headers, delivery outcomes, and documented exceptions.\n"),
     "persistence": "Durable artifacts land in their final location incrementally; never stage them in scratch.\n",
     "commit_style": "Imperative one-sentence subject, explicit pathspec (never git add -A), no trailers.\n",
     "gates": "Run the narrowest gate covering the touched file types before every commit.\n",
@@ -71,6 +68,7 @@ class Context:
     kinds: dict[str, dict]
     board: str
     errors: list[str] = field(default_factory=list)
+    event_log: Path | None = None
 
 
 def _relative(ctx: Context, path: Path) -> str:
@@ -184,7 +182,7 @@ def repos_section(ctx: Context, tasks: list[dict] | None) -> list[dict]:
 def evergreen_section(ctx: Context, tasks: list[dict] | None) -> dict:
     pool = [task for task in tasks or [] if board.is_unstarted_pool(task)]
     return {"procedure": LEAD_PROCEDURE, "pool": f"{TODOS_CLI} list unassigned --tag pool --file {ctx.board}",
-            "pool_unstarted": len(pool), "audit": raw_herdr_hits(ctx.config)}
+            "pool_unstarted": len(pool), "audit": raw_herdr_hits(ctx.config, ctx.event_log)}
 
 
 def decision_log_section(ctx: Context) -> dict | None:
@@ -229,7 +227,7 @@ def build_parser() -> cli_tolerance.TolerantParser:
     parser.add_argument("--lead-name",
                         help="Name of the lead agent (default: the fleet policy's lead for this work root, else lead)")
     parser.add_argument("--fleet", help="Fleet whose policy names the lead and the board (default: "
-                                        "$LEADER_WAKE_FLEET; without either, the defaults apply)")
+                                        "$FLEET_MONITOR_FLEET; without either, the defaults apply)")
     return parser
 
 
@@ -244,7 +242,7 @@ class FleetSettings:
 def fleet_settings(fleet: str | None, env: Mapping[str, str], work_root: Path) -> FleetSettings:
     """Return the lead and board for work_root from the fleet policy, or the defaults when no fleet is named or
     no lead of the fleet works there; an unusable policy raises FleetError."""
-    if not fleet and not env.get("LEADER_WAKE_FLEET"):
+    if not fleet and not env.get("FLEET_MONITOR_FLEET"):
         return FleetSettings()
     home = Path(env.get("HOME") or Path.home())
     policy = PolicyStore(config_dir(env, home, require_fleet(fleet, env))).load_valid()
@@ -268,8 +266,8 @@ class Io:
 
 
 def _default_from_env(args: argparse.Namespace, io: Io) -> None:
-    """Fill --fleet from $LEADER_WAKE_FLEET and --config from $AGENT_FLEET_CONFIG, reporting each one used."""
-    for switch, variable in (("--fleet", "LEADER_WAKE_FLEET"), ("--config", "AGENT_FLEET_CONFIG")):
+    """Fill --fleet from $FLEET_MONITOR_FLEET and --config from $AGENT_FLEET_CONFIG, reporting each one used."""
+    for switch, variable in (("--fleet", "FLEET_MONITOR_FLEET"), ("--config", "AGENT_FLEET_CONFIG")):
         dest = switch[2:]
         if getattr(args, dest) is None and io.env.get(variable):
             setattr(args, dest, io.env[variable])
@@ -312,7 +310,9 @@ def main(argv: list[str], io: Io) -> int:
         settings = FleetSettings()
     ctx = Context(config=config, work_root=work_root, agent=agent, identity_from="--as" if args.agent else "cwd",
                   lead_name=args.lead_name or settings.lead_name, herdr=io.herdr, git=io.git, env=io.env,
-                  now=io.now, kinds=kinds, board=settings.board or f"{config.root}/_todos/todos.yaml", errors=errors)
+                  now=io.now, kinds=kinds, board=settings.board or f"{config.root}/_todos/todos.yaml", errors=errors,
+                  event_log=state_dir(io.env, Path(io.env.get("HOME", "~")).expanduser(), args.fleet) /
+                  "event_log.yaml" if args.fleet else None)
     try:
         document = build(ctx)
     except fleet_config.FleetConfigError as error:

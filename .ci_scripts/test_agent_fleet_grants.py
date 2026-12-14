@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Tests for leader-wake-policy grant add, list, and remove, and the coordinator guard (docs/specs/agent-fleet.md,
+"""Tests for fleet-monitor-policy grant add, list, and remove, and the coordinator guard (docs/specs/agent-fleet.md,
 Budget Allowance Policy)."""
 
 from __future__ import annotations
@@ -46,11 +46,11 @@ class GrantCliTests(unittest.TestCase):
         data = base_policy(pool_entry(), {**pool_entry(), "name": "cash", "money": True})
         data["leads"][0]["coordinator"] = "boss"
         data["leads"][0]["coordinator_inbox"] = "/w/coord"
-        self.policy_path = self.home / "cfg" / "leader-wake" / "alpha" / "policy.yaml"
+        self.policy_path = self.home / "cfg" / "fleet-monitor" / "alpha" / "policy.yaml"
         self.policy_path.parent.mkdir(parents=True)
         self.policy_path.write_text(yamlio.dump_yaml(file_repair.schema_order(data, policy.policy_schema())),
                                     encoding="utf-8")
-        self.log = self.home / "state" / "leader-wake" / "alpha" / "event_log.yaml"
+        self.log = self.home / "state" / "fleet-monitor" / "alpha" / "event_log.yaml"
         self.env = {"XDG_CONFIG_HOME": str(self.home / "cfg"), "XDG_STATE_HOME": str(self.home / "state"),
                     "HOME": str(self.home)}
         self.herdr = FakeHerdr()
@@ -129,7 +129,7 @@ class GrantCliTests(unittest.TestCase):
                 code, _, err = self.run_cli("add", *argv)
                 self.assertEqual(code, 1)
                 self.assertIn(message, err)
-                self.assertIn("Example: leader_wake_policy.py", err)
+                self.assertIn("Example: fleet_monitor_policy.py", err)
         self.assertEqual(self.grants(), [])
 
     def test_set_refuses_budget_grants(self) -> None:

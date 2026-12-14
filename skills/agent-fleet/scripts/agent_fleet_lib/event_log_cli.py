@@ -26,12 +26,12 @@ class Io:
 
 
 def main(argv: list[str], io: Io) -> int:
-    """Append one event line to the fleet's event log under $XDG_STATE_HOME/leader-wake/<fleet>/."""
+    """Append one event line to the fleet's event log under $XDG_STATE_HOME/fleet-monitor/<fleet>/."""
     parser = cli_tolerance.TolerantParser(prog="event_log.py", description="Write the coordinator event log.",
                                           synonyms=FLEET_SYNONYMS)
     commands = parser.add_subparsers(dest="command", required=True)
     add = commands.add_parser("append", help="Append one event: the decision and why, on one line")
-    add.add_argument("--fleet", help="Fleet name (default: $LEADER_WAKE_FLEET)")
+    add.add_argument("--fleet", help="Fleet name (default: $FLEET_MONITOR_FLEET)")
     add.add_argument("text")
     args = cli_tolerance.parse(parser, argv)
     default_fleet(parser, args, io.env, io.err, EXIT_ERROR)

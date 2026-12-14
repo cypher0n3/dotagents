@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Read and change one fleet's leader-wake policy and hang watch list, validating every write."""
+"""Read and change one fleet's fleet-monitor policy and hang watch list, validating every write."""
 
 from __future__ import annotations
 

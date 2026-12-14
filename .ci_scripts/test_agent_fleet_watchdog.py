@@ -17,7 +17,7 @@ units = lib("units")
 eventlog = lib("eventlog")
 wakefile = lib("wakefile")
 yamlio = lib("yamlio")
-leader_wake = lib("leader_wake")
+fleet_monitor = lib("fleet_monitor")
 policy_mod = lib("policy")
 
 TICK = 600
@@ -99,7 +99,7 @@ class EpisodeTests(WatchdogCase):
         text = alert.read_text(encoding="utf-8")
         self.assertTrue(text.startswith("Key: daemon-stale:alpha\n"))
         self.assertIn("1201s old", text)
-        self.assertIn("leader-wake@alpha.service enabled, active", text)
+        self.assertIn("fleet-monitor@alpha.service enabled, active", text)
         for _ in range(3):
             self.assertEqual(self.check()[0], 3)
         self.assertEqual(len(self.alerts()), 1)
@@ -110,10 +110,10 @@ class EpisodeTests(WatchdogCase):
         self.assertEqual(self.alerts(), [])
         [closed] = self.alerts(closed=True)
         self.assertRegex(closed.read_text(encoding="utf-8"), r"\nRECOVERED \d{8}T\d{6}Z\n$")
-        self.assertIn("RECOVERED leader-wake: heartbeat", self.lines())
+        self.assertIn("RECOVERED fleet-monitor: heartbeat", self.lines())
         self.assertEqual([line for line in self.lines() if line.startswith("NOTIFY")],
                          ["NOTIFY daemon-stale:alpha sent", "NOTIFY daemon-stale:alpha sent"])
-        self.assertEqual(self.notify.runs[-1][-2], "leader-wake alpha: recovered")
+        self.assertEqual(self.notify.runs[-1][-2], "fleet-monitor alpha: recovered")
         self.beat(3 * TICK)
         self.check()
         self.assertEqual(len(self.alerts()), 1)
@@ -156,7 +156,7 @@ class EpisodeTests(WatchdogCase):
         (self.state / "wake_log.yaml").write_text(yamlio.dump_yaml(entries), encoding="utf-8")
         code, report = self.check()
         self.assertEqual((code, report["actions"]), (0, ["closed herdr-unreachable:alpha"]))
-        self.assertNotIn("RECOVERED leader-wake: heartbeat", self.lines())
+        self.assertNotIn("RECOVERED fleet-monitor: heartbeat", self.lines())
 
     def test_herdr_outage_while_daemon_is_off_is_not_carded(self) -> None:
         self.units.enabled, self.units.active = "disabled", "inactive"
@@ -257,7 +257,7 @@ class ReviewFixTests(WatchdogCase):
         self.units.active = "active"
         self.check()
         self.assertEqual(self.lines()[-1], "NOTIFY daemon-stale:alpha sent")
-        self.assertEqual(self.notify.runs[-1][-2], "leader-wake alpha: recovered")
+        self.assertEqual(self.notify.runs[-1][-2], "fleet-monitor alpha: recovered")
 
     def test_herdr_recovery_is_exempt(self) -> None:
         self.quiet()
@@ -280,13 +280,13 @@ class ReviewFixTests(WatchdogCase):
             self.assertEqual((code, report["actions"]), (3, []))
         degraded_lines = [line for line in self.lines() if line.startswith("DEGRADED")]
         self.assertEqual(len(degraded_lines), 1)
-        self.assertIn("leader-wake-watchdog: alert file unparseable", degraded_lines[0])
+        self.assertIn("fleet-monitor-watchdog: alert file unparseable", degraded_lines[0])
         self.beat(0)
         code, report = self.check()
         self.assertEqual((code, report["actions"]), (0, ["closed daemon-stale:alpha"]))
         closed = self.alerts(closed=True)[0].read_bytes()
         self.assertTrue(closed.startswith(b"\xff\xfe garbage"))
-        self.assertIn("RECOVERED leader-wake-watchdog: alert file unparseable", self.lines())
+        self.assertIn("RECOVERED fleet-monitor-watchdog: alert file unparseable", self.lines())
 
 
 class FallbackTests(WatchdogCase):
@@ -331,7 +331,7 @@ class FallbackTests(WatchdogCase):
         self.card_log(["herdr-unreachable:alpha"])
         self.assertEqual(self.check()[1]["actions"], ["closed herdr-unreachable:alpha"])
         self.assertEqual(self.lines()[-1], "NOTIFY herdr-unreachable:alpha sent")
-        self.assertEqual(self.notify.runs[-1][-2], "leader-wake alpha: recovered")
+        self.assertEqual(self.notify.runs[-1][-2], "fleet-monitor alpha: recovered")
 
     def test_card_recovery_of_daemon_stale_follows_quiet_hours(self) -> None:
         self.policy["notify"] = {"quiet_hours": {"start": "00:00", "end": "23:59"}}
@@ -355,7 +355,7 @@ class StatusHerdrUnitTests(DaemonCase):
     def test_herdr_unit_state_is_information(self) -> None:
         streams = self.io()
         streams.out, streams.units, streams.system = io.StringIO(), FakeUnits(), "Linux"
-        leader_wake.main(["status", "--fleet", "alpha"], streams)
+        fleet_monitor.main(["status", "--fleet", "alpha"], streams)
         self.assertEqual(yamlio.plain(yamlio.yaml_lite.loads(streams.out.getvalue()))["herdr_unit"], "inactive")
         self.assertEqual(units.herdr_unit_info("Darwin", FakeUnits()), "not checked")
         self.assertNotIn("daemon_check", yamlio.plain(yamlio.yaml_lite.loads(streams.out.getvalue())))
@@ -363,7 +363,7 @@ class StatusHerdrUnitTests(DaemonCase):
     def test_macos_status_notes_heartbeat_only(self) -> None:
         streams = self.io()
         streams.out, streams.units, streams.system = io.StringIO(), FakeUnits(), "Darwin"
-        leader_wake.main(["status", "--fleet", "alpha"], streams)
+        fleet_monitor.main(["status", "--fleet", "alpha"], streams)
         report = yamlio.plain(yamlio.yaml_lite.loads(streams.out.getvalue()))
         self.assertIn("daemon-down check is skipped", report["daemon_check"])
 
@@ -372,27 +372,27 @@ class SchedulerTemplateTests(unittest.TestCase):
     def test_systemd_timer_and_service(self) -> None:
         parser = configparser.ConfigParser(interpolation=None, strict=True)
         parser.optionxform = str
-        parser.read(SKILL / "references" / "systemd" / "leader-wake-watchdog@.timer")
+        parser.read(SKILL / "references" / "systemd" / "fleet-monitor-watchdog@.timer")
         self.assertEqual(parser["Timer"]["OnCalendar"], "*:0/5")
         service = configparser.ConfigParser(interpolation=None, strict=True)
         service.optionxform = str
-        service.read(SKILL / "references" / "systemd" / "leader-wake-watchdog@.service")
+        service.read(SKILL / "references" / "systemd" / "fleet-monitor-watchdog@.service")
         self.assertEqual(service["Service"]["Type"], "oneshot")
         self.assertEqual(service["Service"]["Environment"], "DBUS_SESSION_BUS_ADDRESS=unix:path=%t/bus")
         self.assertNotIn("Restart", service["Service"])
 
     def test_launchd_plist(self) -> None:
-        with open(SKILL / "references" / "launchd" / "leader-wake-watchdog.plist", "rb") as handle:
+        with open(SKILL / "references" / "launchd" / "fleet-monitor-watchdog.plist", "rb") as handle:
             plist = plistlib.load(handle)
         self.assertEqual(plist["StartInterval"], 300)
         self.assertEqual(plist["ProgramArguments"][-2:], ["--fleet", "FLEET"])
-        self.assertTrue(plist["ProgramArguments"][2].endswith("/scripts/leader_wake_watchdog.py"))
-        self.assertTrue((SKILL / "scripts" / "leader_wake_watchdog.py").is_file())
+        self.assertTrue(plist["ProgramArguments"][2].endswith("/scripts/fleet_monitor_watchdog.py"))
+        self.assertTrue((SKILL / "scripts" / "fleet_monitor_watchdog.py").is_file())
 
 
 class ScriptTests(unittest.TestCase):
     def test_entry_point_needs_a_fleet(self) -> None:
-        code, _, err = run_script("leader_wake_watchdog.py", [], {"HOME": "/nonexistent"}, Path.cwd())
+        code, _, err = run_script("fleet_monitor_watchdog.py", [], {"HOME": "/nonexistent"}, Path.cwd())
         self.assertEqual(code, 1)
         self.assertIn("the following arguments are required: --fleet", err)
 

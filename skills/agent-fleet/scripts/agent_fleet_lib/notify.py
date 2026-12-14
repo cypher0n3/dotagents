@@ -154,7 +154,7 @@ def in_quiet_hours(quiet: dict | None, minutes: int) -> bool:
 
 def message(fleet: str, lead: str, reason: str, where: str, key: str, *, recovered: bool = False) -> tuple[str, str]:
     """Return the capped one-line title and body; both start with fixed text, never with untrusted text."""
-    title = f"leader-wake {one_line(fleet)}: {'recovered' if recovered else 'operator card'}"
+    title = f"fleet-monitor {one_line(fleet)}: {'recovered' if recovered else 'operator card'}"
     body = f"Lead {one_line(lead)}: {one_line(reason)}. See {one_line(key)} in {one_line(where)}."
     return title[:TITLE_CAP], body[:BODY_CAP]
 

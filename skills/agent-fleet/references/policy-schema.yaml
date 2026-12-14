@@ -1,9 +1,9 @@
-# Leader-Wake Policy Schema
+# Fleet Monitor Policy Schema
 
 # This is a JSON Schema document written in YAML.
 # It is seeded as policy.schema.json beside the policy and enforced by the in-repository validator.
-# Location of the policy it describes: ~/.config/leader-wake/<fleet>/policy.yaml
-# Validation runs at write time (leader-wake-policy set), at daemon start, and on every hot reload;
+# Location of the policy it describes: ~/.config/fleet-monitor/<fleet>/policy.yaml
+# Validation runs at write time (fleet-monitor-policy set), at daemon start, and on every hot reload;
 # an invalid reload keeps the last good policy and is recorded in wake_log.yaml.
 #
 # Supported keywords (this list is the validator subset; the validator rejects a schema using any other keyword):
@@ -13,7 +13,7 @@
 #   items (a single schema), minimum (integers only), enum.
 
 $schema: https://json-schema.org/draft/2020-12/schema
-title: Leader-Wake Policy
+title: Fleet Monitor Policy
 type: object
 additionalProperties: false
 required:
@@ -161,12 +161,12 @@ properties:
         type: integer
         minimum: 60
         default: 3600
-        description: Seconds after which an unread leader-wake file in the lead's inbox is moved to read/.
+        description: Seconds after which an unread fleet-monitor file in the lead's inbox is moved to read/.
       wake_file_retention_days:
         type: integer
         minimum: 1
         default: 7
-        description: Days a leader-wake file stays in read/ before the daemon deletes it.
+        description: Days a fleet-monitor file stays in read/ before the daemon deletes it.
   evergreen:
     type: object
     required:
@@ -196,7 +196,7 @@ properties:
       file:
         type: string
         default: hang_watch.yaml
-        description: Hang watch list keyed by lead, relative to the policy directory; edited only through leader-wake-policy watch, which backs it up first.
+        description: Hang watch list keyed by lead, relative to the policy directory; edited only through fleet-monitor-policy watch, which backs it up first.
       min_minutes_between_wakes:
         type: integer
         minimum: 1
@@ -341,7 +341,7 @@ properties:
           properties:
             backend:
               type: string
-              description: The name of a backend in the backend registry; leader-wake-policy set refuses a name the registry does not hold.
+              description: The name of a backend in the backend registry; fleet-monitor-policy set refuses a name the registry does not hold.
             kind:
               type: string
               description: An agent kind from the agent-kinds data.
@@ -358,7 +358,7 @@ properties:
     properties:
       registry:
         type: string
-        description: Absolute or ~-relative path of the backend registry YAML (default ~/.config/leader-wake/<fleet>/backends.yaml, beside the policy); its schema is backend-registry-schema.yaml.
+        description: Absolute or ~-relative path of the backend registry YAML (default ~/.config/fleet-monitor/<fleet>/backends.yaml, beside the policy); its schema is backend-registry-schema.yaml.
       holders:
         type: array
         items:
@@ -495,7 +495,7 @@ properties:
                   description: Minutes of running notional work before the burn check measures the burn.
       grants:
         type: array
-        description: Time-boxed grants on pools, written only by leader-wake-policy grant add and grant remove.
+        description: Time-boxed grants on pools, written only by fleet-monitor-policy grant add and grant remove.
         items:
           type: object
           additionalProperties: false
@@ -602,7 +602,7 @@ properties:
     description: Seconds between daemon ticks.
   prompt:
     type: object
-    description: Optional overrides for the wake file; each key defaults to an empty string, and an empty value means no text, so the wake file carries a one-line pointer to the lead's AGENTS.md "Handling a WAKE" section instead; multi-line values are set with leader-wake-policy set <key> --file <path>.
+    description: Optional overrides for the complete wake body; each key defaults to an empty string, and an empty value means no text, so the wake body carries a one-line pointer to the lead's AGENTS.md "Handling a WAKE" section instead; multi-line values are set with fleet-monitor-policy set <key> --file <path>.
     properties:
       header:
         type: string
@@ -631,7 +631,7 @@ properties:
 
 # Example policy:
 #
-# Location: ~/.config/leader-wake/<fleet>/policy.yaml
+# Location: ~/.config/fleet-monitor/<fleet>/policy.yaml
 # leads:
 #   - name: lead
 #     work_area: /home/user/projects/example

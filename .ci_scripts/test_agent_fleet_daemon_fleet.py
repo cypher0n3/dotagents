@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Tests for the leader-wake daemon's agent tracking, multi-lead scope, wake files, and coordinator duties."""
+"""Tests for the fleet-monitor daemon's agent tracking, multi-lead scope, wake files, and coordinator duties."""
 
 from __future__ import annotations
 
@@ -99,7 +99,7 @@ class MultiLeadAndHangWatchTests(DaemonCase):
         self.run_ticks()
         self.assertEqual(self.last("lead")["reasons"], ["work-pending", "hourly-duties"])
         self.assertEqual(self.last("boss")["reasons"], ["backlog-review", "running-review", "hourly-duties"])
-        self.assertEqual(len(list((other / "agent_files" / "_inbox" / "boss").glob("*.md"))), 1)
+        self.assertEqual(list((other / "agent_files" / "_inbox" / "boss").glob("*.md")), [])
         self.assertEqual([p[3] for p in self.world.prompts()], ["lead", "boss"])
 
     def test_pane_read_failure_skips_one_lead_and_keeps_earlier_stamps(self) -> None:
@@ -212,7 +212,7 @@ class WakeFileLifecycleTests(DaemonCase):
         os.utime(fresh, (self.world.clock, self.world.clock))
         self.run_ticks()
         self.assertTrue((self.inbox / "read" / fresh.name).is_file())
-        self.assertEqual(len(self.wake_files()), 1)
+        self.assertEqual(self.wake_files(), [])
 
     def test_tidy_without_read_dir(self) -> None:
         lib("wakefile").tidy_inbox(Path(self.tmp.name) / "empty", self.world.clock, 60, 1, False)
@@ -261,7 +261,7 @@ class CoordinatorTests(DaemonCase):
         self.run_ticks()
         entry = self.last("coord")
         self.assertEqual((entry["decision"], entry["reasons"]), ("wake", ["duty:hygiene-count"]))
-        body = next(self.coord_inbox.glob("*.md")).read_text(encoding="utf-8")
+        body = self.wake_text("coord")
         self.assertIn(f"hygiene-count: read {self.result}", body)
         self.world.advance(600)
         self.run_ticks()
@@ -321,6 +321,8 @@ class CoordinatorTests(DaemonCase):
 
     def test_unwritable_coordinator_inbox_is_an_error_entry(self) -> None:
         self.coord_inbox.write_text("not a directory\n", encoding="utf-8")
+        self.policy["prompt"]["header"] = "x" * 2001
+        self.write_policy()
         code, _ = self.run_ticks()
         self.assertEqual(code, 0)
         self.assertEqual(self.last("coord")["decision"], "error")
@@ -384,9 +386,9 @@ class HelperTests(unittest.TestCase):
         pointer = 'see AGENTS.md "Handling a WAKE".'
         self.assertEqual(wakefile.render(body, policy_mod.DEFAULT_POLICY["prompt"]), "\n".join([
             "WAKE: work-pending, hourly-duties", f"Verify before acting: {pointer}", "", "ALARM: under-dispatch",
-            "", "Evidence:", "e1", "", f"Board blocked: {pointer}", "t1: x", "",
+            "", "Evidence:", "  | e1", "", f"Board blocked: {pointer}", "  | t1: x", "",
             f"Running review: {pointer} {wakefile.NO_IDLE}",
-            "", f"Hourly duties: {pointer}", "", "Warnings:", "w1", ""]))
+            "", f"Hourly duties: {pointer}", "", "Warnings:", "  | w1", ""]))
         self.assertEqual(wakefile.render(wakefile.WakeBody(reasons=["r"]), {}),
                          f"WAKE: r\nVerify before acting: {pointer}\n")
 
@@ -410,11 +412,12 @@ class HelperTests(unittest.TestCase):
                   "running_review": "Review.\n", "hourly_duties": "Duties.\n"}
         body = wakefile.WakeBody(reasons=["r"], board_blocked=["t1: x"], duties=True, running_review=True)
         self.assertEqual(wakefile.render(body, prompt), "\n".join([
-            "Auto r", "WAKE: r", "Verify before acting:", "Check.", "", "Board blocked:", "t1: x", "Chase.", "",
-            "Running review:", "Review.", "", "Hourly duties:", "Duties.", ""]))
+            "Auto r", "WAKE: r", "Verify before acting:", "Check.", "", "Board blocked:", "  | t1: x", "Chase.", "",
+            "Running review:", "Review.", "", "Hourly duties:", "Duties.", "",
+            f"Standing instructions: {wakefile.POINTER}", ""]))
 
     def test_ping_path_is_relative_to_the_work_area(self) -> None:
-        ping_path = lib("lead_tick").ping_path
+        ping_path = lib("wake_delivery").ping_path
         self.assertEqual(ping_path(Path("/w/agents/_inbox/lead/x-wake.md"), "/w"), "agents/_inbox/lead/x-wake.md")
         self.assertEqual(ping_path(Path("/srv/inbox/x-wake.md"), "/w"), "/srv/inbox/x-wake.md")
 

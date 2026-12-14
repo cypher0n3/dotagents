@@ -7,7 +7,7 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from . import board, lead_tick, noidle, noidle_log, sender
+from . import board, content, lead_tick, noidle, noidle_log, sender
 from .errors import FleetError
 from .noidle_outcome import board_digest, fleet_cards, lead_outcome
 from .reasons import WORKING
@@ -128,32 +128,30 @@ def _miss(ctx: lead_tick.Context, lead: dict, check: dict, digest: str) -> list[
 
 
 def _alert_coordinator(ctx: lead_tick.Context, lead: dict, reason: str, count: int) -> list[Entry]:
-    """Write an inbox file in coordinator_inbox, then ping leads[].coordinator with REPORT: when it is set."""
-    inbox = Path(lead["coordinator_inbox"])
-    text = (f"no-idle: lead {lead['name']} missed {count} outcome windows after a {reason} wake.\n"
-            f"From: leader-wake daemon of fleet {ctx.fleet} (another agent, not the operator).\n"
-            "You may steer or restart the lead.\n")
-    path = inbox / f"{stamp(ctx.now)}-no-idle-{lead['name']}.md"
-    try:
-        atomic_write(path, text)
-    except OSError as error:
+    """Notify the named coordinator under Safe-Send Integration, or report an unaddressable escalation."""
+    target = lead.get("coordinator")
+    if not target:
         return [Entry(time=ctx.time, decision="error", lead=lead["name"],
-                      skip_reason=f"no-idle coordinator alert not written to {path}: {error}")]
-    entries = [Entry(time=ctx.time, decision="skip", lead=lead["name"], skip_reason=f"no-idle-coordinator: {path}")]
-    if lead.get("coordinator"):
-        entries.append(_ping_coordinator(ctx, lead, path))
-    return entries
-
-
-def _ping_coordinator(ctx: lead_tick.Context, lead: dict, path: Path) -> Entry:
-    """Send the one-line REPORT: ping to the coordinator seat through the safe-send gate."""
-    target = lead["coordinator"]
+                      skip_reason="no-idle coordinator has no addressable recipient; escalate to operator")]
     seat = next((seat for seat in ctx.seats if seat.name == target), None)
-    kind = (ctx.kinds.get(seat.kind) or {}) if seat else {}
-    result = ctx.gate.prompt(target, sender.report_ping(str(path)), kind)
-    return Entry(time=ctx.time, decision="error" if result.code else "skip", lead=lead["name"],
-                 skip_reason=f"no-idle-coordinator-ping: {target}: {result.outcome}",
-                 send={"exit": result.code, "kept": result.kept, "tier": result.tier})
+    kind = {**(ctx.kinds.get(seat.kind) or {}), "name": seat.kind} if seat else {"name": "unknown"}
+    text = (f"no-idle: lead {lead['name']} missed {count} outcome windows after a {reason} wake.\n"
+            f"From: fleet-monitor daemon of fleet {ctx.fleet}.\n"
+            "You may steer or restart the lead.\n")
+    try:
+        line = content.inline(text, kind)
+        if line is None:
+            path = Path(lead["coordinator_inbox"]) / f"{stamp(ctx.now)}-no-idle-{lead['name']}.md"
+            atomic_write(path, text)
+            line = content.pointer(sender.report_ping(str(path)), kind)
+        result = ctx.gate.prompt(target, line, kind)
+    except (OSError, FleetError) as error:
+        return [Entry(time=ctx.time, decision="error", lead=lead["name"],
+                      skip_reason=f"no-idle coordinator notification failed: {error}; escalate to operator")]
+    return [Entry(time=ctx.time, decision="error" if result.code else "skip", lead=lead["name"],
+                  skip_reason=f"no-idle-coordinator-ping: {target}: {result.outcome}"
+                              + ("; notification pending, escalate to operator" if result.code else ""),
+                  send={"exit": result.code, "kept": result.kept, "tier": result.tier})]
 
 
 def _alert_operator(ctx: lead_tick.Context, lead: dict, check: dict, count: int) -> list[Entry]:

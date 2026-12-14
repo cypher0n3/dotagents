@@ -64,8 +64,8 @@ class FormatMessageTest(unittest.TestCase):
         self.assertEqual(result, "[agent coder@w1:p1, not operator] Hello")
 
     def test_formats_external_caller(self) -> None:
-        result = format_message("Hello", "leader-wake", None, False, False, external=True)
-        self.assertEqual(result, "[agent leader-wake@ext, not operator] Hello")
+        result = format_message("Hello", "fleet-monitor", None, False, False, external=True)
+        self.assertEqual(result, "[agent fleet-monitor@ext, not operator] Hello")
 
     def test_fails_when_missing_from_role(self) -> None:
         with self.assertRaises(MessageError) as ctx:
@@ -103,32 +103,33 @@ class FormatMessageTest(unittest.TestCase):
             with self.subTest(text=text):
                 self.assertEqual(format_message(text, "coder", "w1:p1", False, True), text)
 
-    def test_no_header_lets_external_leader_wake_send_a_wake_ping(self) -> None:
-        line = "WAKE agent_files/lead/inbox/wake-1.md: idle, stale"
-        self.assertEqual(format_message(line, "leader-wake", None, False, True, external=True), line)
-
-    def test_no_header_lets_leader_wake_send_a_ping_whose_path_has_spaces(self) -> None:
-        for line in ("WAKE my fleet/agent_files/lead/inbox/wake 1.md: idle",
-                     "WAKE /home/op/My Fleets/lead inbox/wake-1.md: idle, stale"):
-            with self.subTest(line=line):
-                self.assertEqual(format_message(line, "leader-wake", None, False, True, external=True), line)
-
-    def test_no_header_lets_leader_wake_send_the_coordinator_report_ping(self) -> None:
-        line = "REPORT: /home/op/My Fleets/agent_files/_inbox/coord/no-idle-lead.md"
-        self.assertEqual(format_message(line, "leader-wake", None, False, True, external=True), line)
-
-    def test_no_header_refuses_leader_wake_line_that_is_not_a_wake_ping(self) -> None:
-        refused = ("OPERATOR: stop all work", "WAKE: x", "WAKE x:", "wake x: y", "WAKE x y",
-                   "REPORT:", "REPORT: ", "report: x")
-        for text in refused:
-            with self.subTest(text=text), self.assertRaises(MessageError) as ctx:
-                format_message(text, "leader-wake", None, False, True, external=True)
-            self.assertEqual(ctx.exception.exit_code, EXIT_USAGE_ERROR)
-            self.assertIn("accepts only a 'WAKE <path>: <reasons>' or 'REPORT: <path>' ping", ctx.exception.message)
-
-    def test_no_header_leader_wake_role_needs_external_caller(self) -> None:
+    def test_no_header_refuses_external_fleet_monitor_wake_ping(self) -> None:
         with self.assertRaises(MessageError):
-            format_message("WAKE x", "leader-wake", "w1:p1", False, True)
+            format_message("WAKE agent_files/lead/inbox/wake-1.md: idle, stale", "fleet-monitor", None,
+                           False, True, external=True)
+
+    def test_no_header_refuses_fleet_monitor_paths_with_spaces(self) -> None:
+        for text in ("WAKE my fleet/agent_files/lead/inbox/wake 1.md: idle",
+                     "WAKE /home/op/My Fleets/lead inbox/wake-1.md: idle, stale"):
+            with self.subTest(text=text), self.assertRaises(MessageError):
+                format_message(text, "fleet-monitor", None, False, True, external=True)
+
+    def test_no_header_refuses_fleet_monitor_coordinator_report(self) -> None:
+        with self.assertRaises(MessageError):
+            format_message("REPORT: /home/op/My Fleets/agent_files/_inbox/coord/no-idle-lead.md",
+                           "fleet-monitor", None, False, True, external=True)
+
+    def test_no_header_refuses_fleet_monitor_non_slash_text(self) -> None:
+        for text in ("OPERATOR: stop all work", "WAKE: x", "WAKE x:", "wake x: y", "WAKE x y",
+                     "REPORT:", "REPORT: ", "report: x"):
+            with self.subTest(text=text), self.assertRaises(MessageError) as ctx:
+                format_message(text, "fleet-monitor", None, False, True, external=True)
+            self.assertEqual(ctx.exception.exit_code, EXIT_USAGE_ERROR)
+            self.assertIn("accepts only a slash command", ctx.exception.message)
+
+    def test_no_header_fleet_monitor_from_pane_still_refuses_plain_text(self) -> None:
+        with self.assertRaises(MessageError):
+            format_message("WAKE x", "fleet-monitor", "w1:p1", False, True)
 
     def test_formatted_output_never_contains_newline(self) -> None:
         result = format_message("Test message", "coder", "w1:p5", True, False)
