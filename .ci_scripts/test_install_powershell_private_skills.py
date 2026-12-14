@@ -68,7 +68,7 @@ class PowerShellPrivateSkillsTest(PowerShellTestCase):
         self.xorc_skills.mkdir(parents=True)
         result = self.install("-DryRun")
         self.assertIn(f"would link: {self.xorc_skills / 'alpha'} -> {self.copy}", result.stdout)
-        self.assertIn(f"skills/alpha -> {self.copy}", result.stdout)
+        self.assertIn(f"{Path('skills/alpha')} -> {self.copy}", result.stdout)
         self.assertIn("extend: skills/alpha extended by private-skills/alpha/SKILL.addendum.md", result.stdout)
         self.assertFalse(self.copy.exists())
         self.install()
