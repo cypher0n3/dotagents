@@ -13,12 +13,12 @@
   },
   "codex": {
     "steer": "enter",
-    "note": "Real Codex CLI screen (herdr 0.9.5, Nov 2026): no rule lines; the last › row is the input, then a blank line, the model line, and the shortcuts line. The footer (model line, its wrap, shortcuts line) counts only as that trailing block of the screen. Only the verified placeholder counts as empty; any other placeholder refuses (fail closed). In a narrow pane (57 columns, Dec 2026) the model line wraps its last word onto a line of its own ('left') and the shortcuts line drops '· ? for shortcuts'.",
+    "note": "Real Codex CLI screen (herdr 0.9.5, Nov 2026): no rule lines; the last › row is the input, then a blank line, the model line, and the shortcuts line. The footer (model line, its wrap, shortcuts line) counts only as that trailing block of the screen. Only the verified placeholder counts as empty; any other placeholder refuses (fail closed). In a narrow pane (57 columns, Dec 2026) the model line wraps its last word onto a line of its own ('left') and the shortcuts line drops '· ? for shortcuts'. Goal mode adds 'Pursuing goal (7m)' or 'Goal achieved (14m)' after the shortcuts (Dec 2026 captures), with an hours/minutes/seconds duration such as '1h 5m' and optional ' · ⚠ N warnings · f2 to view'; unknown footer text still refuses.",
     "prompt_regex": "^\\s*›(\\s|$)",
     "footer": {
       "model": "^\\s*[A-Za-z0-9.-]+ (minimal|low|medium|high|xhigh)( · .+)? · Context \\d+% used( · .+)?$",
       "wrap": "^\\s*(\\d+% )?left\\s*$",
-      "shortcuts": "^\\s*← for agents( · \\? for shortcuts)?(\\s{2,}⚠ \\d+ warnings? · f2 to view)?\\s*$"
+      "shortcuts": "^\\s*← for agents( · \\? for shortcuts)?(\\s{2,}(Pursuing goal|Goal achieved) \\((\\d+h( \\d+m)?( \\d+s)?|\\d+m( \\d+s)?|\\d+s)\\))?((\\s{2,}| · )⚠ \\d+ warnings? · f2 to view)?\\s*$"
     },
     "idle_chrome_patterns": [
       "^\\s*›\\s+Ask Codex to do anything\\s*$",
