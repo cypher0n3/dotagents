@@ -110,9 +110,10 @@ class Gate:
         """Send one line with no header (the reserved role and the WAKE or REPORT prefix name it); never waits.
 
         A working lead is sent to: the agent queues or steers the message itself (spec: Leader-Wake Daemon).
+        --no-handoff keeps a refused wake out of the background deliverer, since the daemon drops it.
         """
         argv = [*self.base, "prompt", target, "--text", text, "--from-role", ROLE, "--external-caller",
-                "--no-header", "--wait", "0", *delivery_flags(kind)]
+                "--no-header", "--wait", "0", "--no-handoff", *delivery_flags(kind)]
         code, stdout, stderr = self.run(argv, None)
         report = _report(stdout)
         refusal = report.get("last_refusal") or {}

@@ -5,7 +5,7 @@ from __future__ import annotations
 import secrets
 from collections.abc import Iterator
 
-DEFAULT_PROMPT_WAIT = 180.0
+DEFAULT_PROMPT_WAIT = 10.0
 MAX_DELAY = 30.0
 JITTER = 0.2
 

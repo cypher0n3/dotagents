@@ -143,10 +143,15 @@ class PaneStore:
         """Claim a waiting message by atomic rename; None when another sender got it first."""
         src, dst = self._path(message_id), self._path(message_id, ".sending")
         try:
+            # Touch before the rename, which keeps the mtime, so a sweep never reads a fresh claim as stale.
+            os.utime(src)
             os.rename(src, dst)
         except FileNotFoundError:
             return None
-        record = _read(dst) or {"message_id": message_id}
+        record = _read(dst)
+        if record is None or "text" not in record:
+            # Killed or unreadable under us: never send a record without its text.
+            return None
         record.update(claimed_by=claimed_by, claimed_at=iso(time.time()))
         _write(dst, record)
         return record
@@ -223,17 +228,24 @@ class PaneStore:
                 out.append(summarize(record))
         return out
 
+    def all_sent(self) -> list[dict[str, Any]]:
+        """Return the sent records still kept for SENT_KEEP."""
+        return _summaries(self.dir / "sent")
+
     def all_dead(self) -> list[dict[str, Any]]:
         """Return every dead record."""
-        dead_dir = self.dir / "dead"
-        records = (_read(p) for p in sorted(dead_dir.glob("*.json"))) if dead_dir.is_dir() else ()
-        return [summarize(r) for r in records if r]
+        return _summaries(self.dir / "dead")
+
+
+def _summaries(directory: Path) -> list[dict[str, Any]]:
+    records = (_read(p) for p in sorted(directory.glob("*.json"))) if directory.is_dir() else ()
+    return [summarize(r) for r in records if r]
 
 
 def summarize(record: dict[str, Any]) -> dict[str, Any]:
     """Return the report view of a record, without the full message text."""
     keys = ("message_id", "created", "expires", "attempts", "last_refusal", "dead_reason", "sender_pane",
-            "from_role")
+            "from_role", "delivered_by", "delivered_at")
     view = {k: record[k] for k in keys if k in record}
     text = record.get("text", "")
     view["text_preview"] = text[:80] + ("..." if len(text) > 80 else "")

@@ -13,7 +13,7 @@ import time
 from argparse import Namespace
 from typing import Any, Callable
 
-from . import cli_tolerance, pending
+from . import cli_tolerance, handoff, pending
 from .backoff import DEFAULT_PROMPT_WAIT, delays
 from .checks import (
     check_herdr_env,
@@ -309,6 +309,11 @@ def _keeps_line_breaks(target: Target) -> bool:
             and target.tui in MULTI_LINE_KINDS)
 
 
+def resolve_for_delivery(runner: HerdrRunner, args: Namespace) -> Target:
+    """Resolve a target for the background deliverer, with the options the caller saved."""
+    return _resolve(runner, args)
+
+
 def _base_report(command: str, target: Target, waiter: Waiter) -> Report:
     return {
         "command": command,
@@ -447,6 +452,10 @@ def _new_record(target: Target, text: str, wait: float, args: Namespace) -> dict
         "expires_ts": expires,
         "attempts": 0,
         "last_refusal": None,
+        # The background deliverer resends with the caller's own options.
+        "tui_override": args.tui,
+        "disable_working": bool(args.disable_working),
+        "raw_fallback": bool(getattr(args, "raw_fallback", False)),
     }
 
 
@@ -505,10 +514,31 @@ def run_prompt(args: Namespace, runner: HerdrRunner) -> tuple[Report, int]:
     report, code = _prompt_report(
         target=target, waiter=waiter, store=store, delivery=delivery, error=error, timed_out=timed_out
     )
+    if timed_out and report["kept"] and not args.no_handoff:
+        code = _hand_off(report, store)
     if args.external_caller:
         # herdr_send keeps no send log; the report on stdout is the record (the service's journal keeps it).
         report.update(external_caller=True, from_role=args.from_role)
     return report, code
+
+
+def _hand_off(report: Report, store: pending.PaneStore) -> int:
+    """Leave a kept message to the pane's background deliverer and report it queued; see safe-send.md."""
+    try:
+        deliverer = handoff.start_deliverer(store)
+    except OSError as e:
+        report["handoff_error"] = str(e)
+        return report["exit_code"]
+    report.update(
+        result="queued",
+        exit_code=EXIT_SUCCESS,
+        deliverer=deliverer,
+        log=str(handoff.log_path()),
+        next_step=f"Message {report['message_id']} is queued; a background deliverer retries it with every check "
+                  "until it lands or expires. See it with: herdr_send.py pending list; a dead one is reported "
+                  "to the next prompt to this target.",
+    )
+    return EXIT_SUCCESS
 
 
 def _prompt_report(
@@ -591,6 +621,7 @@ def run_pending_list(args: Namespace, runner: HerdrRunner) -> tuple[Report, int]
             "pane_id": store.pane_id,
             "waiting": [pending.summarize(r) for r in store.waiting() if _role_matches(r, args.from_role)],
             "dead": [r for r in store.all_dead() if _role_matches(r, args.from_role)],
+            "sent": [r for r in store.all_sent() if _role_matches(r, args.from_role)],
         })
     report = {"command": "pending list", "result": "listed", "exit_code": EXIT_SUCCESS, "panes": panes}
     return report, EXIT_SUCCESS

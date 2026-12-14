@@ -131,7 +131,7 @@ class WakeDeliveryTests(DaemonCase):
         prompt = self.world.prompts()[0]
         wake_line = f"WAKE agent_files/_inbox/lead/{files[0].name}: work-pending, hourly-duties"
         self.assertEqual(prompt[2:], ["prompt", "lead", "--text", wake_line, "--from-role", "leader-wake",
-                                      "--external-caller", "--no-header", "--wait", "0"])
+                                      "--external-caller", "--no-header", "--wait", "0", "--no-handoff"])
         self.assertTrue(prompt[1].endswith("herdr/scripts/herdr_send.py"))
         entry = self.last()
         self.assertEqual((entry["decision"], entry["reasons"], entry["send"]["exit"]),
@@ -475,6 +475,15 @@ class PreconditionTests(DaemonCase):
             lines = (FIXTURES / f"{name}.txt").read_text(encoding="utf-8").splitlines()
             self.assertTrue(screen.read_input_box(lines, cursor).empty, name)
         self.assertEqual(screen.read_input_box(["  →", "  2 tasks"], cursor).draft, "2 tasks")
+
+    def test_cursor_reflow_tail_is_unverified_not_a_draft(self) -> None:
+        cursor = daemon_mod.load_profiles(self.world.home / ".agents" / "skills" / "herdr" / "scripts" / "x")["cursor"]
+        for name in ("cursor_reflow_a", "cursor_reflow_b"):
+            box = screen.read_input_box((FIXTURES / f"{name}.txt").read_text(encoding="utf-8").splitlines(), cursor)
+            self.assertEqual((box.empty, box.draft, box.unverified), (False, "", "reflowing"), name)
+        steady = (FIXTURES / "cursor_steady_57cols.txt").read_text(encoding="utf-8").splitlines()
+        self.assertTrue(screen.read_input_box(steady, cursor).empty)
+        self.assertEqual(screen.read_input_box(["  →", "  ctrl+c to stop"], cursor).draft, "ctrl+c to stop")
 
     def test_codex_wrapped_footer_tail_counts_only_below_the_footer(self) -> None:
         codex = daemon_mod.load_profiles(self.world.home / ".agents" / "skills" / "herdr" / "scripts" / "x")["codex"]

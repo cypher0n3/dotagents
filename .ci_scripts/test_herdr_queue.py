@@ -18,7 +18,7 @@ from unittest import mock
 from herdr_test_support import EMPTY_SCREEN, TYPED_SCREEN, FakeClock, FakeHerdr
 
 import herdr_send
-from herdr_lib import backoff, commands, pending, report
+from herdr_lib import backoff, commands, handoff, pending, report
 from herdr_lib import runner as herdr_runner
 from herdr_lib.errors import SendError
 from herdr_lib.exit_codes import (
@@ -55,6 +55,11 @@ class HerdrSendTestCase(unittest.TestCase):
         clock_patch = mock.patch.object(commands, "time", self.clock)
         clock_patch.start()
         self.addCleanup(clock_patch.stop)
+        # Never start a real background deliverer from a test; record the hand-off instead.
+        self.spawned: list[list[str]] = []
+        spawn_patch = mock.patch.object(handoff, "spawn_detached", lambda argv, _log: self.spawned.append(argv))
+        spawn_patch.start()
+        self.addCleanup(spawn_patch.stop)
 
     def run_cmd(self, herdr: FakeHerdr, *argv: str) -> tuple[dict[str, Any], int]:
         """Run one command through its handler; return (report, exit code)."""
@@ -172,7 +177,7 @@ class PromptTest(HerdrSendTestCase):
 
     def test_waits_while_someone_types_then_sends(self) -> None:
         herdr = FakeHerdr(screens=[TYPED_SCREEN, TYPED_SCREEN, TYPED_SCREEN, EMPTY_SCREEN])
-        result, code = self.run_cmd(herdr, "prompt", "coder", "--text", "hi", "--from-role", "lead")
+        result, code = self.run_cmd(herdr, "prompt", "coder", "--text", "hi", "--from-role", "lead", "--wait", "60")
         self.assertEqual(code, EXIT_SUCCESS)
         self.assertEqual(result["attempts"], 4)
         self.assertEqual(len(herdr.sent), 1)
@@ -189,7 +194,8 @@ class PromptTest(HerdrSendTestCase):
 
     def test_timeout_keeps_message_with_reason(self) -> None:
         herdr = FakeHerdr(screens=[TYPED_SCREEN])
-        result, code = self.run_cmd(herdr, "prompt", "coder", "--text", "hi", "--wait", "40", "--from-role", "lead")
+        result, code = self.run_cmd(herdr, "prompt", "coder", "--text", "hi", "--wait", "40", "--from-role", "lead",
+                                    "--no-handoff")
         self.assertEqual(code, EXIT_BUSY)
         self.assertEqual(result["result"], "timeout")
         self.assertEqual(herdr.sent, [])
@@ -199,16 +205,16 @@ class PromptTest(HerdrSendTestCase):
         self.assertEqual(saved[0]["attempts"], result["attempts"])
         self.assertIn(f"pending drop {result['message_id']}", result["next_step"])
 
-    def test_default_wait_is_180_seconds(self) -> None:
+    def test_default_wait_is_10_seconds(self) -> None:
         result, _ = self.run_cmd(FakeHerdr(screens=[TYPED_SCREEN]), "prompt", "coder", "--text", "x",
-                                 "--from-role", "lead")
-        self.assertAlmostEqual(sum(self.clock.sleeps), 180.0, places=3)
+                                 "--from-role", "lead", "--no-handoff")
+        self.assertAlmostEqual(sum(self.clock.sleeps), 10.0, places=3)
         self.assertLessEqual(max(self.clock.sleeps), backoff.MAX_DELAY * 1.2 + 1e-9)
         self.assertEqual(result["result"], "timeout")
 
     def test_wait_zero_is_one_attempt(self) -> None:
         result, code = self.run_cmd(FakeHerdr(screens=[TYPED_SCREEN]), "prompt", "coder", "--text", "x",
-                                    "--wait", "0", "--from-role", "lead")
+                                    "--wait", "0", "--from-role", "lead", "--no-handoff")
         self.assertEqual(code, EXIT_BUSY)
         self.assertEqual(result["attempts"], 1)
         self.assertEqual(result["result"], "timeout")
@@ -537,10 +543,10 @@ class ExternalCallerTest(HerdrSendTestCase):
         ]
         for herdr, want_code, reason in cases:
             with self.subTest(reason=reason):
-                result, code = self.prompt(herdr, "--wait", "0")
+                result, code = self.prompt(herdr, "--wait", "0", "--no-handoff")
                 self.assertEqual((code, result["last_refusal"]["reason"]), (want_code, reason))
                 self.assertEqual(herdr.sent, [])
-        _, code = self.prompt(FakeHerdr(statuses=["working"]), "--wait", "0", "--disable-working")
+        _, code = self.prompt(FakeHerdr(statuses=["working"]), "--wait", "0", "--disable-working", "--no-handoff")
         self.assertEqual(code, EXIT_WORKING_REFUSED)
 
     def test_saved_message_handling_applies(self) -> None:
@@ -682,7 +688,7 @@ class OutputTest(HerdrSendTestCase):
 
     def test_failure_summary_on_stderr(self) -> None:
         code, out, err = self.main(FakeHerdr(screens=[TYPED_SCREEN]), "prompt", "coder", "--text", "x",
-                                   "--wait", "5", "--from-role", "lead")
+                                   "--wait", "5", "--from-role", "lead", "--no-handoff")
         self.assertEqual(code, EXIT_BUSY)
         self.assertEqual(json.loads(out)["result"], "timeout")
         self.assertIn("Error: timeout on w1:p1 (typed_text)", err)
