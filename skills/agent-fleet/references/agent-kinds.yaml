@@ -211,6 +211,24 @@ agent_kinds:
       - "agent_session is null."
     notes: "Verified live 2026-12-11. Sends go through herdr_send.py --tui xorc (pane send-text and Enter); herdr agent prompt and agent start refuse xorc. A bare /goal prints status, so a draft is a plain message such as 'Draft a plan for X; do not edit files', and plain text steers a running goal (while blocked, '/goal <text>' queues a follow-up goal instead). After a cancel the audit worker may keep retrying and refuse resume ('another goal inference cycle is active'); /goal clear stops it. A goal may end GOAL BLOCK missing_goal_audit_result. While the Pending send (FIFO) list shows, typed text and Enter can join a queued row (Ctrl+Up selects a row, Esc deletes it), and Up or Down leaves the transcript scrolled so visible reads show stale text. On a saturated model host the provider stream timeout is 5 minutes."
 
+  grok:
+    verified: false
+    task_commands:
+      new_precise: "TASK: {brief}"
+      new_draft: "TASK: {brief}"
+      redirect_running: "TASK: {brief}"
+      resume_idle: "TASK: continue"
+    relaunch_command: "herdr agent start {name} --pane {pane} --kind grok -- --resume {session_uuid}"
+    state_field: "agent_status"
+    stall_ignore: []
+    stall_ignore_reason: "Lifecycle and stall detection are unverified; this entry enables tested safe-send delivery only."
+    compacting: ""
+    goal_loop: false
+    delivery:
+      mode: prompt
+    session_source: "Unverified; confirm the session UUID before relaunch."
+    notes: "Safe-send delivery tested; lifecycle remains unverified. See skills/herdr/references/safe-send.md#grok for supported frames and delivery limits."
+
 # Field descriptions:
 #
 # verified: boolean - Whether the kind has been tested and confirmed working.

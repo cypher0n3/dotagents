@@ -54,7 +54,9 @@ class DeliveryPathTests(MultiLineCase):
                 self.assertTrue(herdr.sent[0][3].endswith(f"one {kind}\ntwo"))
 
     def test_other_kinds_and_pane_run_paths_fold(self) -> None:
-        for kind, extra in (("cursor", ()), ("claude", ("--tui", "claude")), ("claude", ("--raw-fallback",))):
+        paths = (("cursor", ()), ("grok", ()), ("grok", ("--tui", "grok")),
+                 ("claude", ("--tui", "claude")), ("claude", ("--raw-fallback",)))
+        for kind, extra in paths:
             with self.subTest(kind=kind, extra=extra):
                 herdr = FakeHerdr(agents=agent(kind))
                 _, code, err = self.prompt(herdr, "--text", f"one {extra}\n\n two", *extra)

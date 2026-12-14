@@ -1,0 +1,37 @@
+
+  /tmp/profile-test            21k / 256k │ [Dashboard]
+
+
+     ❯ [agent profile-test, not operator]    11:50 PM
+       Steering probe: replace the final
+       reply with STEER_SEEN, then stop.
+
+
+     ◆ Thought for 0.8s
+
+     STEER_SEEN                              11:50 PM
+
+     Worked for 2.3s
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+  ╭───────────────────────────────────────────────────╮
+  │ ❯ NARROW_UNSENT draft                             │
+  ╰─────────────────── Grok X.X (high) · auto-review ─╯
+
+  Enter:send                                  [unified]

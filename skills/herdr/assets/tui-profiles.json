@@ -69,5 +69,17 @@
       "^\\s*>\\s*$",
       "^\\s*❯\\s*$"
     ]
+  },
+  "grok": {
+    "steer": "none_verified",
+    "frame_rule_regex": "^\\s*(╭─{20,}╮|╰─+ Grok [A-Za-z0-9. -]+ \\((low|medium|high|xhigh)\\)( · (plan|ask|auto-review|always-approve))? ─╯)\\s*$",
+    "idle_chrome_patterns": [
+      "^\\s*│ ❯\\s*│\\s*$"
+    ],
+    "note": "Captured Grok Build frame labels; see references/safe-send.md#grok for supported modes, efforts, and delivery limits.",
+    "unsafe_submit_patterns": [
+      "^\\s*▾ Queued [1-9]\\d*\\s*$",
+      "^\\s*Enter:send now(?:\\s+│|\\s*$)"
+    ]
   }
 }

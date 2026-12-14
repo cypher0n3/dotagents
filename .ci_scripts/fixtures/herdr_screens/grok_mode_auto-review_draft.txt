@@ -1,0 +1,10 @@
+
+
+
+    Switched to mode: Auto-review
+
+  ╭─────────────────────────────────────────────────────────────────────────────────────────────────────────────────╮
+  │ ❯ MODE_DRAFT                                                                                                    │
+  ╰───────────────────────────────────────────────────────────────────────────────── Grok X.X (high) · auto-review ─╯
+
+  Enter:send  │  Shift+Enter/Alt+Enter:newline  │  Shift+Tab:mode  │  Ctrl+.:shortcuts                      [unified]

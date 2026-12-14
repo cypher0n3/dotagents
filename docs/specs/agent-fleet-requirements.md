@@ -128,7 +128,7 @@ One mechanism prevents silent failures where prose before the command causes the
 
 ### R-FLEET-013: Multi-Agent-Kind Support
 
-The system SHALL support multiple agent kinds including pi, claude, codex, cursor, agy, and xorc.
+The system SHALL support multiple agent kinds including pi, claude, codex, cursor, agy, xorc, and grok.
 Agent-kind-specific behavior (task commands, relaunch commands, delivery commands) SHALL be defined in data files, not hardcoded.
 Each kind's delivery and relaunch commands SHALL be marked unverified until they are tested live against an agent of that kind.
 
