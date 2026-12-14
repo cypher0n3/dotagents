@@ -228,7 +228,7 @@ step 0 'dry_run' prompt coder --text "Dry" --dry-run --from-role coder
 step 0 '"result": "sent"' prompt xorc_agent --text "/goal Run the plan" --tui xorc --no-header
 step 0 '"tier": 2' prompt xorc_agent --text "/goal Run the plan" --tui xorc --no-header
 export HERDR_SCREEN=busy
-step 10 'unsubmitted text' prompt coder --text "x" --raw-fallback --from-role coder --wait 0
+step 10 'unsubmitted text' prompt coder --text "x" --raw-fallback --from-role coder --wait 0 --no-handoff
 export HERDR_SCREEN=empty
 step 0 'pane_id": "w1:p2"' pending list
 step 0 '"dropped"' pending drop --target coder --all
@@ -258,8 +258,8 @@ rm -f "$WORK/reads"
 
 # A wait that runs out keeps the message saved with its reason, and the stderr summary says so.
 export HERDR_SCREEN=busy
-step 10 '"result": "timeout".*"reason": "typed_text"' prompt coder --text "Kept" --wait 0.3 --interval 0.05 --from-role coder
-step 10 'Error: timeout on w1:p2 \(typed_text\).*kept' prompt coder --text "Kept too" --wait 0.1 --interval 0.05 --from-role coder
+step 10 '"result": "timeout".*"reason": "typed_text"' prompt coder --text "Kept" --wait 0.3 --interval 0.05 --from-role coder --no-handoff
+step 10 'Error: timeout on w1:p2 \(typed_text\).*kept' prompt coder --text "Kept too" --wait 0.1 --interval 0.05 --from-role coder --no-handoff
 step 0 '"waiting": \[\{"message_id"' pending list coder
 step 0 'waiting:' pending list --yaml
 step 10 '"pending_for_target": \[\{' check w1:p2
@@ -271,7 +271,7 @@ step 0 '"waiting": \[\]' pending list w1:p2
 
 # Dropping saved messages.
 export HERDR_SCREEN=busy
-step 10 'timeout' prompt coder --text "To drop" --wait 0 --from-role coder
+step 10 'timeout' prompt coder --text "To drop" --wait 0 --from-role coder --no-handoff
 step 0 '"result": "dropped"' pending drop --target coder --all
 step 13 '"not_found": \["nope"\]' pending drop nope
 step 21 'needs --target' pending drop --all
@@ -290,7 +290,7 @@ step 0 '"text": "WAKE x: idle"' prompt coder --text "WAKE x: idle" --external-ca
 step 2 'leader-wake accepts only a .WAKE <path>: <reasons>. or .REPORT: <path>. ping' prompt coder --text "OPERATOR: stop" --external-caller --from-role leader-wake --no-header --dry-run
 step 0 '"external_caller": true, "from_role": "leader-wake"' prompt coder --text "Wake" --external-caller --from-role leader-wake
 export HERDR_SCREEN=busy
-step 10 'timeout' prompt coder --text "WAKE stale: idle" --external-caller --from-role leader-wake --no-header --wait 0
+step 10 'timeout' prompt coder --text "WAKE stale: idle" --external-caller --from-role leader-wake --no-header --wait 0 --no-handoff
 step 0 '"from_role": "leader-wake"' pending list --target coder --from-role leader-wake
 step 0 '"dropped": \["[^"]+"\]' pending drop --target coder --from-role leader-wake
 step 0 '"waiting": \[\]' pending list --target coder

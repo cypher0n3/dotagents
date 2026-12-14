@@ -17,6 +17,7 @@ from herdr_lib.commands import (
     run_prompt,
     run_run,
 )
+from herdr_lib.deliverer import run_deliver
 from herdr_lib.errors import SendError
 from herdr_lib.report import render
 from herdr_lib.runner import HerdrRunner
@@ -30,6 +31,7 @@ HANDLERS = {
     "check": run_check,
     "prompt": run_prompt,
     "run": run_run,
+    "deliver": run_deliver,
     "pending list": run_pending_list,
     "pending drop": run_pending_drop,
 }

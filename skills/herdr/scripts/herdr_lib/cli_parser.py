@@ -36,6 +36,13 @@ def setup_arg_parser() -> TolerantParser:
     run = _command(sub, "run", "Send to a shell pane via herdr pane run", target=False, text=True)
     run.add_argument("pane", help="Target pane ID")
 
+    deliver = sub.add_parser(
+        "deliver", help="Background deliverer for one pane; prompt starts it, so do not run it by hand",
+        description="Deliver a pane's saved messages with every check until none wait; one runs per pane")
+    deliver.add_argument("pane", help="Target pane ID")
+    deliver.add_argument("--interval", type=float, default=2.0, help="First retry delay (default: 2)")
+    _output_flag(deliver)
+
     _pending(sub)
     return parser
 
@@ -50,8 +57,9 @@ def _pending(sub: argparse._SubParsersAction[argparse.ArgumentParser]) -> None:
     actions = group.add_subparsers(dest="pending_command", required=True, help="Pending action")
 
     role = {"--role": "--from-role"}
-    listing = actions.add_parser("list", synonyms=role, help="List waiting and dead messages",
-                                 description="List waiting and dead messages; expired ones move to dead first")
+    listing = actions.add_parser("list", synonyms=role, help="List waiting, sent, and dead messages",
+                                 description="List waiting (queued), recently sent, and dead messages; expired "
+                                 "ones move to dead first")
     listing.add_argument("target", nargs="?", help="Agent name or pane ID (default: every target)")
     listing.add_argument("--target", dest="target_flag", help="Same as TARGET")
     _from_role_filter(listing)
@@ -132,6 +140,12 @@ def _command(
             help="Run outside any herdr pane (skips the HERDR_ENV check); needs --from-role",
         )
         cmd.add_argument(
+            "--no-handoff",
+            action="store_true",
+            help="Keep a message still refused after --wait saved without starting the background deliverer "
+                 "(result timeout or refused, as before); for a caller that drops stale messages itself",
+        )
+        cmd.add_argument(
             "--raw-fallback",
             action="store_true",
             help="Tier 3: when the checks refuse only for a profile or detection reason (no_profile, "
@@ -143,7 +157,8 @@ def _command(
         default = f"{DEFAULT_PROMPT_WAIT:g} for prompt, 0 for check" if name == "prompt" else "0"
         cmd.add_argument(
             "--wait", type=float,
-            help=f"Seconds to keep retrying while the target refuses; 0 is one attempt (default: {default})",
+            help=f"Seconds to keep retrying while the target refuses; 0 is one attempt (default: {default}). "
+                 "A prompt still refused then is queued for the pane's background deliverer",
         )
         cmd.add_argument(
             "--interval", type=float, default=2.0,

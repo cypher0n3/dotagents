@@ -116,7 +116,8 @@ class TierTest(HerdrSendTestCase):
 
     def test_unrecognized_chrome_without_opt_in_is_refused(self) -> None:
         herdr = FakeHerdr(agents=CURSOR_AGENT, screens=[CURSOR_ODD_BAR])
-        result, code = self.run_cmd(herdr, "prompt", "coder", "--text", "hi", "--from-role", "lead", "--wait", "0")
+        result, code = self.run_cmd(herdr, "prompt", "coder", "--text", "hi", "--from-role", "lead", "--wait", "0",
+                                    "--no-handoff")
         self.assertEqual((code, result["last_refusal"]["reason"]), (EXIT_BUSY, "unrecognized_chrome"))
         self.assertEqual(herdr.sent, [])
 
@@ -130,26 +131,26 @@ class TierTest(HerdrSendTestCase):
 
     def test_tier_3_never_sends_over_typed_text(self) -> None:
         herdr = FakeHerdr(screens=[TYPED_SCREEN])
-        result, code = self.send(herdr, "coder", "--raw-fallback", "--wait", "0")
+        result, code = self.send(herdr, "coder", "--raw-fallback", "--wait", "0", "--no-handoff")
         self.assertEqual((code, result["last_refusal"]["reason"]), (EXIT_BUSY, "typed_text"))
         self.assertEqual(herdr.sent, [])
 
     def test_tier_3_never_sends_over_a_continuation_line(self) -> None:
         herdr = FakeHerdr(agents=CODEX_AGENT, screens=["\n".join(CODEX_CONTINUATION)])
-        result, code = self.send(herdr, "coder", "--tui", "codex", "--raw-fallback", "--wait", "0")
+        result, code = self.send(herdr, "coder", "--tui", "codex", "--raw-fallback", "--wait", "0", "--no-handoff")
         self.assertEqual((code, result["last_refusal"]["reason"]), (EXIT_BUSY, "typed_text"))
         self.assertEqual(herdr.sent, [])
 
     def test_tier_3_refuses_a_working_agent(self) -> None:
         herdr = FakeHerdr(agents=CURSOR_AGENT, screens=[CURSOR_ODD_BAR], statuses=["working"])
-        result, code = self.send(herdr, "coder", "--raw-fallback", "--wait", "0")
+        result, code = self.send(herdr, "coder", "--raw-fallback", "--wait", "0", "--no-handoff")
         self.assertEqual((code, result["last_refusal"]["reason"]), (EXIT_WORKING_REFUSED, "working"))
         self.assertEqual(herdr.sent, [])
 
     def test_tier_3_refuses_a_danger_sign(self) -> None:
         busy = CURSOR_ODD_BAR.replace("Add a follow-up", "Add a follow-up        ctrl+c to stop")
         herdr = FakeHerdr(agents=CURSOR_AGENT, screens=[busy])
-        result, code = self.send(herdr, "coder", "--raw-fallback", "--wait", "0")
+        result, code = self.send(herdr, "coder", "--raw-fallback", "--wait", "0", "--no-handoff")
         self.assertEqual((code, result["last_refusal"]["reason"]), (EXIT_BUSY, "raw_unsafe"))
         self.assertEqual(herdr.sent, [])
 
