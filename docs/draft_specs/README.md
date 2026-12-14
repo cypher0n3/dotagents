@@ -2,14 +2,20 @@
 
 ## Overview
 
-This directory contains proposals for discussion before implementation.
-Drafts do not change current installer behavior, generated artifacts, or the [agent authoring contract](../docs_standards/agent_authoring.md).
+This directory contains proposals that are not yet promoted to specifications.
+Both drafts below are implemented, apart from the parts they mark as not.
+Drafts do not change the [agent authoring contract](../docs_standards/agent_authoring.md).
 
 ## Proposals
 
-This section lists proposals for discussion before implementation.
+This section lists each draft and what is implemented.
 
-There are no open proposals.
+- [External Skills](external-skills.md) - user-configured skill folders and git repositories, listed in an untracked configuration file and installed into `skills/` for every tool.
+  Its first step, `path:` sources, is implemented.
+
+- [Private Forks](private-forks.md) - a supported pattern for a private copy that follows public `main` by fast-forward or merge, adds only private-only files, installs private skills from a built-in `private-skills/` folder, scaffolded by `just private-skill-new`, and guards against publishing private commits.
+  It is implemented, with generic templates and `just private-fork-setup`.
+
 The fleet no-idle proposal has been promoted into [Agent Fleet Coordination Requirements](../specs/agent-fleet-requirements.md) and [Agent Fleet Coordination](../specs/agent-fleet.md).
 
 An implemented draft moves to [Specifications](../specs/README.md), as [Shared Agent Templates](../specs/shared-agent-templates.md) did, and a proposal for another project belongs in that project.
