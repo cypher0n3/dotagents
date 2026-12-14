@@ -227,7 +227,7 @@ agent_kinds:
     delivery:
       mode: prompt
     session_source: "Unverified; confirm the session UUID before relaunch."
-    notes: "Delivery verified live with Grok 2.0.21 and herdr 0.9.5. Both safe-send tiers use the grok profile. Line breaks fold; default follow-ups queue. Per-project ui.follow_up_behavior=steer was discovered but still queued; user-level steering is unverified. No second Enter. Relaunch and broader lifecycle remain unverified."
+    notes: "Safe-send delivery tested; lifecycle remains unverified. See skills/herdr/references/safe-send.md#grok for supported frames and delivery limits."
 
 # Field descriptions:
 #

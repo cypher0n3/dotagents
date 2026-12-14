@@ -317,13 +317,19 @@ def is_reflow_tail(unknown: list[str], profile: dict[str, Any]) -> bool:
 
 
 def check_lines_empty(lines: list[str], profile: dict[str, Any]) -> None:
-    """Check the input region of a visible screen holds only known empty shapes.
+    """Reject unsafe submit chrome, then check that the input region holds only known empty shapes.
 
     For a prompt-row profile, an unknown line directly below an empty prompt row, before the first known
     chrome or blank line, is a typed continuation line and is reported as typed_text. An empty prompt row
     whose only unknown lines sit below known chrome or a blank line is reported as unrecognized_chrome
     (the profile does not know this status bar). Any other unknown line is typed_text.
     """
+    if any(re.match(pattern, line) for pattern in profile.get("unsafe_submit_patterns", []) for line in lines):
+        raise SendError(
+            EXIT_BUSY,
+            "The screen shows queued input or a send-now action; refusing Enter to avoid interrupting the turn",
+            "unsafe_submit",
+        )
     input_lines = input_region(lines, profile)
     unknown = unknown_lines(input_lines, profile)
     if not unknown:
@@ -380,7 +386,7 @@ def check_raw_screen(lines: list[str], tui_name: str) -> None:
         try:
             check_lines_empty(lines, profile)
         except SendError as e:
-            if e.reason == "typed_text":
+            if e.reason in ("typed_text", "unsafe_submit"):
                 raise
     for line in lines:
         if any(pat.search(line) for pat in RAW_DANGER_PATTERNS):

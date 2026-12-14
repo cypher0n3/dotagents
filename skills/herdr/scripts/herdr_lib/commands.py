@@ -57,6 +57,7 @@ MULTI_LINE_KINDS = {"claude", "pi", "codex"}
 PANE_ID = re.compile(r"^w[0-9A-Za-z]+:p[0-9A-Za-z]+$")
 
 NEXT_STEPS = {
+    "unsafe_submit": "Queued input owns Enter; wait for it to drain. Never press send-now to bypass this check.",
     "typed_text": "Someone has unsubmitted text in the input box; never clear or submit it. Retry later.",
     "blocked": "A dialog is open; answer it only with the user's approval, then retry.",
     "working": "The target is still working and --disable-working is set; retry later or drop the flag.",

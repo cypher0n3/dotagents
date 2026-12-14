@@ -56,8 +56,13 @@ Each send's report carries a `steer` block with `method` and `result`:
 ### Grok
 
 Use the `grok` profile for detected Grok Build seats or pass `--tui grok` for tier 2.
-Live tests used Grok 2.0.21 and herdr 0.9.5: the welcome screen, idle and working empty boxes, queued follow-ups, and narrow panes passed; typed and multi-line drafts and the folder-trust dialog refused.
-Only the captured high-reasoning, auto-review frame label is recognized; unknown frame shapes refuse.
+The profile checks the whole visible screen for queued follow-ups or an `Enter:send now` footer before proving the framed input empty.
+Either sign refuses as `unsafe_submit` with exit 10 on both tiers, even with an empty prompt row, because the submitting Enter could force a queued message and cancel the turn.
+Wait for Grok to drain the follow-up; never press send-now or clear queued input to bypass this check.
+Welcome, idle, working, and narrow empty boxes are supported; typed and multi-line drafts, unknown frame labels, and the folder-trust dialog refuse.
+Captured with Grok 2.0.21 and herdr 0.9.5, the supported effort labels are `low`, `medium`, `high`, and `xhigh`, matching the [CLI effort documentation](https://github.com/xai-org/grok-build/blob/main/crates/codegen/xai-grok-pager/docs/user-guide/04-slash-commands.md#effort-level).
+The captured Shift+Tab cycle is Normal (no mode suffix), Plan (`plan`), Ask (`ask`), Auto-review (`auto-review`), and Always-approve (`always-approve`); the frame pattern lists those suffixes explicitly and accepts no other effort or mode.
+Each mode and effort was captured with an empty box and a typed draft; all use the same input row, and only the empty row passes.
 A working-turn message queued by default and ran as a separate turn.
 Keep the profile's `none_verified` method and never send a second Enter to Grok, because its send-now action can cancel the turn.
 Grok documents `[ui].follow_up_behavior = "steer"` as a user-scoped setting in its [configuration reference](https://github.com/xai-org/grok-build/blob/main/crates/codegen/xai-grok-pager/docs/user-guide/26-config-reference.md).
@@ -123,7 +128,7 @@ The remaining exposure is a slash command's free arguments and the free-text pat
 
 - `0`: sent, queued for the background deliverer (`result: queued`), ready, listed, or dropped.
 - `2`: a usage error, such as a misused `--external-caller`, a reserved `--from-role`, or `--no-header` with text that is not a one-line slash command; fix the command.
-- `10`: typed text, an unrecognized status line, no input box or prompt row, a state change during the checks, a tier-3 busy sign, or no TUI profile; wait, and pass `--tui` or add a profile if none matched.
+- `10`: typed text, an unrecognized status line, no input box or prompt row, a state change during the checks, an unsafe submit action, a tier-3 busy sign, or no TUI profile; wait, and pass `--tui` or add a profile if none matched.
 - `11`: a blocked dialog was still open; ask the user.
 - `12`: working with `--disable-working`, an `unknown` state, a missing state field, or not ready; report it.
 - `13`: a missing, ambiguous, own-pane, wrong-kind, or agent-owned `run` target, or result `dead` when another caller dropped or expired your message; fix the target, or resend.
