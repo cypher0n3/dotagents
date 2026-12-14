@@ -23,7 +23,7 @@ Target agents by pane ID or unique name; read your own location from `HERDR_WORK
 
 Unless the user directs otherwise, open a new tab instead of a sibling pane, and create no workspace, worktree, or other working directory; when splitting, split wide panes right and narrow or tall ones down.
 Deploy an agent in its own tab: `herdr tab create --workspace <wX> --cwd <path> --label <Name> --no-focus`, then in that tab's pane `herdr agent start <name_lower> --pane <wX:pX> --kind <kind>` at its shell prompt, with native arguments after `--`, then set its thread name to `<Name>` with its kind's `session_naming`.
-To redeploy, exit with its `exit_command` and start it again in the same pane of its existing tab; both commands are in [agent-kinds.yaml](../agent-fleet/references/agent-kinds.yaml).
+To redeploy, exit with its `exit_command` from [agent-kinds.yaml](../agent-fleet/references/agent-kinds.yaml) and resume by default in the same pane of its existing tab under the [agent-fleet relaunch rule](../agent-fleet/SKILL.md#setup-and-lifecycle).
 A timeout or `agent_prompt_stalled` does not prove the prompt went undelivered; read the agent before resubmitting.
 Read with `--source visible`, `recent`, `recent-unwrapped` (best for logs), or `detection`; for an alternate-screen TUI, ask the agent to write long output to a file.
 

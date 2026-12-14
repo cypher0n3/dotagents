@@ -29,7 +29,9 @@ Set the layout in `fleet-config.yaml` (`root`, `layout.agents_file`, `layout.inb
 Take kind-specific commands for session naming, task dispatch, delivery, and relaunch from `references/agent-kinds.yaml`, merged key by key with the `kinds` map of `fleet-config.yaml`.
 Move a legacy `agent-kinds.yaml` into `kinds` of `fleet-config.yaml`, and never keep both files.
 Treat every command of a kind with `verified: false` as unconfirmed.
-When the kind's session value is absent, refuse a relaunch with an `Error:` line and escalate to the operator; never start an agent without continuity.
+Relaunch resumes the agent's session by default; when told to start fresh, omit the session arguments from its `relaunch_command`.
+If a resume has no session value, stop with an `Error:` line and ask the operator; don't start fresh on your own.
+Reuse its tab, pane, name, and home, and set its thread name again with `session_naming`.
 Model a per-agent `AGENTS.md` on `references/example-agents-md.md`.
 
 ## Sending

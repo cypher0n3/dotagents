@@ -1,0 +1,116 @@
+gui/<UID>/coordinator-seat-watch.example = {
+	active count = 1
+	path = <root>/xdg/config/fleet-monitor/example/launchd/coordinator-seat-watch.example.plist
+	type = LaunchAgent
+	state = running
+
+	program = /usr/bin/env
+	arguments = {
+		/usr/bin/env
+		python3
+		<root>/dotagents/skills/agent-fleet/scripts/seat_watch.py
+		--fleet
+		example
+		--lease-minutes
+		30
+	}
+
+	stdout path = <root>/xdg/state/fleet-monitor/example/coordinator-seat-watch.stdout.log
+	stderr path = <root>/xdg/state/fleet-monitor/example/coordinator-seat-watch.stderr.log
+	inherited environment = {
+		SSH_AUTH_SOCK => /var/run/com.apple.launchd.<id>/Listeners
+	}
+
+	default environment = {
+		PATH => /usr/bin:/bin:/usr/sbin:/sbin
+	}
+
+	environment = {
+		OSLogRateLimit => 64
+		XDG_CACHE_HOME => <root>/xdg/cache
+		XDG_STATE_HOME => <root>/xdg/state
+		XDG_DATA_HOME => <root>/xdg/data
+		PATH => <HOME>/.local/bin:/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin
+		HOME => <HOME>
+		HERDR_SOCKET_PATH => <HOME>/.config/herdr/herdr.sock
+		XDG_CONFIG_HOME => <root>/xdg/config
+		XPC_SERVICE_NAME => coordinator-seat-watch.example
+	}
+
+	domain = gui/<UID> [100015]
+	asid = 100015
+	minimum runtime = 10
+	exit timeout = 5
+	runs = 1
+	pid = 94047
+	immediate reason = speculative
+	forks = 1
+	execs = 3
+	initialized = 1
+	trampolined = 1
+	started suspended = 0
+	proxy started suspended = 0
+	checked allocations = 0 (queried = 1)
+	checked allocations reason = no host
+	checked allocations flags = 0x0
+	last exit code = (never exited)
+
+	event triggers = {
+		coordinator-seat-watch.example.268435473 => {
+			keepalive = 0
+			service = coordinator-seat-watch.example
+			stream = com.apple.launchd.calendarinterval
+			monitor = com.apple.UserEventAgent-Aqua
+			descriptor = {
+				"Minute" => 30
+			}
+		}
+		coordinator-seat-watch.example.268435472 => {
+			keepalive = 0
+			service = coordinator-seat-watch.example
+			stream = com.apple.launchd.calendarinterval
+			monitor = com.apple.UserEventAgent-Aqua
+			descriptor = {
+				"Minute" => 0
+			}
+		}
+	}
+
+	event channels = {
+		"com.apple.launchd.calendarinterval" = {
+			port = 0x6b48b
+			active = 0
+			managed = 1
+			reset = 0
+			hide = 0
+			watching = 0
+		}
+	}
+
+	resource coalition = {
+		ID = 271037
+		type = resource
+		state = active
+		active count = 1
+		name = coordinator-seat-watch.example
+	}
+
+	jetsam coalition = {
+		ID = 271038
+		type = jetsam
+		state = active
+		active count = 1
+		name = coordinator-seat-watch.example
+	}
+
+	spawn type = daemon (3)
+	jetsam priority = 40
+	jetsam memory limit (active) = (unlimited)
+	jetsam memory limit (inactive) = (unlimited)
+	jetsamproperties category = daemon
+	jetsam thread limit = 32
+	cpumon = default
+	sanitizer flags = 0x0
+
+	properties = runatload | inferred program
+}

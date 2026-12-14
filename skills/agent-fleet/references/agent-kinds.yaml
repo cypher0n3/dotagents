@@ -237,7 +237,7 @@ agent_kinds:
     goal_loop: false
     delivery:
       mode: prompt
-    session_source: "Unverified; confirm the session UUID before relaunch."
+    session_source: "Unverified; confirm the session UUID before resuming."
     notes: "Safe-send delivery tested; lifecycle remains unverified. See skills/herdr/references/safe-send.md#grok for supported frames and delivery limits."
 
 # Field descriptions:
@@ -251,7 +251,7 @@ agent_kinds:
 #   resume_idle: Template for resuming an idle goal.
 #   Placeholders: {brief}, {guidance}
 #
-# relaunch_command: string - Template for relaunching with session continuity.
+# relaunch_command: string - For fresh starts, drop the argument holding {session_uuid}, with its flag or subcommand.
 #   Placeholders: {name}, {pane}, {session_uuid}; xorc also takes {seat_dir}, {backend}, and {workdir}.
 #
 # session_naming: string - Optional thread-name command; {name} is cased here, lowercase for herdr relaunch.
@@ -300,8 +300,6 @@ agent_kinds:
 #   mode: prompt or run.
 #   tui: optional TUI profile name passed to the wrapper (replaces the earlier xorc-only send_flags).
 #
-# session_source: string - Where {session_uuid} for relaunch comes from: a herdr agent get field name or a regex
-#   matched against the pane's resume line. {pane} comes from herdr agent get <name>.
-#   When the session value is absent the relaunch is refused with an Error: line and the lead escalates to the operator.
+# session_source: string - Source of {session_uuid}: a herdr agent get field or a regex on the pane's resume line.
 #
 # notes: string - Implementation notes and verification status.

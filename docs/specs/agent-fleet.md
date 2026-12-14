@@ -7,7 +7,7 @@ The system builds on `skills/herdr/scripts/herdr_send.py` for safe sends and `sk
 The `agent-fleet` skill covers fleet setup, the fleet-monitor daemon, the kickoff ritual, and the dispatch protocol.
 The operator decision queue is kept with the standalone `decision-log` skill, which the [Decision Log](decision-log.md) specification defines; this specification depends on it without defining it.
 
-Traces To: R-FLEET-001 through R-FLEET-121 in [Agent Fleet Coordination Requirements](agent-fleet-requirements.md)
+Traces To: R-FLEET-001 through R-FLEET-124 in [Agent Fleet Coordination Requirements](agent-fleet-requirements.md)
 
 ## Directory Layout
 
@@ -257,10 +257,11 @@ The reference template is at `skills/agent-fleet/references/agent-kinds.yaml`.
 Each agent kind defines:
 
 - Task commands: templates for new precise brief, new draft, redirect running goal, resume idle goal.
-- Relaunch command: template for relaunch with continuity (session preservation).
+- Relaunch command: resume by default; omit the session arguments only when explicitly told to start fresh (R-FLEET-124).
   The `{pane}` value comes from `herdr agent get <name>`.
   The `{session_uuid}` value comes from the kind's `session_source`, which names a `herdr agent get` field or a regex matched against the pane's resume line.
-  When the session value is absent, the relaunch is refused with an `Error:` line, nothing is started without continuity, and the lead escalates to the operator.
+  A resume without a session value stops with an `Error:` line and asks the operator instead of starting fresh.
+  Either mode reuses the same tab, pane, name, and home and sets the thread name again.
 - Delivery: how the kind's messages are sent through the wrapper, either tier 1 (`prompt`) or tier 2 (`prompt` plus a `tui` profile; see Safe-Send Integration).
   Both the lead and the daemon apply it on every send to that kind (see R-FLEET-016); it replaces any per-kind send flags.
 - Goal loop: whether the kind has goal-loop commands.
@@ -1332,13 +1333,19 @@ The wake lists it under `Warnings:`, so a daemon that resumes after a silent gap
 The watchdog is `skills/agent-fleet/scripts/fleet_monitor_watchdog.py` (called `fleet-monitor-watchdog`), run by the platform scheduler and not by the daemon, with one scheduled job per fleet:
 
 - Linux: a systemd user template service and timer, `fleet-monitor-watchdog@<fleet>.service` and `.timer`, running every 5 minutes.
-- macOS: a launchd user agent for the watchdog only, with a start interval of 300 seconds, and with no launchd label for the daemon.
+- macOS: operator-installed launchd user agents for the daemon, watchdog (300 seconds), coordinator hygiene (hourly), and seat watch (every 30 minutes), as required by R-FLEET-122.
 - Windows, where the fleet is supported: a Task Scheduler task repeating every 5 minutes.
 
 The fleet setup installs the job beside the daemon's unit and, like that unit, does not start or enable it without the operator's choice.
 
 Each run reads `state.yaml` and `tick_seconds` read-only and asks the platform whether the daemon is enabled or active (`systemctl --user is-enabled` and `is-active` on Linux, `schtasks` on Windows).
-No launchd unit ships for the daemon, so on macOS the watchdog is heartbeat-only: it cannot tell enabled-but-not-running, it skips the daemon-down check, and `fleet-monitor status` and the watchdog's output say so.
+On macOS, `launchctl print gui/<uid>/fleet-monitor.<fleet>` is a bounded read-only query: a recognized running job is loaded and running, a recognized waiting/stopped job is loaded and down, a missing job is heartbeat-only with an explicit note, and an unreadable or unfamiliar answer is unknown and never down (R-FLEET-123).
+The launchd daemon template uses `--launchd`, `KeepAlive.SuccessfulExit=false`, and `ThrottleInterval=30`: only errors that normally exit 78 become exit 0 in this mode, after logging the cause; status codes, other failures, instance locking, and signal handling stay unchanged.
+Templates invoke Python directly through `/usr/bin/env`, declare PATH including both Homebrew locations, and put stdout/stderr under the fleet state directory; distinct placeholders are rendered from shell HOME, fleet, and XDG values and checked with `plutil -lint` before loading, never expanded by launchd.
+All jobs run at load; the watchdog also runs every 300 seconds, hygiene at minute 0, and seat watch at minutes 0 and 30 with its existing 30-minute lease; missed calendar firings coalesce on wake, and scheduled jobs never use KeepAlive.
+[Daemon setup](../../skills/agent-fleet/references/fleet-monitor-setup.md#macos-user-agents) owns manual bootstrap, optional login loading, environment matching, status, logs, and stop instructions.
+A Mac test confirmed job PATH resolution, launchctl exit 113 and the `state =` parse, the BSD sed and plutil render loop, and the start, stop, kill, exit 78, and watchdog lifecycle.
+Other launchd operation stays unverified, and a `state = xpcproxy` answer stays unknown.
 A fleet counts as stale when either holds:
 
 - the heartbeat is older than the stale threshold, absent, or unreadable;

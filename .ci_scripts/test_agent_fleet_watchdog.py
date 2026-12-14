@@ -33,6 +33,9 @@ class FakeUnits:
 
     def __call__(self, argv: list[str]) -> tuple[int, str, str]:
         self.calls.append(list(argv))
+        if argv[:2] == ["launchctl", "print"] and len(argv) == 3:
+            label = argv[2].rsplit("/", 1)[1]
+            return 113, "", f'Could not find service "{label}" in domain for user gui'
         verb = argv[2]
         if argv[:2] != ["systemctl", "--user"] or verb not in ("is-enabled", "is-active"):
             raise AssertionError(f"state-changing or unknown scheduler call: {argv}")
@@ -206,7 +209,8 @@ class EpisodeTests(WatchdogCase):
     def test_macos_is_heartbeat_only(self) -> None:
         code, report = self.check("Darwin")
         self.assertEqual(code, 0)
-        self.assertEqual(self.units.calls, [])
+        self.assertEqual(self.units.calls, [["launchctl", "print",
+                                             f"gui/{units.os.getuid()}/fleet-monitor.alpha"]])
         self.assertIn("heartbeat-only on macOS", report["daemon_check"])
         self.beat(5 * TICK)
         self.assertEqual(self.check("Darwin")[0], 3)
@@ -385,7 +389,7 @@ class SchedulerTemplateTests(unittest.TestCase):
         with open(SKILL / "references" / "launchd" / "fleet-monitor-watchdog.plist", "rb") as handle:
             plist = plistlib.load(handle)
         self.assertEqual(plist["StartInterval"], 300)
-        self.assertEqual(plist["ProgramArguments"][-2:], ["--fleet", "FLEET"])
+        self.assertEqual(plist["ProgramArguments"][-2:], ["--fleet", "@FLEET@"])
         self.assertTrue(plist["ProgramArguments"][2].endswith("/scripts/fleet_monitor_watchdog.py"))
         self.assertTrue((SKILL / "scripts" / "fleet_monitor_watchdog.py").is_file())
 
