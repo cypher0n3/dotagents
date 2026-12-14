@@ -200,7 +200,8 @@ class ReadTests(LogTestCase):
 
     def test_list_defaults_to_open(self) -> None:
         expected = {"letter": "A", "type": "decision", "status": "open", "section": "open",
-                    "question": "Rate limit for the batch API?", "deadline": "2026-12-11T11:00:00Z"}
+                    "question": "Rate limit for the batch API?", "changed_at": "2026-12-11T10:00:00Z",
+                    "deadline": "2026-12-11T11:00:00Z"}
         self.assertEqual(self.cards("list"), [expected])
 
     def test_list_status_filters(self) -> None:

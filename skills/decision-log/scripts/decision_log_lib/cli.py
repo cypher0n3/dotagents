@@ -11,7 +11,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
-from . import answers, cards, cli_tolerance, export, file_repair, repair, store, yaml_lite
+from . import answers, cards, cli_tolerance, export, file_repair, repair, store, timefilter, yaml_lite
 from .errors import ArgumentError, DecisionLogError
 from .location import Context, check_log_id
 
@@ -71,6 +71,10 @@ def build_parser() -> TolerantParser:
     listing.add_argument("--ruling", help="A ruling number or <log-id>:<number>")
     listing.add_argument("--type", choices=cards.TYPES)
     listing.add_argument("--session", help="Only this session's cards, in ask order")
+
+    for bound in ("since", "until"):
+        listing.add_argument(f"--{bound}", metavar="WHEN",
+                             help="Inclusive latest-change bound: timestamp, UTC date, or duration ago such as 24h")
 
     show = sub.add_parser("show", parents=[common], help="Show one card")
     target = show.add_mutually_exclusive_group(required=True)
@@ -222,7 +226,7 @@ def _list(run: Run) -> int:
     data = store.load(run.path)
     filters = {"statuses": args.status, "overdue": args.overdue, "key": args.key,
                "search": args.search, "ruling": _ruling_number(data, args.ruling), "type": args.type,
-               "session": args.session}
+               "session": args.session, "since": args.since, "until": args.until}
     run.emit(data, {"cards": cards.list_cards(data, filters, run.now)})
     return 0
 
@@ -327,8 +331,20 @@ def _default_evidence(parser: TolerantParser, args: argparse.Namespace, now: dat
         _normalise_timestamp(parser, args, "--evidence-when")
 
 
+def _list_bounds(parser: TolerantParser, args: argparse.Namespace, now: datetime) -> None:
+    for name in ("since", "until"):
+        value = getattr(args, name)
+        if value is not None:
+            try:
+                setattr(args, name, timefilter.parse_bound(value, now, until=name == "until"))
+            except ArgumentError as error:
+                parser.error(f"argument --{name}: {error}", 1)
+
+
 def _check_arguments(parser: TolerantParser, args: argparse.Namespace, now: datetime) -> None:
     """Report the argument errors the parser cannot express, keeping their exit code 1, and fill defaults."""
+    if args.command == "list":
+        _list_bounds(parser, args, now)
     if args.command == "answer":
         _default_evidence(parser, args, now)
     if args.command in ("add", "promote") and args.deadline is not None and not cards.is_duration(args.deadline):

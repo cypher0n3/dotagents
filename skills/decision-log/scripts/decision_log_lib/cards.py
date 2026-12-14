@@ -78,11 +78,16 @@ def is_duration(value: str) -> bool:
     return _DURATION.match(value) is not None
 
 
+def parse_duration(value: str) -> timedelta | None:
+    """Return the existing m/h/d duration, shared by deadlines and listing bounds."""
+    match = _DURATION.match(value)
+    return timedelta(**{_DURATION_UNITS[match.group(2)]: int(match.group(1))}) if match else None
+
+
 def parse_deadline(value: str, now: datetime) -> str:
     """Return the timestamp for a deadline given as a timestamp or a duration such as 24h."""
-    match = _DURATION.match(value)
-    if match:
-        delta = timedelta(**{_DURATION_UNITS[match.group(2)]: int(match.group(1))})
+    delta = parse_duration(value)
+    if delta is not None:
         return timestamp(now + delta)
     try:
         datetime.strptime(value, TIMESTAMP_FORMAT)
@@ -424,6 +429,8 @@ def _matches(card: dict[str, Any], filters: dict[str, Any], now: datetime) -> bo
         filters.get("ruling") is None or filters["ruling"] in card_rulings(card),
         filters.get("type") is None or card["type"] == filters["type"],
         filters.get("session") is None or card.get("session") == filters["session"],
+        filters.get("since") is None or changed_at(card) >= filters["since"],
+        filters.get("until") is None or changed_at(card) <= filters["until"],
     )
     return all(checks)
 
@@ -434,10 +441,19 @@ def _search_text(card: dict[str, Any]) -> str:
     return "\n".join(parts).lower()
 
 
+def changed_at(card: dict[str, Any]) -> str:
+    """Return the current answer/closing recording time, or creation time for an open card."""
+    if card["status"] == "answered":
+        return card["answer"]["at"]
+    if card["status"] in ("withdrawn", "superseded"):
+        return card["closed"]["at"]
+    return card["created"]
+
+
 def _summary(section: str, card: dict[str, Any], now: datetime) -> dict[str, Any]:
     summary = {"letter": card["letter"], "type": card["type"]}
     summary.update({name: card[name] for name in ("session", "ask", "owner") if name in card})
-    summary.update(status=card["status"], section=section, question=card["question"])
+    summary.update(status=card["status"], section=section, question=card["question"], changed_at=changed_at(card))
     deadline = card.get("silent_default", {}).get("deadline")
     if deadline is not None:
         summary["deadline"] = deadline

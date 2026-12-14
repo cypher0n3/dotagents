@@ -51,6 +51,7 @@ The tool assigns the card's letter, and letters are never reused.
 - Before asking again, run `list --status answered --search TEXT` for a recorded ruling.
 - Run `check LETTER` to confirm a cited blocker: exit 0 means open, 3 means resolved (the blocker is stale), and 4 means no such card.
   Exit 1 is an error to report; never read it as "no blocker".
+- Run `list --status answered --since WHEN` for recent answers, including archived cards; combine `--since` and `--until` with other filters using timestamps, UTC dates, or durations ago such as `24h`, and read `changed_at` for the matched date.
 - Run `list` for open cards and `list --overdue` for cards whose silent default now applies.
 - Record an answer with `answer LETTER --evidence QUOTE` and `--option OPTION` and/or `--note TEXT`, plus `--by NAME` and `--record REF` for an external record; the output gives the ruling number.
 - `--option` takes a letter or the option text.
