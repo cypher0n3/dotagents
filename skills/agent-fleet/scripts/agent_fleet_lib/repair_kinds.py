@@ -1,4 +1,4 @@
-"""The kinds of the fleet files leader-wake-policy and event-log repair (spec: docs/specs/file-repair.md).
+"""The kinds of the fleet files fleet-monitor-policy and event-log repair (spec: docs/specs/file-repair.md).
 
 Only these tools repair; the daemon and every other reader only read, and refuse an invalid file.
 """

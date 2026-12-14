@@ -20,7 +20,7 @@ event_log_cli = lib("event_log_cli")
 herdr = lib("herdr")
 hygiene = lib("hygiene")
 kickoff = lib("kickoff")
-leader_wake = lib("leader_wake")
+fleet_monitor = lib("fleet_monitor")
 meter_cli = lib("meter_cli")
 policy_cli = lib("policy_cli")
 repo_hygiene = lib("repo_hygiene")
@@ -47,7 +47,7 @@ class TableTests(unittest.TestCase):
                                           (["--fleet-config", "f.yaml"], "config", "f.yaml"),
                                           (["--fleet-name", "alpha"], "fleet", "alpha")])
 
-    def test_leader_wake_policy(self) -> None:
+    def test_fleet_monitor_policy(self) -> None:
         self.check(policy_cli.build_parser, [
             (["show", "--fleet", "alpha"], "fleet", "alpha"), (["--fleet-name", "alpha", "show"], "fleet", "alpha"),
             (["get", "k", "--fleet-name", "alpha"], "fleet", "alpha"),
@@ -59,10 +59,10 @@ class TableTests(unittest.TestCase):
              "p"),
             (["WATCH", "Show"], "watch_command", "show")])
 
-    def test_leader_wake(self) -> None:
-        self.check(leader_wake.build_parser, [(["--fleet-name", "alpha"], "fleet", "alpha"),
-                                              (["--agents-dir", "/a"], "agents_root", Path("/a")),
-                                              (["STATUS"], "command", "status")])
+    def test_fleet_monitor(self) -> None:
+        self.check(fleet_monitor.build_parser, [(["--fleet-name", "alpha"], "fleet", "alpha"),
+                                                (["--agents-dir", "/a"], "agents_root", Path("/a")),
+                                                (["STATUS"], "command", "status")])
 
     def test_repo_hygiene(self) -> None:
         cases = [(["--fleet-name", "alpha"], "fleet", "alpha"), (["--max-branches", "3"], "branch_cap", 3),
@@ -73,7 +73,7 @@ class TableTests(unittest.TestCase):
 
 
 class FleetDefaultTests(unittest.TestCase):
-    """--fleet-name resolves, --fleet moves, and $LEADER_WAKE_FLEET is reported; a bad name proves which was used."""
+    """--fleet-name resolves, --fleet moves, and $FLEET_MONITOR_FLEET is reported; a bad name proves which was used."""
 
     def setUp(self) -> None:
         tmp = tempfile.TemporaryDirectory()
@@ -88,14 +88,14 @@ class FleetDefaultTests(unittest.TestCase):
                 env=env, home=home, now=lambda: 0.0, out=out, err=err), ["append", "x"]),
             "meter_reader": (meter_cli.meter_main, lambda env, out, err: meter_cli.Io(
                 env=env, home=home, cwd=home, now=datetime.now, out=out, err=err), ["pool"]),
-            "leader_wake_watchdog": (watchdog.main, lambda env, out, err: watchdog.Io(
+            "fleet_monitor_watchdog": (watchdog.main, lambda env, out, err: watchdog.Io(
                 env=env, home=home, now=lambda: 0.0, system="Linux", units=None, proc=None, notify_host=None,
                 out=out, err=err), []),
             "seat_watch": (seat_watch.main, lambda env, out, err: seat_watch.Io(
                 env=env, home=home, herdr_run=None, now=lambda: 0.0, sleep=None, out=out, err=err, subscribe=None), []),
-            "leader_wake status": (leader_wake.main, lambda env, out, err: leader_wake.Io(
+            "fleet_monitor status": (fleet_monitor.main, lambda env, out, err: fleet_monitor.Io(
                 env=env, home=home, herdr_run=None, proc=None, now=lambda: 0.0, sleep=None, err=err), ["status"]),
-            "leader_wake_policy": (policy_cli.main, lambda env, out, err: policy_cli.Io(
+            "fleet_monitor_policy": (policy_cli.main, lambda env, out, err: policy_cli.Io(
                 env=env, home=home, now=datetime.now, out=out, err=err), ["show"]),
         }
 
@@ -117,7 +117,7 @@ class FleetDefaultTests(unittest.TestCase):
     def test_fleet_from_the_environment_is_reported(self) -> None:
         for name, (_, _, rest) in self.tools().items():
             with self.subTest(tool=name):
-                code, err = self.run_tool(name, rest, {**NO_XDG_ENV, "LEADER_WAKE_FLEET": "Bad"})
+                code, err = self.run_tool(name, rest, {**NO_XDG_ENV, "FLEET_MONITOR_FLEET": "Bad"})
                 self.assertEqual(code, 1, err)
                 self.assertTrue(err.startswith("Note: defaulted --fleet to Bad\n"), err)
                 self.assertIn(BAD_NAME, err)
@@ -129,7 +129,7 @@ class FleetDefaultTests(unittest.TestCase):
                 self.assertEqual(code, 1, err)
                 self.assertIn("error: the following arguments are required: --fleet\nExample: ", err)
                 self.assertIn(" --fleet <FLEET>\n", err)
-        main, make_io, _ = self.tools()["leader_wake status"]
+        main, make_io, _ = self.tools()["fleet_monitor status"]
         code, _, err = call_main(main, [], lambda out, err: make_io(dict(NO_XDG_ENV), out, err))
         self.assertEqual(code, 78, err)
 
@@ -137,7 +137,7 @@ class FleetDefaultTests(unittest.TestCase):
 class KickoffDefaultTests(unittest.TestCase):
     def test_fleet_and_config_from_the_environment_are_reported(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
-            env = {**NO_XDG_ENV, "HOME": tmp, "LEADER_WAKE_FLEET": "alpha",
+            env = {**NO_XDG_ENV, "HOME": tmp, "FLEET_MONITOR_FLEET": "alpha",
                    "AGENT_FLEET_CONFIG": str(Path(tmp) / "missing.yaml")}
             code, _, err = call_main(kickoff.main, [], lambda out, err: kickoff.Io(
                 env=env, cwd=Path(tmp), herdr=herdr.Herdr(FakeHerdrRun()), git=hygiene.git_runner,
@@ -149,7 +149,7 @@ class KickoffDefaultTests(unittest.TestCase):
 
 class PolicyUsageTests(unittest.TestCase):
     def test_local_add_pairing_errors_keep_exit_1(self) -> None:
-        env = {**NO_XDG_ENV, "LEADER_WAKE_FLEET": "alpha"}
+        env = {**NO_XDG_ENV, "FLEET_MONITOR_FLEET": "alpha"}
         for argv, message in ((["--kind", "pi"], "the following arguments are required: --model"),
                               (["--pattern", "x", "--model", "m"], "--model goes with --kind, not --name-pattern")):
             with self.subTest(argv=argv):
@@ -158,10 +158,10 @@ class PolicyUsageTests(unittest.TestCase):
                                                                         now=datetime.now, out=out, err=err))
                 self.assertEqual(code, 1)
                 self.assertIn(message, err)
-                self.assertIn("Example: leader_wake_policy.py local add --backend gpu", err)
+                self.assertIn("Example: fleet_monitor_policy.py local add --backend gpu", err)
 
     def test_notional_gate_word_errors_keep_exit_1(self) -> None:
-        env = {**NO_XDG_ENV, "LEADER_WAKE_FLEET": "alpha"}
+        env = {**NO_XDG_ENV, "FLEET_MONITOR_FLEET": "alpha"}
         for argv, label in ((["two words", "--kind", "pi", "--model", "m", "--effort", "e"], "seat name"),
                             (["s", "--kind", "pi", "--model", "", "--effort", "e"], "--model"),
                             (["s", "--kind", "pi", "--model", "m", "--reasoning-effort", "a\tb"], "--effort")):

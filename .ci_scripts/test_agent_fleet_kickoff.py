@@ -108,7 +108,7 @@ class KickoffTests(KickoffCase):
         self.assertEqual(list(doc)[-2:], ["evergreen", "done"])
         self.assertEqual(doc["evergreen"]["pool_unstarted"], 1)
         self.assertIn("--tag pool", doc["evergreen"]["pool"])
-        self.assertEqual(doc["evergreen"]["audit"], [])
+        self.assertEqual(doc["evergreen"]["audit"], {"unexplained": [], "documented_exceptions": []})
         self.assertIn("ALARM: under-dispatch", doc["evergreen"]["procedure"])
         self.assertIn(lib("wakefile").NO_IDLE, doc["evergreen"]["procedure"])
 
@@ -133,10 +133,10 @@ class KickoffTests(KickoffCase):
         policy["leads"][0]["name"] = "boss"
         policy["leads"][1].update(name="lead", workspace_id="w2", worker_workspace_id="w2")
         policy["work"].update(work)
-        config = base / "cfg" / "leader-wake" / "alpha"
+        config = base / "cfg" / "fleet-monitor" / "alpha"
         config.mkdir(parents=True, exist_ok=True)
         (config / "policy.yaml").write_text(yamlio.dump_yaml(policy), encoding="utf-8")
-        self.env.update(HOME=str(base), XDG_CONFIG_HOME=str(base / "cfg"), LEADER_WAKE_FLEET="alpha")
+        self.env.update(HOME=str(base), XDG_CONFIG_HOME=str(base / "cfg"), FLEET_MONITOR_FLEET="alpha")
 
     def test_board_and_lead_name_come_from_the_fleet_policy(self) -> None:
         (self.root / "agent_files" / "_todos" / "todos.yaml").rename(self.root / "agent_files" / "board.yaml")
@@ -159,7 +159,7 @@ class KickoffTests(KickoffCase):
         self.assertEqual(code, 0)
         self.assertEqual(self.parsed(out)["todos"]["source"], "agent_files/_todos/todos.yaml")
         self.assertIn("evergreen", self.parsed(out))
-        config = Path(self.env["XDG_CONFIG_HOME"]) / "leader-wake" / "alpha" / "policy.yaml"
+        config = Path(self.env["XDG_CONFIG_HOME"]) / "fleet-monitor" / "alpha" / "policy.yaml"
         config.write_text("tick_seconds: 1\n", encoding="utf-8")
         code, out, err = self.kick(["--as", "lead"], cwd=self.root)
         self.assertEqual(code, 1)
@@ -225,7 +225,7 @@ class KickoffTests(KickoffCase):
         _, out, _ = self.kick([])
         self.assertIn("safe_send_gate: |", out)
         rules = self.parsed(out)["rules"]
-        self.assertIn("herdr_send.py prompt <target>", rules["safe_send_gate"])
+        self.assertIn("agent-fleet.md#safe-send-integration", rules["safe_send_gate"])
         self.assertIn("agent_files/coder/AGENTS.md", rules["task_start_ritual"])
 
     def test_identity_errors(self) -> None:
@@ -286,7 +286,7 @@ class AuditTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             root = make_work_root(Path(tmp))
             config = lib("workroot").config_for(NO_XDG_ENV, root)
-            self.assertEqual(audit.raw_herdr_hits(config), [])
+            self.assertEqual(audit.raw_herdr_hits(config), {"unexplained": [], "documented_exceptions": []})
             home = root / "agent_files" / "coder"
             (home / "notes.md").write_text("ok\nherdr agent prompt lead hi\n"
                                            "python3 herdr_send.py prompt lead --text x\nherdr pane run w1:p1 ls\n",
@@ -295,7 +295,7 @@ class AuditTests(unittest.TestCase):
             (home / "big.txt").write_text("send-text\n" * 200_000, encoding="utf-8")
             (home / "link.md").symlink_to(home / "notes.md")
             (root / "agent_files" / "_inbox" / "coder" / "x.md").write_text("send-text", encoding="utf-8")
-            self.assertEqual(audit.raw_herdr_hits(config),
+            self.assertEqual([hit["path:line"] for hit in audit.raw_herdr_hits(config)["unexplained"]],
                              ["agent_files/coder/notes.md:2", "agent_files/coder/notes.md:4"])
 
 
@@ -454,7 +454,7 @@ class RepoHygieneTests(unittest.TestCase):
                 "name": "coord", "inbox": str(base / "c"), "operator_inbox": str(base / "c"), "urgent_push": [],
                 "budget": {"over_pace_percent": 1, "behind_pace_percent": 1, "small_adjustment_max_percent": 1},
                 "hygiene": hygiene_caps}
-        config = base / "cfg" / "leader-wake" / "alpha"
+        config = base / "cfg" / "fleet-monitor" / "alpha"
         config.mkdir(parents=True)
         (config / "policy.yaml").write_text(yamlio.dump_yaml(policy), encoding="utf-8")
         return {"HOME": str(base), "XDG_CONFIG_HOME": str(base / "cfg"), "XDG_STATE_HOME": str(base / "state")}

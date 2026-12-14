@@ -1,4 +1,4 @@
-"""Hang and idle watch by agent name, with rename carry-over and the pane-ID fallback (spec: Leader-Wake Daemon)."""
+"""Hang and idle watch by agent name, with rename carry-over and the pane-ID fallback (spec: Fleet Monitor Daemon)."""
 
 from __future__ import annotations
 

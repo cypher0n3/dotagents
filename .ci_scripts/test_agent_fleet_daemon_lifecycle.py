@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Tests for the leader-wake daemon's process lifecycle, tool resolution, pacing exemptions, and fleet log setup."""
+"""Tests for the fleet-monitor daemon's process lifecycle, tool resolution, pacing exemptions, and fleet log setup."""
 
 from __future__ import annotations
 
@@ -13,7 +13,7 @@ from unittest import mock
 from agent_fleet_test_support import NO_XDG_ENV, RULE, agent, lib, make_work_root
 from test_agent_fleet_daemon import DaemonCase
 
-leader_wake = lib("leader_wake")
+fleet_monitor = lib("fleet_monitor")
 daemon_mod = lib("daemon")
 policy_mod = lib("policy")
 sender = lib("sender")
@@ -37,7 +37,7 @@ class StartupTests(DaemonCase):
         with lockfile.locked_file.locked(self.state / "daemon", timeout=0):
             code, err = self.run_ticks()
         self.assertEqual(code, 78)
-        self.assertIn("another leader-wake daemon", err)
+        self.assertIn("another fleet-monitor daemon", err)
         self.assertTrue((self.state / "daemon.lock").is_file())
         self.assertEqual(self.run_ticks()[0], 0)
 
@@ -47,16 +47,16 @@ class StopSignalTests(DaemonCase):
         streams = self.io()
         streams.sleep = lambda _seconds: os.kill(os.getpid(), signal.SIGTERM)
         previous = signal.getsignal(signal.SIGTERM)
-        self.assertEqual(leader_wake.main(["--fleet", "alpha"], streams), 0)
+        self.assertEqual(fleet_monitor.main(["--fleet", "alpha"], streams), 0)
         self.assertEqual(signal.getsignal(signal.SIGTERM), previous)
         self.assertEqual(self.log()[-1]["skip_reason"], "stopping: SIGTERM")
         state = yamlio.plain(yamlio.load_mapping(self.state / "state.yaml"))
         self.assertIn("last_wake", state["leads"]["lead"])
 
     def test_sigint_before_start_saves_nothing(self) -> None:
-        daemon = leader_wake.build_daemon("alpha", self.io())
+        daemon = fleet_monitor.build_daemon("alpha", self.io())
         daemon.deps.stop.request("SIGINT")
-        leader_wake.serve(daemon, 1)
+        fleet_monitor.serve(daemon, 1)
         self.assertEqual(self.log()[-1]["skip_reason"], "stopping: SIGINT")
         self.assertFalse((self.state / "state.yaml").exists())
 
@@ -71,7 +71,7 @@ class StopSignalTests(DaemonCase):
             real_save(daemon)
 
         with mock.patch.object(daemon_mod.Daemon, "_save_state", save_state):
-            self.assertEqual(leader_wake.main(["--fleet", "alpha"], streams), 0)
+            self.assertEqual(fleet_monitor.main(["--fleet", "alpha"], streams), 0)
         stops = [e for e in self.log() if e.get("skip_reason", "").startswith("stopping")]
         self.assertEqual([e["skip_reason"] for e in stops], ["stopping: SIGTERM"])
 
@@ -92,7 +92,7 @@ class StopSignalTests(DaemonCase):
             return real_proc(argv, env)
 
         self.world.proc = proc
-        self.assertEqual(leader_wake.main(["--fleet", "alpha"], self.io()), 0)
+        self.assertEqual(fleet_monitor.main(["--fleet", "alpha"], self.io()), 0)
         self.assertEqual([p[3] for p in self.world.prompts()], ["lead"])
         self.assertEqual(self.last("lead")["decision"], "wake")
         self.assertEqual(self.decisions("boss"), [])

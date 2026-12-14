@@ -1,4 +1,4 @@
-"""The leader-wake policy: defaults, the one shared validation, and dotted-key reads and writes (Q8)."""
+"""The fleet-monitor policy: defaults, the one shared validation, and dotted-key reads and writes (Q8)."""
 
 from __future__ import annotations
 
@@ -70,8 +70,8 @@ def _lead_errors(leads: list[dict]) -> list[str]:
             errors.append(f"$.leads[{index}].name: {lead['name']!r} must match [a-z][a-z0-9_-]{{0,31}}")
         errors.extend(f"$.leads[{index}].{key}: {lead[key]!r} must be an absolute path"
                       for key in ("work_area", "inbox") if not os.path.isabs(lead[key]))
-        if "coordinator" in lead and "coordinator_inbox" not in lead:
-            errors.append(f"$.leads[{index}]: coordinator requires coordinator_inbox")
+        if ("coordinator" in lead) != ("coordinator_inbox" in lead):
+            errors.append(f"$.leads[{index}]: coordinator and coordinator_inbox must be set together")
         if "coordinator" in lead and not is_safe_name(lead["coordinator"]):
             errors.append(f"$.leads[{index}].coordinator: {lead['coordinator']!r} must match [a-z][a-z0-9_-]{{0,31}}")
         if "coordinator_inbox" in lead and not os.path.isabs(lead["coordinator_inbox"]):
@@ -325,7 +325,7 @@ def set_key(policy: dict, key: str, value: object, env: Mapping[str, str]) -> di
 
 
 def render_wake_sample(policy: dict) -> str:
-    """Return a sample wake file body from the policy's prompt overrides, for leader-wake-policy prompt."""
+    """Return a sample wake file body from the policy's prompt overrides, for fleet-monitor-policy prompt."""
     body = WakeBody(reasons=["work-pending", "stall-likely:<agent>", "hourly-duties"],
                     board_blocked=["<task>: <blocker>"], duties=True, running_review=True)
     return render(body, policy.get("prompt") or {})

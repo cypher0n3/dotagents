@@ -1,5 +1,5 @@
 # Backend registry example: placeholder hosts and example ruling numbers only.
-# The real registry lives in private configuration, by default ~/.config/leader-wake/<fleet>/backends.yaml.
+# The real registry lives in private configuration, by default ~/.config/fleet-monitor/<fleet>/backends.yaml.
 backends:
   - name: gpu-a
     endpoint: http://gpu-server-a.example:8080

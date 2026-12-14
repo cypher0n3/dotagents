@@ -100,4 +100,4 @@ def rename_fix(name: str, found: Match, rename_ok: bool) -> str:
     if len(found.seats) == 1:
         return f"fix for {name}: {rename_remedy(found.seats[0].pane, name, rename_ok)}"
     return (f"fix for {name}: find its pane and {rename_remedy('<pane>', name, rename_ok)}, or update the watch list"
-            " with leader-wake-policy watch")
+            " with fleet-monitor-policy watch")

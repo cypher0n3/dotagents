@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Kickoff, the raw-herdr audit, and the leader-wake policy under a configured fleet layout (fleet-config.md)."""
+"""Kickoff, the raw-herdr audit, and the fleet-monitor policy under a configured fleet layout (fleet-config.md)."""
 
 from __future__ import annotations
 
@@ -59,7 +59,7 @@ class KickoffLayoutTests(LayoutCase):
         self.assertEqual(doc["inbox"]["unread"], ["a.md"])
         self.assertIn("agents/FleetLead/AGENTS.md", doc["rules"]["task_start_ritual"])
         self.assertEqual(doc["todos"]["source"], "agent_files/_todos/todos.yaml")
-        self.assertEqual(doc["evergreen"]["audit"], [])
+        self.assertEqual(doc["evergreen"]["audit"], {"unexplained": [], "documented_exceptions": []})
         self.assertNotIn("warnings", doc)
         self.assertNotIn("decision_log", doc)
 
@@ -127,7 +127,8 @@ class AuditLayoutTests(LayoutCase):
         (self.root / "agents" / "_shared" / "x.md").write_text("send-text\n", encoding="utf-8")
         (self.root / "agent_files" / "_inbox" / "coder" / "r.md").write_text("send-text\n", encoding="utf-8")
         config = workroot.config_for(self.env, self.root)
-        self.assertEqual(audit.raw_herdr_hits(config), ["agents/coder/notes.md:1"])
+        self.assertEqual([hit["path:line"] for hit in audit.raw_herdr_hits(config)["unexplained"]],
+                         ["agents/coder/notes.md:1"])
 
 
 class PolicyLayoutTests(LayoutCase):

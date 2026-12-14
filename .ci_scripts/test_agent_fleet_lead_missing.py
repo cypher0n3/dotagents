@@ -46,7 +46,7 @@ class LeadCase(DaemonCase):
         return [call for call in self.world.calls if call[2:3] == [command] and KEY in call]
 
     def wake_text(self) -> str:
-        return self.wake_files()[-1].read_text(encoding="utf-8")
+        return super().wake_text()
 
 
 class MissingLeadAlertTests(LeadCase):
@@ -287,14 +287,14 @@ class WatchRenameFixTests(LeadCase):
         self.tick()
         for name in ("ghost", "twin"):
             self.assertIn(f"fix for {name}: find its pane and run herdr agent rename <pane> {name}, or update the"
-                          f" watch list with leader-wake-policy watch", self.warnings())
+                          f" watch list with fleet-monitor-policy watch", self.warnings())
 
     def test_pane_entries_and_present_names_get_no_rename_suggestion(self) -> None:
         self.watch("coder", "pane:w9:p9")
         self.tick()
         fixes = [line for line in self.warnings() if line.startswith("fix for")]
         self.assertEqual(fixes, ["fix for pane:w9:p9: find its pane and run herdr agent rename <pane> pane:w9:p9,"
-                                 " or update the watch list with leader-wake-policy watch"])
+                                 " or update the watch list with fleet-monitor-policy watch"])
 
     def test_suggestion_never_adds_to_the_watch_list(self) -> None:
         self.world.agents.append(unnamed("w2:p4", "w2:t4", "ghost", status="blocked"))

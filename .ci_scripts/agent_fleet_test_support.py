@@ -123,7 +123,7 @@ EMPTY_PI_SCREEN = f"working output\n{RULE}\n> \n{RULE}\n"
 
 
 class FleetWorld:
-    """An offline herdr server, herdr_send gate, decision log, and clock for the leader-wake daemon tests."""
+    """An offline herdr server, herdr_send gate, decision log, and clock for the fleet-monitor daemon tests."""
 
     def __init__(self, base: Path) -> None:
         self.base = base
@@ -141,6 +141,7 @@ class FleetWorld:
         self.herdr_down = False
         self.send_results: list[tuple[int, dict]] = []
         self.calls: list[list[str]] = []
+        self.payloads: dict[str, str] = {}
         self.envs: list[dict | None] = []
         self.proc_codes: dict[str, int] = {}
         self.slept: list[float] = []
@@ -200,9 +201,19 @@ class FleetWorld:
         self.envs.append(dict(env) if env is not None else None)
         command = argv[2] if len(argv) > 2 else ""
         if command == "prompt":
+            if "--file" in argv:
+                payload = argv[argv.index("--file") + 1]
+                self.payloads[payload] = Path(payload).read_text(encoding="utf-8")
             code, report = self.send_results.pop(0) if self.send_results else (0, {"result": "sent", "tier": "1"})
             return code, json.dumps(report) + "\n", "Error: refused\n" if code else ""
+        if command == "pending":
+            ids = argv[4:] if len(argv) == 5 and not argv[4].startswith("--") else []
+            return self.proc_codes.get(command, 0), json.dumps({"result": "dropped", "dropped": ids}), ""
         return self.proc_codes.get(command, 0), "letter: A\n", ""
+
+    def prompt_text(self, argv: list[str]) -> str:
+        """Return the body captured while the transport file existed; keep recorded argv unchanged."""
+        return self.payloads[argv[argv.index("--file") + 1]] if "--file" in argv else argv[argv.index("--text") + 1]
 
     def prompts(self) -> list[list[str]]:
         return [call for call in self.calls if call[2:3] == ["prompt"]]

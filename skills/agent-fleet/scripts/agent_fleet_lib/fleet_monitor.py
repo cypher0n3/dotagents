@@ -1,4 +1,4 @@
-"""leader-wake: the daemon's command line, run as leader-wake@<fleet>.service (spec: Leader-Wake Daemon)."""
+"""fleet-monitor: the daemon's command line, run as fleet-monitor@<fleet>.service (spec: Fleet Monitor Daemon)."""
 
 from __future__ import annotations
 
@@ -57,7 +57,7 @@ def single_instance(directory: Path) -> contextlib.AbstractContextManager[None]:
     """Hold <directory>/daemon.lock for the daemon's lifetime; a second instance is configuration-fatal."""
     return lockfile.single_instance(
         directory / INSTANCE_LOCK,
-        lambda reason: ConfigFatal(f"another leader-wake daemon already runs this fleet: {reason}"))
+        lambda reason: ConfigFatal(f"another fleet-monitor daemon already runs this fleet: {reason}"))
 
 
 @contextlib.contextmanager
@@ -84,11 +84,11 @@ def serve(daemon: Daemon, max_ticks: int | None) -> None:
 
 
 def build_parser() -> cli_tolerance.TolerantParser:
-    parser = cli_tolerance.TolerantParser(prog="leader_wake.py", description="Wake the fleet's leads when they "
+    parser = cli_tolerance.TolerantParser(prog="fleet_monitor.py", description="Wake the fleet's leads when they "
                                           "should act.", synonyms={**FLEET_SYNONYMS, "--agents-dir": "--agents-root"})
     parser.add_argument("command", nargs="?", choices=("status",),
                         help="status: print the daemon's heartbeat as YAML and exit 3 when it is stale")
-    parser.add_argument("--fleet", help="Fleet name (default: $LEADER_WAKE_FLEET)")
+    parser.add_argument("--fleet", help="Fleet name (default: $FLEET_MONITOR_FLEET)")
     parser.add_argument("--agents-root", type=Path,
                         help="Root holding skills/herdr and skills/decision-log (default: $AGENTS_HOME, else this "
                              "checkout when it holds them, else ~/.agents)")
@@ -119,7 +119,7 @@ def main(argv: list[str], io: Io, max_ticks: int | None = None) -> int:
 
 
 def print_status(fleet: str, io: Io) -> int:
-    """Print `leader-wake status` YAML; exit 0 when fresh, 3 when stale, and 1 on a bad policy."""
+    """Print `fleet-monitor status` YAML; exit 0 when fresh, 3 when stale, and 1 on a bad policy."""
     try:
         report, code = status.status(fleet, io.env, io.home, io.now(), io.notify_host or notify.real_host(io.env),
                                      herdr_unit=units.herdr_unit_info(io.system, io.units),

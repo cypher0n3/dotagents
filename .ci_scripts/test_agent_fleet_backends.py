@@ -88,7 +88,7 @@ class RegistrySchemaTests(unittest.TestCase):
                 backends.load_registry(path)
 
     def test_registry_path_default_and_configured(self) -> None:
-        directory = Path("/cfg/leader-wake/alpha")
+        directory = Path("/cfg/fleet-monitor/alpha")
         self.assertEqual(backends.registry_path({}, directory), directory / "backends.yaml")
         self.assertEqual(backends.registry_path({"backends": {"registry": "/etc/b.yaml"}}, directory),
                          Path("/etc/b.yaml"))
@@ -320,19 +320,19 @@ class CliCase(unittest.TestCase):
     def setUp(self) -> None:
         self.tmp = tempfile.TemporaryDirectory()
         self.home = Path(self.tmp.name)
-        self.env = {"XDG_CONFIG_HOME": str(self.home / "cfg"), "LEADER_WAKE_FLEET": "alpha"}
-        self.dir = self.home / "cfg" / "leader-wake" / "alpha"
+        self.env = {"XDG_CONFIG_HOME": str(self.home / "cfg"), "FLEET_MONITOR_FLEET": "alpha"}
+        self.dir = self.home / "cfg" / "fleet-monitor" / "alpha"
         self.assertEqual(self.cli("set", "leads.0.work_area", str(self.home))[0], 0)
 
     def tearDown(self) -> None:
         self.tmp.cleanup()
 
     def cli(self, *argv: str) -> tuple[int, str, str]:
-        """Run the policy CLI; the note that --fleet defaulted to $LEADER_WAKE_FLEET is checked and dropped."""
+        """Run the policy CLI; the note that --fleet defaulted to $FLEET_MONITOR_FLEET is checked and dropped."""
         code, out, err = call_main(policy_cli.main, list(argv), lambda out, err: policy_cli.Io(
             env=self.env, home=self.home, now=lambda: NOW, out=out, err=err))
-        note = f"Note: defaulted --fleet to {self.env['LEADER_WAKE_FLEET']}\n" if "--fleet" not in argv and \
-            self.env.get("LEADER_WAKE_FLEET") else ""
+        note = f"Note: defaulted --fleet to {self.env['FLEET_MONITOR_FLEET']}\n" if "--fleet" not in argv and \
+            self.env.get("FLEET_MONITOR_FLEET") else ""
         self.assertTrue(err.startswith(note), err)
         return code, out, err.removeprefix(note)
 

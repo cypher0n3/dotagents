@@ -1,15 +1,15 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
-<!-- Template only: replace FLEET and HOME, save as ~/Library/LaunchAgents/leader-wake-watchdog.FLEET.plist. -->
+<!-- Template only: replace FLEET and HOME, save as ~/Library/LaunchAgents/fleet-monitor-watchdog.FLEET.plist. -->
 <plist version="1.0">
 <dict>
   <key>Label</key>
-  <string>leader-wake-watchdog.FLEET</string>
+  <string>fleet-monitor-watchdog.FLEET</string>
   <key>ProgramArguments</key>
   <array>
     <string>/usr/bin/env</string>
     <string>python3</string>
-    <string>HOME/.agents/skills/agent-fleet/scripts/leader_wake_watchdog.py</string>
+    <string>HOME/.agents/skills/agent-fleet/scripts/fleet_monitor_watchdog.py</string>
     <string>--fleet</string>
     <string>FLEET</string>
   </array>

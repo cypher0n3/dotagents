@@ -55,7 +55,7 @@ class Denied(Exception):
 
 def grant_request(pool: str) -> str:
     """Return the grant command a coordinator would run for pool, for the lead to fill in and ask for."""
-    return f"leader-wake-policy grant add {pool} <AMOUNT> --until <TIME>"
+    return f"fleet-monitor-policy grant add {pool} <AMOUNT> --until <TIME>"
 
 
 def _is_local(policy: dict, name: str, kind: str = "", model: str | None = None) -> bool:

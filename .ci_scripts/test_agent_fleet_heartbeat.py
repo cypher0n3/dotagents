@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Tests for the daemon heartbeat, the stale-heartbeat warning, and `leader-wake status` (R-FLEET-060)."""
+"""Tests for the daemon heartbeat, the stale-heartbeat warning, and `fleet-monitor status` (R-FLEET-060)."""
 
 from __future__ import annotations
 
@@ -10,7 +10,7 @@ from agent_fleet_test_support import lib
 from test_agent_fleet_daemon import DaemonCase
 
 heartbeat = lib("heartbeat")
-leader_wake = lib("leader_wake")
+fleet_monitor = lib("fleet_monitor")
 yamlio = lib("yamlio")
 wakefile = lib("wakefile")
 
@@ -61,7 +61,7 @@ class DaemonHeartbeatTests(DaemonCase):
     def status(self) -> tuple[int, dict, str]:
         streams = self.io()
         streams.out = io.StringIO()
-        code = leader_wake.main(["status", "--fleet", "alpha"], streams)
+        code = fleet_monitor.main(["status", "--fleet", "alpha"], streams)
         text = streams.out.getvalue()
         return code, (yamlio.plain(yamlio.yaml_lite.loads(text)) if text else {}), streams.err.getvalue()
 
@@ -137,7 +137,7 @@ class DaemonHeartbeatTests(DaemonCase):
 
     def test_status_on_a_malformed_fleet_exits_1(self) -> None:
         streams = self.io()
-        code = leader_wake.main(["status", "--fleet", "../bad"], streams)
+        code = fleet_monitor.main(["status", "--fleet", "../bad"], streams)
         self.assertEqual(code, 1)
         self.assertIn("Error:", streams.err.getvalue())
 
@@ -154,9 +154,7 @@ class DaemonHeartbeatTests(DaemonCase):
         self.assertTrue(tick_entries)
         for entry in tick_entries:
             self.assertIn(warning, entry.get("warnings", []))
-        wakes = self.wake_files()
-        self.assertTrue(wakes)
-        text = wakes[-1].read_text(encoding="utf-8")
+        text = self.wake_text()
         self.assertIn("Warnings:", text)
         self.assertIn(warning, text)
         self.assertEqual(self.state_yaml()["heartbeat"], wakefile.utc_iso(start))

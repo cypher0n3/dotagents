@@ -1,4 +1,4 @@
-"""Name rules shared by the fleet tools (spec: Leader-Wake Daemon, typed line)."""
+"""Name rules shared by the fleet tools (spec: Fleet Monitor Daemon, typed line)."""
 
 from __future__ import annotations
 
@@ -29,19 +29,19 @@ def require_name(label: str, name: str) -> str:
 
 
 def require_fleet(flag: str | None, env: Mapping[str, str]) -> str:
-    """Return the fleet name from --fleet or $LEADER_WAKE_FLEET, or raise FleetError naming both when neither is set."""
-    name = flag or env.get("LEADER_WAKE_FLEET", "")
+    """Return --fleet or $FLEET_MONITOR_FLEET, or raise FleetError naming both when neither is set."""
+    name = flag or env.get("FLEET_MONITOR_FLEET", "")
     if not name:
-        raise FleetError("no fleet name: pass --fleet or set LEADER_WAKE_FLEET")
+        raise FleetError("no fleet name: pass --fleet or set FLEET_MONITOR_FLEET")
     return require_name("fleet", name)
 
 
 def default_fleet(parser: cli_tolerance.TolerantParser, args: argparse.Namespace, env: Mapping[str, str],
                   err: TextIO, exit_code: int) -> None:
-    """Fill a missing --fleet from $LEADER_WAKE_FLEET and report it; with neither, a usage error with exit_code."""
+    """Fill a missing --fleet from $FLEET_MONITOR_FLEET and report it; with neither, a usage error with exit_code."""
     if args.fleet:
         return
-    fleet = env.get("LEADER_WAKE_FLEET")
+    fleet = env.get("FLEET_MONITOR_FLEET")
     if not fleet:
         parser.error("the following arguments are required: --fleet", exit_code)
     args.fleet = fleet

@@ -102,7 +102,7 @@ def _alert_operator(ctx: lead_tick.Context, coordinator: dict, last_id: str, cou
     key = f"coordinator-alert:{name}:{alerts.alert_stamp(ctx.now)}"
     missed = f"last duty wake {last_id}" if last_id else "its pane hung before any delivered duty wake"
     text = (f"no-idle: coordinator {name} missed {count} outcome windows; {missed}.\n"
-            f"From: leader-wake daemon of fleet {ctx.fleet}. Inspect the coordinator.\n")
+            f"From: fleet-monitor daemon of fleet {ctx.fleet}. Inspect the coordinator.\n")
     inbox = Path(coordinator["operator_inbox"])
     try:
         path = alerts.write_alert(inbox, key, ctx.now, text)
@@ -134,5 +134,5 @@ def retry_violation(ctx: lead_tick.Context, record: dict) -> list[Entry]:
                               lead_tick.Wake(found, body, 0))
     if entry.decision != "wake":
         return [entry]
-    open_check.update(violation=False, ids=[*open_check["ids"], wake_id(entry.wake_file)])
-    return [entry, *noidle.event(ctx, name, noidle_log.review_wake(name, noidle.VIOLATION, entry.wake_file))]
+    open_check.update(violation=False, ids=[*open_check["ids"], wake_id(entry.wake_id)])
+    return [entry, *noidle.event(ctx, name, noidle_log.review_wake(name, noidle.VIOLATION, entry.wake_id))]

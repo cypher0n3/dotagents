@@ -25,7 +25,7 @@ from .yamlio import load_mapping, plain_mapping
 REGISTRY_SCHEMA_SOURCE = REFERENCES / "backend-registry-schema.yaml"
 REGISTRY_FILE = "backends.yaml"
 DEFAULT_TIMEOUT_SECONDS = 3
-COMPONENT = "leader-wake"
+COMPONENT = "fleet-monitor"
 UNREADABLE = "backend registry unreadable"
 MAX_BODY_BYTES = 1024 * 1024
 CHUNK_BYTES = 65536

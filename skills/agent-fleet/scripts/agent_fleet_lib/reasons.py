@@ -1,4 +1,4 @@
-"""Wake reasons for one lead, evaluated from a live snapshot (spec: Leader-Wake Daemon, wake reasons)."""
+"""Wake reasons for one lead, evaluated from a live snapshot (spec: Fleet Monitor Daemon, wake reasons)."""
 
 from __future__ import annotations
 

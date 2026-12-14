@@ -28,8 +28,8 @@ class Fleet:
     def __init__(self, base: Path) -> None:
         self.base = base
         self.env = {"HOME": str(base), "XDG_CONFIG_HOME": str(base / "cfg"), "XDG_STATE_HOME": str(base / "st")}
-        self.config = base / "cfg" / "leader-wake" / "alpha"
-        self.log = base / "st" / "leader-wake" / "alpha" / "event_log.yaml"
+        self.config = base / "cfg" / "fleet-monitor" / "alpha"
+        self.log = base / "st" / "fleet-monitor" / "alpha" / "event_log.yaml"
         self.policy = copy.deepcopy(policy_mod.DEFAULT_POLICY)
         self.policy["leads"] = [policy_mod.new_lead("work_area", str(make_work_root(base)), NO_XDG_ENV)]
         self.write_policy()
@@ -178,14 +178,14 @@ class SeatWatchTests(unittest.TestCase):
         with contextlib.redirect_stderr(io.StringIO()), self.assertRaises(SystemExit) as stop:
             seat_watch.main([], streams)
         self.assertEqual(stop.exception.code, 1)
-        self.fleet.env["LEADER_WAKE_FLEET"] = "beta"
+        self.fleet.env["FLEET_MONITOR_FLEET"] = "beta"
         self.assertEqual(seat_watch.main([], streams), 1)
         self.assertIn("no policy", streams.err.getvalue())
 
     def test_second_watcher_exits_3_without_watching(self) -> None:
         """R-FLEET-032: a watcher started while another holds the fleet's lock logs nothing and says why."""
         self.fleet.listings = [[agent("w1:p1", "lead"), agent("w1:p2", "coder")]]
-        lock = self.fleet.base / "st" / "leader-wake" / "alpha" / "seat-watch"
+        lock = self.fleet.base / "st" / "fleet-monitor" / "alpha" / "seat-watch"
         lock.parent.mkdir(parents=True)
         with lib("lockfile").locked_file.locked(lock, timeout=0):
             code, streams = self.run_watch()
@@ -388,12 +388,12 @@ class EventLogCliTests(unittest.TestCase):
             self.assertEqual(event_log_cli.main(["append", "--fleet", "alpha", "landed t1"], cli_io), 0)
             self.assertEqual(out.getvalue(), '"1970-01-01T00:00:00Z landed t1"\n')
             self.assertEqual(fleet.events(), ["1970-01-01T00:00:00Z landed t1"])
-            fleet.env["LEADER_WAKE_FLEET"] = "beta"
+            fleet.env["FLEET_MONITOR_FLEET"] = "beta"
             self.assertEqual(event_log_cli.main(["append", "no policy needed"], cli_io), 0)
             self.assertEqual(event_log_cli.main(["append", "--fleet", "Bad", "x"], cli_io), 1)
             self.assertIn("Error:", err.getvalue())
             self.assertIn("Note: defaulted --fleet to beta", err.getvalue())
-            del fleet.env["LEADER_WAKE_FLEET"]
+            del fleet.env["FLEET_MONITOR_FLEET"]
             with contextlib.redirect_stderr(io.StringIO()) as usage, self.assertRaises(SystemExit) as stop:
                 event_log_cli.main(["append", "x"], cli_io)
             self.assertEqual(stop.exception.code, 1)

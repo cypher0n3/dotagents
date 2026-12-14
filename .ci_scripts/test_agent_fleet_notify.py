@@ -18,7 +18,7 @@ from test_agent_fleet_noidle import WINDOW, CoordinatorLadderTests, LeadLadderTe
 notify = lib("notify")
 degraded = lib("degraded")
 eventlog = lib("eventlog")
-leader_wake = lib("leader_wake")
+fleet_monitor = lib("fleet_monitor")
 policy_mod = lib("policy")
 yamlio = lib("yamlio")
 
@@ -44,7 +44,7 @@ class NotifierCase(unittest.TestCase):
         return notify.Notifier(policy, self.fake.host(), self.write, degraded.DegradedStates(self.log_path, self.write))
 
     def send(self, notifier, urgent: bool = False) -> str:
-        return notifier.notify("no-idle:lead", "leader-wake alpha: operator card", "Lead lead: body", 0.0, urgent)
+        return notifier.notify("no-idle:lead", "fleet-monitor alpha: operator card", "Lead lead: body", 0.0, urgent)
 
 
 class ResolveTests(unittest.TestCase):
@@ -102,7 +102,7 @@ class CommandTests(unittest.TestCase):
 
     def test_message_is_one_line_capped_and_starts_fixed(self) -> None:
         title, body = notify.message("alpha" + INJECTION, "lead\nx", INJECTION * 40, "/log", "key\r")
-        self.assertTrue(title.startswith("leader-wake alpha"))
+        self.assertTrue(title.startswith("fleet-monitor alpha"))
         self.assertTrue(body.startswith("Lead lead\\nx: "))
         for text in (title, body):
             self.assertNotIn("\n", text)
@@ -117,7 +117,7 @@ class NotifierTests(NotifierCase):
         self.assertEqual(self.send(self.notifier(urgency="low")), "sent")
         self.assertEqual(self.lines, ["NOTIFY no-idle:lead sent"])
         self.assertEqual(self.fake.runs, [["notify-send", "--urgency", "low", "--",
-                                           "leader-wake alpha: operator card", "Lead lead: body"]])
+                                           "fleet-monitor alpha: operator card", "Lead lead: body"]])
 
     def test_off_skips(self) -> None:
         self.assertEqual(self.send(self.notifier(desktop="off")), "skipped: off")
@@ -234,7 +234,7 @@ class MissingLeadNotifyTests(LeadCase):
         self.world.agents.insert(0, agent("w1:p1", "lead"))
         self.tick(60)
         self.assertEqual(notify_lines(self)[-1], "NOTIFY lead-missing:lead sent")
-        self.assertEqual(self.notify.runs[-1][-2], "leader-wake alpha: recovered")
+        self.assertEqual(self.notify.runs[-1][-2], "fleet-monitor alpha: recovered")
         self.assertEqual(len(self.notify.runs), 3)
 
 
@@ -245,7 +245,7 @@ class StuckInputNotifyTests(DaemonCase):
         self.run_ticks(4)
         lines = notify_lines(self)
         self.assertEqual(len(lines), 1)
-        self.assertRegex(lines[0], r"^NOTIFY leader-wake:alpha:lead:stuck-input:\S+ sent$")
+        self.assertRegex(lines[0], r"^NOTIFY fleet-monitor:alpha:lead:stuck-input:\S+ sent$")
 
 
 class NoIdleNotifyTests(LeadLadderTests):
@@ -287,7 +287,7 @@ class StatusNotifyTests(DaemonCase):
     def status(self) -> dict:
         streams = self.io()
         streams.out = io.StringIO()
-        leader_wake.main(["status", "--fleet", "alpha"], streams)
+        fleet_monitor.main(["status", "--fleet", "alpha"], streams)
         return yamlio.plain(yamlio.yaml_lite.loads(streams.out.getvalue()))["notify"]
 
     def test_auto_resolves_off_with_reason(self) -> None:

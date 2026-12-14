@@ -1,9 +1,8 @@
 #!/usr/bin/env python3
-"""Tests for the leader-wake daemon against fake herdr, herdr_send, decision-log, and clock edges."""
+"""Tests for the fleet-monitor daemon against fake herdr, herdr_send, decision-log, and clock edges."""
 
 from __future__ import annotations
 
-import contextlib
 import copy
 import io
 import tempfile
@@ -14,7 +13,7 @@ from pathlib import Path
 from agent_fleet_test_support import (NO_XDG_ENV, RULE, FakeNotifyHost, FleetWorld, agent, lib, make_work_root,
                                       run_script, script)
 
-leader_wake = lib("leader_wake")
+fleet_monitor = lib("fleet_monitor")
 daemon_mod = lib("daemon")
 policy_mod = lib("policy")
 yamlio = lib("yamlio")
@@ -34,8 +33,8 @@ class DaemonCase(unittest.TestCase):
         self.notify = FakeNotifyHost()
         self.root = make_work_root(base)
         self.inbox = self.root / "agent_files" / "_inbox" / "lead"
-        self.config = base / "cfg" / "leader-wake" / "alpha"
-        self.state = base / "state" / "leader-wake" / "alpha"
+        self.config = base / "cfg" / "fleet-monitor" / "alpha"
+        self.state = base / "state" / "fleet-monitor" / "alpha"
         self.policy = copy.deepcopy(policy_mod.DEFAULT_POLICY)
         self.policy["leads"] = [policy_mod.new_lead("work_area", str(self.root), NO_XDG_ENV)]
         self.policy["prompting"]["cooldown_seconds"] = 300
@@ -55,18 +54,19 @@ class DaemonCase(unittest.TestCase):
         (self.root / "agent_files" / "_todos" / "todos.yaml").write_text(yamlio.dump_yaml({"todos": tasks}),
                                                                          encoding="utf-8")
 
-    def io(self) -> leader_wake.Io:
-        return leader_wake.Io(env=self.world.env, home=self.world.home, herdr_run=self.world.herdr_run,
-                              proc=self.world.proc, now=self.world.now, sleep=self.world.sleep, err=io.StringIO(),
-                              notify_host=self.notify.host())
+    def io(self) -> fleet_monitor.Io:
+        return fleet_monitor.Io(
+            env=self.world.env, home=self.world.home, herdr_run=self.world.herdr_run, proc=self.world.proc,
+            now=self.world.now, sleep=self.world.sleep, err=io.StringIO(), notify_host=self.notify.host(),
+            units=lambda _argv: (0, "inactive", ""))
 
     def run_ticks(self, ticks: int = 1, argv: list[str] | None = None) -> tuple[int, str]:
         streams = self.io()
-        code = leader_wake.main(argv if argv is not None else ["--fleet", "alpha"], streams, max_ticks=ticks)
+        code = fleet_monitor.main(argv if argv is not None else ["--fleet", "alpha"], streams, max_ticks=ticks)
         return code, streams.err.getvalue()
 
     def live_daemon(self):
-        daemon = leader_wake.build_daemon("alpha", self.io())
+        daemon = fleet_monitor.build_daemon("alpha", self.io())
         daemon.start()
         return daemon
 
@@ -83,96 +83,14 @@ class DaemonCase(unittest.TestCase):
     def wake_files(self) -> list[Path]:
         return sorted(self.inbox.glob("*-wake.md"))
 
-
-class FatalStartTests(DaemonCase):
-    def test_invalid_policy_stops_with_78(self) -> None:
-        self.policy["tick_seconds"] = 1
-        self.write_policy()
-        code, err = self.run_ticks()
-        self.assertEqual(code, 78)
-        self.assertIn("tick_seconds", err)
-
-    def test_missing_policy_fleet_and_tools(self) -> None:
-        self.assertEqual(self.run_ticks(argv=["--fleet", "beta"])[0], 78)
-        with contextlib.redirect_stderr(io.StringIO()) as usage, self.assertRaises(SystemExit) as stop:
-            self.run_ticks(argv=[])
-        self.assertEqual(stop.exception.code, 78)
-        self.assertIn("Example: leader_wake.py --fleet <FLEET>", usage.getvalue())
-        (self.world.home / ".agents" / "skills" / "decision-log" / "scripts" / "decision_log.py").unlink()
-        code, err = self.run_ticks()
-        self.assertEqual(code, 78)
-        self.assertIn("decision_log.py", err)
-
-    def test_unreadable_profiles_and_state(self) -> None:
-        (self.state).mkdir(parents=True)
-        (self.state / "state.yaml").write_text("- not a mapping\n", encoding="utf-8")
-        self.assertEqual(self.run_ticks()[0], 78)
-        (self.world.home / ".agents" / "skills" / "herdr" / "assets" / "tui-profiles.json").write_text("{")
-        self.assertEqual(self.run_ticks()[0], 78)
-
-    def test_os_error_is_an_error_line(self) -> None:
-        streams = self.io()
-        streams.sleep = lambda _s: (_ for _ in ()).throw(OSError("disk gone"))
-        self.assertEqual(leader_wake.main(["--fleet", "alpha"], streams, max_ticks=1), 1)
-
-    def test_fleet_from_environment(self) -> None:
-        self.world.env["LEADER_WAKE_FLEET"] = "alpha"
-        self.assertEqual(self.run_ticks(argv=[])[0], 0)
-
-
-class WakeDeliveryTests(DaemonCase):
-    def test_wake_file_and_fixed_ping_argv(self) -> None:
-        self.assertEqual(self.run_ticks()[0], 0)
-        files = self.wake_files()
-        self.assertEqual(len(files), 1)
-        text = files[0].read_text(encoding="utf-8")
-        self.assertTrue(text.startswith("WAKE: work-pending, hourly-duties\n"))
-        self.assertTrue(files[0].name.endswith("Z-wake.md"))
-        prompt = self.world.prompts()[0]
-        wake_line = f"WAKE agent_files/_inbox/lead/{files[0].name}: work-pending, hourly-duties"
-        self.assertEqual(prompt[2:], ["prompt", "lead", "--text", wake_line, "--from-role", "leader-wake",
-                                      "--external-caller", "--no-header", "--wait", "0", "--no-handoff"])
-        self.assertTrue(prompt[1].endswith("herdr/scripts/herdr_send.py"))
-        entry = self.last()
-        self.assertEqual((entry["decision"], entry["reasons"], entry["send"]["exit"]),
-                         ("wake", ["work-pending", "hourly-duties"], 0))
-
-    def test_startup_sweep_runs_before_any_wake(self) -> None:
-        self.run_ticks()
-        sweep = ["pending", "drop", "--target", "lead", "--from-role", "leader-wake"]
-        self.assertEqual(self.world.calls[0][2:], sweep)
-        self.assertEqual(self.world.calls[1][2:], sweep)
-
-    def test_cooldown_and_rate_limit(self) -> None:
-        self.policy["prompting"]["cooldown_seconds"] = 3600
-        self.write_policy()
-        self.run_ticks(2)
-        self.assertEqual(self.last()["skip_reason"], "cooldown")
-        self.policy["prompting"].update(cooldown_seconds=0, max_prompts_per_hour=2)
-        self.policy["tick_seconds"] = 10
-        self.write_policy()
-        self.run_ticks(2)
-        self.assertEqual(self.last()["skip_reason"], "rate-limit")
-        self.assertEqual(len(self.world.prompts()), 2)
-
-    def test_cooldown_survives_a_restart(self) -> None:
-        self.policy["prompting"]["cooldown_seconds"] = 1000
-        self.write_policy()
-        self.run_ticks()
-        self.run_ticks()
-        self.assertEqual(self.last()["skip_reason"], "cooldown")
-        self.run_ticks()
-        self.assertEqual(self.last()["decision"], "wake")
-
-    def test_delivery_tier_two_for_a_run_kind(self) -> None:
-        self.world.agents[0] = agent("w1:p1", "lead", kind="xorc")
-        self.world.screens["w1:p1"] = "x\n"
-        self.policy["leads"][0]["name"] = "lead"
-        self.write_policy()
-        self.run_ticks()
-        self.assertEqual(self.last()["skip_reason"], "input-unverified:no_input_frame")
-        self.assertEqual(sender.delivery_flags({"delivery": {"mode": "run", "tui": "xorc"}}), ["--tui", "xorc"])
-        self.assertEqual(sender.delivery_flags({"delivery": {"mode": "prompt"}}), [])
+    def wake_text(self, target: str | None = None) -> str:
+        """Read the last wake body from its inline message or notified file."""
+        calls = [call for call in self.world.prompts() if target is None or call[3] == target]
+        text = self.world.prompt_text(calls[-1])
+        if text.startswith("WAKE: "):
+            return text
+        path = text.removeprefix("WAKE ").split(": ", 1)[0]
+        return (self.root / path).read_text(encoding="utf-8")
 
 
 class SendFailureTests(DaemonCase):
@@ -188,6 +106,20 @@ class SendFailureTests(DaemonCase):
         self.assertTrue(self.last()["skip_reason"].startswith("send-skip: exit 10"))
         self.run_ticks()
         self.assertEqual(self.last()["decision"], "wake")
+
+    def test_unsafe_submit_is_dropped_and_retried_without_config_fatal(self) -> None:
+        """Fleet Monitor Daemon / exit 10: unsafe submit is busy after the wrapper saves the message."""
+        self.policy["prompting"]["cooldown_seconds"] = 3600
+        self.write_policy()
+        code, err = self.refuse(10, {"kept": True, "message_id": "unsafe-1",
+                                     "last_refusal": {"reason": "unsafe_submit"}})
+        self.assertEqual((code, err), (0, ""))
+        self.assertEqual(self.last()["decision"], "skip")
+        self.assertTrue(self.last()["skip_reason"].startswith("send-skip: exit 10"))
+        self.assertIn(["pending", "drop", "unsafe-1"], [call[2:] for call in self.world.calls])
+        self.assertEqual(self.run_ticks()[0], 0)
+        self.assertEqual(self.last()["decision"], "wake")
+        self.assertEqual(len(self.world.prompts()), 2)
 
     def test_skip_codes(self) -> None:
         for code in (11, 12, 20):
@@ -282,9 +214,9 @@ class ReasonTests(DaemonCase):
         self.world.advance(1800)
         self.run_ticks()
         self.assertIn("stall-likely:coder", self.reasons())
-        line = self.world.prompts()[-1][5]
-        self.assertNotIn("coder output", line)
-        self.assertIn("coder output", self.wake_files()[-1].read_text(encoding="utf-8"))
+        line = self.world.prompt_text(self.world.prompts()[-1])
+        self.assertIn("  | coder output", line)
+        self.assertIn("coder output", self.wake_text())
 
     def test_changing_tail_and_unverified_kind_never_stall(self) -> None:
         (self.root / "agent_files" / "agent-kinds.yaml").write_text(
@@ -376,7 +308,7 @@ class ReasonTests(DaemonCase):
                     {"id": "b1", "title": "Stuck", "status": "blocked", "blocked_reason": "needs key"}])
         self.run_ticks()
         self.assertEqual(self.reasons(), ["board-blocked", "hourly-duties"])
-        self.assertIn("b1: Stuck (needs key)", self.wake_files()[0].read_text(encoding="utf-8"))
+        self.assertIn("b1: Stuck (needs key)", self.wake_text())
 
     def test_running_review(self) -> None:
         self.board([{**PENDING_TASK, "status": "in_progress"}])
@@ -384,7 +316,7 @@ class ReasonTests(DaemonCase):
         self.world.tails["w1:p2"] = "moving"
         self.run_ticks()
         self.assertIn("running-review", self.reasons())
-        self.assertIn("Running review:", self.wake_files()[0].read_text(encoding="utf-8"))
+        self.assertIn("Running review:", self.wake_text())
 
     def test_hourly_duties_never_fires_alone(self) -> None:
         self.board([{**PENDING_TASK, "status": "in_progress"}])
@@ -401,7 +333,7 @@ class ReasonTests(DaemonCase):
         self.world.advance(60)
         self.run_ticks()
         self.assertEqual(self.last()["alarm"], "under-dispatch")
-        self.assertIn("ALARM: under-dispatch", self.wake_files()[-1].read_text(encoding="utf-8"))
+        self.assertIn("ALARM: under-dispatch", self.wake_text())
 
 
 class PreconditionTests(DaemonCase):
@@ -502,7 +434,7 @@ class PreconditionTests(DaemonCase):
         self.assertEqual(len(adds), 1)
         self.assertIn("--key", adds[0])
         self.assertEqual(adds[0][3], "--fleet")
-        self.assertTrue(adds[0][adds[0].index("--key") + 1].startswith("leader-wake:alpha:lead:stuck-input:"))
+        self.assertTrue(adds[0][adds[0].index("--key") + 1].startswith("fleet-monitor:alpha:lead:stuck-input:"))
         env = self.world.envs[self.world.calls.index(adds[0])]
         self.assertEqual(env["AGENT_WORK_ROOT"], str(self.root))
         self.assertNotIn("DECISION_LOG_FILE", env)
@@ -558,10 +490,10 @@ class PreconditionTests(DaemonCase):
 class EntryPointTests(unittest.TestCase):
     def test_script_without_fleet_stops_with_78(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
-            code, _, err = run_script("leader_wake.py", [], {"HOME": tmp}, Path(tmp))
+            code, _, err = run_script("fleet_monitor.py", [], {"HOME": tmp}, Path(tmp))
             self.assertEqual(code, 78)
-            self.assertIn("leader_wake.py: error: the following arguments are required: --fleet", err)
-            self.assertTrue(hasattr(script("leader_wake"), "__doc__"))
+            self.assertIn("fleet_monitor.py: error: the following arguments are required: --fleet", err)
+            self.assertTrue(hasattr(script("fleet_monitor"), "__doc__"))
 
 
 if __name__ == "__main__":

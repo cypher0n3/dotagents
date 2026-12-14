@@ -38,7 +38,7 @@ from .exit_codes import (
     EXIT_SUCCESS,
     EXIT_TARGET_ERROR,
 )
-from .message import LEADER_WAKE_ROLE, fit_line_breaks, format_message, validate_message
+from .message import FLEET_MONITOR_ROLE, MULTI_LINE_KINDS, fit_line_breaks, format_message, validate_message
 from .runner import HerdrRunner
 from .steer import Steerer, steer_method
 
@@ -53,7 +53,6 @@ RECHECK = "recheck"
 # Only these let --raw-fallback (tier 3) send; see references/safe-send.md.
 RAW_FALLBACK_REASONS = {"no_profile", "unrecognized_chrome", "target_missing"}
 # Kinds whose herdr agent prompt is verified to deliver a multi-line message as one bracketed paste.
-MULTI_LINE_KINDS = {"claude", "pi", "codex"}
 PANE_ID = re.compile(r"^w[0-9A-Za-z]+:p[0-9A-Za-z]+$")
 
 NEXT_STEPS = {
@@ -495,9 +494,9 @@ def run_prompt(args: Namespace, runner: HerdrRunner) -> tuple[Report, int]:
     wait = DEFAULT_PROMPT_WAIT if args.wait is None else args.wait
     store = pending.PaneStore(target.pane_id)
     store.sweep(time.time())
-    leader_wake = args.external_caller and args.from_role == LEADER_WAKE_ROLE
+    fleet_monitor = args.external_caller and args.from_role == FLEET_MONITOR_ROLE
     short = len(fitted) < pending.MIN_REPEAT_LENGTH
-    existing = None if leader_wake or short else store.recent(text, args.from_role, time.time())
+    existing = None if fleet_monitor or short else store.recent(text, args.from_role, time.time())
     if existing is None:
         existing = _new_record(target, text, wait, args)
         store.save(existing)

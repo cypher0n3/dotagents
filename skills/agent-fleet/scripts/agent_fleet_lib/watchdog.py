@@ -1,4 +1,4 @@
-"""leader-wake-watchdog: the outside check run by the platform scheduler (spec: Daemon Liveness, Outside Watchdog).
+"""fleet-monitor-watchdog: the outside check run by the platform scheduler (spec: Daemon Liveness, Outside Watchdog).
 
 It reads state.yaml, wake_log.yaml, and the scheduler's unit state, raises one keyed operator alert per episode,
 notes recovery, and notifies through the shared notifier. It never starts, stops, restarts, or signals anything.
@@ -25,8 +25,8 @@ from .yamlio import dump_yaml
 
 STALE_EXIT = 3
 HERDR_SKIP = "herdr-unreachable"
-RECOVERED_HEARTBEAT = "RECOVERED leader-wake: heartbeat"
-COMPONENT = "leader-wake-watchdog"
+RECOVERED_HEARTBEAT = "RECOVERED fleet-monitor: heartbeat"
+COMPONENT = "fleet-monitor-watchdog"
 UNPARSEABLE = "alert file unparseable"
 EXEMPT_EPISODES = ("daemon-down", "herdr-unreachable")
 
@@ -156,7 +156,7 @@ class InboxTarget:
         current = alerts.open_alert(self.inbox, finding.key)
         if finding.active and current is None:
             text = (f"Episode: {finding.episode}\n{finding.reason}.\n"
-                    f"From: leader-wake-watchdog of fleet {dog.fleet}. "
+                    f"From: fleet-monitor-watchdog of fleet {dog.fleet}. "
                     "Recommendation: inspect and restart the daemon; the watchdog keeps checking.\n")
             path = alerts.write_alert(self.inbox, finding.key, dog.io.now(), text)
             dog.notify(finding.key, finding.reason, str(path), urgent=finding.urgent)
@@ -204,9 +204,9 @@ class CardTarget:
 
 def main(argv: list[str], io: Io) -> int:
     """Run one check; exit 0 when healthy, 3 when any alert is open, and 1 on a bad fleet name or policy."""
-    parser = cli_tolerance.TolerantParser(prog="leader_wake_watchdog.py", synonyms=FLEET_SYNONYMS,
-                                          description="Check that the fleet's leader-wake daemon is alive.")
-    parser.add_argument("--fleet", help="Fleet name (default: $LEADER_WAKE_FLEET)")
+    parser = cli_tolerance.TolerantParser(prog="fleet_monitor_watchdog.py", synonyms=FLEET_SYNONYMS,
+                                          description="Check that the fleet's fleet-monitor daemon is alive.")
+    parser.add_argument("--fleet", help="Fleet name (default: $FLEET_MONITOR_FLEET)")
     args = cli_tolerance.parse(parser, argv)
     default_fleet(parser, args, io.env, io.err, EXIT_ERROR)
     try:

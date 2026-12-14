@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Check one fleet's leader-wake daemon from the platform scheduler; exit 3 when it is stale."""
+"""Check one fleet's fleet-monitor daemon from the platform scheduler; exit 3 when it is stale."""
 
 from __future__ import annotations
 

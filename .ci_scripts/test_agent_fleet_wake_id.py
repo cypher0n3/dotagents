@@ -24,7 +24,8 @@ class WakeIdCase(noidle_tests.LadderCase):
         return (yamlio.load_mapping(self.state / "state.yaml").get("pending_wake") or {}).get("lead")
 
     def ping_names(self) -> list[str]:
-        return [prompt[5].split(" ", 1)[1].split(":", 1)[0].rsplit("/", 1)[-1] for prompt in self.world.prompts()]
+        return [next(line.removeprefix("Wake id: ") for line in self.world.prompt_text(prompt).splitlines()
+                     if line.startswith("Wake id: ")) for prompt in self.world.prompts()]
 
     def lines(self, prefix: str) -> list[str]:
         path = self.state / "event_log.yaml"
@@ -35,18 +36,17 @@ class WakeIdCase(noidle_tests.LadderCase):
 class WakeIdTests(WakeIdCase):
     def test_the_wake_file_names_its_id_on_the_line_after_wake(self) -> None:
         self.tick()
-        path = self.wake_files()[0]
-        lines = path.read_text(encoding="utf-8").splitlines()
+        lines = self.wake_text().splitlines()
         index = next(i for i, line in enumerate(lines) if line.startswith("WAKE: "))
-        self.assertEqual(lines[index + 1], f"Wake id: {path.name.removesuffix('-wake.md')}")
+        self.assertEqual(lines[index + 1], f"Wake id: {self.last()['wake_id']}")
 
     def test_an_ambiguous_send_keeps_the_id_and_the_resend_logs_review_retry(self) -> None:
         self.world.send_results = [(sender.TIMEOUT_EXIT, {})]
         self.tick()
         pending = self.pending()
-        self.assertEqual(set(pending), {"id", "ambiguous", "first_attempt"})
+        self.assertEqual(set(pending), {"id", "ambiguous", "first_attempt", "delivery_form"})
         self.assertIs(pending["ambiguous"], True)
-        self.assertEqual(len(self.wake_files()), 1)
+        self.assertEqual(self.wake_files(), [])
         self.tick(5)
         names = self.ping_names()
         self.assertEqual(len(names), 2)
@@ -126,7 +126,8 @@ class CoordinatorRetryTests(noidle_tests.LadderCase):
         self.tick(5)
         sent = [p for p in self.world.prompts() if p[3] == "coord"]
         self.assertEqual((len(first), len(sent)), (1, 2))
-        self.assertEqual(sent[0][5], sent[1][5])
+        self.assertEqual(self.world.prompt_text(sent[0]).splitlines()[1],
+                         self.world.prompt_text(sent[1]).splitlines()[1])
         log = (self.state / "event_log.yaml").read_text(encoding="utf-8")
         self.assertIn("REVIEW-RETRY coord ", log)
         self.assertNotIn("REVIEW-WAKE coord ", log)

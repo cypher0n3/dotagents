@@ -32,7 +32,7 @@ class UnitState:
 
 
 def daemon_unit(fleet: str) -> str:
-    return f"leader-wake@{fleet}.service"
+    return f"fleet-monitor@{fleet}.service"
 
 
 def systemd_state(run: Runner, unit: str) -> UnitState:

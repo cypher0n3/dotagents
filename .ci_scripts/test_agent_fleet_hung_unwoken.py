@@ -53,7 +53,7 @@ class LeadHungUnwokenTests(LadderCase):
         self.assertTrue(self.daemon.state["outcome_checks"]["lead"]["card"])
 
     def test_a_failed_hung_card_retries_as_operator_with_the_hung_text_after_unblocking(self) -> None:
-        self.policy["leads"][0]["coordinator_inbox"] = str(Path(self.tmp.name) / "coord_in")
+        self.policy["leads"][0].update(coordinator="coord", coordinator_inbox=str(Path(self.tmp.name) / "coord_in"))
         self.write_policy()
         self.world.agents[0] = agent("w1:p1", "lead", status="blocked")
         self.world.proc_codes["add"] = 2

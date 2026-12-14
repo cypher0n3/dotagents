@@ -261,11 +261,11 @@ class PathAndNameTests(unittest.TestCase):
 
     def test_xdg_dirs(self) -> None:
         home = Path("/h")
-        self.assertEqual(paths.config_dir({}, home, "f"), Path("/h/.config/leader-wake/f"))
-        self.assertEqual(paths.state_dir({}, home, "f"), Path("/h/.local/state/leader-wake/f"))
+        self.assertEqual(paths.config_dir({}, home, "f"), Path("/h/.config/fleet-monitor/f"))
+        self.assertEqual(paths.state_dir({}, home, "f"), Path("/h/.local/state/fleet-monitor/f"))
         env = {"XDG_CONFIG_HOME": "/c", "XDG_STATE_HOME": "/s"}
-        self.assertEqual(paths.config_dir(env, home, "f"), Path("/c/leader-wake/f"))
-        self.assertEqual(paths.state_dir(env, home, "f"), Path("/s/leader-wake/f"))
+        self.assertEqual(paths.config_dir(env, home, "f"), Path("/c/fleet-monitor/f"))
+        self.assertEqual(paths.state_dir(env, home, "f"), Path("/s/fleet-monitor/f"))
 
     def test_names(self) -> None:
         for good in ("lead", "a", "coder-1", "x_y"):
@@ -277,9 +277,9 @@ class PathAndNameTests(unittest.TestCase):
             names.require_name("fleet", "Bad")
 
     def test_fleet_from_flag_or_environment(self) -> None:
-        self.assertEqual(names.require_fleet("a", {"LEADER_WAKE_FLEET": "b"}), "a")
-        self.assertEqual(names.require_fleet(None, {"LEADER_WAKE_FLEET": "b"}), "b")
-        with self.assertRaisesRegex(errors.FleetError, "pass --fleet or set LEADER_WAKE_FLEET"):
+        self.assertEqual(names.require_fleet("a", {"FLEET_MONITOR_FLEET": "b"}), "a")
+        self.assertEqual(names.require_fleet(None, {"FLEET_MONITOR_FLEET": "b"}), "b")
+        with self.assertRaisesRegex(errors.FleetError, "pass --fleet or set FLEET_MONITOR_FLEET"):
             names.require_fleet(None, {})
         with self.assertRaisesRegex(errors.FleetError, "must match"):
             names.require_fleet("Bad", {})

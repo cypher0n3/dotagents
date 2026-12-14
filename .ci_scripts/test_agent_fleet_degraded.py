@@ -83,29 +83,30 @@ class DaemonDegradedTests(DaemonCase):
     def test_herdr_backoff_is_logged_once_when_it_starts_and_once_when_it_ends(self) -> None:
         self.world.herdr_down = True
         self.run_ticks(3)
-        self.assertEqual(self.events(), ["DEGRADED leader-wake: herdr unreachable, backing off; connection refused"])
+        self.assertEqual(self.events(), ["DEGRADED fleet-monitor: herdr unreachable, backing off; connection refused"])
         self.assertEqual(len([e for e in self.log() if e["skip_reason"].startswith("herdr-unreachable")]), 3)
         self.world.herdr_down = False
         self.run_ticks(2)
-        self.assertEqual(self.events()[1:], ["RECOVERED leader-wake: herdr unreachable, backing off"])
+        self.assertEqual(self.events()[1:], ["RECOVERED fleet-monitor: herdr unreachable, backing off"])
 
     def test_fleet_decision_log_init_failure_is_logged_once_until_it_succeeds(self) -> None:
         self.world.proc_codes.update(init=1, add=1)
         self.world.screens["w1:p1"] = f"{RULE}\n> stuck draft\n{RULE}\n"
         self.run_ticks(4)
         self.assertEqual([call[2] for call in self.world.calls].count("init"), 3)
-        self.assertEqual(self.events(), ["DEGRADED leader-wake: fleet decision log init failed for lead lead; exit 1"])
+        self.assertEqual(self.events(),
+                         ["DEGRADED fleet-monitor: fleet decision log init failed for lead lead; exit 1"])
         self.world.proc_codes["init"] = 0
         self.run_ticks()
-        self.assertEqual(self.events()[1:], ["RECOVERED leader-wake: fleet decision log init failed for lead lead"])
+        self.assertEqual(self.events()[1:], ["RECOVERED fleet-monitor: fleet decision log init failed for lead lead"])
 
     def test_active_states_are_warnings_in_the_next_wake_file(self) -> None:
         log = self.state / "event_log.yaml"
         eventlog.append(log, "DEGRADED seat-watch: herdr listing unavailable; refused", self.world.clock,
                         eventlog.Limits())
         self.run_ticks()
-        body = next(self.inbox.glob("*-wake.md")).read_text(encoding="utf-8")
-        self.assertIn("\ndegraded: seat-watch: herdr listing unavailable\n", body.split("Warnings:\n", 1)[1])
+        body = self.wake_text()
+        self.assertIn("  | degraded: seat-watch: herdr listing unavailable", body.split("Warnings:\n", 1)[1])
 
     def test_unreadable_event_log_is_a_wake_warning_not_a_stop(self) -> None:
         self.state.mkdir(parents=True)

@@ -24,6 +24,8 @@ class Entry:
     skip_reason: str = ""
     send: dict = field(default_factory=dict)
     wake_file: str = ""
+    wake_id: str = ""
+    delivery_form: str = ""
     warnings: list[str] = field(default_factory=list)
     alarm: str = ""
     # herdr's focused flag for the lead's pane, logged for information only (spec: Deferral and Inert Wakes).
@@ -33,6 +35,7 @@ class Entry:
         """Return the entry with empty optional keys left out."""
         full = {"time": self.time, "decision": self.decision, "lead": self.lead, "reasons": self.reasons,
                 "skip_reason": self.skip_reason, "send": self.send, "wake_file": self.wake_file,
+                "wake_id": self.wake_id, "delivery_form": self.delivery_form,
                 "warnings": self.warnings, "alarm": self.alarm, "focused": self.focused}
         return {key: value for key, value in full.items()
                 if value or key in ("time", "decision") or (key == "focused" and value is not None)}

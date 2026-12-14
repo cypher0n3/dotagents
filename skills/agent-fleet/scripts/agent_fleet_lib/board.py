@@ -1,4 +1,4 @@
-"""Task-board reads: open, actionable, blocked, and unstarted pool tasks (spec: Leader-Wake Daemon, R2)."""
+"""Task-board reads: open, actionable, blocked, and unstarted pool tasks (spec: Fleet Monitor Daemon, R2)."""
 
 from __future__ import annotations
 

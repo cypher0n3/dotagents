@@ -1,6 +1,6 @@
 # Template only: copy to $XDG_CONFIG_HOME/systemd/user/; never installed by a tool. Enable per fleet by choice.
 [Unit]
-Description=Run the leader-wake outside watchdog for fleet %i every 5 minutes
+Description=Run the fleet-monitor outside watchdog for fleet %i every 5 minutes
 
 [Timer]
 OnCalendar=*:0/5
