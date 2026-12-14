@@ -55,7 +55,7 @@ Nested work roots are not supported; the sibling-worktree rule prevents them.
 
 Traces To: R-FLEET-003, R-FLEET-004, R-FLEET-006, R-FLEET-067, R-FLEET-068, R-FLEET-069, R-FLEET-070, R-FLEET-071, R-FLEET-072, R-FLEET-073, R-FLEET-076
 
-The [Fleet Configuration and Agent File Layout](fleet-config.md) specification defines `fleet-config.yaml`, its schema, path resolution, discovery, precedence, and the legacy kinds file, which this section used to hold.
+The [Fleet Configuration and Agent File Layout](fleet-config.md) specification defines `fleet-config.yaml`, its schema, path resolution, discovery, precedence, the agents map, and the legacy kinds file, which this section used to hold.
 This document's other sections use the default layout in their examples, and each place that names an agent home, an inbox, or the work root resolves it through that specification.
 
 ## Skill Structure

@@ -17,5 +17,6 @@ This section lists each draft and what is implemented.
   It is implemented, with generic templates and `just private-fork-setup`.
 
 The fleet no-idle proposal has been promoted into [Agent Fleet Coordination Requirements](../specs/agent-fleet-requirements.md) and [Agent Fleet Coordination](../specs/agent-fleet.md).
+The fleet agents proposal has been promoted into [Fleet Configuration and Agent File Layout](../specs/fleet-config.md) and [Agent Fleet Coordination Requirements](../specs/agent-fleet-requirements.md), and it is not implemented yet.
 
 An implemented draft moves to [Specifications](../specs/README.md), as [Shared Agent Templates](../specs/shared-agent-templates.md) did, and a proposal for another project belongs in that project.

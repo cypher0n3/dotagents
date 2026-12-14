@@ -6,11 +6,11 @@ This specification defines the fleet configuration file `fleet-config.yaml` and 
 It moved out of [Agent Fleet Coordination](agent-fleet.md#fleet-configuration-and-agent-file-layout) to keep that document within the line limit.
 The requirements stay in [Agent Fleet Coordination Requirements](agent-fleet-requirements.md).
 
-Traces To: R-FLEET-003, R-FLEET-004, R-FLEET-006, R-FLEET-067 through R-FLEET-076
+Traces To: R-FLEET-003, R-FLEET-004, R-FLEET-006, R-FLEET-013, R-FLEET-019, R-FLEET-020, R-FLEET-052, R-FLEET-067 through R-FLEET-076, R-FLEET-124, R-FLEET-126 through R-FLEET-139
 
 ## Purpose
 
-`fleet-config.yaml` holds every setting that places files and defines kinds.
+`fleet-config.yaml` holds every setting that places files, defines kinds, and, in the project file, records each agent's intended setup.
 It replaces the former `agent_files/agent-kinds.yaml` override.
 The built-in agent kinds stay in `skills/agent-fleet/references/agent-kinds.yaml`.
 
@@ -31,8 +31,10 @@ kinds: {}
 - `layout.agents_file`: the path template of an agent's `AGENTS.md`, relative to the work root.
 - `layout.inbox`: the path template of an agent's inbox directory, relative to the work root.
 - `kinds`: the agent-kinds map, in the form the former override's `agent_kinds` section had, merged key by key over the built-in kinds.
+- `agents`: the optional map of intended agent setup, defined in [Agents Map](#agents-map).
+  It is read only from the project file.
 
-An unknown top-level key or an unknown `layout` key is a configuration error.
+An unknown top-level key, an unknown `layout` key, or an unknown key inside an agent entry is a configuration error.
 The schema `skills/agent-fleet/references/agent-kinds.schema.json` keeps validating the merged `kinds` map.
 
 For example, `agents/{Name}/AGENTS.md` with the default inbox `agent_files/_inbox/{name}/` moves agent homes to `agents/` and keeps inboxes under `agent_files/`.
@@ -103,7 +105,9 @@ When either is set and `AGENT_WORK_ROOT` is not, the work root is still found by
 
 The user-wide file is `${XDG_CONFIG_HOME:-~/.config}/agent-fleet/fleet-config.yaml`.
 It is a base layer, and the project configuration merges over it key by key: `root`, `layout.agents_file`, `layout.inbox`, and each entry of `kinds` by its kind name.
-A key the project file leaves out takes the user-wide value, and a key neither sets takes the built-in default.
+`agents` is not part of that merge.
+It is read only from the project file, and an `agents` key in the user-wide file is a configuration error that names the key.
+For `root`, `layout.agents_file`, `layout.inbox`, and `kinds`, a key the project file leaves out takes the user-wide value, and a key neither file sets takes the built-in default.
 The precedence, highest first, is the flag, the environment variable, the project file, the user-wide file, and the built-in defaults.
 The user-wide file alone activates a layout in a work root that has no project file.
 A named file that does not exist, or a configuration that fails validation, is an `Error:` line and a nonzero exit.
@@ -125,8 +129,9 @@ A later, separate change removes the fallback.
 ## Shared Reader
 
 The reader lives in a shared library under `skills/_lib/`, as `fleet_config`, so the `agent-fleet` and `decision-log` skills resolve the layout the same way and neither imports the other.
-It takes the flag value, the environment, cwd, and the work root, and returns the work root, the effective `root`, `layout.agents_file`, `layout.inbox`, and `kinds`, plus any deprecation warnings.
-`decision-log` reads only `root` and the layout, and ignores `kinds` and the legacy kinds file, which carries neither.
+It takes the flag value, the environment, cwd, and the work root, and returns the work root, the effective `root`, `layout.agents_file`, `layout.inbox`, `kinds`, and the project file's `agents` map, plus any deprecation warnings.
+Every tool that needs an agent's home or inbox gets it from this reader, so a later optional `home` key on an entry can be added without changing existing entries or adding a second path resolver.
+`decision-log` reads only `root` and the layout, and ignores `kinds`, `agents`, and the legacy kinds file.
 
 ## Consumers
 
@@ -139,3 +144,250 @@ These paths follow the configured layout:
 - A new lead's derived default inbox in the fleet-monitor policy is the `layout.inbox` template resolved for the lead's name and `work_area`, which is a work root, so the layout is read from it.
   Renaming the lead moves an inbox still at the derived default to the newly resolved path.
 - The raw-herdr audit, kickoff identity, the inbox section, and the report path use the resolution above.
+
+## Agents Map
+
+The project file's `agents` map records how each named agent is meant to run.
+Herdr cannot report that intended setup, so the map is not a roster of live state (R-FLEET-019, R-FLEET-126).
+An absent `agents` key means the project has no entries.
+A live agent with no entry counts as cloud under R-FLEET-052.
+
+```yaml
+agents:
+  Implementer:  # herdr name: implementer
+    purpose: >-
+      Implements one scoped change at a time, with tests.
+      Never reviews its own work.
+    lead: FleetLead
+    kind: codex
+    model: example-model
+    effort: high
+  LocalTester:  # herdr name: localtester
+    purpose: Runs test suites and reports failures with their causes.
+    lead: FleetLead
+    kind: pi
+    model: example-local-model
+    backend: example-backend
+    args: ["--example-flag"]
+```
+
+The fields are:
+
+- `purpose`: a required string of at most 300 characters.
+  It says what the agent is for, in a sentence or two, so a lead can choose whom to dispatch.
+  The agent's own `AGENTS.md` stays the authority for its instructions and wins when the two disagree (R-FLEET-129).
+- `kind`: a required string.
+  It names a kind in the merged agent kinds.
+- `model`: an optional string, passed to the kind as written.
+  When it is absent, the runtime's own default applies.
+- `effort`: an optional string, passed to the kind as written, with the same default rule.
+- `backend`: an optional string naming a backend registry entry, for an agent on local inference.
+  The endpoint stays in the registry.
+  With `backend` set, the agent is local; with no `backend`, it counts as cloud (R-FLEET-052).
+- `lead`: an optional string, the lead that dispatches and relaunches the agent.
+  When it is absent, the agent is a lead itself or the fleet has one lead.
+- `args`: an optional list of strings, extra launch arguments.
+  The list never holds credentials, because process arguments are visible to other programs.
+  `entry set` does not yet define how a list is passed as its one VALUE, so this specification does not choose a syntax for it.
+- `seat_dir`: an optional string.
+  Command generation requires it when the kind's `launch` template uses `{seat_dir}`, and the error names that key.
+
+Any other key, including `home`, is a configuration error.
+Panes, tabs, session ids, status, and current tasks are never stored.
+Home and inbox come from [Resolving Paths](#resolving-paths).
+`{home}` in a launch template is that home directory, which is also the working directory the agent starts in.
+
+## Schema File
+
+`skills/agent-fleet/references/fleet-config.schema.json` is a JSON Schema, draft 2020-12, for the whole `fleet-config.yaml`, including `agents` (R-FLEET-127).
+Every tool that reads the file validates against it first.
+An editor may use the same file to check the YAML while it is edited.
+The schema fixes the required keys, the types, the 300-character limit on `purpose`, and the closed sets of keys, and it refuses unknown keys.
+It uses only keywords the repository's schema validator accepts, the same limit as `skills/agent-fleet/references/agent-kinds.schema.json`.
+This document states no character class for agent names, so the schema adds none.
+Names that differ only in case are rejected in code, because a schema cannot compare two keys.
+
+The kinds schema gains `session_args`, `setting_args`, and `launch`, and it refuses `relaunch_command`.
+Rules that need another file, or a comparison between keys, stay in code: names that differ only in case, whether `kind`, `lead`, and `backend` exist, and whether the kind has a template for each value the entry sets.
+`fleet_agents.py entry validate` runs the schema and those checks and names the key and the rule for each error.
+
+## Generated Commands
+
+The tool generates every launch and relaunch command from the agent's entry, its kind, and the live herdr listing (R-FLEET-130).
+Nobody writes or stores that command.
+`relaunch_command` is removed from `skills/agent-fleet/references/agent-kinds.yaml` and refused by the kinds schema (R-FLEET-013).
+
+Most kinds share one form:
+
+```text
+herdr agent start <name> --pane <pane> --kind <kind> -- <session_args> <setting_args> <args>
+```
+
+`<name>` is the lowercase herdr name.
+The kind holds only what differs, as argument templates.
+`session_args` are the arguments that resume a session, and they are left out for a fresh start.
+`setting_args` maps each supported setting, `model`, then `effort`, then `backend`, to the arguments for that setting.
+`launch` is optional and is used only for a kind `herdr agent start` refuses.
+The tool then generates a `herdr pane run` of `launch.command` with `launch.env`, followed by the same session, setting, and extra arguments and by `launch.final_args`, and a `herdr agent rename` to name the agent.
+
+The block below is the shape of those templates.
+A template ships only after a live check confirms it on a fresh start and on a resume.
+The concrete xorc spellings are unconfirmed, so they are not a shipped template.
+Codex effort, and every agy or xorc setting flag, stay unconfirmed and have no template until a live check records them (R-FLEET-131).
+Grok's help lists `--model` and `--reasoning-effort`, and grok stays dry-run only while `verified` is false.
+
+```yaml
+agent_kinds:
+  claude:
+    session_args: ["--resume", "{session_uuid}"]
+    setting_args:
+      model: ["--model", "{model}"]
+      effort: ["--effort", "{effort}"]
+  xorc:
+    session_args: ["-r", "{session_uuid}"]
+    setting_args:
+      backend: ["--backend", "{backend}"]
+    launch:
+      env:
+        XDG_DATA_HOME: "{seat_dir}/data"
+        XDG_STATE_HOME: "{seat_dir}/state"
+      command: ["xorc", "--approval-mode", "approve-for-me"]
+      final_args: ["{home}"]
+```
+
+The tool quotes each argument for the shell, so a value with spaces or special characters stays one argument.
+An entry that sets a setting its kind has no template for is a configuration error naming the kind and the setting, and the value is not dropped.
+
+The command-line help of the installed versions documents these flags, which are notes for the live check and not shipped templates by themselves:
+
+- claude: `--model`, `--effort`.
+- pi: `--model`, `--thinking`.
+- grok: `--model`, `--reasoning-effort`.
+- codex: `--model`.
+  Its effort setting is unconfirmed.
+- cursor: `--model`.
+  No effort flag is listed, so an `effort` value on a cursor entry is a configuration error.
+- agy and xorc: unconfirmed.
+
+Placeholders in the templates are `{session_uuid}`, `{model}`, `{effort}`, `{backend}`, `{seat_dir}`, and `{home}`.
+Any other placeholder in a template is a configuration error that names the template and the token.
+
+## Agent Tool
+
+`skills/agent-fleet/scripts/fleet_agents.py` prints YAML and accepts names in any case (R-FLEET-128).
+`agent` acts on running agents, and `entry` edits the map.
+
+`agent` commands:
+
+- `agent launch NAME [PANE]` starts a listed agent that is not running.
+- `agent relaunch NAME [--fresh]` exits the agent and starts it again in the same pane, resuming its session by default.
+- `agent stop NAME` exits the agent and leaves its tab open.
+- `agent check` reports differences between the map and what is running.
+
+`entry` commands:
+
+- `entry list [--lead NAME]` and `entry show NAME` print the entries, each with its resolved home and inbox.
+- `entry add NAME --purpose TEXT --kind KIND [--model M] [--effort E] [--backend B] [--lead NAME]` adds an entry.
+- `entry set NAME KEY VALUE` sets one string-valued key, and `entry unset NAME KEY` removes a key.
+- `entry remove NAME` deletes the entry only.
+  The agent, its home, and its inbox stay.
+- `entry validate` runs the checks in [Schema File](#schema-file).
+
+`entry add` refuses a name that exists and names `entry set`.
+The other entry commands that name one agent refuse an unknown name and list the known ones.
+Each change is validated before an atomic write, so an invalid change leaves the file as it was, and comments and keys the change does not touch are kept (R-FLEET-136).
+The list form of `args` has no command-line encoding in this specification.
+
+`--dry-run` on launch, relaunch, or stop prints the generated commands and the checks' results, and changes nothing (R-FLEET-133).
+A kind with `verified: false` gets that dry-run output only.
+
+`agent launch` proceeds in this order:
+
+1. Refuse when the agent is already running.
+2. Use PANE when it is given, and that pane must be at a shell prompt.
+   Otherwise use the agent's existing tab, or else a new tab named after the agent.
+3. Start the agent in its home, and wait a bounded time until herdr reports it ready.
+4. Set its thread name with the kind's `session_naming` when the kind defines one.
+
+`agent relaunch` proceeds in this order (R-FLEET-124):
+
+1. Read the pane and session from herdr, and append both to the fleet event log before anything closes.
+2. Run the checks below.
+3. Send the kind's exit command through `herdr_send.py`, and wait a bounded time for the shell prompt.
+4. Start the agent in the same pane with the session arguments, or without them when `--fresh` is set, then finish as `agent launch` does from the ready wait onward.
+
+When the agent has already exited, relaunch skips the exit and takes the session from the event log or from `--session ID`.
+`agent stop` runs the first three steps of relaunch.
+
+The checks before an exit:
+
+- The agent is idle or done.
+  A working agent is refused.
+  `--wait SECONDS` waits for its turn to end, and nothing interrupts a turn.
+- Its input box holds no unsent text, read through the herdr safe-send profile.
+- No dialog is open.
+- A resume has a session value.
+  Without one, the tool stops with an `Error:` line that says `--fresh` needs direction to start without context, and it asks the operator.
+
+A failed check exits nonzero and changes nothing (R-FLEET-134).
+All input goes through `herdr_send.py`.
+The tool never answers a trust or permission dialog, never kills a process, and never closes a tab.
+When the agent does not exit or start in time, the tool stops, reports the last step that worked, and prints the remaining commands with the session value.
+
+The caller's herdr pane decides who may run the command (R-FLEET-135).
+An agent's configured lead, the coordinator, or the operator may launch, relaunch, and stop it.
+Only the coordinator or the operator may do so for a lead.
+The tool refuses any other caller, and it refuses an agent acting on itself.
+The same way the budget grant check does, this guards against mistakes and is not a security boundary.
+
+`agent check` reports each difference with the command that settles it (R-FLEET-132):
+
+- `unlisted`: an agent whose working directory is an agent home of this fleet and that has no entry.
+- `not_running`: an entry with no live agent.
+  This is information and not a fault, since some agents run only on demand.
+- `wrong_kind`: the live kind differs from the entry.
+- `wrong_home`: the live working directory is not the agent's home.
+
+Herdr does not report a model or an effort, so the check lists both as `unverified` and never claims they match.
+It exits 3 when it finds `unlisted`, `wrong_kind`, or `wrong_home`, and 0 otherwise.
+
+## Backend Source
+
+An agent's entry is the only place that says whether it runs on local inference, and on which backend (R-FLEET-052).
+With `backend` set, the agent is local.
+With no `backend`, or with no entry, it counts as cloud, so a missing entry can only block local notional work.
+The fleet policy does not hold `seats.local`.
+The policy schema refuses that key.
+There is no fallback, no conversion from the old list, and no `local` subcommand.
+
+These readers use the entries (R-FLEET-137):
+
+- The daemon's backend section, its lane counts, and its over-limit mark.
+- The notional work gate, which looks up the named agent's entry.
+- The backend check, which reports an entry whose backend is not in the registry.
+
+The daemon finds each lead's entries through that lead's `work_area` in the policy, matches them to the live listing by lowercase herdr name, and rereads the file when it changes.
+When the file is missing or invalid, the daemon counts that work area's agents as cloud and names the error in the next wake.
+Nothing about the match is stored in fleet state.
+
+## Who Changes an Entry
+
+The operator and the fleet's leads change entries through the tool.
+The operator may also edit the file directly (R-FLEET-020, R-FLEET-138).
+The tool appends each change to the fleet event log with the old and new values.
+An entry grants nothing.
+Choosing a model, an effort, or a backend stays subject to the existing budget, allocation, and lane rules.
+When a lead moves an agent to another model for longer than the current task, it updates the entry in the same step, so the next relaunch keeps the choice.
+
+The `agent-fleet` skill tells a lead to launch, relaunch, and stop with `fleet_agents.py agent`, and to run `agent check` at kickoff (R-FLEET-139).
+That replaces the instruction to edit a relaunch command by hand for a fresh start.
+The ban on roster files stays, and it says that `agents` holds intended setup only.
+
+## Verification
+
+Later stages cover this contract with the following tests.
+Unit tests cover each schema rule and cross-check, every create, read, update, and delete command, a refused change that leaves the file untouched, name case, launch, relaunch, and stop for every kind with a fake herdr, each refused check, a failure at each step, the caller check, each `check` result, and the event log entry.
+The lane count, over-limit, and notional gate tests run from agent entries, and a policy holding `seats.local` is refused.
+A live run on scratch agents launches, resumes, starts fresh, and stops each verified kind, and confirms that each shipped template applies the model and effort on a resume and on a fresh start.
+Grok is included only as a dry run.
+Codex effort, and agy and xorc setting flags, are not given templates until that live check records them.

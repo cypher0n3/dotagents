@@ -5,6 +5,7 @@
 This document defines the requirements for the autonomous agent fleet system, in which a supervisor (lead) agent coordinates multiple worker agents in herdr panes through file-based coordination and enforced safe-send gates.
 The system builds on the herdr safe-send wrapper (`skills/herdr/scripts/herdr_send.py`) and the task board (`skills/task-management`) to prevent injection failures, eliminate wake starvation, and enforce rules mechanically rather than through agent memory.
 The [Agent Fleet Coordination](agent-fleet.md) specification describes the target contracts.
+The [Fleet Configuration and Agent File Layout](fleet-config.md) specification describes the agents map and the tool that edits it and launches agents from it.
 
 ## Architecture Requirements
 
@@ -131,12 +132,14 @@ One mechanism prevents silent failures where prose before the command causes the
 ### R-FLEET-013: Multi-Agent-Kind Support
 
 The system SHALL support multiple agent kinds including pi, claude, codex, cursor, agy, xorc, and grok.
-Agent-kind-specific behavior (task commands, relaunch commands, delivery commands) SHALL be defined in data files, not hardcoded.
-Each kind's delivery and relaunch commands SHALL be marked unverified until they are tested live against an agent of that kind.
+Agent-kind-specific behavior (task commands, delivery commands, and the argument templates a launch or relaunch is generated from) SHALL be defined in data files, not hardcoded.
+Those data files SHALL hold each kind's argument templates and SHALL NOT hold a relaunch command.
+Each kind's delivery commands and argument templates SHALL be marked unverified until they are tested live against an agent of that kind.
 
 Rationale: The fleet must not be pi-only.
 Kind-specific behavior in data allows extension without code changes.
 A project MAY override the skill's default data per key, and the verification status of each kind is recorded in the kind data, which serves as the compatibility matrix.
+A stored relaunch command is rejected because it sets no model or effort, so the data holds templates and R-FLEET-130 generates the command.
 
 ### R-FLEET-014: Report-Back Mandate
 
@@ -198,6 +201,8 @@ The system SHALL NOT create or maintain fleet.yaml, fleet.py, roster files, or c
 Liveness SHALL be read live from herdr.
 Work SHALL live on the task-management board.
 Doctrine SHALL live in AGENTS.md files.
+The fleet configuration `agents` map SHALL record intended setup only, and recorded intended setup SHALL NOT be treated as a roster of live state.
+The map SHALL NOT record panes, tabs, session ids, status, or current tasks.
 
 The one bounded exception is the hang watch list, which holds only the mapping from a herdr agent name to the lead that dispatched it, never state, status, or panes.
 The daemon SHALL check every listed name against the live herdr listing on each tick, and SHALL flag a missing name and drop it after consecutive misses.
@@ -567,13 +572,15 @@ On the ladder of R-FLEET-049, the coordinator rung SHALL be skipped for such a l
 
 Rationale: A fleet with no coordinator still needs its small calls made, and it must not widen settings only the operator owns.
 
-### R-FLEET-052: Local Seats Marked in Policy
+### R-FLEET-052: Backend Comes From the Agent Entry
 
-The fleet policy SHALL say which seats run on local inference and on which backend, matched by agent kind plus model or by a seat-name pattern, and SHALL be set through `fleet-monitor-policy`.
-A seat's backend SHALL be derived live by matching its kind and model against the policy, and not recorded in fleet state.
-A seat the policy does not mark as local SHALL count as cloud, so a missing or wrong entry can only block local notional work.
+An agent's entry in the project fleet configuration SHALL be the only source for whether that agent runs on local inference and on which backend.
+With `backend` set, the agent SHALL count as local.
+With no `backend`, or with no entry, the agent SHALL count as cloud, so a missing entry can only block local notional work.
+The backend SHALL NOT be recorded in fleet state.
+The fleet policy SHALL NOT hold a `seats.local` list, the policy schema SHALL refuse that key, and no fallback, conversion, or `local` subcommand SHALL be provided.
 
-Rationale: Treating an unmarked seat as cloud errs toward spending nothing.
+Rationale: Treating an agent with no backend, or no entry, as cloud errs toward spending nothing.
 
 ### R-FLEET-053: Backend Registry
 
@@ -716,11 +723,13 @@ Rationale: A half-written or hand-damaged board must not stop the fleet, and the
 ## Agent File Layout Requirements
 
 These requirements define the configurable file layout of agent homes and inboxes, and the fleet configuration file that holds it.
+The agents map and the tool that launches agents from it are defined under Fleet Agents Requirements.
 
 ### R-FLEET-067: Fleet Configuration File
 
 The system SHALL read fleet configuration from a file named `fleet-config.yaml`, which replaces the former `agent-kinds.yaml` override.
 The file SHALL accept these keys: `root`, the agent root directory relative to the work root; `layout.agents_file` and `layout.inbox`, the path templates of R-FLEET-068; and `kinds`, the agent-kinds map of the former override.
+The project file SHALL also accept `agents`, the map of R-FLEET-126.
 Every key SHALL be optional, and an absent key SHALL take the built-in default that reproduces the layout the system had before the file existed.
 Entries under `kinds` SHALL merge over the built-in agent kinds key by key, as the former override did.
 
@@ -1148,8 +1157,10 @@ The watchdog SHALL detect a loaded but stopped launchd daemon through read-only 
 
 ### R-FLEET-124: Relaunch Continuity by Default
 
+A relaunch SHALL read the pane and session from herdr and SHALL record both in the fleet event log before the agent exits.
 A relaunch SHALL resume the existing session by default and SHALL start fresh only when explicitly directed, omitting the session arguments while reusing the agent's tab, pane, name, and home and setting its thread name again.
-A requested resume without a session value SHALL stop with an `Error:` line and ask the operator rather than silently starting fresh.
+A requested resume without a session value SHALL stop with an `Error:` line that says `--fresh` needs direction to start without context, and SHALL ask the operator rather than silently starting fresh.
+When the agent has already exited, a relaunch SHALL skip the exit and SHALL take the session from the event log or from an explicit session id.
 
 ### R-FLEET-125: Reallocate Existing Shares Between Fleets
 
@@ -1160,3 +1171,135 @@ A move SHALL cite a standing operator ruling recorded with `--evidence` in the c
 The giving fleet SHALL stop new dispatches above its reduced share and let current turns finish without interruption; shares MAY move back when it has ready work again, with operator priorities deciding ties.
 Leads SHALL NOT take another fleet's share themselves; they SHALL report spare or starved capacity to a configured coordinator, otherwise escalating under R-FLEET-051.
 Lane limits SHALL remain visibility-only under R-FLEET-054, without added enforcement.
+
+## Fleet Agents Requirements
+
+These requirements define the `agents` map in the project fleet configuration, the tool that edits that map and launches agents from it, and the rule that an entry is the only source of an agent's backend.
+The [Fleet Configuration and Agent File Layout](fleet-config.md) specification describes how each requirement is met.
+
+### R-FLEET-126: Agents Map of Intended Setup
+
+The project fleet configuration SHALL accept an optional `agents` map.
+Each key SHALL be the agent's name in the case used for its tab and thread name, and the herdr name SHALL be the lowercase form of that key.
+Each entry SHALL hold the intended `purpose` and `kind`, and MAY hold `model`, `effort`, `backend`, `lead`, `args`, and `seat_dir`.
+`purpose` and `kind` SHALL be required.
+`model`, `effort`, and `backend` SHALL be passed to the kind as written, and an absent `model` or `effort` SHALL leave the runtime's own default in force.
+`backend` SHALL name an entry in the backend registry, and the endpoint SHALL stay in that registry.
+`lead` SHALL name the lead that dispatches and relaunches the agent, and when it is absent the agent SHALL be a lead itself or the fleet SHALL have one lead.
+`args` SHALL be a list of strings, and SHALL NOT carry credentials, because process arguments are visible to other programs.
+An entry SHALL NOT hold panes, tabs, session ids, status, current tasks, `home`, or any other key.
+An `agents` key in the user-wide file SHALL be a configuration error.
+Two names that differ only in case SHALL be a configuration error.
+Each agent's home and inbox SHALL come from the layout of R-FLEET-068 through the one shared layout reader, so a later optional `home` key can be added without changing existing entries.
+
+Rationale: Herdr cannot report the intended model, effort, or purpose, so recording them is not a second copy of live state.
+
+### R-FLEET-127: Fleet Configuration JSON Schema
+
+A JSON Schema, draft 2020-12, shipped at `skills/agent-fleet/references/fleet-config.schema.json`, SHALL describe the whole `fleet-config.yaml`, including the `agents` map.
+Every tool that reads the file SHALL validate it against that schema first.
+The schema SHALL fix the required keys, the types, the lengths this specification states, and the closed key sets, and SHALL refuse unknown keys.
+The agent-kinds schema SHALL accept `session_args`, `setting_args`, and `launch`, and SHALL refuse `relaunch_command`.
+Rules that need another file, or a comparison between keys, SHALL be checked in code: names that differ only in case, whether `kind`, `lead`, and `backend` exist, and whether the kind has a template for each value the entry sets.
+`entry validate` SHALL run the schema and those checks, and SHALL name the key and the rule for each error.
+
+### R-FLEET-128: Entry Commands
+
+`skills/agent-fleet/scripts/fleet_agents.py` SHALL create, read, update, and delete `agents` entries, SHALL print YAML, and SHALL accept agent names in any case.
+`entry list` SHALL accept `--lead NAME`, and `entry list` and `entry show` SHALL include each entry's resolved home and inbox paths.
+`entry add` SHALL take the name, `--purpose`, and `--kind`, and MAY take `--model`, `--effort`, `--backend`, and `--lead`.
+`entry add` SHALL refuse a name that already exists and SHALL name `entry set`.
+`entry set`, `entry unset`, `entry remove`, and `entry show` SHALL refuse an unknown name and SHALL list the known names.
+`entry remove` SHALL delete the entry only, and SHALL leave the agent, its home, and its inbox in place.
+`entry set NAME KEY VALUE` SHALL set one string-valued key.
+The command-line encoding of a list value such as `args` is unresolved, and the tool SHALL NOT guess one.
+
+### R-FLEET-129: Purpose Stays Short
+
+`purpose` SHALL be a required string of at most 300 characters that says what the agent is for.
+The agent's own `AGENTS.md` SHALL remain the authority for its instructions and SHALL win when the two disagree.
+
+### R-FLEET-130: Generated Launch and Relaunch Commands
+
+Launch and relaunch commands SHALL be generated from the agent's entry, its kind's argument templates, and the live herdr listing.
+A launch or relaunch command SHALL NOT be written or stored in configuration.
+A generated command SHALL apply every value the entry sets, on both a resume and a fresh start.
+Session arguments SHALL be included on a resume and SHALL be omitted on a fresh start.
+The tool SHALL quote each argument for the shell, so a value that contains spaces or special characters stays one argument.
+Command generation SHALL refuse a missing `seat_dir` when the kind's launch template uses `{seat_dir}`, and SHALL name that key.
+
+Rationale: A stored relaunch command sets no model or effort, so a relaunch can come back on a different model than the entry records.
+
+### R-FLEET-131: A Setting Needs a Template
+
+An entry that sets `model`, `effort`, or `backend` when its kind has no template for that setting SHALL be a configuration error that names the kind and the setting, and the value SHALL NOT be dropped.
+An unconfirmed setting SHALL have no template.
+Codex effort, and the setting flags for agy and xorc, SHALL stay unconfirmed until a live check records them, and those settings SHALL have no template until then.
+Cursor SHALL have no effort template, because its command-line help lists no effort flag.
+
+### R-FLEET-132: Check the Map Against Live Agents
+
+The tool SHALL report each difference between the map and the live herdr listing, together with the command that settles it.
+The differences SHALL be `unlisted`, `not_running`, `wrong_kind`, and `wrong_home`.
+`unlisted` SHALL mean a live agent whose working directory is an agent home of this fleet and that has no entry.
+`not_running` SHALL mean an entry with no live agent, SHALL be information, and SHALL NOT be a fault.
+`wrong_kind` SHALL mean the live kind differs from the entry.
+`wrong_home` SHALL mean the live working directory is not the agent's home.
+Herdr does not report a model or an effort, so the check SHALL list both as `unverified` and SHALL NOT claim they match.
+The check SHALL exit 3 when it finds `unlisted`, `wrong_kind`, or `wrong_home`, and SHALL exit 0 otherwise.
+
+### R-FLEET-133: Launch, Relaunch, Stop, and Dry Run
+
+The tool SHALL launch a listed agent that is not running, SHALL relaunch a listed agent in the same pane, and SHALL stop a listed agent while leaving its tab open.
+`agent launch` SHALL refuse an agent that is already running.
+The pane SHALL be the PANE argument when it is given, and that pane SHALL be at a shell prompt; otherwise the agent's existing tab; otherwise a new tab named after the agent.
+The tool SHALL start the agent in its home, SHALL wait a bounded time until herdr reports it ready, and SHALL set its thread name.
+`--dry-run` on launch, relaunch, or stop SHALL print the generated commands and the checks' results and SHALL change nothing.
+A kind with `verified: false` SHALL produce that dry-run output only, including grok until its lifecycle is verified.
+
+### R-FLEET-134: Do Not Interrupt a Turn
+
+The tool SHALL NOT exit an agent that is working, that holds unsent input, or that shows an open dialog.
+The tool SHALL NOT interrupt a turn, answer a trust or permission dialog, kill a process, or close a tab.
+`--wait SECONDS` SHALL wait for the agent's turn to end, and SHALL NOT interrupt that turn.
+Unsent input SHALL be read through the herdr safe-send profile.
+A resume SHALL have a session value, and without one the tool SHALL stop as R-FLEET-124 requires.
+A failed check SHALL exit nonzero and SHALL leave nothing changed.
+Every input the tool sends SHALL go through `herdr_send.py`.
+When the agent does not exit or become ready within the bound, the tool SHALL stop, SHALL report the last step that worked, and SHALL print the remaining commands together with the session value.
+
+### R-FLEET-135: Who May Run an Agent
+
+An agent's configured lead, the coordinator, or the operator SHALL be the only callers that may launch, relaunch, or stop that agent.
+Only the coordinator or the operator SHALL launch, relaunch, or stop a lead.
+The tool SHALL refuse any other caller, and SHALL refuse an agent acting on itself, identifying the caller by its herdr pane.
+The check guards against mistakes and is not a security boundary.
+
+### R-FLEET-136: One Validating Writer for Entries
+
+Apart from an operator's direct edit of the file, changes to `agents` entries SHALL go through the one validating writer of R-FLEET-020.
+The writer SHALL validate each change before an atomic write, SHALL leave the file as it was when the change is invalid, and SHALL keep comments and keys it is not changing.
+The writer SHALL append each change to the fleet event log with the old and new values.
+
+### R-FLEET-137: Daemon and Gates Read Entries
+
+The daemon's backend section, its lane counts, and its over-limit mark, the notional work gate, and the backend check SHALL read agent entries.
+The notional work gate SHALL look up the named agent's entry.
+The backend check SHALL report an entry whose backend is not in the registry.
+The daemon SHALL find each lead's entries through that lead's `work_area` in the policy, SHALL match them to the live listing by lowercase herdr name, and SHALL reread the file when it changes.
+When that file is missing or invalid, the daemon SHALL count that work area's agents as cloud and SHALL name the error in the next wake.
+
+### R-FLEET-138: Who Changes an Entry
+
+The operator and the fleet's leads SHALL change entries through the tool, and the operator MAY also edit the file directly.
+An entry SHALL grant nothing.
+Choosing a model, an effort, or a backend SHALL stay subject to the existing budget, allocation, and lane rules.
+When a lead moves an agent to another model for longer than the current task, that lead SHALL update the entry in the same step, so the next relaunch keeps the choice.
+
+Rationale: An entry records a choice the budget and lane rules still have to allow.
+
+### R-FLEET-139: The Skill Uses the Tool
+
+The `agent-fleet` skill SHALL direct launch, relaunch, and stop through `fleet_agents.py agent`, and SHALL direct `agent check` at kickoff.
+The skill SHALL NOT direct a hand-edited relaunch command.
+The ban on roster files SHALL stay, and its wording SHALL say that `agents` holds intended setup only.
