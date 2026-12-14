@@ -44,12 +44,6 @@
 # entry such as _lib is a shared library, neither linked nor reported. Links to skills
 # that no longer exist are reported rather than removed.
 #
-# A skills/ entry that is a symlink resolving outside this repository, or a
-# dangling one, belongs to another tool (Omarchy manages omarchy-* links here)
-# and is skipped with a warning. Those entries are listed in a marked block in
-# this clone's git exclude file so they never show as untracked; the block is
-# rewritten on every install, and no line outside it is touched.
-#
 # The agents are linked one file at a time for the same reason:
 # ~/.claude/agents is usually a real directory that already holds agents
 # Claude Code or the user put there, and a link_one on the directory
@@ -59,6 +53,13 @@
 # removed. An older install that linked agents/ as a whole is migrated to a real
 # directory the same way skills are.
 #
+# External skills, listed in an untracked external-skills.yaml, and private
+# skills, in private-skills/, are prepared before any skill is linked.
+# scripts/external_skills.py plans them, and this script carries out the
+# plan; without python3 the step is skipped. The rules, also for skills/ links
+# that other tools manage, are in docs/draft_specs/external-skills.md and
+# docs/draft_specs/private-forks.md.
+#
 # Existing paths are never replaced unless --force is given, and a symlink that
 # already points at the right place is reported as already installed. A
 # symlink that points elsewhere inside this repository, such as an agent
@@ -67,7 +68,6 @@
 set -euo pipefail
 
 repo_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-repo_real="$(cd "$repo_root" && pwd -P)"
 skills_dir="${repo_root}/skills"
 agents_file="${repo_root}/AGENTS.md"
 generated_dir="${repo_root}/generated"
@@ -285,6 +285,19 @@ prepare_real_dir() {
     [ -d "$target" ] || run mkdir -p "$target"
 }
 
+# Folders in skills/ that hold only stray files, such as .DS_Store, as the helper
+# reports them. A removed copy leaves its stray files in such a folder.
+leftover_names=()
+
+# is_leftover <name>
+is_leftover() {
+    local name
+    for name in ${leftover_names[@]+"${leftover_names[@]}"}; do
+        [ "$name" != "$1" ] || return 0
+    done
+    return 1
+}
+
 # report_stale_skills <target_dir>
 # Report links in the target that point into skills/ at a skill that no longer
 # exists, and remove nothing.
@@ -294,7 +307,8 @@ report_stale_skills() {
 
     [ -d "$target_dir" ] || return 0
     for entry in "$target_dir"/*; do
-        if [ ! -L "$entry" ] || [ -e "$entry" ]; then
+        [ -L "$entry" ] || continue
+        if [ -e "$entry" ] && { [ -e "${entry}/SKILL.md" ] || ! is_leftover "$(basename "$(readlink "$entry")")"; }; then
             continue
         fi
         case "$(readlink "$entry")" in
@@ -310,125 +324,63 @@ report_stale_skills() {
     fi
 }
 
-# is_external_skill_link <path>
-# Succeed when path is a symlink that dangles or resolves outside this repository.
-is_external_skill_link() {
-    local entry="$1" resolved
-    [ -L "$entry" ] || return 1
-    [ -e "$entry" ] || return 0
-    resolved="$(readlink -f "$entry")"
-    case "$resolved" in
-        "$repo_real"/*) return 1 ;;
-    esac
-    return 0
+# Names whose tool links point at a private folder or merged copy, and those targets.
+override_names=()
+override_targets=()
+
+# Names of skills/ links that other tools manage, which are never linked into a tool.
+skipped_names=()
+
+# Tracked names whose private version has a problem in this run, and whether the
+# helper planned private skills at all. Their existing private links are kept.
+held_names=()
+private_planned=0
+
+# is_held <name>
+is_held() {
+    local name
+    for name in ${held_names[@]+"${held_names[@]}"}; do
+        [ "$name" != "$1" ] || return 0
+    done
+    return 1
 }
 
-# report_external_skill_links
-# Warn once per skills/ entry that is skipped because another tool manages it.
-report_external_skill_links() {
-    local entry name
-    for entry in "$skills_dir"/*; do
-        is_external_skill_link "$entry" || continue
-        name="$(basename "$entry")"
-        if [ ! -e "$entry" ]; then
-            echo "  warning: skipping skills/${name}: dangling link -> $(readlink "$entry")" >&2
-        elif [ ! -f "${entry}/SKILL.md" ]; then
-            echo "  warning: skipping skills/${name}: external link without SKILL.md -> $(readlink "$entry")" >&2
-        else
-            echo "  warning: skipping skills/${name}: external link -> $(readlink "$entry")" >&2
+# keep_private_link <name> <link_path>
+# Succeed, and say so, when the link points at a private version of the skill
+# that this run has no plan for.
+keep_private_link() {
+    local name="$1" link_path="$2" existing
+
+    [ -L "$link_path" ] && [ -e "$link_path" ] || return 1
+    [ "$private_planned" -eq 0 ] || is_held "$name" || return 1
+    existing="$(readlink "$link_path")"
+    case "$existing" in
+        "$repo_root"/private-skills/* | "$repo_root"/.cache/private-skills/*) ;;
+        *) return 1 ;;
+    esac
+    echo "  keep: ${link_path} -> ${existing} (the private version could not be checked)"
+}
+
+# is_skipped <name>
+is_skipped() {
+    local name
+    for name in ${skipped_names[@]+"${skipped_names[@]}"}; do
+        [ "$name" != "$1" ] || return 0
+    done
+    return 1
+}
+
+# skill_source <name>
+# Print the folder each tool's link for a skill points at.
+skill_source() {
+    local index
+    for index in ${override_names[@]+"${!override_names[@]}"}; do
+        if [ "${override_names[$index]}" = "$1" ]; then
+            printf '%s\n' "${override_targets[$index]}"
+            return 0
         fi
     done
-}
-
-# Worktrees share one exclude file, so each checkout keys its own block by its
-# real top-level path. An unkeyed block from an earlier install is removed.
-exclude_legacy_begin="# >>> dotagents external skill links"
-exclude_legacy_end="# <<< dotagents external skill links"
-exclude_begin="${exclude_legacy_begin}: ${repo_real}"
-exclude_end="${exclude_legacy_end}: ${repo_real}"
-
-# stale_exclude_begins
-# Print, from stdin, the begin markers of keyed blocks whose checkout path no
-# longer exists, as a moved or deleted clone leaves behind.
-stale_exclude_begins() {
-    local line path
-    while IFS= read -r line; do
-        case "$line" in
-            "${exclude_legacy_begin}: "*)
-                path="${line#"${exclude_legacy_begin}: "}"
-                if [ ! -e "$path" ]; then
-                    printf '%s\n' "$line"
-                fi
-                ;;
-        esac
-    done
-}
-
-# strip_exclude_block <stale_begins>
-# Copy stdin to stdout without this checkout's block, a legacy unkeyed one, or
-# the stale blocks whose begin markers are given one per line. A begin marker
-# without its end marker is dropped with a warning, and every line after it is kept.
-strip_exclude_block() {
-    # ENVIRON passes the markers verbatim; awk -v would expand backslashes in the path.
-    EXCLUDE_BEGIN="$exclude_begin" EXCLUDE_LEGACY_BEGIN="$exclude_legacy_begin" \
-        EXCLUDE_LEGACY_END="$exclude_legacy_end" EXCLUDE_STALE="$1" awk '
-        BEGIN {
-            legacy_begin = ENVIRON["EXCLUDE_LEGACY_BEGIN"]; legacy_end = ENVIRON["EXCLUDE_LEGACY_END"]
-            strip[ENVIRON["EXCLUDE_BEGIN"]] = 1; strip[legacy_begin] = 1
-            count = split(ENVIRON["EXCLUDE_STALE"], stale, "\n")
-            for (i = 1; i <= count; i++) if (stale[i] != "") strip[stale[i]] = 1
-        }
-        !inside && ($0 in strip) {
-            inside = 1; closing = legacy_end substr($0, length(legacy_begin) + 1); held = 0; next
-        }
-        inside && $0 == closing { inside = 0; next }
-        inside { buffer[++held] = $0; next }
-        { print }
-        END {
-            if (inside) {
-                print "  warning: git exclude block has no end marker; kept the lines after it" > "/dev/stderr"
-                for (i = 1; i <= held; i++) print buffer[i]
-            }
-        }'
-}
-
-# sync_external_skill_excludes
-# Rewrite the marked block in this clone's git exclude file so it lists exactly
-# the current external skill links. Lines outside the block are kept as they are.
-sync_external_skill_excludes() {
-    local exclude_file entry new_content old_content=""
-    local -a entries=()
-
-    command -v git >/dev/null 2>&1 || return 0
-    exclude_file="$(git -C "$repo_root" rev-parse --git-path info/exclude 2>/dev/null)" || return 0
-    case "$exclude_file" in
-        /*) ;;
-        *) exclude_file="${repo_root}/${exclude_file}" ;;
-    esac
-    for entry in "$skills_dir"/*; do
-        if is_external_skill_link "$entry"; then
-            entries+=("/skills/$(basename "$entry")")
-        fi
-    done
-    if [ -f "$exclude_file" ]; then
-        old_content="$(cat "$exclude_file")"
-    fi
-    new_content="$(printf '%s\n' "$old_content" |
-        strip_exclude_block "$(printf '%s\n' "$old_content" | stale_exclude_begins)")"
-    if [ "${#entries[@]}" -gt 0 ]; then
-        [ -z "$new_content" ] || new_content+=$'\n'
-        new_content+="$(printf '%s\n' "$exclude_begin" "${entries[@]}" "$exclude_end")"
-    fi
-    if [ "$new_content" = "$old_content" ]; then
-        return 0
-    fi
-    if [ "$dry_run" -eq 1 ]; then
-        echo "  would update the external skill link block in ${exclude_file}"
-        return 0
-    fi
-    mkdir -p "$(dirname "$exclude_file")"
-    printf '%s\n' "$new_content" >"$exclude_file"
-    echo "  updated the external skill link block in ${exclude_file} (${#entries[@]} entr(ies))"
+    printf '%s\n' "${skills_dir}/$1"
 }
 
 # link_skills <target_dir>
@@ -442,9 +394,10 @@ link_skills() {
     fi
     for skill_path in "$skills_dir"/*/; do
         [ -f "${skill_path}SKILL.md" ] || continue
-        is_external_skill_link "${skill_path%/}" && continue
         skill_name="$(basename "$skill_path")"
-        link_one "${skills_dir}/${skill_name}" "${target}/${skill_name}"
+        is_skipped "$skill_name" && continue
+        keep_private_link "$skill_name" "${target}/${skill_name}" && continue
+        link_one "$(skill_source "$skill_name")" "${target}/${skill_name}"
     done
     report_stale_skills "$target"
 }
@@ -454,15 +407,17 @@ link_skills() {
 # A directory whose name starts with _, such as the shared _lib, is not a skill
 # and is not reported; skills reach it through their resolved path. A
 # tool that wrote through a whole-directory link from an older install leaves
-# its content here, and migrating the link does not move it back out.
+# its content here, and migrating the link does not move it back out. A folder
+# with only stray files, such as .DS_Store, counts as empty and is not reported.
 report_non_skill_entries() {
     local entry
     local -a extra=()
 
     for entry in "$skills_dir"/*/; do
         case "$(basename "$entry")" in _*) continue ;; esac
-        is_external_skill_link "${entry%/}" && continue
-        [ -f "${entry}SKILL.md" ] || extra+=("$(basename "$entry")")
+        is_skipped "$(basename "$entry")" && continue
+        [ -f "${entry}SKILL.md" ] || is_leftover "$(basename "$entry")" ||
+            extra+=("$(basename "$entry")")
     done
 
     if [ "${#extra[@]}" -gt 0 ]; then
@@ -473,9 +428,171 @@ report_non_skill_entries() {
     fi
 }
 
+# install_external_skills
+# Carry out the plan scripts/external_skills.py prints; see the header. A failed
+# action is a warning, not an abort, and the managed block then lists exactly the
+# entries that are present afterwards, so a later install can retry or remove them.
+install_external_skills() {
+    local helper="${repo_root}/scripts/external_skills.py" plan status=0 action name value path
+    local -a installed=() plan_args=(plan) block_args=()
+    local unrecorded="could not record external skills in .git/info/exclude; git status may list them"
+
+    echo "External skills:"
+    if ! command -v python3 >/dev/null 2>&1; then
+        echo "  skip: python3 not found; install Python 3 to install external skills"
+        # Only the helper can tell whose a link is, so leave every link alone.
+        for path in "$skills_dir"/*; do
+            [ -L "$path" ] || continue
+            echo "  warning: skipping skills/$(basename "$path"): a link python3 is needed to check" >&2
+            skipped_names+=("$(basename "$path")")
+        done
+        return 0
+    fi
+    [ "$no_xorc" -eq 0 ] || plan_args+=(--no-xorc)
+    if [ "$dry_run" -eq 1 ]; then block_args+=(--dry-run); else plan_args+=(--record); fi
+    private_planned=1
+    plan="$(python3 "$helper" --repo "$repo_root" "${plan_args[@]}")" || status=$?
+    # 2 is a problem the plan describes; with any other failure there is no plan.
+    case "$status" in 0 | 2) ;; *) private_planned=0 ;; esac
+    while IFS=$'\t' read -r action name value; do
+        path="${skills_dir}/${name}"
+        case "$action" in
+            warn) echo "  warning: ${name}" >&2 ;;
+            error | problem) echo "  error: ${name}" >&2 ;;
+            skip)
+                echo "  warning: skipping skills/${name}: ${value}" >&2
+                skipped_names+=("$name")
+                ;;
+            keep) echo "  ok: ${path} (linked by another tool)" ;;
+            hold) held_names+=("$name") ;;
+            unplanned) private_planned=0 ;;
+            leftover) leftover_names+=("$name") ;;
+            override | extend | cache-remove | lib-link | xorc-*)
+                apply_private_action "$action" "$name" "$value"
+                ;;
+            ok)
+                echo "  ok: ${path} (already linked)"
+                installed+=("$name")
+                ;;
+            link | copy | remove)
+                if [ "$dry_run" -eq 1 ]; then
+                    case "$action" in
+                        link) echo "  would link: ${path} -> ${value}" ;;
+                        copy) echo "  would copy: ${value} -> ${path} (renamed)" ;;
+                        remove) echo "  would remove: ${path} (no longer configured)" ;;
+                    esac
+                    [ "$action" = "remove" ] || installed+=("$name")
+                    continue
+                fi
+                if apply_external_action "$action" "$name" "$value" "$path"; then
+                    case "$action" in
+                        link) echo "  linked: ${path} -> ${value}" ;;
+                        copy) echo "  copied: ${value} -> ${path} (renamed)" ;;
+                        remove) echo "  removed: ${path} (no longer configured)" ;;
+                    esac
+                else
+                    echo "  warning: could not ${action} ${path}; continuing" >&2
+                fi
+                if [ -e "$path" ] || [ -L "$path" ]; then installed+=("$name"); fi
+                ;;
+        esac
+    done <<< "$plan"
+
+    if [ "$status" -ne 0 ]; then
+        echo "  skip: external skills were not changed; fix the problems above and rerun" >&2
+        python3 "$helper" --repo "$repo_root" refresh-block ${block_args[@]+"${block_args[@]}"} |
+            while IFS= read -r line; do echo "  ${line}"; done || echo "  warning: ${unrecorded}" >&2
+        return 0
+    fi
+    python3 "$helper" --repo "$repo_root" write-block ${block_args[@]+"${block_args[@]}"} -- \
+        ${installed[@]+"${installed[@]}"} | while IFS= read -r line; do echo "  ${line}"; done ||
+        echo "  warning: ${unrecorded}" >&2
+}
+
+# apply_private_action ACTION NAME VALUE
+# Carry out one private-skill line of the plan; see the header. A failed build
+# leaves every link of the skill as it is, and a failed link is a warning.
+xorc_skills_dir=""
+apply_private_action() {
+    local helper="${repo_root}/scripts/external_skills.py" action="$1" name="$2" value="$3"
+    case "$action" in
+        override)
+            echo "  override: skills/${name} replaced by private-skills/${name}"
+            override_names+=("$name")
+            override_targets+=("$value")
+            ;;
+        extend)
+            echo "  extend: skills/${name} extended by private-skills/${name}/SKILL.addendum.md"
+            if [ "$dry_run" -eq 1 ]; then
+                echo "  would build: ${value}"
+            elif ! python3 "$helper" --repo "$repo_root" build -- "$name"; then
+                echo "  warning: could not build ${value}; links for ${name} stay as they are" >&2
+                held_names+=("$name")
+                return 0
+            fi
+            override_names+=("$name")
+            override_targets+=("$value")
+            ;;
+        cache-remove)
+            if [ "$dry_run" -eq 1 ]; then
+                echo "  would remove: ${value} (no longer extended)"
+            elif python3 "$helper" --repo "$repo_root" remove-cache -- "$name"; then
+                echo "  removed: ${value} (no longer extended)"
+            fi
+            ;;
+        lib-link)
+            if [ "$dry_run" -eq 1 ]; then
+                echo "  would link: ${name} -> ${value}"
+            elif rm -f "$name" && mkdir -p "$(dirname "$name")" && ln -s "$value" "$name"; then
+                echo "  linked: ${name} -> ${value}"
+            else
+                echo "  warning: could not link ${name}; private skills that use skills/_lib may not run" >&2
+            fi
+            ;;
+        xorc-dir) xorc_skills_dir="$name" ;;
+        xorc-ok) echo "  ok: ${xorc_skills_dir}/${name} (already linked)" ;;
+        xorc-remove)
+            is_held "$name" && return 0
+            if [ "$dry_run" -eq 1 ]; then
+                echo "  would remove: ${xorc_skills_dir}/${name}"
+            elif rm -f "${xorc_skills_dir}/${name}"; then
+                echo "  removed: ${xorc_skills_dir}/${name}"
+            fi
+            ;;
+        xorc-link)
+            [ "$(skill_source "$name")" = "$value" ] || return 0
+            if [ "$dry_run" -eq 1 ]; then
+                echo "  would link: ${xorc_skills_dir}/${name} -> ${value}"
+            elif mkdir -p "$xorc_skills_dir" && ln -s "$value" "${xorc_skills_dir}/${name}"; then
+                echo "  linked: ${xorc_skills_dir}/${name} -> ${value}"
+            else
+                echo "  warning: could not link ${xorc_skills_dir}/${name}; continuing" >&2
+            fi
+            ;;
+    esac
+}
+
+# apply_external_action ACTION NAME VALUE PATH
+# Make one change from the plan; the helper copies and removes copies, so a
+# removal never follows a link inside a copy.
+apply_external_action() {
+    local helper="${repo_root}/scripts/external_skills.py"
+    case "$1" in
+        link)
+            # A removed copy can have left its stray files in the link's place.
+            if [ -d "$4" ]; then python3 "$helper" --repo "$repo_root" make-way -- "$2" || return 1; fi
+            ln -s "$3" "$4"
+            ;;
+        copy) python3 "$helper" --repo "$repo_root" copy -- "$2" "$3" ;;
+        remove)
+            if [ "$3" = "link" ]; then rm -f "$4"; else python3 "$helper" --repo "$repo_root" remove -- "$2"; fi
+            ;;
+    esac
+}
+
 echo "Source: ${skills_dir}"
-report_external_skill_links
-sync_external_skill_excludes
+
+install_external_skills
 
 echo "Skill targets:"
 for target in "${per_skill_targets[@]}"; do
@@ -543,13 +660,23 @@ for target in "${instruction_targets[@]}"; do
 done
 
 # Xorc discovers ~/.agents only, so a clone elsewhere is linked there; see the
-# header. Xorc's configuration directory follows Xorc's own rule: a non-empty
-# XDG_CONFIG_HOME, else ~/.config.
+# header. Its configuration directory is found by the rule of xorc_config_dir in
+# scripts/private_skills.py; with a relative XORC_ROOT, Xorc does not start.
 agents_home="${HOME}/.agents"
-xorc_config_dir="${XDG_CONFIG_HOME:-${HOME}/.config}/xorc"
+case "${XDG_CONFIG_HOME:-}" in
+    /*) xorc_config_dir="${XDG_CONFIG_HOME}/xorc" ;;
+    *) xorc_config_dir="${HOME}/.config/xorc" ;;
+esac
+case "${XORC_ROOT:-}" in
+    "") ;;
+    /*) xorc_config_dir="${XORC_ROOT}/config" ;;
+    *) xorc_config_dir="" ;;
+esac
 echo "Xorc:"
 if [ "$no_xorc" -eq 1 ]; then
     echo "  skipped (--no-xorc)."
+elif [ -z "$xorc_config_dir" ]; then
+    echo "  skip: XORC_ROOT is not an absolute path: ${XORC_ROOT}"
 elif [ "$(readlink -f "$agents_home" 2>/dev/null || true)" = "$(readlink -f "$repo_root")" ]; then
     echo "  ok: Xorc reads this clone at ${agents_home} directly"
 elif [ ! -d "$xorc_config_dir" ]; then
@@ -592,6 +719,11 @@ else
 fi
 echo "Hermes skills:"
 [ -z "$hermes_skip" ] || echo "  ${hermes_skip}"
+if [ "$hermes_enabled" -eq 1 ]; then
+    for name in ${override_names[@]+"${override_names[@]}"}; do
+        echo "  notice: Hermes reads skills/ directly and will see the tracked ${name}, not the private version"
+    done
+fi
 personalities_skip="skipped (--no-hermes-personalities)."
 if [ -n "$hermes_skip" ]; then
     personalities_skip="$hermes_skip"

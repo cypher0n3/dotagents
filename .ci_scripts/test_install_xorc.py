@@ -4,9 +4,15 @@
 from __future__ import annotations
 
 import os
+import shutil
+import subprocess
 import unittest
+from pathlib import Path
+from unittest import mock
 
+from git_test_support import clean_git_env
 from install_test_support import LinkTestCase
+from repo_copy import xorc_cases
 
 
 class InstallXorcTest(LinkTestCase):
@@ -38,12 +44,43 @@ class InstallXorcTest(LinkTestCase):
         result = self.install()
         self.assertNotIn("linked: ", result.stdout.replace("already linked", ""))
 
-    def test_xdg_config_home_locates_xorc(self) -> None:
-        config = self.home / "xdg"
-        (config / "xorc").mkdir(parents=True)
-        self.env["XDG_CONFIG_HOME"] = str(config)
-        self.install()
-        self.assertTrue((self.agents_home / "agent_sources").is_symlink())
+    def test_the_configuration_folder_is_found_as_xorc_finds_it(self) -> None:
+        without_python = {"PATH": str(self.tools_without_python())}
+        for environ, expected in xorc_cases(self.home):
+            for extra in ({}, without_python):
+                with self.subTest(environ=environ, python=not extra):
+                    result = self.install_with({**environ, **extra})
+                    if expected is None:
+                        self.assertIn("skip: XORC_ROOT is not an absolute path", result.stdout)
+                    else:
+                        self.assertIn(f"skip: Xorc configuration not found at {expected}\n", result.stdout)
+        self.assertFalse(self.agents_home.exists())
+
+    def test_links_land_in_the_xorc_roots_config_folder(self) -> None:
+        private = self.repo / "private-skills/alpha"
+        private.mkdir(parents=True)
+        (private / "SKILL.md").write_text("---\nname: alpha\n---\n", encoding="utf-8")
+        subprocess.run(["git", "init", "-q", str(self.repo)], check=True, env=clean_git_env(self.env))
+        subprocess.run(["git", "-C", str(self.repo), "add", "skills"], check=True, env=clean_git_env(self.env))
+        root = self.home / "root"
+        (root / "config").mkdir(parents=True)
+        self.install_with({"XORC_ROOT": str(root)})
+        self.assertEqual((root / "config/skills/alpha").resolve(), private.resolve())
+        self.assertFalse((root / "skills").exists())
+        self.assertEqual((self.agents_home / "skills/alpha").resolve(), private.resolve())
+
+    def install_with(self, environ: dict[str, str]) -> subprocess.CompletedProcess:
+        """Run the installer with these variables added to the test's environment."""
+        with mock.patch.object(self, "env", {**self.env, **environ}):
+            return self.install()
+
+    def tools_without_python(self) -> Path:
+        """Return a folder with the commands the installer needs, and no python3."""
+        tools = self.home / "no-python-bin"
+        tools.mkdir()
+        for command in ("bash", "dirname", "basename", "readlink", "mkdir", "ln", "rm"):
+            (tools / command).symlink_to(str(shutil.which(command)))
+        return tools
 
     def test_without_xorc_nothing_is_created(self) -> None:
         result = self.install()

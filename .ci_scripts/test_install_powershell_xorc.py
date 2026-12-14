@@ -6,6 +6,7 @@ import subprocess
 import unittest
 
 from powershell_test_support import REPO, PowerShellTestCase
+from repo_copy import xorc_cases
 
 QUIET = ("-NoStatusline", "-NoAttribution", "-NoHermes")
 
@@ -32,6 +33,17 @@ class PowerShellXorcTest(PowerShellTestCase):
 
         result = self.run_installer(*QUIET)
         self.assertIn("ok: " + str(self.agents_home / "agent_sources"), result.stdout.replace("/", os.sep))
+
+    def test_the_configuration_folder_is_found_as_xorc_finds_it(self):
+        for environ, expected in xorc_cases(self.home):
+            for setup in ("", "$env:PATH = ''"):
+                with self.subTest(environ=environ, setup=setup):
+                    output = self.run_installer(*QUIET, setup=setup, extra_env=environ).stdout.replace("/", os.sep)
+                    if expected is None:
+                        self.assertIn("skip: XORC_ROOT is not an absolute path", output)
+                    else:
+                        self.assertIn(f"skip: Xorc configuration not found at {expected}\n", output)
+        self.assertFalse(self.agents_home.exists())
 
     def test_without_xorc_or_with_the_switch_nothing_is_created(self):
         result = self.run_installer(*QUIET)

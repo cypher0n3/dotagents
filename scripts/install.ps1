@@ -22,11 +22,6 @@
         link. A _-prefixed entry such as _lib is a shared library, neither
         linked nor reported. A link to a skill that no longer exists is reported and left in
         place.
-      - A skills/ entry that is a link resolving outside this clone, or a
-        dangling one, belongs to another tool (Omarchy manages omarchy-* links
-        there) and is skipped with a warning. Those entries are listed in a
-        marked block in the clone's git exclude file, rewritten on every
-        install; no line outside the block is touched.
       - Single-file targets use a hard link on the same volume, which also needs
         no elevation. When the clone and the home directory are on different
         volumes (a hard link is impossible there) the file is copied instead.
@@ -63,6 +58,13 @@
     AGENTS.override.md holds this repository's own rules and is never linked.
     This does not claim that Xorc supports Windows; the step only acts where a
     Xorc configuration already exists.
+
+    External skills, listed in an untracked external-skills.yaml, and private
+    skills, in private-skills/, are prepared before any skill is linked.
+    scripts/external_skills.py plans them, and this script carries out
+    the plan; without Python the step is skipped. The rules, also for skills/
+    links that other tools manage, are in docs/draft_specs/external-skills.md
+    and docs/draft_specs/private-forks.md.
 
     An existing real file or directory that this repository did not create is
     never overwritten unless -Force is given.
@@ -199,7 +201,10 @@ function Ensure-Parent {
 function Install-DirLink {
     param(
         [Parameter(Mandatory)][string]$Source,
-        [Parameter(Mandatory)][string]$Link
+        [Parameter(Mandatory)][string]$Link,
+        # A link into this repository pointing elsewhere is ours and is relinked, as a skill link
+        # moves between a tracked skill and its private override.
+        [switch]$RelinkInRepo
     )
     $source = Resolve-Full $Source
     $link = Expand-Home $Link
@@ -212,10 +217,12 @@ function Install-DirLink {
                 Write-Detail "ok: $link (already linked)"
                 return
             }
-            if (-not $Force) {
+            $ours = $RelinkInRepo -and (Test-InRepo $existing)
+            if (-not $Force -and -not $ours) {
                 Write-Detail "skip: $link points at $existing (use -Force to replace)"
                 return
             }
+            if ($ours) { Write-Detail "relink: $link pointed at $existing in this repository" }
             if ($DryRun) {
                 Write-Detail "would remove junction: $link"
             } else {
@@ -493,6 +500,10 @@ function Prepare-RealDir {
     return 'ready'
 }
 
+# Folders in skills/ that hold only stray files, such as .DS_Store, as the helper
+# reports them. A removed copy leaves its stray files in such a folder.
+$script:leftoverSkills = [System.Collections.Generic.List[string]]::new()
+
 # Report links in a skills directory that point into skills/ at a skill that
 # no longer exists, removing nothing.
 function Report-StaleSkills {
@@ -504,7 +515,9 @@ function Report-StaleSkills {
     foreach ($entry in Get-ChildItem -LiteralPath $target -Force) {
         $linkTarget = Get-LinkTarget $entry
         if ($linkTarget -and $linkTarget.StartsWith($source, [System.StringComparison]::OrdinalIgnoreCase) -and
-            -not (Test-Path -LiteralPath $linkTarget)) {
+            -not (Test-Path -LiteralPath (Join-Path $linkTarget 'SKILL.md')) -and
+            ($script:leftoverSkills -contains (Split-Path -Leaf $linkTarget) -or
+                -not (Test-Path -LiteralPath $linkTarget))) {
             Write-Detail "note: broken link left in place: $($entry.Name) -> $linkTarget"
         }
     }
@@ -687,6 +700,9 @@ function Install-HermesSkills {
     $hermesHome = Get-HermesHome
     $config = Get-HermesConfig $hermesHome
     if ($null -eq $config) { return }
+    foreach ($name in $script:skillOverrides.Keys) {
+        Write-Detail "notice: Hermes reads skills/ directly and will see the tracked $name, not the private version"
+    }
     $repoSkills = Resolve-Full $skillsDir
     if ($DryRun) {
         Write-Detail "would append $repoSkills to skills.external_dirs in $config (if not already present)"
@@ -921,138 +937,20 @@ function Install-SkillLinks {
         return
     }
     foreach ($skill in $skillDirs) {
-        Install-DirLink $skill.FullName "$TargetDir/$($skill.Name)"
+        if (Test-KeptPrivateLink $skill.Name "$TargetDir/$($skill.Name)") { continue }
+        $source = $skill.FullName
+        if ($script:skillOverrides.Contains($skill.Name)) { $source = $script:skillOverrides[$skill.Name] }
+        if ($DryRun -and -not (Test-Path -LiteralPath $source)) {
+            # A dry run builds no merged copy, and Install-DirLink needs an existing source.
+            Write-Detail "would link: $(Expand-Home "$TargetDir/$($skill.Name)") -> $source"
+            continue
+        }
+        Install-DirLink $source "$TargetDir/$($skill.Name)" -RelinkInRepo
     }
     Report-StaleSkills $TargetDir
 }
 
-# Path with every symbolic link or junction along it resolved, like readlink -f.
-# A dangling final link resolves to the missing path it names.
-function Resolve-RealPath {
-    param([Parameter(Mandatory)][string]$Path, [int]$Depth = 0)
-    if ($Depth -gt 40) { throw "Too many levels of links resolving $Path" }
-    $full = [IO.Path]::GetFullPath($Path)
-    $current = [IO.Path]::GetPathRoot($full)
-    $parts = $full.Substring($current.Length).Split([char[]]@('\', '/'), [StringSplitOptions]::RemoveEmptyEntries)
-    foreach ($part in $parts) {
-        $next = Join-Path $current $part
-        $info = [IO.DirectoryInfo]::new($next)
-        if ($info.LinkTarget) {
-            $target = [IO.Path]::GetFullPath($info.LinkTarget, $current)
-            $next = Resolve-RealPath $target ($Depth + 1)
-        }
-        $current = $next
-    }
-    return $current.TrimEnd('\', '/')
-}
-
-$repoReal = Resolve-RealPath $repoRoot
-
-# Why a skills/ entry is a link another tool manages, or $null when it is not:
-# a link that dangles or fully resolves outside this clone's real path, the
-# same test install.sh makes with readlink -f.
-function Get-ExternalLinkReason {
-    param([Parameter(Mandatory)]$Item)
-    if (-not $Item.LinkType) { return $null }
-    # A looping link cannot be resolved; like readlink -f, treat it as dangling.
-    try { $real = Resolve-RealPath $Item.FullName } catch { return 'dangling link' }
-    if (-not (Test-Path -LiteralPath $real)) { return 'dangling link' }
-    $comparison = if ($IsWindows) { [StringComparison]::OrdinalIgnoreCase } else { [StringComparison]::Ordinal }
-    if ($real.StartsWith($repoReal + [IO.Path]::DirectorySeparatorChar, $comparison)) { return $null }
-    if (-not (Test-Path -LiteralPath (Join-Path $real 'SKILL.md') -PathType Leaf)) {
-        return 'external link without SKILL.md'
-    }
-    return 'external link'
-}
-
-# Rewrite the marked block in the clone's git exclude file so it lists exactly
-# the given external skill links. Lines outside the block are kept as they are.
-function Sync-ExternalSkillExcludes {
-    param([string[]]$Names)
-    if (-not (Get-Command git -CommandType Application -ErrorAction SilentlyContinue)) { return }
-    $global:LASTEXITCODE = 0
-    $excludeFile = & git -C $repoRoot rev-parse --git-path info/exclude 2>$null
-    if ($LASTEXITCODE -ne 0 -or [string]::IsNullOrEmpty($excludeFile)) { return }
-    $excludeFile = [IO.Path]::GetFullPath($excludeFile, $repoRoot)
-    # Worktrees share one exclude file, so each checkout keys its block by its
-    # real top-level path; an unkeyed block from an earlier install is removed.
-    $legacyBegin = '# >>> dotagents external skill links'
-    $legacyEnd = '# <<< dotagents external skill links'
-    $begin = "${legacyBegin}: $repoReal"
-    $end = "${legacyEnd}: $repoReal"
-    $old = @()
-    if (Test-Path -LiteralPath $excludeFile -PathType Leaf) { $old = @(Get-Content -LiteralPath $excludeFile) }
-    $kept = [Collections.Generic.List[string]]::new()
-    $held = [Collections.Generic.List[string]]::new()
-    $closing = $null
-    # A keyed block whose checkout path no longer exists was left by a moved or deleted clone.
-    $prefix = "${legacyBegin}: "
-    foreach ($line in $old) {
-        $stale = $false
-        if ($line.StartsWith($prefix, [StringComparison]::Ordinal)) {
-            $keyed = $line.Substring($prefix.Length)
-            $stale = -not ([IO.Directory]::Exists($keyed) -or [IO.File]::Exists($keyed))
-        }
-        if ($null -eq $closing -and ($line -ceq $begin -or $line -ceq $legacyBegin -or $stale)) {
-            $closing = $legacyEnd + $line.Substring($legacyBegin.Length)
-            $held.Clear()
-            continue
-        }
-        if ($null -ne $closing -and $line -ceq $closing) { $closing = $null; continue }
-        if ($null -ne $closing) { $held.Add($line) } else { $kept.Add($line) }
-    }
-    if ($null -ne $closing) {
-        # A begin marker without its end marker: drop it and keep every line after it.
-        [Console]::Error.WriteLine('  warning: git exclude block has no end marker; kept the lines after it')
-        $kept.AddRange($held)
-    }
-    if ($Names.Count -gt 0) {
-        $kept.Add($begin)
-        foreach ($name in $Names) { $kept.Add("/skills/$name") }
-        $kept.Add($end)
-    }
-    if (($kept -join "`n") -ceq ($old -join "`n")) { return }
-    if ($DryRun) {
-        Write-Detail "would update the external skill link block in $excludeFile"
-        return
-    }
-    New-Item -ItemType Directory -Force -Path ([IO.Path]::GetDirectoryName($excludeFile)) | Out-Null
-    $text = if ($kept.Count -gt 0) { ($kept -join "`n") + "`n" } else { '' }
-    [IO.File]::WriteAllText($excludeFile, $text)
-    Write-Detail "updated the external skill link block in $excludeFile ($($Names.Count) entries)"
-}
-
-$externalSkillNames = @()
-foreach ($entry in (Get-ChildItem -LiteralPath $skillsDir -Force | Sort-Object Name)) {
-    $reason = Get-ExternalLinkReason $entry
-    if ($null -eq $reason) { continue }
-    [Console]::Error.WriteLine("  warning: skipping skills/$($entry.Name): $reason -> $(Get-LinkTarget $entry)")
-    $externalSkillNames += $entry.Name
-}
-Sync-ExternalSkillExcludes $externalSkillNames
-
-Write-Step 'Skill targets:'
-$skillDirs = Get-ChildItem -LiteralPath $skillsDir -Directory |
-    Where-Object { $externalSkillNames -notcontains $_.Name } |
-    Where-Object { Test-Path -LiteralPath (Join-Path $_.FullName 'SKILL.md') -PathType Leaf }
-foreach ($target in $perSkillTargets) {
-    Install-SkillLinks $target
-}
-# A tool that wrote through a whole-directory link from an older install
-# leaves its content in skills/; report it rather than removing it. A directory
-# whose name starts with _, such as the shared _lib, is not a skill and is not reported.
-Get-ChildItem -LiteralPath $skillsDir -Directory |
-    Where-Object { -not $_.Name.StartsWith('_') } |
-    Where-Object { $externalSkillNames -notcontains $_.Name } |
-    Where-Object { -not (Test-Path -LiteralPath (Join-Path $_.FullName 'SKILL.md') -PathType Leaf) } |
-    ForEach-Object { Write-Detail "note: non-skill directory left in place: $($_.Name)" }
-
-# Generate the agents with the same Python code `just ci` runs. generated/
-# lives in this clone and is not installed anywhere by itself, so a dry run
-# generates too.
-Write-Step 'Agent generation:'
-$agentsAvailable = $false
-$agentsSkip = $null
+# Python runs the external skills helper and the agent generator.
 $python = $null
 foreach ($candidate in @(
         @{ Name = 'py'; Args = @('-3') }
@@ -1065,6 +963,264 @@ foreach ($candidate in @(
         if ($LASTEXITCODE -eq 0) { $python = $candidate; break }
     }
 }
+
+# External skills from an untracked external-skills.yaml go into skills/ before
+# anything is linked, so every tool sees them; see
+# docs/draft_specs/external-skills.md. scripts/external_skills.py plans them,
+# and this carries out the plan. Only entries the plan names are removed.
+function Invoke-ExternalHelper {
+    $global:LASTEXITCODE = 0
+    $output = & $python.Name @($python.Args) (Join-Path $repoRoot 'scripts/external_skills.py') --repo $repoRoot @args
+    return [pscustomobject]@{ Lines = @($output); Status = $LASTEXITCODE }
+}
+
+# Makes one change from the plan and returns whether it succeeded. The helper
+# copies and removes copies, without following links inside them.
+function Invoke-ExternalAction {
+    param([string]$Action, [string]$Name, [string]$Value, [string]$Path)
+    switch ($Action) {
+        'link' {
+            # A symbolic link where allowed, else a junction, which needs no elevation.
+            $kind = if ($IsWindows -and -not (Test-SymlinkSupport)) { 'Junction' } else { 'SymbolicLink' }
+            New-Item -ItemType $kind -Path $Path -Target $Value | Out-Null
+            return $true
+        }
+        'copy' { return (Invoke-ExternalHelper copy '--' $Name $Value).Status -eq 0 }
+        'remove' {
+            if ($Value -ne 'link') { return (Invoke-ExternalHelper remove '--' $Name).Status -eq 0 }
+            # Remove the reparse point without touching the target contents.
+            (Get-Item -LiteralPath $Path -Force).Delete()
+            return $true
+        }
+    }
+}
+
+# Carries out one link, copy, or remove action. A failure is a warning, not an
+# abort; returns whether skills/<name> is present afterwards, which is what the
+# managed block then records.
+function Install-ExternalSkill {
+    param([string]$Action, [string]$Name, [string]$Value)
+    $path = Join-Path $skillsDir $Name
+    if ($DryRun) {
+        switch ($Action) {
+            'link' { Write-Detail "would link: $path -> $Value" }
+            'copy' { Write-Detail "would copy: $Value -> $path (renamed)" }
+            'remove' { Write-Detail "would remove: $path (no longer configured)" }
+        }
+        return $Action -ne 'remove'
+    }
+    try {
+        # A removed copy can have left its stray files in the link's place.
+        if ($Action -eq 'link' -and (Test-Path -LiteralPath $path -PathType Container) -and
+            (Invoke-ExternalHelper make-way '--' $Name).Status -ne 0) {
+            throw "$path is in the way"
+        }
+        $done = Invoke-ExternalAction $Action $Name $Value $path
+    } catch {
+        Write-Detail "warning: $($_.Exception.Message)"
+        $done = $false
+    }
+    if (-not $done) {
+        Write-Detail "warning: could not $Action $path; continuing"
+    } else {
+        switch ($Action) {
+            'link' { Write-Detail "linked: $path -> $Value" }
+            'copy' { Write-Detail "copied: $Value -> $path (renamed)" }
+            'remove' { Write-Detail "removed: $path (no longer configured)" }
+        }
+    }
+    return $null -ne (Get-Item -LiteralPath $path -Force -ErrorAction SilentlyContinue)
+}
+
+# Names whose tool links point at a private folder or merged copy, and those targets.
+$script:skillOverrides = [ordered]@{}
+$script:xorcSkillsDir = $null
+
+# Tracked names whose private version has a problem in this run, and whether the
+# helper planned private skills at all. Their existing private links are kept.
+$script:heldSkills = [System.Collections.Generic.List[string]]::new()
+$script:privatePlanned = $false
+
+# Whether a link points at a private version of the skill that this run has no plan for.
+function Test-KeptPrivateLink {
+    param([string]$Name, [string]$Link)
+    if ($script:privatePlanned -and $script:heldSkills -notcontains $Name) { return $false }
+    $path = Expand-Home $Link
+    if (-not (Test-Path -LiteralPath $path)) { return $false }
+    $existing = Get-LinkTarget (Get-Item -LiteralPath $path -Force)
+    if (-not $existing) { return $false }
+    foreach ($folder in 'private-skills', '.cache/private-skills') {
+        if ($existing -ieq [System.IO.Path]::GetFullPath((Join-Path $repoRoot "$folder/$Name"))) {
+            Write-Detail "keep: $path -> $existing (the private version could not be checked)"
+            return $true
+        }
+    }
+    return $false
+}
+
+# Carries out one private-skill line of the plan. A failed build leaves every
+# link of the skill as it is, and a failed link is a warning.
+function Install-PrivateAction {
+    param([string]$Action, [string]$Name, [string]$Value)
+    switch ($Action) {
+        'override' {
+            Write-Detail "override: skills/$Name replaced by private-skills/$Name"
+            $script:skillOverrides[$Name] = $Value
+        }
+        'extend' {
+            Write-Detail "extend: skills/$Name extended by private-skills/$Name/SKILL.addendum.md"
+            if ($DryRun) {
+                Write-Detail "would build: $Value"
+            } elseif ((Invoke-ExternalHelper build '--' $Name).Status -ne 0) {
+                Write-Detail "warning: could not build $Value; links for $Name stay as they are"
+                $script:heldSkills.Add($Name)
+                return
+            }
+            $script:skillOverrides[$Name] = $Value
+        }
+        'cache-remove' {
+            if ($DryRun) {
+                Write-Detail "would remove: $Value (no longer extended)"
+            } elseif ((Invoke-ExternalHelper remove-cache '--' $Name).Status -eq 0) {
+                Write-Detail "removed: $Value (no longer extended)"
+            }
+        }
+        'lib-link' {
+            if ($DryRun) {
+                Write-Detail "would link: $Name -> $Value"
+                return
+            }
+            try {
+                New-Item -ItemType Directory -Force -Path (Split-Path -Parent $Name) | Out-Null
+                # Only a link whose target is gone can be in the way.
+                $old = Get-Item -LiteralPath $Name -Force -ErrorAction SilentlyContinue
+                if ($old) { $old.Delete() }
+                Invoke-ExternalAction 'link' '_lib' $Value $Name | Out-Null
+                Write-Detail "linked: $Name -> $Value"
+            } catch {
+                Write-Detail "warning: could not link ${Name}: $($_.Exception.Message); private skills that use skills/_lib may not run"
+            }
+        }
+        'xorc-dir' { $script:xorcSkillsDir = $Name }
+        'xorc-ok' { Write-Detail "ok: $(Join-Path $script:xorcSkillsDir $Name) (already linked)" }
+        'xorc-remove' {
+            if ($script:heldSkills -contains $Name) { return }
+            $path = Join-Path $script:xorcSkillsDir $Name
+            if ($DryRun) {
+                Write-Detail "would remove: $path"
+            } else {
+                # Remove the reparse point without touching the target contents.
+                (Get-Item -LiteralPath $path -Force).Delete()
+                Write-Detail "removed: $path"
+            }
+        }
+        'xorc-link' {
+            if ($script:skillOverrides[$Name] -ne $Value) { return }
+            $path = Join-Path $script:xorcSkillsDir $Name
+            if ($DryRun) {
+                Write-Detail "would link: $path -> $Value"
+                return
+            }
+            try {
+                New-Item -ItemType Directory -Force -Path $script:xorcSkillsDir | Out-Null
+                Invoke-ExternalAction 'link' $Name $Value $path | Out-Null
+                Write-Detail "linked: $path -> $Value"
+            } catch {
+                Write-Detail "warning: could not link ${path}: $($_.Exception.Message); continuing"
+            }
+        }
+    }
+}
+
+# Names of skills/ links that other tools manage, which are never linked into a tool.
+$script:skippedSkills = [System.Collections.Generic.List[string]]::new()
+
+function Skip-SkillLink {
+    param([string]$Name, [string]$Reason)
+    [Console]::Error.WriteLine("  warning: skipping skills/${Name}: $Reason")
+    $script:skippedSkills.Add($Name)
+}
+
+function Install-ExternalSkills {
+    Write-Step 'External skills:'
+    if ($null -eq $python) {
+        Write-Detail 'skip: Python 3.9 or newer not found; install it to install external skills'
+        # Only the helper can tell whose a link is, so leave every link alone.
+        foreach ($entry in (Get-ChildItem -LiteralPath $skillsDir -Force | Where-Object { $_.LinkType })) {
+            Skip-SkillLink $entry.Name 'a link Python is needed to check'
+        }
+        return
+    }
+    $planArgs = @('plan')
+    if ($NoXorc) { $planArgs += '--no-xorc' }
+    $blockArgs = @()
+    if ($DryRun) { $blockArgs += '--dry-run' } else { $planArgs += '--record' }
+    $plan = Invoke-ExternalHelper @planArgs
+    # 2 is a problem the plan describes; with any other failure there is no plan.
+    $script:privatePlanned = $plan.Status -in 0, 2
+    $installed = [System.Collections.Generic.List[string]]::new()
+    foreach ($line in $plan.Lines) {
+        $action, $name, $value = "$line" -split "`t", 3
+        switch ($action) {
+            'warn' { Write-Detail "warning: $name" }
+            { $_ -in 'error', 'problem' } { Write-Detail "error: $name" }
+            'skip' { Skip-SkillLink $name $value }
+            'keep' { Write-Detail "ok: $(Join-Path $skillsDir $name) (linked by another tool)" }
+            'hold' { $script:heldSkills.Add($name) }
+            'unplanned' { $script:privatePlanned = $false }
+            'leftover' { $script:leftoverSkills.Add($name) }
+            { $_ -in 'override', 'extend', 'cache-remove', 'lib-link' -or $_.StartsWith('xorc-') } {
+                Install-PrivateAction $action $name $value
+            }
+
+            'ok' {
+                Write-Detail "ok: $(Join-Path $skillsDir $name) (already linked)"
+                $installed.Add($name)
+            }
+            { $_ -in 'link', 'copy', 'remove' } {
+                if (Install-ExternalSkill $action $name $value) { $installed.Add($name) }
+            }
+        }
+    }
+    if ($plan.Status -ne 0) {
+        Write-Detail 'skip: external skills were not changed; fix the problems above and rerun'
+        $result = Invoke-ExternalHelper refresh-block @blockArgs
+    } else {
+        $blockArgs += @('--') + @($installed)
+        $result = Invoke-ExternalHelper write-block @blockArgs
+    }
+    $result.Lines | ForEach-Object { Write-Detail $_ }
+    if ($result.Status -ne 0) {
+        Write-Detail 'warning: could not record external skills in .git/info/exclude; git status may list them'
+    }
+}
+
+Install-ExternalSkills
+
+Write-Step 'Skill targets:'
+$skillDirs = Get-ChildItem -LiteralPath $skillsDir -Directory |
+    Where-Object { $script:skippedSkills -notcontains $_.Name } |
+    Where-Object { Test-Path -LiteralPath (Join-Path $_.FullName 'SKILL.md') -PathType Leaf }
+foreach ($target in $perSkillTargets) {
+    Install-SkillLinks $target
+}
+# A tool that wrote through a whole-directory link from an older install
+# leaves its content in skills/; report it rather than removing it. A directory
+# whose name starts with _, such as the shared _lib, is not a skill and is not reported,
+# and neither is one with only stray files, such as .DS_Store, which counts as empty.
+Get-ChildItem -LiteralPath $skillsDir -Directory |
+    Where-Object { -not $_.Name.StartsWith('_') } |
+    Where-Object { $script:skippedSkills -notcontains $_.Name } |
+    Where-Object { -not (Test-Path -LiteralPath (Join-Path $_.FullName 'SKILL.md') -PathType Leaf) } |
+    Where-Object { $script:leftoverSkills -notcontains $_.Name } |
+    ForEach-Object { Write-Detail "note: non-skill directory left in place: $($_.Name)" }
+
+# Generate the agents with the same Python code `just ci` runs. generated/
+# lives in this clone and is not installed anywhere by itself, so a dry run
+# generates too.
+Write-Step 'Agent generation:'
+$agentsAvailable = $false
+$agentsSkip = $null
 if (-not (Test-Path -LiteralPath $agentSourcesDir) -or -not (Test-Path -LiteralPath $generator)) {
     $agentsSkip = "no agent sources in $agentSourcesDir"
 } elseif ($null -eq $python) {
@@ -1129,10 +1285,12 @@ foreach ($target in $instructionTargets) {
 }
 
 # Xorc discovers ~/.agents only, so a clone elsewhere is linked there; see the
-# help text. Xorc's configuration folder follows Xorc's own rule: a non-empty
-# XDG_CONFIG_HOME, else ~/.config.
+# help text. Its configuration folder is found by the rule of xorc_config_dir in
+# scripts/private_skills.py; with a relative XORC_ROOT, Xorc does not start.
 $agentsHome = Expand-Home '~/.agents'
-$xorcConfigDir = if (-not [string]::IsNullOrEmpty($env:XDG_CONFIG_HOME)) {
+$xorcConfigDir = if (-not [string]::IsNullOrEmpty($env:XORC_ROOT)) {
+    if ([IO.Path]::IsPathFullyQualified($env:XORC_ROOT)) { Join-Path $env:XORC_ROOT 'config' }
+} elseif ($env:XDG_CONFIG_HOME -and [IO.Path]::IsPathFullyQualified($env:XDG_CONFIG_HOME)) {
     Join-Path $env:XDG_CONFIG_HOME 'xorc'
 } else {
     Expand-Home '~/.config/xorc'
@@ -1145,6 +1303,8 @@ $cloneAtAgentsHome = $agentsHomeItem -and (
 Write-Step 'Xorc:'
 if ($NoXorc) {
     Write-Detail 'skipped (-NoXorc).'
+} elseif (-not $xorcConfigDir) {
+    Write-Detail "skip: XORC_ROOT is not an absolute path: $env:XORC_ROOT"
 } elseif ($cloneAtAgentsHome) {
     Write-Detail "ok: Xorc reads this clone at $agentsHome directly"
 } elseif (-not (Test-Path -LiteralPath $xorcConfigDir -PathType Container)) {

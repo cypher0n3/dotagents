@@ -16,8 +16,9 @@ DECISION_LOG = ("decision-log", "decision_log.py")
 LEADER_WAKE_POLICY = ("agent-fleet", "leader_wake_policy.py")
 
 
-# The checkout this skill runs from, so a worktree finds its own sibling skills.
-OWN_ROOT = SKILL_ROOT.parents[1]
+# The checkout this skill runs from, so a worktree finds its own sibling skills. It is found through the
+# real _lib, because a private copy of this skill is outside skills/, beside a link to _lib.
+OWN_ROOT = (SKILL_ROOT.parent / "_lib").resolve().parents[1]
 
 
 def agents_root(env: Mapping[str, str], home: Path, override: Path | None = None) -> Path:

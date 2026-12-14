@@ -21,12 +21,27 @@ tmp/
 wip/
 
 # File Patterns
-*.backup*
-*.bak
 *.log
 *.out
 .coverage
 
+# Files that systems and editors drop into folders; the same list as STRAY_FILES in .ci_scripts/tracked_skills.py
+.DS_Store
+._*
+.localized
+.directory
+.nfs*
+.fuse_hidden*
+Thumbs.db
+ehthumbs.db
+desktop.ini
+*.tmp
+*.bak
+*.backup*
+*~
+*.swp
+
 # Local environment
+/external-skills.yaml
 .env*
 !.env.example
