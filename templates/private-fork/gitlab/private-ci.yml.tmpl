@@ -1,0 +1,78 @@
+# Private pipeline for a dotagents private fork. The project's CI/CD
+# configuration file setting points here, which leaves the upstream
+# .gitlab-ci.yml untouched and keeps a sync from conflicting on it.
+#
+# It runs every upstream check job unchanged, except in scheduled pipelines,
+# and adds two private jobs:
+# - guard:no-public-push fails any pipeline whose clone could push anywhere but
+#   this project.
+# - sync-upstream brings public main into the mirror and the private branch;
+#   see PRIVATE.md.
+#
+# Set SYNC_GIT_NAME and SYNC_GIT_EMAIL as CI/CD variables of the project.
+
+include:
+  - local: .gitlab-ci.yml
+
+stages:
+  - check
+  - sync
+
+variables:
+  UPSTREAM_URL: "{{UPSTREAM_URL}}"
+  SYNC_MIRROR_BRANCH: "{{MIRROR_BRANCH}}"
+
+# The schedule only syncs. GitLab starts no pipeline for a push made with the
+# job token, so the sync job runs just ci itself before it pushes, and the
+# upstream check jobs run only for pushes and merge requests that people make.
+# An upstream job added later is not listed here and also runs on schedules
+# until it is.
+.private-skip-on-schedule:
+  rules:
+    - if: $CI_PIPELINE_SOURCE == "schedule"
+      when: never
+    - when: on_success
+
+check:skills:
+  extends: .private-skip-on-schedule
+
+check:python-lint:
+  extends: .private-skip-on-schedule
+
+check:docs:
+  extends: .private-skip-on-schedule
+
+check:shell:
+  extends: .private-skip-on-schedule
+
+check:powershell:
+  extends: .private-skip-on-schedule
+
+guard:no-public-push:
+  stage: check
+  image: alpine:3.22
+  needs: []
+  before_script:
+    - apk add --no-cache bash git
+  script:
+    - bash .private-fork/guard-public-push.sh .
+
+sync-upstream:
+  stage: sync
+  image: node:24-trixie-slim
+  needs: []
+  # Only the schedule, or a pipeline started by hand, syncs; the script refuses the mirror branch.
+  rules:
+    - if: $CI_PIPELINE_SOURCE == "schedule"
+    - if: $CI_PIPELINE_SOURCE == "web" || $CI_PIPELINE_SOURCE == "api"
+  # One sync at a time, so two runs never race on the push.
+  resource_group: upstream-sync
+  variables:
+    GIT_STRATEGY: clone
+    GIT_DEPTH: "0"
+  before_script:
+    - apt-get update && apt-get install -y --no-install-recommends ca-certificates git jq just shellcheck python3 python3-venv
+    - npm install -g --no-fund --no-audit markdownlint-cli2@0.23.3
+    - just install-markdownlint
+  script:
+    - bash .private-fork/sync-upstream.sh

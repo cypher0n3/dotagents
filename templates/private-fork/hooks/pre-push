@@ -1,0 +1,100 @@
+#!/bin/sh
+# dotagents private-fork pre-push hook: refuse to publish private content.
+#
+# A push to the private remote's push URL, as setup recorded it, passes. Every
+# other destination counts as public, whatever it is called. There the hook
+# refuses the private branch, any upstream-sync/* branch, and any commit that
+# is on the private branch but not on public main. When a setting is missing or
+# git fails, it refuses, because it cannot check the push.
+
+remote=$1
+url=$2
+zero=0000000000000000000000000000000000000000
+# The hook's own copy of public main, fetched only from the recorded public URL.
+# A remote-tracking ref could hold private commits from before its remote was repointed.
+public_main=refs/dotagents/public-main
+
+# refuse <reason>: stop the push. URLs are shown without credentials.
+refuse() {
+    printf 'pre-push: refusing to push to %s (%s).\npre-push: %s\n' "$remote" "$url" "$1" |
+        sed 's#://[^/[:space:]]*@#://#g' >&2
+    exit 1
+}
+
+rerun="If this is the private remote, or a setting is missing, rerun: just private-fork-setup <private-remote-url>"
+cannot_check="git failed, so the push cannot be checked. $rerun"
+
+private_url=$(git config --get dotagents.privateFork.privateUrl)
+public_url=$(git config --get dotagents.privateFork.publicUrl)
+private_remote=$(git config --get dotagents.privateFork.remote)
+private_branch=$(git config --get dotagents.privateFork.branch)
+for value in "$private_url" "$public_url" "$private_remote" "$private_branch"; do
+    [ -n "$value" ] || refuse "a dotagents.privateFork setting is missing. $rerun"
+done
+
+# Git passes the final URL, after every rewriting rule, and runs the hook once per push URL.
+[ "$url" != "$private_url" ] || exit 0
+
+# In a shallow clone, the history that shows what is private can be missing.
+[ "$(git rev-parse --is-shallow-repository)" = false ] ||
+    refuse "this clone is shallow, so the push cannot be checked. Run: git fetch --unshallow $private_remote"
+
+private_tips=$(git for-each-ref --format='%(objectname)' "refs/heads/$private_branch" \
+    "refs/remotes/$private_remote/$private_branch") || refuse "$cannot_check"
+[ -n "$private_tips" ] ||
+    refuse "there is no copy of the private branch to check against. Run: git fetch $private_remote. $rerun"
+
+# find_leaked: set leaked to the pushed commits that are on the private branch and
+# not on public main. What the destination already has, git is not about to send.
+find_leaked() {
+    leaked=
+    known=$(git for-each-ref --format='^%(objectname)' "$public_main") || refuse "$cannot_check"
+    if [ "$remote_sha" != "$zero" ] && git cat-file -e "$remote_sha" 2>/dev/null; then
+        known="^$remote_sha
+$known"
+    fi
+    # The commits two branches share are the ones their merge bases reach.
+    shared=
+    for tip in $private_tips; do
+        bases=$(git merge-base --all "$local_sha" "$tip")
+        # 1 means that they share none.
+        [ $? -le 1 ] || refuse "$cannot_check"
+        shared="${bases:+$bases
+}$shared"
+    done
+    [ -n "$shared" ] || return 0
+    leaked=$(printf '%s%s\n' "$shared" "$known" | git rev-list --abbrev-commit --stdin) || refuse "$cannot_check"
+}
+
+# fetch_public_main: the private branch may have merged public commits newer than the
+# hook's copy, and only the public repository can prove that they are public. Fetch once,
+# only when a push would otherwise be refused. If it fails, the last known copy counts.
+fetched=
+fetch_public_main() {
+    [ -z "$fetched" ] || return 1
+    fetched=yes
+    GIT_TERMINAL_PROMPT=0 git fetch --quiet --no-tags "$public_url" "+refs/heads/main:$public_main" \
+        </dev/null >/dev/null 2>&1 && return 0
+    echo "pre-push: could not fetch public main, so commits newer than its last known state count as private." >&2
+    return 1
+}
+
+while read -r local_ref local_sha remote_ref remote_sha; do
+    # A deletion publishes nothing.
+    [ "$local_sha" != "$zero" ] || continue
+    for ref in "$local_ref" "$remote_ref"; do
+        case $ref in
+            "refs/heads/$private_branch" | refs/heads/upstream-sync/* | "refs/remotes/$private_remote/"*)
+                refuse "$ref is a private branch. $rerun"
+                ;;
+        esac
+    done
+    find_leaked
+    if [ -n "$leaked" ] && fetch_public_main; then
+        find_leaked
+    fi
+    [ -z "$leaked" ] || refuse "$local_ref has commits of the private branch that are not on public main:
+$leaked
+Rebuild it on public main without them. $rerun"
+done
+exit 0

@@ -323,7 +323,8 @@ lint-sh:
         echo "shellcheck not installed; skipping shell lint."
         exit 0
     fi
-    shellcheck scripts/*.sh claude/*.sh cursor/*.sh .ci_scripts/*.sh
+    shellcheck scripts/*.sh claude/*.sh cursor/*.sh .ci_scripts/*.sh templates/private-fork/*.sh \
+        templates/private-fork/gitlab/*.sh templates/private-fork/hooks/pre-push
 
 # Generate the agents, link them, the skills, and the global AGENTS.md into each tool, and register Hermes skills and personalities.
 install *ARGS:
@@ -336,6 +337,10 @@ install-dry-run:
 # Create private-skills/<name>/SKILL.md from the shipped skeleton; see docs/draft_specs/private-forks.md.
 private-skill-new NAME:
     @python3 "{{ root_dir }}/scripts/private_skill_new.py" "{{ NAME }}"
+
+# Set up this clone as a private fork: `just private-fork-setup [options] <private-remote-url>`; see docs/draft_specs/private-forks.md.
+private-fork-setup *ARGS:
+    @bash "{{ root_dir }}/scripts/private_fork_setup.sh" {{ ARGS }}
 
 # Remove locally installed lint tooling and caches.
 clean:
