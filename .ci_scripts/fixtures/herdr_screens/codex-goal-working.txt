@@ -1,0 +1,9 @@
+• Reviewing approval request (7m 59s • esc to interrupt)
+  └ /usr/bin/zsh -lc 'just ci'
+  └ Tip: Use /rename to rename your threads for easier thread resuming.
+
+
+› Ask Codex to do anything
+
+  GPT-0-Model high · example-repo · example-branch · Context 56% used · weekly 26% left
+  ← for agents · ? for shortcuts                             Pursuing goal (7m) · ⚠ 2 warnings · f2 to view
