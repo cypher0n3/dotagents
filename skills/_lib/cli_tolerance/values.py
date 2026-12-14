@@ -59,6 +59,8 @@ def _iso_timestamp(text: str) -> datetime | None:
     """Return a moment datetime.fromisoformat accepts, so no form valid before is refused; a time part is required."""
     if not any(separator in text[8:] for separator in "Tt "):
         return None
+    if re.search(r"[.,](?!\d)", text):  # Python 3.13 and older accept a fraction mark with no digits.
+        return None
     moment = datetime.fromisoformat(text)
     return moment.replace(microsecond=0, tzinfo=moment.tzinfo or timezone.utc).astimezone(timezone.utc)
 
