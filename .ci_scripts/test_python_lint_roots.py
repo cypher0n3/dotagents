@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Tests for python_lint_roots.py, which keeps skills/synced out of the Python checks and adds extra roots."""
+"""Tests for python_lint_roots.py, which keeps skills/synced and untracked skills out and adds extra roots."""
 
 from __future__ import annotations
 
@@ -13,11 +13,15 @@ import tempfile
 import unittest
 from pathlib import Path
 
+from git_test_support import scrubbed_os_environ
 import python_lint_roots
 
 
 class LintRootsTests(unittest.TestCase):
     def setUp(self) -> None:
+        patcher = scrubbed_os_environ()
+        patcher.start()
+        self.addCleanup(patcher.stop)
         temp = tempfile.TemporaryDirectory()
         self.addCleanup(temp.cleanup)
         self.base = Path(temp.name).resolve()
@@ -26,9 +30,14 @@ class LintRootsTests(unittest.TestCase):
         (self.base / "skills/README.md").write_text("# Skills\n", encoding="utf-8")
         (self.base / "skills/alpha/scripts/ok.py").write_text("VALUE = 1\n", encoding="utf-8")
         (self.base / "skills/synced/vendor/broken.py").write_text("def broken(:\n", encoding="utf-8")
+        (self.base / "skills/_lib/__init__.py").write_text("", encoding="utf-8")
+        subprocess.run(["git", "init", "-q", str(self.base)], check=True)
+        subprocess.run(["git", "-C", str(self.base), "add", "skills/README.md", "skills/alpha", "skills/_lib"],
+                       check=True)
         (self.base / "skills/omarchy-tool").symlink_to(self.base / "outside", target_is_directory=True)
+        (self.base / "skills/copied").mkdir()
 
-    def test_skills_root_expands_without_synced_or_links(self) -> None:
+    def test_skills_root_expands_to_tracked_entries_without_synced(self) -> None:
         self.assertEqual(python_lint_roots.lint_paths(["scripts", "skills"], self.base),
                          ["scripts", "skills/_lib", "skills/alpha"])
 

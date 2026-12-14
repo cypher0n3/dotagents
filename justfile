@@ -59,7 +59,8 @@ install-markdownlint:
 # Lint Markdown and apply automatic fixes, or only check under CI. Pass paths or
 # omit for the whole repo.
 # The whole-repo run skips symlinked entries in skills/, such as locally linked
-# system skills: their content is not ours, and --fix would rewrite the target.
+# system skills, and every skills/ entry git does not track, such as external
+# skills: their content is not ours, and --fix would rewrite the target.
 # It also skips generated/, which holds uncommitted output of agent_sources/.
 lint-md *PATHS:
     #!/usr/bin/env bash
@@ -77,20 +78,15 @@ lint-md *PATHS:
     esac
     if [ -z "{{ PATHS }}" ]; then
         excludes=()
-        repo_real="$(pwd -P)"
-        while IFS= read -r link; do
-            excludes+=("!${link}/**" "!${link}")
-            resolved="$(readlink -f "$link" || true)"
-            if [ ! -e "$link" ]; then
-                echo "warning: skipping ${link}: dangling link -> $(readlink "$link")" >&2
-            elif [ "${resolved#"$repo_real"/}" = "$resolved" ]; then
-                echo "warning: skipping ${link}: external link -> $(readlink "$link")" >&2
-            fi
-        done < <(find skills -mindepth 1 -maxdepth 1 -type l | sort)
+        while IFS= read -r entry; do
+            excludes+=("!${entry}/**" "!${entry}")
+        done < <(python3 .ci_scripts/tracked_skills.py untracked skills)
         # Claude Code's untracked synced-skill cache is never linted.
         excludes+=("!skills/synced/**")
         # Generated agents are not committed; their sources in agent_sources/ are linted instead.
         excludes+=("!generated/**" "!.generated.*/**")
+        # Merged private-skill copies are built from linted sources; see docs/draft_specs/private-forks.md.
+        excludes+=("!.cache/**")
         markdownlint-cli2 "${fix[@]}" '**/*.md' "${excludes[@]}"
     else
         markdownlint-cli2 "${fix[@]}" {{ PATHS }}
@@ -126,6 +122,7 @@ venv:
 
 # Lint every Python root: flake8 (style), pylint, xenon (per-function complexity),
 # radon (per-file maintainability), vulture (dead code), and bandit (security).
+# In skills/, only the entries git tracks are linted.
 # Uses .venv when present, else tools on PATH; run `just venv` to install them.
 lint-python:
     #!/usr/bin/env bash
@@ -142,7 +139,7 @@ lint-python:
         echo "Error: ${missing[*]} not found. Run: just venv" >&2
         exit 1
     fi
-    # skills/ is expanded so skills/synced and external skill links are never checked.
+    # skills/ is expanded to its tracked entries, so skills/synced and external skills are never checked.
     roots=()
     while IFS= read -r root; do roots+=("$root"); done < <(python3 .ci_scripts/python_lint_roots.py {{ python_roots }})
     failed=()
@@ -181,7 +178,7 @@ test-python:
         if [ -d "$bin" ]; then PATH="$PWD/$bin:$PATH"; fi
     done
     python3 .ci_scripts/python_quality_gate.py
-    # skills/ is expanded so skills/synced and external skill links are never checked.
+    # skills/ is expanded to its tracked entries, so skills/synced and external skills are never checked.
     roots=()
     while IFS= read -r root; do roots+=("$root"); done < <(python3 .ci_scripts/python_lint_roots.py {{ python_roots }})
     python3 -m compileall -q "${roots[@]}"
@@ -335,6 +332,10 @@ install *ARGS:
 # Show what `just install` would link, without changing anything.
 install-dry-run:
     @bash "{{ root_dir }}/scripts/install.sh" --dry-run
+
+# Create private-skills/<name>/SKILL.md from the shipped skeleton; see docs/draft_specs/private-forks.md.
+private-skill-new NAME:
+    @python3 "{{ root_dir }}/scripts/private_skill_new.py" "{{ NAME }}"
 
 # Remove locally installed lint tooling and caches.
 clean:

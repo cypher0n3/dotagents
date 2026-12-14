@@ -21,9 +21,9 @@ import re
 import sys
 from pathlib import Path
 
+from tracked_skills import SKILL_NAME
 from validate_skills import (
     KEY_PATTERN,
-    NAME_PATTERN,
     Report,
     comment_lines,
     first_body_heading,
@@ -217,7 +217,7 @@ def validate_name(name: str, agent_file: Path, location: str, report: Report) ->
     """Report a name that does not match its file, is not kebab-case, or is too long."""
     if name and name != agent_file.stem:
         report.error(location, f"frontmatter name '{name}' does not match filename '{agent_file.stem}'")
-    if name and not NAME_PATTERN.match(name):
+    if name and not SKILL_NAME.fullmatch(name):
         report.error(
             location,
             f"frontmatter name '{name}' must be lowercase alphanumeric and hyphens, "

@@ -66,6 +66,7 @@ document-length:
 no-h1-content:
   excludePathPatterns:
     - "skills/**"
+    - "private-skills/**"
 
 # -----------------------------------------------------------------------------
 # no-empty-heading (custom)
@@ -75,6 +76,7 @@ no-h1-content:
 no-empty-heading:
   excludePathPatterns:
     - "skills/**"
+    - "private-skills/**"
 
 # -----------------------------------------------------------------------------
 # no-heading-like-lines (custom)
@@ -85,6 +87,7 @@ no-heading-like-lines:
   convertToHeading: true
   excludePathPatterns:
     - "skills/**"
+    - "private-skills/**"
 
 # -----------------------------------------------------------------------------
 # no-tables (custom)

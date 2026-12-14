@@ -29,7 +29,7 @@ import subprocess
 import sys
 from pathlib import Path
 
-from validate_skills import CLIENT_KEYS, discover_skill_dirs
+from validate_skills import CLIENT_KEYS, all_skill_dirs
 
 VALIDATOR_COMMANDS = ("agentskills", "skills-ref")
 PINNED_PACKAGE = "skills-ref==0.1.1"
@@ -118,12 +118,11 @@ def main(argv: list[str] | None = None) -> int:
         print(f"Install it with: uv tool install {PINNED_PACKAGE} (or pipx install {PINNED_PACKAGE})")
         return 0
 
-    skill_dirs = discover_skill_dirs(skills_root)
+    skill_dirs, errors = all_skill_dirs(skills_root)
     if not skill_dirs:
         print(f"error: no skill directories found under {skills_root}", file=sys.stderr)
         return 1
 
-    errors = []
     for skill_dir in skill_dirs:
         errors.extend(check_skill(command, skill_dir))
 
