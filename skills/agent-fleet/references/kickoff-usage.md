@@ -32,7 +32,7 @@ The walk-up works from agent homes and from inside `repos/<name>/` checkouts; ne
 When the work root holds the legacy `agent-kinds.yaml` instead, kickoff reads it and prints a deprecation warning under a `warnings` key; with both files it exits with an error.
 The `agent_files/...` paths in the sample output are the default layout.
 
-The lead, which gets the `evergreen` block, is the agent named by `--lead-name`; without it, when a fleet is named with `--fleet` or `LEADER_WAKE_FLEET` and one of that fleet's leads has this work root as its `work_area`, it is that lead, and otherwise it is `lead`.
+The lead, which gets the `evergreen` block, is the agent named by `--lead-name`; without it, when a fleet is named with `--fleet` or `FLEET_MONITOR_FLEET` and one of that fleet's leads has this work root as its `work_area`, it is that lead, and otherwise it is `lead`.
 The same fleet policy also gives the board path, its `work.todos`, in place of the default `{root}/_todos/todos.yaml` (`agent_files/_todos/todos.yaml` in the default layout).
 
 ## Output Sections
@@ -89,13 +89,8 @@ Unread briefs in `agent_files/_inbox/<name>/`; move drained items to its `read/`
 
 Summary of rules that burned the fleet:
 
-- SUBMITTED ONLY: every message must land submitted (Enter pressed).
-  `herdr agent prompt` does this automatically.
-  Unsubmitted text blocks tooling.
-- SAFE-SEND GATE: never raw `herdr agent prompt` or `send-text`.
-  Use `python3 ~/.agents/skills/herdr/scripts/herdr_send.py prompt <target> --text "<one line>" --from-role <role>`.
-  On busy (rc=10), write to `_inbox/<target>/` and retry the ping with `--wait`.
-  Reports are FILES, never pane text.
+- SUBMITTED ONLY: Every message lands submitted, through the wrapper's submitting send for the target kind.
+- SAFE-SEND GATE: follow [Safe-Send Integration](../../../docs/specs/agent-fleet.md#safe-send-integration).
 - TODO HYGIENE: update `agent_files/_todos/todos.yaml` via the todos.py CLI at pickup AND completion.
   Stale board causes missed wakes and false alarms.
 - PERSISTENCE: `/tmp` is RAM scratch.
@@ -125,7 +120,7 @@ For the lead agent only, the mechanical wake procedure:
 
 The pool is the set of board tasks tagged `pool`, not a file (Q10); keep at least `evergreen.min_units` unstarted (default 3).
 The block carries a pointer to those tasks, for example the task-management listing filtered by the `pool` tag.
-It also carries the raw-herdr audit: greps across agent homes for `herdr agent prompt`, `send-text`, and `herdr pane run` outside the wrapper and the documented launch commands, printed as `path:line` hits under an `audit` key; an empty list means pass.
+It also carries the raw-herdr audit: greps across agent homes for `herdr agent prompt`, `send-text`, and `herdr pane run` outside the wrapper and the documented launch commands, classified under `audit.unexplained` and `audit.documented_exceptions`, with each hit retaining its `path:line` and reason.
 
 ### Missing Fleet Decision Log
 
@@ -178,9 +173,9 @@ Typical agent task flow:
 5. Work on task.
 6. Run narrow test gate for changed files.
 7. Commit with clear message.
-8. Write completion report to lead's inbox.
+8. Prepare the completion report with artifact paths and evidence.
 9. Update todo status to `done` via todos.py CLI.
-10. Send `REPORT:` ping to lead through safe-send gate.
+10. Send the report under Safe-Send Integration.
 
 Kickoff is step 2, so the agent never relies on memory.
 
@@ -246,13 +241,9 @@ rules:
     (fleet.yaml status/queue mirrors are RETIRED: a second copy of state is a
      stale copy - herdr answers live state, the board answers work, nothing else.)
   submitted_only: |
-    Every message to lead/peer must land submitted (herdr agent prompt, or
-    send-keys enter after a paste). Unsubmitted text silently blocks leader-wake.
+    Every message lands submitted, through the wrapper's submitting send for the target kind.
   safe_send_gate: |
-    Never raw `herdr agent prompt/send-text/send-keys` to a pane you don't own.
-    Use python3 ~/.agents/skills/herdr/scripts/herdr_send.py prompt <pane> --text "<one line>" --from-role <role>;
-    rc=10 (owner typing) -> write to _inbox/<target>/ + retry the ping with
-    --wait. Reports are FILES, never pane text.
+    Follow ~/.agents/docs/specs/agent-fleet.md#safe-send-integration.
   todo_hygiene: |
     Update agent_files/_todos/todos.yaml via the todos.py CLI at pickup AND
     completion (stale board = missed wakes / false alarms).

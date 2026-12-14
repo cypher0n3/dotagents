@@ -22,9 +22,9 @@ Each rule below is a contract that the tests in `.ci_scripts/` check, once for t
 The tools in scope, each an `argparse` command line, are:
 
 - `skills/decision-log/scripts/decision_log.py`
-- `skills/herdr/scripts/herdr_send.py`, the only herdr CLI
+- `skills/herdr/scripts/herdr_send.py`, the safe-send CLI
 - `skills/task-management/scripts/todos.py`
-- `skills/agent-fleet/scripts/kickoff.py`, `leader_wake_policy.py`, `meter_reader.py`, `event_log.py`, `leader_wake.py`, `leader_wake_watchdog.py`, `seat_watch.py`, and `repo_hygiene.py`
+- `skills/agent-fleet/scripts/kickoff.py`, `fleet_monitor_policy.py`, `meter_reader.py`, `event_log.py`, `fleet_monitor.py`, `fleet_monitor_watchdog.py`, `seat_watch.py`, and `repo_hygiene.py`
 
 The `herdr` binary and any non-Python command are out of scope.
 Every tool has a section under [Tool Sections](#tool-sections), and a tool whose section lists nothing for a rule uses the shared rule alone.
@@ -121,7 +121,7 @@ A repeat is reported with `note_fix` as `Note: returned the existing <item>, whi
   A card that is answered, withdrawn, or superseded never matches.
 - `todos.py add` without `--id` returns a task at the same parent, or at the root when there is no `--parent`, whose title equals the given one after trimming surrounding whitespace and whose status is neither `done` nor `cancelled`.
   It writes nothing, exits `0`, and prints the task's `id` with `created: false`.
-- `herdr_send.py prompt`, except from the external `leader-wake` sender, looks in the target's store for a record with the same `from_role` and `text` that is waiting and was created, or was delivered, within the last 60 seconds.
+- `herdr_send.py prompt`, except from the external `fleet-monitor` sender, looks in the target's store for a record with the same `from_role` and `text` that is waiting and was created, or was delivered, within the last 60 seconds.
   A dead record never matches, and neither does a message shorter than 20 characters after the header, so a second short reply such as `OK` or `done` is sent.
   A waiting match saves no new copy, and the command waits for delivery of that message as if it were its own; a delivered match sends nothing, reports the result `sent`, and exits `0`.
   Either way the report carries the existing `message_id`.
@@ -218,6 +218,7 @@ Derived defaults, for `answer`, which declares both switches not required:
 `--evidence-where` is derived before `--evidence-when`, so a missing pane is reported before any `Note:` line is written.
 
 Timestamps: `--evidence-when` and the timestamp form of `--deadline` go through `parse_timestamp`, and both declare the metavar `TIMESTAMP`; a `--deadline` that is a duration such as `24h` is read as a duration first, as before.
+The `list --since` and `--until` bounds use that same timestamp parser under the [Decision Log listing contract](decision-log.md#list), with metavar `WHEN` for its timestamp, date, and duration forms.
 The [Evidence](decision-log.md#evidence) rule on timestamps still applies to the normalised value.
 
 Argument errors are usage errors that keep exit code `1`:
@@ -278,9 +279,9 @@ Command synonyms:
 - `--agent` and `--name` resolve to `--as`, and `--fleet-config` resolves to `--config`.
 
 Letter arguments: none.
-Derived defaults: the existing ones stay, namely `--as` from the working directory, `--fleet` from `LEADER_WAKE_FLEET`, and `--config` from `AGENT_FLEET_CONFIG`; each is reported with `note_default` when used.
+Derived defaults: the existing ones stay, namely `--as` from the working directory, `--fleet` from `FLEET_MONITOR_FLEET`, and `--config` from `AGENT_FLEET_CONFIG`; each is reported with `note_default` when used.
 
-### `leader_wake_policy.py`
+### `fleet_monitor_policy.py`
 
 Tool-wide synonyms:
 
@@ -294,18 +295,18 @@ Command synonyms:
 - `grant add`: `--expires` and `--expiry` resolve to `--until`.
 
 Letter arguments: none.
-Derived defaults: `--fleet` from `LEADER_WAKE_FLEET`, as before, reported with `note_default` when used.
+Derived defaults: `--fleet` from `FLEET_MONITOR_FLEET`, as before, reported with `note_default` when used.
 Argument errors, each a usage error that keeps exit code `1`: a `notional-gate` seat name, `--kind`, `--model`, or `--effort` that is not one word of printable characters, and a `local add` with `--kind` but no `--model` or with `--model` and `--name-pattern`.
 The tool declares `--fleet` on the root parser only, so `show --fleet NAME` is made valid by relocation.
 Argument errors, each a usage error that keeps exit code `1`: a `grant add` amount outside 1 to 100, an unknown pool, and an `--until` that is not in the future; the guard's refusal is a refused state change and not a usage error.
 
 ### Fleet Tools With Only Tool-Wide Synonyms
 
-`meter_reader.py`, `event_log.py`, `leader_wake_watchdog.py`, and `seat_watch.py` add `--fleet-name`, resolving to `--fleet`, and nothing else; `--fleet` from `LEADER_WAKE_FLEET` is reported with `note_default` when used.
+`meter_reader.py`, `event_log.py`, `fleet_monitor_watchdog.py`, and `seat_watch.py` add `--fleet-name`, resolving to `--fleet`, and nothing else; `--fleet` from `FLEET_MONITOR_FLEET` is reported with `note_default` when used.
 `event_log.py` declares `--fleet` on its `append` command only, so `--fleet NAME append TEXT` is made valid by relocation.
 Its free-text argument is the `TEXT` of `append`, which is read as [Escaped Line Breaks](#escaped-line-breaks) orders and then folded as [Single-Line Text](#single-line-text) orders.
 
-`leader_wake.py` adds `--fleet-name`, resolving to `--fleet`, and `--agents-dir`, resolving to `--agents-root`; its `status` command name is folded.
+`fleet_monitor.py` adds `--fleet-name`, resolving to `--fleet`, and `--agents-dir`, resolving to `--agents-root`; its `status` command name is folded.
 
 `repo_hygiene.py` adds `--fleet-name`, resolving to `--fleet`, and the command synonyms `--max-branches` for `--branch-cap`, `--max-worktrees` for `--worktree-cap`, and `--output` for `--result`.
 

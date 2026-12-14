@@ -57,7 +57,7 @@ These skills shape how an agent plans work and reports back on it.
 - [`grill-me`](grill-me/SKILL.md) - Prompt me with questions, one at a time, until we have a shared understanding.
 - [`agent-feedback`](agent-feedback/SKILL.md) *(user-invoked only)* - Quick prompt to indicate that the provided info was produced by another agent for consideration.
 - [`herdr`](herdr/SKILL.md) - Control Herdr panes, tabs, workspaces, and other agents, with a fail-closed send gate for cross-agent messages.
-- [`agent-fleet`](agent-fleet/SKILL.md) - Run a fleet of agents in herdr panes with a lead, a task board, inbox file drops, and a leader-wake daemon.
+- [`agent-fleet`](agent-fleet/SKILL.md) - Run a fleet of agents in herdr panes with a lead, a task board, inbox file drops, and a fleet-monitor daemon.
 
 ## Git Workflow
 

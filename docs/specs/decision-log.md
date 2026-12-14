@@ -32,7 +32,7 @@ The work root is resolved as [kickoff resolves it](agent-fleet.md#kickoff-ritual
 Strict fleet mode refuses that last step.
 With `--fleet`, or with `DECISION_LOG_FLEET` set to a non-empty value, a command that finds no work root fails with exit `1` instead of using the per-user log.
 `--file` and `DECISION_LOG_FILE` still name the file in strict mode.
-The leader-wake daemon and fleet agents run in strict mode, so a missing work root is an error to report, never a silent write to a private log.
+The fleet-monitor daemon and fleet agents run in strict mode, so a missing work root is an error to report, never a silent write to a private log.
 
 The tool never uses an ad-hoc dot directory; any per-user location it needs comes from the XDG base directories with their standard fallbacks.
 The lock file sits beside the log, as [Concurrency](#concurrency) describes, so it needs no per-user location of its own, and the tool keeps no cache.
@@ -60,7 +60,7 @@ Each log has an identifier, set once at `init`, so cards and rulings can be cite
 - An identifier is lowercase ASCII letters, digits, `.`, `_`, and `-`, starting with a letter or digit.
 - `init --log-id ID` sets it.
 - Without `--log-id`, the per-user log takes `coordinator`.
-  Any other log takes the fleet name from `LEADER_WAKE_FLEET` when set, otherwise the work root's folder name when a work root resolves, and otherwise the name of the folder holding the file.
+  Any other log takes the fleet name from `FLEET_MONITOR_FLEET` when set, otherwise the work root's folder name when a work root resolves, and otherwise the name of the folder holding the file.
   A derived name is lowercased, each run of characters outside the allowed set becomes `-`, and leading and trailing `-`, `.`, and `_` are stripped; an empty result is an error that asks for `--log-id`.
 - A card is cited as `<log-id>:<letter>`, such as `alpha:C`, and a ruling as `<log-id>:<number>`, such as `alpha:12`.
 
@@ -85,7 +85,7 @@ A card is a mapping with these keys, written in this order:
 - `recommendation`: a mapping with `option`, the `id` of the recommended choice, and `reason`, one sentence of reasoning.
 - `silent_default`: a mapping with `text`, what happens if no answer arrives, and an optional `deadline` timestamp after which that default applies.
 - `status`: one of `open`, `answered`, `withdrawn`, or `superseded`.
-- `requester`: optional; who opened the card, such as `lead` or `leader-wake`.
+- `requester`: optional; who opened the card, such as `lead` or `fleet-monitor`.
 - `blocks`: optional; a list of unique, non-empty identifiers of the work this card blocks, such as task-management task IDs.
 - `created`: the timestamp the card was added.
 - `answer`: present only when `status` is `answered`; see [Answers](#answers).
@@ -249,7 +249,7 @@ A key lets an automated requester open a card once and close it later without tr
 - `close --key KEY` closes every open card holding the key.
 - `add` without `--key` follows [Retried Commands](cli-tolerance.md#retried-commands), which return an open card that already holds the same request.
 
-The leader-wake daemon's `stuck-input` card uses a key naming the fleet and the stuck draft, so it opens one card per stuck draft and closes that card itself once the lead's input box is empty, as the [leader-wake daemon](agent-fleet.md#leader-wake-daemon) requires.
+The fleet-monitor daemon's `stuck-input` card uses a key naming the fleet and the stuck draft, so it opens one card per stuck draft and closes that card itself once the lead's input box is empty, as the [fleet-monitor daemon](agent-fleet.md#fleet-monitor-daemon) requires.
 
 ## Commands
 
@@ -298,6 +298,10 @@ The result must hold everything a decision needs, or nothing is written.
 - `--ruling N` keeps only the card holding ruling number `N`, current or revised, given as a number or a citation.
 - `--type TYPE` keeps only decisions or only questions.
 - `--session NAME` keeps only the session's cards and lists them in ask order.
+- `--since WHEN` and `--until WHEN` inclusively filter the latest change, combine with every existing filter, and leave the default statuses unchanged (R-FLEET-121 in [Agent Fleet Coordination Requirements](agent-fleet-requirements.md#r-fleet-121-decision-log-change-date-filters)).
+  Use the current answer's recorded `at` time, including a revision, the closing `at` time for withdrawn or superseded cards, and creation time otherwise; archiving does not change that date, and archived cards remain eligible.
+  WHEN accepts the shared timestamp parser's existing forms, `YYYY-MM-DD` in UTC (start of day for since, end for until), or an existing duration such as `24h` interpreted as that long ago; invalid or out-of-range values are usage errors listing these forms.
+  Every summary carries its canonical UTC `changed_at` timestamp.
 - `--search` also reads a card's context.
 
 An answered card's summary also carries, as `quote`, its evidence quote, and its `ruling` number when it has one.
@@ -405,7 +409,7 @@ The tool checks what the schema subset cannot express:
 The skill implements these parts of the agent fleet specification and requirements.
 
 - [Operator Decision Queue](agent-fleet.md#operator-decision-queue)
-- [Leader-Wake Daemon](agent-fleet.md#leader-wake-daemon)
+- [Fleet Monitor Daemon](agent-fleet.md#fleet-monitor-daemon)
 - [Kickoff Ritual](agent-fleet.md#kickoff-ritual)
 - [Fleet Configuration and Agent File Layout](fleet-config.md)
 - [R-FLEET-074: Decision Log Follows the Layout](agent-fleet-requirements.md#r-fleet-074-decision-log-follows-the-layout)

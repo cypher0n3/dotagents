@@ -3,7 +3,7 @@
 ## Overview
 
 This directory contains proposals that are not yet promoted to specifications.
-Both drafts below are implemented, apart from the parts they mark as not.
+Each draft below states what is implemented.
 Drafts do not change the [agent authoring contract](../docs_standards/agent_authoring.md).
 
 ## Proposals

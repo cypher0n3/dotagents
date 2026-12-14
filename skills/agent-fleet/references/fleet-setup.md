@@ -68,10 +68,7 @@ Create `$FLEET_ROOT/AGENTS.md` with fleet-wide rules:
 
 ## Communication
 
-Every message to another agent goes through the safe-send gate.
-Never use raw `herdr agent prompt` or `send-text`.
-
-Reports are files in `agent_files/_inbox/<target>/`, followed by a one-line `REPORT:` ping.
+Follow [Safe-Send Integration](~/.agents/docs/specs/agent-fleet.md#safe-send-integration) for routing, content placement, headers, and delivery failures.
 
 ## Task Board Hygiene
 
@@ -189,52 +186,52 @@ Verify board structure:
 python3 ~/.agents/skills/task-management/scripts/todos.py list all --file todos.yaml
 ```
 
-## Step 6: Create Leader-Wake Policy
+## Step 6: Create Fleet Monitor Policy
 
-Write the initial policy with `leader_wake_policy.py`; [`leader-wake-setup.md`](./leader-wake-setup.md) has the complete steps, the lead-derivation rules, and the policy path.
-The fleet name comes from `--fleet <fleet>` or `LEADER_WAKE_FLEET`.
+Write the initial policy with `fleet_monitor_policy.py`; [`fleet-monitor-setup.md`](./fleet-monitor-setup.md) has the complete steps, the lead-derivation rules, and the policy path.
+The fleet name comes from `--fleet <fleet>` or `FLEET_MONITOR_FLEET`.
 Start a new lead with its work area, then set the other keys:
 
 ```bash
-export LEADER_WAKE_FLEET=<fleet>
-python3 ~/.agents/skills/agent-fleet/scripts/leader_wake_policy.py set leads.0.work_area "$FLEET_ROOT"
-python3 ~/.agents/skills/agent-fleet/scripts/leader_wake_policy.py set work.todos agent_files/_todos/todos.yaml
-python3 ~/.agents/skills/agent-fleet/scripts/leader_wake_policy.py set gates.min_other_agents_working 3
-python3 ~/.agents/skills/agent-fleet/scripts/leader_wake_policy.py set tick_seconds 600
+export FLEET_MONITOR_FLEET=<fleet>
+python3 ~/.agents/skills/agent-fleet/scripts/fleet_monitor_policy.py set leads.0.work_area "$FLEET_ROOT"
+python3 ~/.agents/skills/agent-fleet/scripts/fleet_monitor_policy.py set work.todos agent_files/_todos/todos.yaml
+python3 ~/.agents/skills/agent-fleet/scripts/fleet_monitor_policy.py set gates.min_other_agents_working 3
+python3 ~/.agents/skills/agent-fleet/scripts/fleet_monitor_policy.py set tick_seconds 600
 ```
 
 Override a derived key, such as `leads.0.workspace_id`, only when the lead lives in a different herdr workspace.
 The `prompt` keys are optional wake-file overrides, empty by default, because the fixed wake instructions belong in the lead's `AGENTS.md` under "Handling a WAKE".
-Set an override from a file with `python3 ~/.agents/skills/agent-fleet/scripts/leader_wake_policy.py set prompt.verify_line --file <path>`.
+Set an override from a file with `python3 ~/.agents/skills/agent-fleet/scripts/fleet_monitor_policy.py set prompt.verify_line --file <path>`.
 
 Validate the policy:
 
 ```bash
-python3 ~/.agents/skills/agent-fleet/scripts/leader_wake_policy.py check
+python3 ~/.agents/skills/agent-fleet/scripts/fleet_monitor_policy.py check
 ```
 
 ## Step 7: Install Systemd User Unit
 
 The skill ships systemd unit templates in `skills/agent-fleet/references/systemd/`, and the instance name is the fleet name.
-No tool installs or enables them; the operator copies `leader-wake@.service` to `$XDG_CONFIG_HOME/systemd/user/` (default `~/.config/systemd/user/`).
+No tool installs or enables them; the operator copies `fleet-monitor@.service` to `$XDG_CONFIG_HOME/systemd/user/` (default `~/.config/systemd/user/`).
 
 ```bash
 mkdir -p ~/.config/systemd/user
-cp ~/.agents/skills/agent-fleet/references/systemd/leader-wake@.service ~/.config/systemd/user/
+cp ~/.agents/skills/agent-fleet/references/systemd/fleet-monitor@.service ~/.config/systemd/user/
 ```
 
 Do not set `HERDR_ENV` in the unit.
-[`leader-wake-setup.md`](./leader-wake-setup.md) covers the unit's contents, how the daemon sends, the coordinator timers, and troubleshooting.
+[`fleet-monitor-setup.md`](./fleet-monitor-setup.md) covers the unit's contents, how the daemon sends, the coordinator timers, and troubleshooting.
 
 Start the service by hand (it is not enabled at login by default, per Q1; enabling is an explicit operator choice):
 
 ```bash
 systemctl --user daemon-reload
-systemctl --user start leader-wake@<fleet>.service
-systemctl --user status leader-wake@<fleet>.service
+systemctl --user start fleet-monitor@<fleet>.service
+systemctl --user status fleet-monitor@<fleet>.service
 ```
 
-Optionally, to start it at every login, the operator runs `systemctl --user enable leader-wake@<fleet>.service`.
+Optionally, to start it at every login, the operator runs `systemctl --user enable fleet-monitor@<fleet>.service`.
 
 ## Step 8: Launch and Name Agents
 
@@ -244,19 +241,19 @@ Launch each agent in herdr with its home as cwd:
 # Lead agent (pi kind)
 herdr tab create --workspace w1 --cwd "$FLEET_ROOT/agent_files/lead" --label lead --no-focus
 # Note the pane ID, e.g., w1:p1
-herdr pane run w1:p1 "pi"
+herdr agent start lead --pane w1:p1 --kind pi
 # Wait for pi to start, then name the session per agent-kinds.yaml
 # The --no-header sends below are operator-run only, never used by agents
 python3 ~/.agents/skills/herdr/scripts/herdr_send.py prompt w1:p1 --text "/name lead" --no-header
 
 # Implementer agent (pi kind)
 herdr tab create --workspace w1 --cwd "$FLEET_ROOT/agent_files/implementer" --label implementer --no-focus
-herdr pane run w1:p2 "pi"
+herdr agent start implementer --pane w1:p2 --kind pi
 python3 ~/.agents/skills/herdr/scripts/herdr_send.py prompt w1:p2 --text "/name implementer" --no-header
 
 # Reviewer agent (pi kind)
 herdr tab create --workspace w1 --cwd "$FLEET_ROOT/agent_files/reviewer" --label reviewer --no-focus
-herdr pane run w1:p3 "pi"
+herdr agent start reviewer --pane w1:p3 --kind pi
 python3 ~/.agents/skills/herdr/scripts/herdr_send.py prompt w1:p3 --text "/name reviewer" --no-header
 ```
 
@@ -268,7 +265,7 @@ Verify agents are running:
 herdr agent list
 ```
 
-## Step 9: Smoke Check Leader Wake
+## Step 9: Smoke Check Fleet Monitor
 
 Test that the lead can be woken:
 
@@ -277,8 +274,9 @@ Test that the lead can be woken:
 python3 ~/.agents/skills/herdr/scripts/herdr_send.py check lead
 
 # Send a test wake ping the way the daemon does, from a shell outside any herdr pane
-python3 ~/.agents/skills/herdr/scripts/herdr_send.py prompt lead --text "WAKE smoke-test: manual check" \
-  --external-caller --from-role leader-wake --no-header
+python3 ~/.agents/skills/herdr/scripts/herdr_send.py prompt lead \
+  --text 'WAKE: manual check / Wake id: smoke-test / Standing instructions: see AGENTS.md "Handling a WAKE".' \
+  --external-caller --from-role fleet-monitor --wait 0 --no-handoff --yaml
 
 # Check herdr_send exit code
 echo $?
@@ -288,19 +286,19 @@ echo $?
 Wait for the daemon's first tick (default 600 seconds, 10 minutes) or trigger manually by restarting the service:
 
 ```bash
-systemctl --user restart leader-wake@<fleet>.service
+systemctl --user restart fleet-monitor@<fleet>.service
 ```
 
 Check daemon logs for wake decision:
 
 ```bash
-journalctl --user -u leader-wake@<fleet>.service -n 20
+journalctl --user -u fleet-monitor@<fleet>.service -n 20
 ```
 
 Check wake log:
 
 ```bash
-tail -20 ~/.local/state/leader-wake/<fleet>/wake_log.yaml
+tail -20 ~/.local/state/fleet-monitor/<fleet>/wake_log.yaml
 ```
 
 ## Step 10: Create Evergreen Pool
@@ -380,7 +378,7 @@ After setup, verify:
 - [ ] Each agent home has its own AGENTS.md
 - [ ] Inbox directories exist for each agent
 - [ ] Task board initialized and contains tasks
-- [ ] Leader-wake policy validated
+- [ ] Fleet-monitor policy validated
 - [ ] Systemd user unit started
 - [ ] All agents launched and named in herdr
 - [ ] Lead responds to test message

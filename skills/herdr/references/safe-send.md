@@ -19,14 +19,14 @@ Try each tier in order, and move on only when the one before refused for a profi
 Every report's `tier` field says which tier passed, and `raw_fallback_reason` names the refusal that allowed tier 3.
 
 1. `prompt TARGET`: the detected kind's profile, sent through `herdr agent prompt`, which delivers short multi-line text as one bracketed paste for claude, pi, and codex; other kinds and the raw tiers fold line breaks into ` / `, and a later line starting `[agent` or `[operator` is refused.
-   Long or structured content goes in a file drop.
+   Fleet content placement follows [Safe-Send Integration](../../../docs/specs/agent-fleet.md#safe-send-integration).
 2. `prompt TARGET --tui KIND`: that kind's profile, sent through `herdr pane run`, which types the text and presses Enter; Xorc always uses this tier.
 3. `prompt TARGET --tui KIND --raw-fallback`: the caller opts in, and the wrapper sends through `herdr pane run` without proving the input box empty.
 
 Tier 3 applies only when the checks refuse with `no_profile`, `unrecognized_chrome`, or `target_missing` for a target given by exact pane ID; every other refusal, including `typed_text`, still refuses.
 Before a tier-3 send the wrapper still reads the agent state and the visible screen, and it refuses a `blocked`, `working`, `unknown`, or not-ready agent, typed text the profile can identify, and any busy or dialog sign such as `esc to interrupt`, `ctrl+c to stop`, queued messages, `(y/n)`, or a trust prompt.
 The tier-3 report shows `input: unverified`, the message is saved and logged like any other, and older saved messages for the target go out the same way first.
-Never call `herdr agent prompt` or `herdr pane send-text` directly to message an agent; tier 3 is the raw path, so audit greps still show only the wrapper.
+Direct-herdr recovery follows the documented last-resort contract in Safe-Send Integration.
 
 ## Steering
 
@@ -87,7 +87,7 @@ Bulk drops claim each message by rename, so one another caller is sending at tha
 
 A `prompt` whose message is still refused when `--wait` runs out returns at once with `result: queued`, `kept: true`, the `message_id`, and exit 0; only `result: sent` means delivered.
 It first starts the pane's background deliverer, `herdr_send.py deliver PANE`, detached in a new session so it outlives the caller, unless one already runs; the report's `deliverer` field reads `started` or `running`, and `log` names the log file.
-Pass `--wait N` to wait for confirmation instead, and `--no-handoff` to keep the old result (`timeout` or `refused`, with the refusal's exit code) without starting a deliverer, as the leader-wake daemon does before it drops a stale wake.
+Pass `--wait N` to wait for confirmation instead, and `--no-handoff` to keep the old result (`timeout` or `refused`, with the refusal's exit code) without starting a deliverer, as the fleet-monitor daemon does before it drops a stale wake.
 If the deliverer cannot start, as on native Windows, the report carries `handoff_error`, keeps the old result and exit code, and the message stays saved.
 
 One deliverer runs per pane: it holds an exclusive lock on the pane's `deliverer.lock` in the state directory, so a second one exits at once, and the lock goes when the process ends, even after a crash.
@@ -105,14 +105,13 @@ The flag skips only the `HERDR_ENV` check (exit `14`) and needs `--from-role`, w
 The own-pane check does not apply; every other check and saved-message rule still does.
 The flag is a usage error (`2`) when `HERDR_ENV=1` or `HERDR_PANE_ID` is set, so an agent in a pane cannot claim to be external.
 Roles are compared without regard to case, and two are reserved.
-`leader-wake` is accepted only with `--external-caller`, so a pane agent cannot pose as the leader-wake daemon by mistake.
+`fleet-monitor` is accepted only with `--external-caller`, so a pane agent cannot pose as the fleet-monitor daemon by mistake.
 `operator`, and any role starting with `operator`, is refused for every sender, so no agent message can pose as the operator.
 herdr_send keeps no send log; an external send's report carries `external_caller: true` and `from_role`, so the caller's own log, such as the service journal, records it.
 The `pending` commands never check `HERDR_ENV`.
 Dead messages are reported once, to the next `prompt` caller for that target, with their `sender_pane`.
 The `HERDR_ENV` and `HERDR_PANE_ID` check guards against mistakes and is not a security boundary.
-A pane able to unset its environment can still pose as `leader-wake`, but only for lines in the `WAKE` ping format.
-The path and reasons of a `WAKE` ping are free text and can carry operator-looking prose.
+A pane able to unset its environment can still pose as `fleet-monitor`; its messages retain the standard agent header.
 
 ## Sending Without a Header
 
@@ -120,9 +119,8 @@ The path and reasons of a `WAKE` ping are free text and can carry operator-looki
 It accepts only a one-line slash command, such as `/name builder`, after one trailing newline is stripped.
 The line must start with a command token, a `/` followed by a letter and then letters, digits, `_`, `:`, `.`, or `-`, so a bare `/` or a `/` followed by a space is refused.
 Arguments after the token are free text that arrive unlabelled, and the target cannot tell them from operator input, so keep them free of instructions.
-Any other text is a usage error (`2`); only a one-line slash command or a leader-wake `WAKE` or `REPORT` ping can go without the header.
-The leader-wake exception: `--external-caller --from-role leader-wake` may send its `WAKE <path>: <reasons>` ping to a lead, or its `REPORT: <path>` ping to a coordinator, without a header, since the reserved role and the fixed prefix identify it; any other line from that role still needs the header.
-The remaining exposure is a slash command's free arguments and the free-text path and reasons of a ping.
+Any other text is a usage error (`2`), including daemon wakes and report pointers.
+The remaining exposure is a slash command's free arguments.
 
 ## Exit Codes
 
@@ -137,3 +135,40 @@ The remaining exposure is a slash command's free arguments and the free-text pat
 - `21`: invalid text, a missing header part, or an unreadable `--file`; fix the input.
 
 For `10`, `11`, and `12`, the target was still refusing when the wait ran out.
+
+## Steer Methods
+
+Each profile in [`tui-profiles.json`](../assets/tui-profiles.json) carries a `steer` key, and this reference is authoritative for how the wrapper applies it.
+The profile is the one place for this data because `herdr_send.py` reads the profiles on every send and the herdr skill works without the agent-fleet skill, whose `agent-kinds.yaml` it never reads.
+
+- **Kind:** pi
+  - method: `enter`
+  - evidence: Live round 8: queued wakes arrived as steers
+  - status: Verified
+- **Kind:** codex
+  - method: `enter`
+  - evidence: Live: applied at the next tool call; Tab would queue instead
+  - status: Verified
+- **Kind:** xorc
+  - method: `enter`
+  - evidence: Repository notes: plain text steers a running goal
+  - status: Verified
+- **Kind:** cursor
+  - method: `enter_then_enter`
+  - evidence: Cursor staff forum reply and the installed `queued-message-enter.ts`: Enter queues, a second Enter on the empty box steers, a third interrupts
+  - status: Second Enter not yet live-verified
+- **Kind:** claude
+  - method: `none_verified`
+  - evidence: Live: Enter queues; Ctrl+Enter sends a queued message now but may interrupt
+  - status: Unverified
+- **Kind:** agy
+  - method: `none_verified`
+  - evidence: Docs: queues by default; Alt+M sends one message the opposite way
+  - status: Unverified
+
+Grok uses the `grok` profile for both tiers, with queued-input refusal and unverified steering; see [Safe Sends: Grok](#grok) for supported frame labels and delivery limits.
+
+For `enter_then_enter`, the wrapper sends the text and its Enter as before, then presses the second Enter with `herdr pane send-keys <pane> enter` only when the target was working at the check and a fresh screen read shows an empty input box with the queued message visible just above the prompt row, or inside Cursor's framed follow-ups box when one ends above the prompt row and starts within 15 rows of it.
+It matches the header plus the body's opening only where it begins at a row start, across wrapped rows, with a short body matching only a whole row block, and presses nothing when the match is ambiguous: more than one match, a match already on the screen read before the send, or a steering mark ahead of it.
+It never presses a third Enter, never presses the second Enter on a row already marked as steering or under Cursor's `enter interrupt and send` hint, and never resends the text.
+The report's `steer` block names the method and its result, and a send whose second step failed or was not confirmed reads `sent_not_steered`.

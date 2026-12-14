@@ -8,7 +8,7 @@ A proposal starts in [Draft Specifications](../draft_specs/README.md) and moves 
 ## Implemented Designs
 
 - [Shared Agent Templates](shared-agent-templates.md) - one source file per agent in `agent_sources/`, generated into Claude Code, Codex, and Cursor agents and Hermes personalities, read directly by Xorc, and installed by both installers.
-- [Agent Fleet Coordination](agent-fleet.md) - a lead agent coordinating worker agents in herdr panes through file-based state, enforced safe-send gates, the leader-wake daemon, and the coordinator role, against the [Agent Fleet Coordination Requirements](agent-fleet-requirements.md).
+- [Agent Fleet Coordination](agent-fleet.md) - a lead agent coordinating worker agents in herdr panes through file-based state, enforced safe-send gates, the daemon and the coordinator role, with fleet-monitor and the canonical messaging contract, against the [Agent Fleet Coordination Requirements](agent-fleet-requirements.md).
 - [YAML Lite and Schema Lite](yaml-lite.md) - the standard-library round-trip YAML subset library, JSON Schema subset validator, and locked file writes under `skills/_lib/`.
 - [Fleet Configuration and Agent File Layout](fleet-config.md) - the `fleet-config.yaml` file that places agent homes, inboxes, and the decision log, with its discovery, precedence, and legacy fallback, shared by the `agent-fleet` and `decision-log` skills, against the [Agent Fleet Coordination Requirements](agent-fleet-requirements.md).
 - [Decision Log](decision-log.md) - the standalone `decision-log` skill, a CLI over one YAML file of lettered decision and question cards with cited operator rulings.
