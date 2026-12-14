@@ -513,8 +513,9 @@ class PolicyTests(unittest.TestCase):
     def test_coordinator_requires_coordinator_inbox(self) -> None:
         policy = dict(policy_mod.DEFAULT_POLICY)
         policy["leads"] = [{**policy_mod.new_lead("work_area", "/w", NO_XDG_ENV), "coordinator": "coord"}]
-        self.assertEqual(policy_mod.policy_errors(policy),
-                         ["$.leads[0]: coordinator and coordinator_inbox must be set together"])
+        self.assertEqual(policy_mod.policy_errors(policy), [
+            "$.leads[0]: coordinator and coordinator_inbox must be set together: "
+            "set leads.0.coordinator NAME leads.0.coordinator_inbox PATH"])
         policy["leads"][0].update(coordinator="Bad Name", coordinator_inbox="/c")
         self.assertEqual(len(policy_mod.policy_errors(policy)), 1)
 

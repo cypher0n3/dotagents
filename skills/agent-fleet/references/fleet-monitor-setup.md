@@ -44,6 +44,13 @@ python3 ~/.agents/skills/agent-fleet/scripts/fleet_monitor_policy.py set backups
 python3 ~/.agents/skills/agent-fleet/scripts/fleet_monitor_policy.py set tick_seconds 600
 ```
 
+Set `coordinator` and `coordinator_inbox` together in one `set` call.
+Setting either key alone is refused and the file is not written, and the inbox is not filled in from the layout.
+
+```bash
+python3 ~/.agents/skills/agent-fleet/scripts/fleet_monitor_policy.py set leads.0.coordinator NAME leads.0.coordinator_inbox PATH
+```
+
 The `leads` list holds one entry per lead the instance serves, and a list item is addressed by index (`leads.0`, `leads.1`).
 The `todos` path is relative to each lead's `work_area`.
 
@@ -342,6 +349,7 @@ python3 ~/.agents/skills/agent-fleet/scripts/fleet_monitor_policy.py set tick_se
 ```
 
 The daemon hot-reloads the policy at the next tick.
+Several KEY VALUE pairs go in one `set` call, applied and validated together, and an odd number of arguments is a usage error.
 `set` refuses invalid values at write time; the daemon rejects an invalid policy on reload, keeps running on the last good one and records the error in `wake_log.yaml`, and refuses to start on one.
 
 View the policy, or get one key:

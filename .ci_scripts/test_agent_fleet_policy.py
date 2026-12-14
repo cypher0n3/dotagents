@@ -121,6 +121,49 @@ class PolicyCliTests(CliCase):
         code, _, _ = self.cli("set", "tick_seconds", "--file", str(text))
         self.assertEqual(code, 1)
 
+    def test_coordinator_pair_is_set_together(self) -> None:
+        """Self-Coordinating Lead: one set call writes both keys and validates once."""
+        self.seed()
+        code, out, err = self.cli("set", "leads.0.coordinator", "coord", "leads.0.coordinator_inbox", "/srv/coord")
+        self.assertEqual((code, err), (0, ""))
+        self.assertIn("set leads.0.coordinator ", out)
+        self.assertIn("set leads.0.coordinator_inbox ", out)
+        self.assertEqual(self.cli("get", "leads.0.coordinator")[1], "coord\n")
+        self.assertEqual(self.cli("get", "leads.0.coordinator_inbox")[1], "/srv/coord\n")
+        self.assertEqual(self.cli("check")[0], 0)
+
+    def test_either_coordinator_key_alone_prints_the_pair_command_and_writes_nothing(self) -> None:
+        self.seed()
+        path = self.dir / "policy.yaml"
+        before = path.read_text(encoding="utf-8")
+        command = "set leads.0.coordinator NAME leads.0.coordinator_inbox PATH"
+        for argv in (("leads.0.coordinator", "coord"), ("leads.0.coordinator_inbox", "/srv/coord")):
+            code, _, err = self.cli("set", *argv)
+            self.assertEqual(code, 1, argv)
+            self.assertIn("coordinator and coordinator_inbox must be set together", err)
+            self.assertIn(command, err)
+            self.assertEqual(path.read_text(encoding="utf-8"), before)
+
+    def test_an_odd_number_of_set_arguments_is_a_usage_error(self) -> None:
+        self.seed()
+        path = self.dir / "policy.yaml"
+        before = path.read_text(encoding="utf-8")
+        code, _, err = self.cli("set", "tick_seconds", "120", "leads.0.name")
+        self.assertEqual(code, 1)
+        self.assertIn("error: set takes KEY VALUE pairs", err)
+        self.assertEqual(path.read_text(encoding="utf-8"), before)
+        self.assertEqual(self.cli("get", "tick_seconds")[1], "600\n")
+
+    def test_a_failing_later_pair_leaves_the_file_untouched(self) -> None:
+        self.seed()
+        path = self.dir / "policy.yaml"
+        before = path.read_text(encoding="utf-8")
+        code, _, err = self.cli("set", "tick_seconds", "120", "leads.0.coordinator", "coord")
+        self.assertEqual(code, 1)
+        self.assertIn("must be set together", err)
+        self.assertEqual(path.read_text(encoding="utf-8"), before)
+        self.assertEqual(self.cli("get", "tick_seconds")[1], "600\n")
+
     def test_show_prompt_and_missing_policy(self) -> None:
         code, _, err = self.cli("show")
         self.assertEqual(code, 1)

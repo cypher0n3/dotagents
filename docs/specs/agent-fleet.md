@@ -7,7 +7,7 @@ The system builds on `skills/herdr/scripts/herdr_send.py` for safe sends and `sk
 The `agent-fleet` skill covers fleet setup, the fleet-monitor daemon, the kickoff ritual, and the dispatch protocol.
 The operator decision queue is kept with the standalone `decision-log` skill, which the [Decision Log](decision-log.md) specification defines; this specification depends on it without defining it.
 
-Traces To: R-FLEET-001 through R-FLEET-124 in [Agent Fleet Coordination Requirements](agent-fleet-requirements.md)
+Traces To: R-FLEET-001 through R-FLEET-125 in [Agent Fleet Coordination Requirements](agent-fleet-requirements.md)
 
 ## Directory Layout
 
@@ -330,7 +330,10 @@ Two executables, `fleet_monitor.py` (the daemon, called `fleet-monitor` below) a
 - `fleet-monitor`: the daemon.
   One tick = read the fleet, evaluate wake conditions, maybe deliver one prompt, always log the decision.
 - `fleet-monitor-policy`: CRUD for the policy file (show, get, set, prompt, check); every knob documented in the policy schema; the daemon hot-reloads the policy at the next tick.
-  `set <key> <value>` takes single-line values and `set <key> --file <path>` takes multi-line values such as prompt templates.
+  `set` takes one or more KEY VALUE pairs in one call, applies them to one copy, validates once, and writes once, all or nothing.
+  A single `set <key> <value>` and `set <key> --file <path>` stay as they are; `--file` still takes one key and multi-line values such as prompt templates.
+  An odd number of KEY VALUE arguments is a usage error.
+  Keys required together, such as `coordinator` and `coordinator_inbox`, are set in that one call, as Self-Coordinating Lead states.
 - `fleet-monitor-policy local list`, `local add`, and `local remove` edit the `seats.local` entries as whole entries (see Local Seats in Policy).
 
 Both take `--fleet <name>` (or the `FLEET_MONITOR_FLEET` environment variable), and everything the daemon owns is instanced by fleet name so several fleets can share one host.
@@ -661,9 +664,9 @@ Repository paths in task metadata alone are not enough, because without an inven
 
 ## Coordinator Role
 
-Traces To: R-FLEET-030, R-FLEET-031, R-FLEET-032, R-FLEET-033, R-FLEET-034, R-FLEET-035, R-FLEET-036, R-FLEET-037, R-FLEET-038, R-FLEET-039, R-FLEET-040, R-FLEET-041
+Traces To: R-FLEET-030, R-FLEET-031, R-FLEET-032, R-FLEET-033, R-FLEET-034, R-FLEET-035, R-FLEET-036, R-FLEET-037, R-FLEET-038, R-FLEET-039, R-FLEET-040, R-FLEET-041, R-FLEET-125
 
-A coordinator role sits above project leads.
+An inter-fleet coordinator allocates threads, local lanes, and cloud budget shares under [R-FLEET-125](agent-fleet-requirements.md#r-fleet-125-reallocate-existing-shares-between-fleets).
 It owns shared resources (host budgets, heavy-run locks, and model hosts) and cross-host messaging, which a single-host fleet cannot do for itself, and it owns no project work.
 The coordinator is itself an agent, so every general rule for agents in this specification applies to it.
 The reference [Coordinator Interfaces](../../skills/agent-fleet/references/coordinator-interfaces.md) holds the file formats and the interfaces of the tools built elsewhere.
@@ -677,7 +680,7 @@ The coordinator wake instance (see Fleet Monitor Daemon) wakes the coordinator o
 - Budget pace check, hourly timer: for each pool, compare usage with the straight-line mark for the window, and flag over-pace and behind-pace pools against `coordinator.budget.over_pace_percent` (default 5) and `behind_pace_percent` (default 15).
   Each budget key is optional and takes its default when missing.
   An over-pace result is escalated the same hour.
-  A change up to `coordinator.budget.small_adjustment_max_percent` (default 2) is the coordinator's call, and larger changes, money, and hard caps go to the operator.
+  Pool-target changes up to `coordinator.budget.small_adjustment_max_percent` (default 2) are the coordinator's call; inter-fleet moves follow R-FLEET-125.
 - Hygiene count, hourly timer: `repo-hygiene` per declared repository against `coordinator.hygiene.branch_cap` and `worktree_cap`; the coordinator flags an over-cap repository to its lead, and the lead deletes.
 - Seat watch: a timer re-arms `seat-watch` every 30 minutes, and it updates the hang watch within the same minute of a change.
 - Early-reset check, daily timer: look for pools that reset free or early, and report the same day.
@@ -1020,7 +1023,11 @@ Traces To: R-FLEET-030, R-FLEET-031, R-FLEET-051
 
 A lead's policy entry gains `leads[].coordinator_inbox` (string, optional, no default): the absolute path of a coordinator's inbox, which the schema checks is absolute.
 It also gains `leads[].coordinator` (string, optional, no default): the coordinator's agent name, matching `[a-z][a-z0-9_-]{0,31}` like the other names.
-The policy schema requires `coordinator` and `coordinator_inbox` together, or neither, with a validation error naming both keys; an inbox alone no longer supports silent escalation.
+The policy schema requires `coordinator` and `coordinator_inbox` together, or neither.
+The validation error names both keys and the command `set leads.<index>.coordinator NAME leads.<index>.coordinator_inbox PATH`.
+Setting either key alone is refused and the file is left unchanged.
+The inbox is not filled in from the layout.
+An inbox alone no longer supports silent escalation.
 A lead entry without it has no coordinator, as on a single-fleet host, and nothing is inferred from which fleets or agents happen to be running.
 
 A lead with no coordinator takes these on for its own fleet:
@@ -1079,7 +1086,7 @@ The file has one top-level key, `backends`, a list with one entry per backend an
 - `lane_limits`: list, optional; each entry a mapping with:
   - `holder`: string, required; a fleet name or host name that shares the backend.
   - `lanes`: integer, required, minimum 0; the holder's limit.
-  - `ruling`: string, required; the operator ruling behind the limit, as `<log-id>:<number>`.
+  - `ruling`: string, required; the operator ruling behind the limit, as `<log-id>:<number>`; coordinator moves cite a standing ruling recorded with `--evidence` in the coordinator's private decision log.
 
 The schema also fixes that `lane_limits` holders are unique within a backend and that the sum of limits is not required to equal `lanes`, since limits are visibility only.
 `backends.holders` (list of strings, default the fleet name) names the holders this fleet counts as, and this fleet's limit on a backend is the entry whose `holder` is the first of those names that has one.
@@ -1092,7 +1099,7 @@ Traces To: R-FLEET-054
 The daemon never leases, locks, or refuses a dispatch or a notional seat by backend capacity.
 Backend use is read from the backend's own load reading and from seats by herdr state, never from seat processes, since an idle local seat holds a process but no lane.
 The daemon compares this fleet's `working` seats on a backend, the seats matched by `seats.local`, with this fleet's lane limit, and marks the backend `OVER LIMIT` in the wake when the working count is greater than the limit.
-Capacity shares between fleets are operator rulings recorded in the registry's `ruling` fields, and a lead that needs more than its limit opens a decision-log card to ask.
+Coordinator moves follow [Coordinator Role](#coordinator-role) and preserve the backend total; append their old and new limits to the event log, and have leads report spare or starved capacity rather than taking another fleet's share.
 
 ### Backend Section in Review Wakes
 
@@ -1284,7 +1291,7 @@ The operator settled these conflicts with the earlier requirements and specifica
 - A lead never invents work, which R-FLEET-045 states beside the no-idle requirement.
 - The pace gate and the pace check use one straight-line mark.
   The hourly check keeps flagging pools, and the gate, read at each wake, stops notional work at the day mark minus the reserve and as soon as the pool is flagged over pace.
-- The 2 percent small-adjustment rule covers pool targets only.
+- The 2 percent small-adjustment rule covers a pool's own target, not inter-fleet shares (R-FLEET-125).
   Allowances, reserves, and reset-eve windows are operator settings that neither a coordinator nor a self-coordinating lead changes, and a fleet override may only lower them; a grant is made only by the coordinator or the operator.
 - A grant lives in the policy and not in the decision log, because the operator ruled the decision log is not the place for budget tracking; it records who made it instead of citing a ruling.
 - R-FLEET-030 gains a clause: with no coordinator configured, the lead takes its small calls for its own fleet and reads the timed check results.

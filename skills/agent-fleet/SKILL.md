@@ -80,7 +80,7 @@ The fleet name comes from `--fleet` or `FLEET_MONITOR_FLEET`; start a new lead w
 Change the policy at `$XDG_CONFIG_HOME/fleet-monitor/<fleet>/policy.yaml` and the hang watch list `hang_watch.yaml` beside it only with `python3 ~/.agents/skills/agent-fleet/scripts/fleet_monitor_policy.py` (`show`, `get`, `set`, `prompt`, `check`, `watch add`, `watch remove`, `watch show`); never edit either file directly or with any other tool, such as an editor, `sed`, `yq`, or an ad-hoc script.
 Mark local-inference seats in the policy's `seats.local` with `fleet_monitor_policy.py local add --backend <name> --name-pattern <glob>` (also `local list` and `local remove <index>`).
 Keep the backend registry at `backends.registry` (default `backends.yaml` beside the policy) in the form of `references/backend-registry-schema.yaml` and `references/backend-registry-example.yaml`; check it with `fleet_monitor_policy.py backends check` and print it with `backends show`.
-Stay within your fleet's lane limit on each backend, from the `Backends:` section of a review wake; nothing enforces it, so ask through the decision log for more.
+Stay within your fleet's lane limit on each backend, from the `Backends:` section of a review wake; nothing enforces it, so report spare or starved capacity to the coordinator, or escalate when there is none ([R-FLEET-054](../../docs/specs/agent-fleet-requirements.md#r-fleet-054-lane-limits-are-visibility-only)).
 Handle each wake per "Handling a WAKE" in your `AGENTS.md`, using its wake id to recognize retries.
 
 Send the names of the agents you dispatch so the hang watch covers them, and rename the entry when you relaunch one.
@@ -100,6 +100,8 @@ Never let silence strand work.
 ## Coordinator
 
 Follow the Coordinator Role section of the fleet specification and `references/coordinator-interfaces.md` when you are the coordinator.
+The coordinator works between fleets: it moves threads, local lanes, and cloud budget shares among them by operator priorities and each fleet's ready work.
+When one fleet holds unused allocation with no ready work while another has work waiting on it, move it in that wake, tell both leads, and log it.
 Own no project work, and never act in place of a lead or the operator.
 Run `python3 ~/.agents/skills/agent-fleet/scripts/repo_hygiene.py [--fleet <fleet>]` for branch and worktree counts against their caps; the lead deletes what it flags.
 Run `python3 ~/.agents/skills/agent-fleet/scripts/seat_watch.py --fleet <fleet>` to keep the hang watch list current, and re-arm it when its lease ends.
