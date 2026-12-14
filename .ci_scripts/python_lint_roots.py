@@ -1,8 +1,9 @@
 #!/usr/bin/env python3
 """Print the paths the Python checks walk, one per line, for the roots given as arguments.
 
-The skills root is expanded to its real subdirectories so that skills/synced, Claude Code's
-untracked synced-skill cache, and links to skills another tool manages are never checked.
+The skills root is expanded to the entries tracked_skills.py reports as tracked, without
+skills/synced, Claude Code's untracked synced-skill cache, so neither that cache nor external
+skills are ever checked.
 Roots listed in the optional .ci_scripts/extra_python_roots file are appended to the arguments.
 """
 
@@ -11,6 +12,8 @@ from __future__ import annotations
 import re
 import sys
 from pathlib import Path, PurePosixPath
+
+from tracked_skills import tracked_entries
 
 SKILLS_ROOT = "skills"
 IGNORED_SKILL_ENTRIES = ("synced",)
@@ -56,8 +59,8 @@ def lint_paths(roots: list[str], base: Path) -> list[str]:
         if root != SKILLS_ROOT:
             paths.append(root)
             continue
-        for entry in sorted((base / root).iterdir()):
-            if entry.is_dir() and not entry.is_symlink() and entry.name not in IGNORED_SKILL_ENTRIES:
+        for entry in tracked_entries(base / root):
+            if entry.name not in IGNORED_SKILL_ENTRIES:
                 paths.append(f"{root}/{entry.name}")
     return paths
 

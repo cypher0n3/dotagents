@@ -5,10 +5,13 @@ from __future__ import annotations
 
 import contextlib
 import io
+import shutil
+import subprocess
 import tempfile
 import unittest
 from pathlib import Path
 
+from git_test_support import scrubbed_os_environ
 import validate_skills
 
 VALID_SKILL = """---
@@ -176,70 +179,56 @@ class ValidateSkillsTest(unittest.TestCase):
         self.assertEqual(validate_skills.discover_skill_dirs(self.root), [self.root / "sample-skill"])
 
 
-class ExternalLinkTests(unittest.TestCase):
-    """Entries another tool manages under skills/ are skipped with a warning, never validated."""
+@unittest.skipUnless(shutil.which("git"), "requires git")
+class PrivateSkillsTest(unittest.TestCase):
+    """The gates validate private-skills/ beside skills/, and the merged copy of each addendum."""
 
     def setUp(self) -> None:
+        patcher = scrubbed_os_environ()
+        patcher.start()
+        self.addCleanup(patcher.stop)
         temp = tempfile.TemporaryDirectory()
         self.addCleanup(temp.cleanup)
-        base = Path(temp.name).resolve()
-        self.skills = base / "repo" / "skills"
+        self.repo = Path(temp.name).resolve()
+        self.skills = self.repo / "skills"
         write_skill(self.skills, "sample-skill", VALID_SKILL)
-        self.outside = base / "outside"
-        self.outside.mkdir()
+        subprocess.run(["git", "init", "-q", str(self.repo)], check=True)
+        subprocess.run(["git", "-C", str(self.repo), "add", "skills"], check=True)
+        self.private = self.repo / "private-skills"
 
-    def discover(self) -> tuple[list[Path], str]:
+    def run_main(self) -> tuple[int, str]:
         stderr = io.StringIO()
-        with contextlib.redirect_stderr(stderr):
-            found = validate_skills.discover_skill_dirs(self.skills)
-        return found, stderr.getvalue()
+        with contextlib.redirect_stderr(stderr), contextlib.redirect_stdout(io.StringIO()):
+            status = validate_skills.main([str(self.skills)])
+        return status, stderr.getvalue()
 
-    def test_skipped_links_warn_once_each_and_main_passes(self) -> None:
-        (self.outside / "empty").mkdir()
-        write_skill(self.outside, "omarchy-tool", VALID_SKILL.replace("sample-skill", "omarchy-tool"))
-        cases = (("diagnose-crash", self.outside / "gone", "dangling link"),
-                 ("omarchy-diagnose-crash", self.outside / "empty", "external link without SKILL.md"),
-                 ("omarchy-tool", self.outside / "omarchy-tool", "external link"))
-        for name, target, _ in cases:
-            (self.skills / name).symlink_to(target, target_is_directory=True)
-        found, warnings = self.discover()
-        self.assertEqual(found, [self.skills / "sample-skill"])
-        lines = warnings.splitlines()
-        self.assertEqual(len(lines), len(cases))
-        for (name, target, reason), line in zip(cases, lines):
-            self.assertEqual(line, f"warning: skipping {self.skills / name}: {reason} -> {target}")
-        with contextlib.redirect_stderr(io.StringIO()), contextlib.redirect_stdout(io.StringIO()):
-            self.assertEqual(validate_skills.main([str(self.skills)]), 0)
+    def test_private_only_skill_is_validated(self) -> None:
+        write_skill(self.private, "own-skill", VALID_SKILL.replace("sample-skill", "own-skill"))
+        # A file named like a tracked skills/ file is not a skill folder.
+        for folder in (self.skills, self.private):
+            (folder / "README.md").write_text("# Index\n", encoding="utf-8")
+        subprocess.run(["git", "-C", str(self.repo), "add", "skills"], check=True)
+        dirs, problems = validate_skills.all_skill_dirs(self.skills)
+        self.assertEqual(dirs, [self.skills / "sample-skill", self.private / "own-skill"])
+        self.assertEqual(problems, [])
+        (self.private / "own-skill/SKILL.md").write_text(VALID_SKILL, encoding="utf-8")
+        status, errors = self.run_main()
+        self.assertEqual(status, 1)
+        self.assertIn("own-skill", errors)
 
-    def test_link_inside_the_repository_is_validated(self) -> None:
-        (self.skills.parent / "elsewhere").mkdir()
-        (self.skills / "alias").symlink_to(self.skills.parent / "elsewhere", target_is_directory=True)
-        found, warnings = self.discover()
-        self.assertEqual(found, [self.skills / "alias", self.skills / "sample-skill"])
-        self.assertEqual(warnings, "")
-
-    def test_looping_links_are_skipped_as_dangling(self) -> None:
-        (self.skills / "loop-self").symlink_to(self.skills / "loop-self")
-        (self.skills / "loop-a").symlink_to(self.skills / "loop-b")
-        (self.skills / "loop-b").symlink_to(self.skills / "loop-a")
-        found, warnings = self.discover()
-        self.assertEqual(found, [self.skills / "sample-skill"])
-        self.assertEqual([line.split(": ")[2] for line in warnings.splitlines()], ["dangling link -> "
-                         + str(self.skills / name) for name in ("loop-b", "loop-a", "loop-self")])
-
-    def test_skills_root_reached_through_a_symlink_classifies_links_by_real_path(self) -> None:
-        write_skill(self.outside, "tool", VALID_SKILL.replace("sample-skill", "tool"))
-        (self.skills.parent / "inner").symlink_to(self.outside / "tool", target_is_directory=True)
-        (self.skills / "sneaky").symlink_to(self.skills.parent / "inner", target_is_directory=True)
-        (self.skills / "alias").symlink_to(self.skills / "sample-skill", target_is_directory=True)
-        inner = self.skills.parent / "inner"
-        via = self.outside / "via"
-        via.symlink_to(self.skills.parent, target_is_directory=True)
-        self.skills = via / "skills"
-        found, warnings = self.discover()
-        self.assertEqual(found, [self.skills / "alias", self.skills / "sample-skill"])
-        self.assertEqual(warnings.splitlines(), [f"warning: skipping {self.skills / 'sneaky'}: external link -> "
-                                                 f"{inner}"])
+    def test_addendum_is_validated_as_its_merged_copy(self) -> None:
+        (self.private / "sample-skill").mkdir(parents=True)
+        addendum = self.private / "sample-skill/SKILL.addendum.md"
+        addendum.write_text("# Sample Addendum\n\nMore.\n", encoding="utf-8")
+        dirs, problems = validate_skills.all_skill_dirs(self.skills)
+        copy = self.repo / ".cache/private-skills/sample-skill"
+        self.assertEqual((dirs, problems), ([self.skills / "sample-skill", copy], []))
+        self.assertIn("## Private Addendum", (copy / "SKILL.md").read_text(encoding="utf-8"))
+        self.assertEqual(self.run_main()[0], 0)
+        addendum.write_text("No heading.\n", encoding="utf-8")
+        status, errors = self.run_main()
+        self.assertEqual(status, 1)
+        self.assertIn("must begin with one H1 line", errors)
 
 
 if __name__ == "__main__":

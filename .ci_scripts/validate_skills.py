@@ -16,10 +16,13 @@ Warnings never change the exit status.
 from __future__ import annotations
 
 import argparse
+import importlib
 import re
 import sys
 from dataclasses import dataclass, field
 from pathlib import Path
+
+from tracked_skills import SKILL_NAME, list_entries, tracked_names, untracked_entries
 
 FRONTMATTER_DELIMITER = "---"
 SKILL_FILENAME = "SKILL.md"
@@ -27,7 +30,6 @@ AGENT_MANIFEST = "agents/openai.yaml"
 # Entries under skills/ that are never skills: Claude Code's untracked synced-skill cache.
 IGNORED_ENTRIES = ("synced",)
 
-NAME_PATTERN = re.compile(r"^[a-z0-9]+(?:-[a-z0-9]+)*$")
 KEY_PATTERN = re.compile(r"^([A-Za-z0-9_-]+):\s*(.*)$")
 FENCE_PATTERN = re.compile(r"^\s*(```|~~~)")
 
@@ -167,7 +169,7 @@ def validate_name(name: str, skill_dir: Path, location: str, report: Report) -> 
     """Report a name that does not match its directory, is not kebab-case, or is too long."""
     if name and name != skill_dir.name:
         report.error(location, f"frontmatter name '{name}' does not match directory '{skill_dir.name}'")
-    if name and not NAME_PATTERN.match(name):
+    if name and not SKILL_NAME.fullmatch(name):
         report.error(
             location,
             f"frontmatter name '{name}' must be lowercase alphanumeric and hyphens, "
@@ -251,40 +253,57 @@ def validate_skill(skill_dir: Path, report: Report) -> None:
         validate_manifest(manifest_path, str(manifest_path), report)
 
 
-def external_link_reason(entry: Path, repo_root: Path) -> str | None:
-    """Return why entry is a link another tool manages, or None when it is not one.
-
-    A symlink that dangles or resolves outside repo_root belongs to another tool,
-    such as Omarchy's omarchy-* skill links.
-    """
-    if not entry.is_symlink():
-        return None
-    if not entry.exists():
-        return "dangling link"
-    if entry.resolve().is_relative_to(repo_root.resolve()):
-        return None
-    if not (entry / SKILL_FILENAME).is_file():
-        return f"external link without {SKILL_FILENAME}"
-    return "external link"
-
-
 def discover_skill_dirs(skills_root: Path) -> list[Path]:
     """Return every candidate skill directory under the skills root, sorted by name.
 
-    A directory whose name starts with `_`, such as the shared `_lib`, is not a skill,
-    and `synced/` is Claude Code's untracked cache. A link another tool manages is
-    skipped with one warning line on stderr.
+    A directory whose name starts with `_`, such as the shared `_lib`, is not a skill, `synced/` is
+    Claude Code's untracked cache, and entries git does not track, such as external skills, are not
+    this repository's; all are skipped.
     """
-    skill_dirs = []
-    for path in sorted(skills_root.iterdir()):
-        if path.name.startswith("_") or path.name in IGNORED_ENTRIES:
-            continue
-        reason = external_link_reason(path, skills_root.parent)
-        if reason:
-            print(f"warning: skipping {path}: {reason} -> {path.readlink()}", file=sys.stderr)
-        elif path.is_dir():
-            skill_dirs.append(path)
-    return skill_dirs
+    untracked = set(untracked_entries(skills_root))
+    return [path for path in list_entries(skills_root)
+            if path.is_dir() and not path.name.startswith("_")
+            and path.name not in IGNORED_ENTRIES and path not in untracked]
+
+
+def load_private_skills():
+    """Import scripts/private_skills.py, which builds the merged copies of extended skills."""
+    scripts = str(Path(__file__).resolve().parent.parent / "scripts")
+    if scripts not in sys.path:
+        sys.path.insert(0, scripts)
+    return importlib.import_module("private_skills")
+
+
+def private_skill_dirs(skills_root: Path) -> tuple[list[Path], list[str]]:
+    """Return the private skills to validate beside skills_root, and the problems found.
+
+    Every full skill under the sibling private-skills/ folder is validated in place, and each
+    addendum is first built into its merged copy under .cache/private-skills/, which is then
+    validated like a tracked skill; see docs/draft_specs/private-forks.md.
+    """
+    repo = skills_root.parent
+    private_skills = load_private_skills()
+    folder = repo / private_skills.PRIVATE_DIR
+    if not folder.is_dir():
+        return [], []
+    names = tracked_names(skills_root)
+    tracked = names if names is not None else {path.name for path in skills_root.iterdir() if path.is_dir()}
+    plan = private_skills.plan_private(repo, folder, tracked, frozenset())
+    problems = list(plan.problems)
+    dirs = [path for path in list_entries(folder)
+            if path.is_dir() and private_skills.classify(path, path.name in tracked) in ("override", "skill")]
+    for name in plan.extends:
+        try:
+            dirs.append(private_skills.build_merged(repo, name))
+        except private_skills.BuildError as error:
+            problems.append(str(error))
+    return dirs, problems
+
+
+def all_skill_dirs(skills_root: Path) -> tuple[list[Path], list[str]]:
+    """Return the tracked skills and the private skills and merged copies, with private-skill problems."""
+    private, problems = private_skill_dirs(skills_root)
+    return discover_skill_dirs(skills_root) + private, problems
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -304,7 +323,8 @@ def main(argv: list[str] | None = None) -> int:
         return 1
 
     report = Report()
-    skill_dirs = discover_skill_dirs(skills_root)
+    skill_dirs, problems = all_skill_dirs(skills_root)
+    report.errors.extend(problems)
     if not skill_dirs:
         print(f"error: no skill directories found under {skills_root}", file=sys.stderr)
         return 1
