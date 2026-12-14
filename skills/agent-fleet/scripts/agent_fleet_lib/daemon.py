@@ -8,7 +8,7 @@ from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field, replace
 from pathlib import Path
 
-from . import backends, coordinator_tick, eventlog, heartbeat, lead_tick, noidle_lead, notify, sender
+from . import backends, coordinator_tick, eventlog, heartbeat, lead_find, lead_tick, noidle_lead, notify, sender
 from .degraded import DegradedStates
 from .errors import ConfigFatal, FleetError
 from .herdr import Herdr, HerdrUnavailable, seats
@@ -78,6 +78,7 @@ class Daemon:
         self.degraded = DegradedStates(self.event_log, self._event)
         self.backoff = 0.0
         self.need_sweep = True
+        self.unswept: set[str] = set()
         self.reload_error = ""
         self.noted: set[str] = set()
         self.degraded_warnings: list[str] = []
@@ -159,14 +160,28 @@ class Daemon:
                 agent["since"] = now
 
     def _sweep(self) -> None:
-        """Drop saved fleet-monitor messages and tidy wake files for every lead (startup and after recovery)."""
+        """Drop saved fleet-monitor messages and tidy wake files for every lead (startup and after recovery).
+
+        A missing lead stays unswept and does not skip the other leads.
+        """
         prompting = self.policy["prompting"]
+        protected = frozenset(self.state.get("unresolved_wakes") or [])
+        pending: set[str] = set()
         for lead in self.policy["leads"]:
-            self.deps.gate.sweep(lead["name"])
+            if self.deps.gate.sweep(lead["name"]) == sender.LEAD_MISSING:
+                pending.add(lead["name"])
             tidy_inbox(Path(lead["inbox"]), self.deps.now(), prompting["wake_file_ttl_seconds"],
-                       prompting["wake_file_retention_days"], False,
-                       protected=frozenset(self.state.get("unresolved_wakes") or []))
+                       prompting["wake_file_retention_days"], False, protected=protected)
+        self.unswept = pending
         self.need_sweep = False
+
+    def _retry_pending_sweeps(self, ctx: lead_tick.Context, lead: dict) -> None:
+        """Sweep this lead if it has returned in its resolved workspace, before this tick can wake it."""
+        name = lead["name"]
+        if name not in self.unswept or not _lead_returned(ctx, lead):
+            return
+        if self.deps.gate.sweep(name) != sender.LEAD_MISSING:
+            self.unswept.discard(name)
 
     def _context(self, agents: list, kinds: dict) -> lead_tick.Context:
         now = self.deps.now()
@@ -253,6 +268,7 @@ class Daemon:
             ctx = replace(self._context(agents, load_kinds(config.kinds)), board=board_path(self.policy, config))
         except FleetError as error:
             return [self._entry("error", str(error), lead["name"])]
+        self._retry_pending_sweeps(ctx, lead)
         return [*lead_tick.run_lead(ctx, lead, record), *noidle_lead.check_lead(ctx, lead),
                 *noidle_lead.check_missing_lead(ctx, lead)]
 
@@ -290,6 +306,18 @@ class Daemon:
 
     def _sleep_seconds(self) -> float:
         return self.backoff or self.policy["tick_seconds"]
+
+
+def _lead_returned(ctx: lead_tick.Context, lead: dict) -> bool:
+    """Return whether herdr lists the lead in the workspace lead lookup resolves.
+
+    A label herdr does not list, or a workspace list that cannot be read, is not a return.
+    """
+    workspace, notes = lead_find.lead_workspace(ctx, lead)
+    if notes or not workspace:
+        return False
+    name = lead["name"]
+    return any(seat.name == name and seat.workspace == workspace for seat in ctx.seats)
 
 
 def load_profiles(herdr_send: Path) -> dict:

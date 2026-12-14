@@ -142,6 +142,9 @@ class FleetWorld:
         self.send_results: list[tuple[int, dict]] = []
         self.calls: list[list[str]] = []
         self.payloads: dict[str, str] = {}
+        self.missing_targets: set[str] = set()
+        self.saved_messages: dict[str, str] = {}
+        self.stale_prompts: list[str] = []
         self.envs: list[dict | None] = []
         self.proc_codes: dict[str, int] = {}
         self.slept: list[float] = []
@@ -204,9 +207,19 @@ class FleetWorld:
             if "--file" in argv:
                 payload = argv[argv.index("--file") + 1]
                 self.payloads[payload] = Path(payload).read_text(encoding="utf-8")
+            target = argv[3] if len(argv) > 3 else ""
+            if target in self.saved_messages:
+                self.stale_prompts.append(target)
             code, report = self.send_results.pop(0) if self.send_results else (0, {"result": "sent", "tier": "1"})
             return code, json.dumps(report) + "\n", "Error: refused\n" if code else ""
         if command == "pending":
+            target = argv[argv.index("--target") + 1] if "--target" in argv else ""
+            if target and target in self.missing_targets:
+                detail = f"Target '{target}' not found"
+                report = {"result": "error", "last_refusal": {"reason": "target_missing", "detail": detail}}
+                return 13, json.dumps(report) + "\n", f"Error: error (target_missing): {detail}\n"
+            if target and not self.proc_codes.get(command, 0):
+                self.saved_messages.pop(target, None)
             ids = argv[4:] if len(argv) == 5 and not argv[4].startswith("--") else []
             return self.proc_codes.get(command, 0), json.dumps({"result": "dropped", "dropped": ids}), ""
         return self.proc_codes.get(command, 0), "letter: A\n", ""
