@@ -310,7 +310,7 @@ Rationale: Herdr session names and pane IDs are per server, so addressing cannot
 
 ### R-FLEET-030: Coordinator Role
 
-The system SHALL define a coordinator role above project leads that owns shared resources (host budgets, heavy-run locks, and model hosts) and cross-host messaging.
+The system SHALL define an inter-fleet coordinator above project leads that allocates threads, local lanes, and cloud budget shares between fleets under R-FLEET-125 and owns shared resources (host budgets, heavy-run locks, and model hosts) and cross-host messaging.
 The coordinator SHALL run the routine duties in R-FLEET-031, own no project work, and never act in place of a lead or the operator.
 When a lead's policy configures no coordinator, that lead SHALL take the coordinator's small calls for its own fleet, as R-FLEET-051 states, and SHALL read the timed check results as the coordinator would.
 
@@ -334,7 +334,7 @@ The coordinator's routine duties SHALL run as tools on timers, with the coordina
 
 Each tool SHALL write its result under an XDG state path and log its start and finish, and a run that did not happen SHALL be logged as missed and reported.
 A coordinator wake instance of the fleet-monitor daemon SHALL wake the coordinator on a duty schedule held in policy.
-A budget adjustment up to a configured percentage, 2 percent by default, SHALL be the coordinator's call, and larger changes, money, and hard caps SHALL go to the operator.
+An adjustment to a pool's own target up to a configured percentage, 2 percent by default, SHALL be the coordinator's call; larger pool-target changes, money, and hard caps SHALL go to the operator, while inter-fleet moves follow R-FLEET-125.
 
 ### R-FLEET-032: Seat Watcher
 
@@ -558,6 +558,7 @@ Rationale: A coordinator that goes quiet needs the same check, and only the oper
 ### R-FLEET-051: Self-Coordinating Lead
 
 A lead whose policy points to no coordinator inbox has no coordinator, and nothing SHALL be inferred from what happens to be running.
+The coordinator name and inbox SHALL be stored only as a pair, written by one `fleet-monitor-policy set` call, and a call that sets either key alone SHALL be refused without writing the policy.
 Without a coordinator, the lead SHALL take the coordinator's small calls for its own fleet: pool target adjustments within the small-adjustment limit of R-FLEET-031, and reading the timed budget pace and backend check results as the coordinator would.
 The small-adjustment limit SHALL cover pool targets only.
 Allowances, reserves, and reset-eve windows SHALL be operator settings that neither a coordinator nor a self-coordinating lead changes, and a grant SHALL be made only as R-FLEET-098 states.
@@ -576,7 +577,7 @@ Rationale: Treating an unmarked seat as cloud errs toward spending nothing.
 
 ### R-FLEET-053: Backend Registry
 
-A plain YAML backend registry SHALL list, for each backend, its endpoint, the models it serves, its total lanes (the concurrent requests it can serve), its status (available, reserved, away, or suspect), and the lane limits the operator sets for each host or fleet that shares it, each citing the ruling behind it.
+A plain YAML backend registry SHALL list, for each backend, its endpoint, the models it serves, its total lanes (the concurrent requests it can serve), its status (available, reserved, away, or suspect), and the lane limits set by the operator or reallocated by the coordinator under R-FLEET-125 for each sharing host or fleet, each citing the operator ruling behind it.
 The registry SHALL be configuration, like the policy, and not fleet state.
 The real registry SHALL belong to the private configuration, because it names private hosts and endpoints, and the public repository SHALL carry only its schema and an example.
 
@@ -590,7 +591,7 @@ Several fleets on one host MAY share a backend, and each lead SHALL see the back
 The daemon SHALL NOT lease, lock, or refuse a dispatch by backend capacity.
 A lead SHALL stay within its fleet's lane limit on each backend, nothing SHALL enforce it, and a wake SHALL mark a fleet that is over its limit.
 Backend use SHALL be read from the backend's own reported load and not from seat processes, because an idle local seat keeps its process but uses no lanes.
-Capacity shares between fleets SHALL stay operator rulings, and a lead that needs more than its share SHALL ask through the decision log.
+A lead needing more than its share SHALL report spare or starved capacity to its configured coordinator under R-FLEET-125, or escalate under R-FLEET-051 when none is configured; a move SHALL still cite a standing operator ruling.
 
 Rationale: Leads, not the daemon, know their work, so visibility lets them stay within a share without a lock that can strand work.
 
@@ -1149,3 +1150,13 @@ The watchdog SHALL detect a loaded but stopped launchd daemon through read-only 
 
 A relaunch SHALL resume the existing session by default and SHALL start fresh only when explicitly directed, omitting the session arguments while reusing the agent's tab, pane, name, and home and setting its thread name again.
 A requested resume without a session value SHALL stop with an `Error:` line and ask the operator rather than silently starting fresh.
+
+### R-FLEET-125: Reallocate Existing Shares Between Fleets
+
+The coordinator SHALL reallocate threads, local lanes, and cloud budget shares within each backend or pool's existing total, by operator priorities, ready unblocked board work, and live load rather than idle seats alone; notional work SHALL NOT count as need against another fleet's directed work.
+When one fleet holds unused allocation with no ready work while another has work waiting on it, the coordinator SHALL move that allocation in the same wake, notify both leads, and append the old and new shares and reason to the event log.
+The small-adjustment limit of R-FLEET-031 SHALL apply to a pool's own target, not inter-fleet moves; raising totals, money, hard caps, allowances, and reserves SHALL remain the operator's.
+A move SHALL cite a standing operator ruling recorded with `--evidence` in the coordinator's private decision log.
+The giving fleet SHALL stop new dispatches above its reduced share and let current turns finish without interruption; shares MAY move back when it has ready work again, with operator priorities deciding ties.
+Leads SHALL NOT take another fleet's share themselves; they SHALL report spare or starved capacity to a configured coordinator, otherwise escalating under R-FLEET-051.
+Lane limits SHALL remain visibility-only under R-FLEET-054, without added enforcement.

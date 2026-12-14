@@ -4,7 +4,7 @@
 
 This reference holds the coordinator's durable file formats, the interfaces of the tools this skill builds, and the interfaces of tools specified here but built elsewhere.
 The fleet specification's hyphenated tool names (`fleet-monitor`, `fleet-monitor-policy`, `repo-hygiene`, `seat-watch`, `event-log append`) map to the underscored scripts `fleet_monitor.py`, `fleet_monitor_policy.py`, `repo_hygiene.py`, `seat_watch.py`, and `event_log.py append` in `skills/agent-fleet/scripts/`, each run with `python3`.
-The rules and duties are in the Coordinator Role section of [Agent Fleet Coordination](../../../docs/specs/agent-fleet.md), and the requirements are R-FLEET-030 through R-FLEET-039.
+The rules and duties are in the Coordinator Role section of [Agent Fleet Coordination](../../../docs/specs/agent-fleet.md), and the requirements are R-FLEET-030 through R-FLEET-039 and [R-FLEET-125](../../../docs/specs/agent-fleet-requirements.md#r-fleet-125-reallocate-existing-shares-between-fleets).
 All YAML is read and written with the in-repository YAML library (`skills/_lib/yaml_lite/`), so it stays inside that library's subset: block mappings and sequences, plain and quoted scalars, block scalars, and comments; single-line flow collections are read and rewritten in block style ([flow collection repair](../../../docs/specs/yaml-lite.md#flow-collection-repair)).
 The Budget Targets field names are illustrative, because the budget tools are not built in this skill.
 

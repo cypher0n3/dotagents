@@ -6,7 +6,7 @@ Use these steps immediately after updating the checkout, because the old units' 
 `leader_wake.py`, `leader_wake_policy.py`, and `leader_wake_watchdog.py` become `fleet_monitor.py`, `fleet_monitor_policy.py`, and `fleet_monitor_watchdog.py`.
 The `leader-wake` config/state roots, daemon unit prefix, and sender role become `fleet-monitor`; the watchdog unit prefix becomes `fleet-monitor-watchdog`, and `LEADER_WAKE_FLEET` becomes `FLEET_MONITOR_FLEET`.
 
-Each lead must set `coordinator` and `coordinator_inbox` together or omit both; existing inbox-only policies now fail validation, so add the coordinator name before restarting.
+Each lead must set `coordinator` and `coordinator_inbox` together in one `set` call, or omit both; existing inbox-only policies now fail validation, so run `fleet_monitor_policy.py set leads.<index>.coordinator NAME leads.<index>.coordinator_inbox PATH` before restarting.
 
 ## Manual Systemd Replacement
 

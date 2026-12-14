@@ -15,7 +15,7 @@ from .herdr import Herdr, Runner, subprocess_runner
 from .names import FLEET_SYNONYMS, default_fleet, require_fleet, require_name
 from .paths import config_dir, state_dir
 from .policy import (PolicyStore, add_local, backups_keep, get_key, parse_value, policy_errors, remove_local,
-                     render_wake_sample)
+                     render_wake_sample, set_key)
 from .watchlist import WatchEdit, edit_watch, load_watch, require_watch_entry
 from .yamlio import dump_yaml, plain
 
@@ -43,11 +43,9 @@ def build_parser() -> cli_tolerance.TolerantParser:
     get = sub.add_parser("get", help="Print one dotted key")
     get.add_argument("key")
     setter = sub.add_parser("set", synonyms={"--from-file": "--file"},
-                            help="Set one dotted key; arrays take comma-separated values")
-    setter.add_argument("key")
-    value = setter.add_mutually_exclusive_group(required=True)
-    value.add_argument("value", nargs="?")
-    value.add_argument("--file", type=Path, help="Read a multi-line string value from a file")
+                            help="Set one or more dotted KEY VALUE pairs; arrays take comma-separated values")
+    setter.add_argument("assignments", nargs="+", metavar="KEY")
+    setter.add_argument("--file", type=Path, help="Read a multi-line string value for the one key")
     sub.add_parser("prompt", help="Print a sample wake file built from the prompt templates")
     sub.add_parser("check", help="Validate the policy and the hang watch list")
     watch = sub.add_parser("watch", help="Show or edit the hang watch list")
@@ -85,17 +83,40 @@ def build_parser() -> cli_tolerance.TolerantParser:
 
 
 def _set(store: PolicyStore, args: argparse.Namespace, env: Mapping[str, str]) -> str:
-    if args.key == "budget.grants" or args.key.startswith("budget.grants."):
-        raise FleetError("budget.grants is written only by: grant add and grant remove")
     if args.file is not None:
-        try:
-            value: object = args.file.read_text(encoding="utf-8")
-        except OSError as error:
-            raise FleetError(f"cannot read {args.file}: {error.strerror}") from error
-    else:
-        value = parse_value(args.key, args.value)
-    store.update(args.key, value, env)
-    return f"set {args.key} in {store.policy_path}\n"
+        return _set_file(store, args.assignments[0], args.file, env)
+    pairs = []
+    for key, raw in zip(args.assignments[0::2], args.assignments[1::2], strict=True):
+        _refuse_grant_key(key)
+        pairs.append((key, parse_value(key, raw)))
+
+    def change(policy: dict) -> None:
+        _apply_pairs(policy, pairs, env)
+
+    store.edit(change)
+    return "".join(f"set {key} in {store.policy_path}\n" for key, _ in pairs)
+
+
+def _set_file(store: PolicyStore, key: str, path: Path, env: Mapping[str, str]) -> str:
+    """Set one key from a file, the same way a single KEY VALUE pair is set."""
+    _refuse_grant_key(key)
+    try:
+        value: object = path.read_text(encoding="utf-8")
+    except OSError as error:
+        raise FleetError(f"cannot read {path}: {error.strerror}") from error
+    store.update(key, value, env)
+    return f"set {key} in {store.policy_path}\n"
+
+
+def _refuse_grant_key(key: str) -> None:
+    if key == "budget.grants" or key.startswith("budget.grants."):
+        raise FleetError("budget.grants is written only by: grant add and grant remove")
+
+
+def _apply_pairs(policy: dict, pairs: list[tuple[str, object]], env: Mapping[str, str]) -> None:
+    """Apply every pair to one policy copy; the caller validates and writes once."""
+    for key, value in pairs:
+        set_key(policy, key, value, env)
 
 
 def _check(store: PolicyStore) -> str:
@@ -149,8 +170,20 @@ def _local(store: PolicyStore, args: argparse.Namespace) -> str:
     return f"removed seats.local entry {args.index} in {store.policy_path}\n"
 
 
+def _set_usage(parser: cli_tolerance.TolerantParser, args: argparse.Namespace) -> None:
+    """Reject an odd assignment list, and --file combined with anything but one key."""
+    if args.command != "set":
+        return
+    count = len(args.assignments)
+    if args.file is not None and count != 1:
+        parser.error("--file sets one key", EXIT_ERROR)
+    if args.file is None and count % 2:
+        parser.error("set takes KEY VALUE pairs", EXIT_ERROR)
+
+
 def _check_arguments(parser: cli_tolerance.TolerantParser, args: argparse.Namespace) -> None:
     """Report the notional-gate word errors and the local add pairing errors as usage errors, keeping exit code 1."""
+    _set_usage(parser, args)
     word_error = meter_cli.gate_word_error(args) if args.command == "notional-gate" else None
     if word_error:
         parser.error(word_error, EXIT_ERROR)

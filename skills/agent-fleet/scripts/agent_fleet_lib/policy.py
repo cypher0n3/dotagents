@@ -71,7 +71,8 @@ def _lead_errors(leads: list[dict]) -> list[str]:
         errors.extend(f"$.leads[{index}].{key}: {lead[key]!r} must be an absolute path"
                       for key in ("work_area", "inbox") if not os.path.isabs(lead[key]))
         if ("coordinator" in lead) != ("coordinator_inbox" in lead):
-            errors.append(f"$.leads[{index}]: coordinator and coordinator_inbox must be set together")
+            command = f"set leads.{index}.coordinator NAME leads.{index}.coordinator_inbox PATH"
+            errors.append(f"$.leads[{index}]: coordinator and coordinator_inbox must be set together: {command}")
         if "coordinator" in lead and not is_safe_name(lead["coordinator"]):
             errors.append(f"$.leads[{index}].coordinator: {lead['coordinator']!r} must match [a-z][a-z0-9_-]{{0,31}}")
         if "coordinator_inbox" in lead and not os.path.isabs(lead["coordinator_inbox"]):

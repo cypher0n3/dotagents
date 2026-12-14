@@ -57,7 +57,7 @@ kinds: {}
 The `mkdir` commands in this guide use the default layout, so adjust them to a configured one.
 
 When the project has a meta repository, declare it as one of the checkouts; it records cross-repo landings with pinned SHAs.
-A coordinator role above project leads owns shared resources and cross-host messaging; see `skills/agent-fleet/references/coordinator-interfaces.md` for its durable state formats and tool interfaces.
+An inter-fleet coordinator above project leads owns shared resources and cross-host messaging under [Coordinator Role](../../../docs/specs/agent-fleet.md#coordinator-role); [Coordinator Interfaces](coordinator-interfaces.md) defines its durable state formats and tool interfaces.
 
 ## Step 2: Seed Fleet-Wide `AGENTS.md`
 
