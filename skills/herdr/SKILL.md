@@ -36,11 +36,12 @@ The wrapper prefixes the line with `[agent <role>@<pane>, not operator]`, adding
 Send a slash command with `--no-header`, as in `--text "/name builder" --no-header` for a pi agent, so it starts the line.
 `--no-header` accepts only a one-line slash command and refuses other text as a usage error (`2`).
 Its arguments arrive unlabelled, and the target cannot tell them from operator input, so keep them free of instructions.
-The wrapper never types over unsubmitted text: it saves the message, retries until the input box reads empty, then sends, delivering older saved messages to that target first.
-Send to a `working` target as to an idle one: every supported agent queues or steers a message received while working, so never add `--disable-working` routinely or build your own queuing.
+It never types over unsubmitted text: it saves the message, retries until the input box reads empty, then sends, delivering older saved messages to that target first.
+Send to a `working` target as to an idle one: each agent queues or steers a message it receives while working, and the wrapper steers through the kind's own method where one is verified (see [Safe Sends](references/safe-send.md#steering)), so rely on that built-in handling and never add `--disable-working` routinely or build your own queuing on top.
 Run `herdr_send.py check TARGET` to test readiness without sending, and `herdr_send.py run PANE --text "COMMAND"` for a shell pane.
 Every command prints one JSON line (`--yaml` for YAML); act on its `next_step`.
-A message reported as `kept` is still saved and goes out with the next `prompt` to that target, so never resend it; an identical `prompt` within 60 seconds returns the existing `message_id` instead.
+`prompt` waits at most 10 seconds by default; a message still refused then is `queued` (exit 0) for a background deliverer that sends it with every check once the target is ready, so do not wait on it or resend it; check `pending list` when delivery matters, and pass `--wait N` to wait for confirmation instead.
+An identical `prompt` within 60 seconds returns the existing `message_id` instead.
 Change saved messages, kept under `$HERDR_SEND_STATE_DIR` (else `$XDG_STATE_HOME/herdr-send`, default `~/.local/state/herdr-send`), only with `herdr_send.py` (`prompt` saves them; `pending list` and `pending drop` manage them); never edit or delete them directly or with any other tool.
 Never clear or submit someone's typed text, and never answer another agent's blocked dialog without the user's approval.
 Silence is not receipt; confirm delivery when it matters.

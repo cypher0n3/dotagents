@@ -7,7 +7,7 @@ The system builds on `skills/herdr/scripts/herdr_send.py` for safe sends and `sk
 The `agent-fleet` skill covers fleet setup, the leader-wake daemon, the kickoff ritual, and the dispatch protocol.
 The operator decision queue is kept with the standalone `decision-log` skill, which the [Decision Log](decision-log.md) specification defines; this specification depends on it without defining it.
 
-Traces To: R-FLEET-001 through R-FLEET-041 and R-FLEET-044 through R-FLEET-100 in [Agent Fleet Coordination Requirements](agent-fleet-requirements.md)
+Traces To: R-FLEET-001 through R-FLEET-100 in [Agent Fleet Coordination Requirements](agent-fleet-requirements.md)
 
 ## Directory Layout
 
@@ -106,7 +106,7 @@ The in-repository library counts as part of the repository, not as a dependency,
 
 ## Safe-Send Integration
 
-Traces To: R-FLEET-005, R-FLEET-016, R-FLEET-024, R-FLEET-040, R-FLEET-092, R-FLEET-097
+Traces To: R-FLEET-005, R-FLEET-016, R-FLEET-024, R-FLEET-040, R-FLEET-092, R-FLEET-097, R-FLEET-042, R-FLEET-043
 
 The system uses the existing `skills/herdr/scripts/herdr_send.py` for every agent-to-agent send typed into a pane.
 Native agent messaging is preferred when both sides support it (R-FLEET-040): the first line of a native message copies the standard header form, `[agent <role>@<pane id>, not operator]`, durable content such as reports and briefs still goes to inbox files, and the sender logs each native message (target, time, and topic) in its event log.
@@ -114,7 +114,8 @@ The herdr skill implements:
 
 - Busy detection: empty input box verified from visible screen.
 - Fail-closed policy: unverifiable input frame, unsubmitted text, or blocked dialog all refuse the send.
-- Working target handling: working targets are allowed by default, because every supported agent queues or steers a message it receives while working, so senders rely on that built-in handling and never rebuild queuing on top.
+- Working target handling: working targets are allowed by default, and senders rely on each agent's own queuing and steering of a message it receives while working and never rebuild queuing on top.
+- Steering: a message to a working target should steer the running turn, through the steer method its TUI profile names (R-FLEET-042); see Steer Methods below.
   Only `--disable-working` refuses them with exit 12; it is a rare opt-in, not for routine use, and no caller in this repository passes it.
 - Multi-line text follows the delivery path, because the two paths treat a line break differently.
   `herdr agent prompt`, which tier 1 uses, delivers the text as one bracketed paste followed by Enter for claude, pi, and codex, the only kinds verified, so a multi-line message stays one message and tier 1 accepts it for those kinds; every other kind, cursor and agy included, folds line breaks as the raw paths do until it is verified.
@@ -124,7 +125,7 @@ The herdr skill implements:
   On tier 1, a line after the first that starts with `[agent` or `[operator`, ignoring leading spaces and case, is refused with a usage error that names its line number, because the first line of a delivered message holds the sender's header and a later line must not imitate one.
   The empty-input-box check is unchanged: a multi-line draft, or the placeholder a TUI shows for a pasted block, is a line the profile does not know as chrome, so it is refused as `typed_text`.
   Long or structured content still goes to file drops, and the daemon's wake prompts follow this too: the wake body is a file drop and the typed line is a fixed one-liner (see Leader-Wake Daemon).
-- Wait and retry: `--wait SECONDS` retries while busy up to a timeout.
+- Wait and retry: `--wait SECONDS` retries while busy up to a timeout, 10 seconds by default for `prompt`; a message still refused then is queued for the pane's background deliverer (R-FLEET-043).
 
 Sends follow three tiers, each tried only when the one before refused for a profile or detection reason ([Safe Sends](../../skills/herdr/references/safe-send.md) is authoritative):
 
@@ -145,7 +146,7 @@ Agents and the daemon use the wrapper by its installed path, `python3 ~/.agents/
 This installed-path style is used for every skill tool (`~/.agents/skills/<skill>/scripts/<tool>`); relative `skills/...` and `../../skills/...` forms are not used.
 The daemon resolves each tool's absolute path once at start and fails fast, as a configuration-fatal error, if one is missing.
 
-The wrapper's commands are `check`, `prompt`, `run`, `pending list`, and `pending drop`.
+The wrapper's commands are `check`, `prompt`, `run`, `pending list`, and `pending drop`, plus `deliver`, the background deliverer that `prompt` starts and no caller runs by hand.
 
 The herdr skill provides two things the daemon needs:
 
@@ -164,17 +165,18 @@ Three guards tighten the external-caller mode:
   Both reservations compare the role without regard to case.
 - A role-filtered `pending drop --target <name> --from-role <role>` grants nothing beyond what `pending drop --target <name> --all` already grants; the filter only narrows.
 
-The `check` and `prompt` commands accept `--wait SECONDS` (default: 0 for `check`, 180 for `prompt`).
+The `check` and `prompt` commands accept `--wait SECONDS` (default: 0 for `check`, 10 for `prompt`).
 On a refusal, the command backs off and retries with exponential delays: starting from `--interval` (default 2s), doubling up to 30s, with +/-20% jitter.
 Exits 10 (except `no_profile` reason), 11, and 12 trigger retries; exits 13, 14, 20, 21, and the `no_profile` reason stop immediately.
 Once environment, validation, and target resolution succeed, `prompt` saves the message first, then waits for delivery.
-On timeout or refusal, the message stays saved and `prompt` returns the last refusal code (not 0).
+On timeout or refusal, the message stays saved; `prompt` then starts the pane's background deliverer unless one runs and returns `result: queued` with exit 0, or, with `--no-handoff` or when the deliverer cannot start (`handoff_error`), returns the last refusal code (not 0).
+The background deliverer, `herdr_send.py deliver <pane>`, is started detached in a new session, holds an exclusive lock on the pane's `deliverer.lock` while it runs so a second one exits at once, delivers the pane's saved messages oldest first with every check on every attempt, kills a message as `expired` when its time runs out, and logs each event to `deliverer.log` under the state root ([Safe Sends](../../skills/herdr/references/safe-send.md) is authoritative).
 A later `prompt` to the same target delivers saved messages oldest first.
 A repeated identical `prompt` of 20 characters or more within 60 seconds does not save or send a second copy, as [Retried Commands](cli-tolerance.md#retried-commands) defines.
 
 Exit codes are:
 
-- 0: delivered (not merely saved)
+- 0: delivered, or `result: queued` when a refused message was handed to the background deliverer (only `result: sent` means delivered)
 - 2: usage error (fix the command)
 - 10: unsubmitted input, missing TUI profile, input frame or prompt row, state change during checks, or another caller is sending this message now (missing TUI profile fails at target resolution before the save; other cases save before waiting; on timeout the exit is the last refusal's code; check with `pending list`)
 - 11: blocked dialog (ask the user)
@@ -186,6 +188,44 @@ Exit codes are:
 
 For reports: write the file to `<target's inbox>/<date>-<sender>-<topic>.md`, where the inbox is the resolved `layout.inbox` (by default `agent_files/_inbox/<target>/`), then send one `REPORT: <path>` ping through the wrapper.
 The target drains the inbox by moving read files to its `read/` subfolder.
+
+### Steer Methods
+
+Each profile in `skills/herdr/assets/tui-profiles.json` carries a `steer` key, and [Safe Sends](../../skills/herdr/references/safe-send.md) is authoritative for how the wrapper applies it.
+The profile is the one place for this data because `herdr_send.py` reads the profiles on every send and the herdr skill works without the agent-fleet skill, whose `agent-kinds.yaml` it never reads.
+
+- **Kind:** pi
+  - method: `enter`
+  - evidence: Live round 8: queued wakes arrived as steers
+  - status: Verified
+- **Kind:** codex
+  - method: `enter`
+  - evidence: Live: applied at the next tool call; Tab would queue instead
+  - status: Verified
+- **Kind:** xorc
+  - method: `enter`
+  - evidence: Repository notes: plain text steers a running goal
+  - status: Verified
+- **Kind:** cursor
+  - method: `enter_then_enter`
+  - evidence: Cursor staff forum reply and the installed `queued-message-enter.ts`: Enter queues, a second Enter on the empty box steers, a third interrupts
+  - status: Second Enter not yet live-verified
+- **Kind:** claude
+  - method: `none_verified`
+  - evidence: Live: Enter queues; Ctrl+Enter sends a queued message now but may interrupt
+  - status: Unverified
+- **Kind:** agy
+  - method: `none_verified`
+  - evidence: Docs: queues by default; Alt+M sends one message the opposite way
+  - status: Unverified
+
+Grok Build, which herdr detects as the `grok` kind, has no profile yet.
+Its documentation says Enter queues and `[ui].follow_up_behavior = "steer"` in `~/.grok/config.toml` makes it steer, which would be the `setting` method; a double Enter sends at once and cancels the turn, so it must never get `enter_then_enter`.
+
+For `enter_then_enter`, the wrapper sends the text and its Enter as before, then presses the second Enter with `herdr pane send-keys <pane> enter` only when the target was working at the check and a fresh screen read shows an empty input box with the queued message visible just above the prompt row, or inside Cursor's framed follow-ups box when one ends above the prompt row and starts within 15 rows of it.
+It matches the header plus the body's opening only where it begins at a row start, across wrapped rows, with a short body matching only a whole row block, and presses nothing when the match is ambiguous: more than one match, a match already on the screen read before the send, or a steering mark ahead of it.
+It never presses a third Enter, never presses the second Enter on a row already marked as steering or under Cursor's `enter interrupt and send` hint, and never resends the text.
+The report's `steer` block names the method and its result, and a send whose second step failed or was not confirmed reads `sent_not_steered`.
 
 ## Task Delivery
 
@@ -372,12 +412,12 @@ The wake file's lifecycle:
 - At startup and before each wake, the daemon moves any unread wake file older than `prompting.wake_file_ttl_seconds`, or superseded by the new wake, into `read/`, and deletes wake files in `read/` older than `prompting.wake_file_retention_days`.
   Files are matched by the `-wake.md` suffix, which also matches the earlier `-leader-wake-wake.md` names, so files written before the rename are still swept.
 
-The send is `python3 ~/.agents/skills/herdr/scripts/herdr_send.py prompt <lead-name> --text "WAKE <path>: <reasons>" --from-role leader-wake --external-caller --no-header --wait 0`, applying the lead kind's `delivery` setting.
+The send is `python3 ~/.agents/skills/herdr/scripts/herdr_send.py prompt <lead-name> --text "WAKE <path>: <reasons>" --from-role leader-wake --external-caller --no-header --wait 0 --no-handoff`, applying the lead kind's `delivery` setting.
 The `--no-header` flag drops the agent header, since the reserved `leader-wake` role and the `WAKE` prefix identify the ping; the saved message still records `--from-role`, so the sweep by role below still drops it.
 `herdr_send.py` otherwise accepts `--no-header` only for a one-line slash command, and exempts only `--external-caller` with the reserved `leader-wake` role sending a line in the `WAKE <path>: <reasons>` format or the no-idle coordinator's `REPORT: <path>` format, so these pings are the only headerless text that is not a slash command.
 The pings' paths and reasons are free text and can carry operator-looking prose.
 The `--external-caller` flag skips only the `HERDR_ENV` check, since the daemon runs as a systemd user service outside any herdr pane; every other check still applies.
-The `--wait 0` flag ensures the daemon does not block for the default 180s wait.
+The `--wait 0` flag ensures the daemon does not block for the default wait, and `--no-handoff` keeps a refused wake out of the background deliverer, so the daemon's `pending drop` below removes it before anything can deliver it.
 The daemon never passes `--disable-working`: a working lead gets the wake, and its agent queues or steers it through its own handling, which the daemon does not duplicate.
 
 On any non-zero exit whose report has `kept: true`, the daemon runs `python3 ~/.agents/skills/herdr/scripts/herdr_send.py pending drop <message_id>` so a stale wake is never delivered later.
@@ -484,6 +524,7 @@ Wake reasons (each tick may carry several):
 - `stuck-input`: the lead's input box holds the SAME unsubmitted draft for `prompting.stuck_input_ticks` consecutive ticks.
   The gate refuses a target with unsubmitted input (exit 10), so this reason can never be delivered to the lead.
   Instead it is an operator-facing signal: the daemon writes a `stuck-input` entry in `wake_log.yaml` and opens one decision-log card, once per stuck draft, asking the operator to clear or submit the lead's input; the silent default is that the daemon keeps re-checking each tick and closes the card itself once the input box is empty.
+  A Cursor screen whose only unknown rows are its `ctrl+c to stop` hint split over rows while it reflows after a width change reads as unverified (`reflowing`), never as empty and never as a draft, so it opens no card.
   The daemon runs the decision-log CLI with `--fleet`, `AGENT_WORK_ROOT` set to the lead's work area, and `DECISION_LOG_FILE` removed from its environment, so the card always lands in that work area's fleet log.
   A card is used, rather than only the log line or a board task, because it reaches the operator, is de-duplicated by its key, and carries a silent default.
   There is no precondition exception for a stuck draft.
@@ -1433,4 +1474,4 @@ The lead's kickoff runs this audit and prints each hit as `path:line`; an empty 
 ## Traceability
 
 Each section above traces to its requirements.
-Every requirement from R-FLEET-001 through R-FLEET-041 and from R-FLEET-044 through R-FLEET-076 is covered by at least one specification section.
+Every requirement from R-FLEET-001 through R-FLEET-076 is covered by at least one specification section.
