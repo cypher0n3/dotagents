@@ -13,6 +13,7 @@ Only [Python Lint](#python-lint) needs third-party tools, and those check the co
   [`agent_front_matter.py`](agent_front_matter.py) parses the documented YAML subset sources use, so no YAML library is needed; [`agent_source.py`](agent_source.py) validates each source into an agent; and [`agent_render.py`](agent_render.py) writes an agent in each tool's format.
   See [Shared Agent Templates](../docs/specs/shared-agent-templates.md) for the source format and each tool's output.
 - [`validate_skills.py`](validate_skills.py) - checks that every skill directory has a `SKILL.md` with well-formed frontmatter, a `name` matching its directory, valid boolean flags, an H1 body opening, no HTML comments outside fenced code blocks, and a complete `agents/openai.yaml` when one is present.
+  It also checks, beside `skills/`, every skill in a `private-skills/` folder and the merged copy of each private addendum, which it builds first, as [Private Forks](../docs/draft_specs/private-forks.md) specifies, and `validate_skills_spec.py` checks the same set.
   Field names and length limits follow the [Agent Skills specification](https://agentskills.io/specification), and the specification's advisory size guidance of 500 lines and roughly 5000 tokens is reported as a warning rather than an error.
   Unrecognized frontmatter keys are warnings, because agent tools add fields over time.
 - [`validate_agents.py`](validate_agents.py) - checks that every generated Claude Code agent under `generated/claude/agents/` has well-formed frontmatter, a `name` matching its filename, a `model`, `color`, `permissionMode`, `memory`, `isolation`, `maxTurns`, `effort`, and `background` that Claude Code accepts, tool lists without empty entries, preloaded `skills` that exist under `skills/`, an H1 body opening with instructions beneath it, no HTML comments, and an entry in the agent index.
@@ -27,11 +28,13 @@ Only [Python Lint](#python-lint) needs third-party tools, and those check the co
   Without it, the check is skipped with a notice locally and is an error when the `CI` environment variable is set.
 - [`validate_doc_links.py`](validate_doc_links.py) - checks that every relative Markdown link resolves on disk and that every heading anchor it carries exists in the target document.
   External links are not fetched.
-- [`python_lint_roots.py`](python_lint_roots.py) - prints the paths `just lint-python` and `just test-python` walk, expanding `skills/` to its real subdirectories so `skills/synced/` and links to externally managed skills are never checked.
+- [`python_lint_roots.py`](python_lint_roots.py) - prints the paths `just lint-python` and `just test-python` walk, expanding `skills/` to the subdirectories [`tracked_skills.py`](tracked_skills.py) reports as tracked, without `skills/synced/`.
   It appends the roots listed in the optional `extra_python_roots` file in this directory: one path per line, relative to the repository root, with blank lines and `#` comments ignored.
   A missing file adds no roots, and a listed path that does not exist is an error naming it.
 - [`python_quality_gate.py`](python_quality_gate.py) - fails when Git tracks a Python file outside the Python roots, so no Python file escapes the lint gates.
   The roots are the justfile's `python_roots` plus the `extra_python_roots` entries, read through `python_lint_roots.py`, so the gate and the lint recipes always agree.
+- [`tracked_skills.py`](tracked_skills.py) - tells the `skills/` entries git tracks from those it does not, such as [external skills](../docs/draft_specs/external-skills.md), so `validate_skills.py`, `validate_skills_spec.py`, `validate_doc_links.py`, `just lint-md`, and `python_lint_roots.py` check only tracked skills.
+  Outside a git clone every entry counts as tracked.
 
 ## Tests
 
@@ -39,8 +42,14 @@ Each script and module has an offline unit test beside it, named `test_<script>.
 Run them with `just test-python`, which first runs the Python quality gate and compiles every Python file, then runs every `test_*.py` in this directory except the PowerShell installer tests.
 
 The installer tests are split by topic, with shared fixtures in a support module:
-`test_install_hermes.py`, `test_install_settings.py`, `test_install_links.py`, and `test_install_xorc.py` use [`install_test_support.py`](install_test_support.py), and the `test_install_powershell_*.py` files use [`powershell_test_support.py`](powershell_test_support.py).
+`test_install_hermes.py`, `test_install_settings.py`, `test_install_links.py`, `test_install_xorc.py`, and `test_install_external.py` use [`install_test_support.py`](install_test_support.py), and the `test_install_powershell_*.py` files use [`powershell_test_support.py`](powershell_test_support.py).
 The generator tests share [`agent_test_support.py`](agent_test_support.py).
+[`test_external_skills.py`](test_external_skills.py) tests [`scripts/external_skills.py`](../scripts/external_skills.py), the helper both installers run for external skills, and [`scripts/skill_copies.py`](../scripts/skill_copies.py), its renamed copies, which [`test_skill_copies.py`](test_skill_copies.py) tests.
+[`test_external_skills_recovery.py`](test_external_skills_recovery.py) tests which entries the helper treats as its own.
+`test_install_external.py` and `test_install_powershell_external.py` test each installer carrying out its plan in a fake clone.
+`test_exclude_block.py` tests [`scripts/exclude_block.py`](../scripts/exclude_block.py), the one managed block of `.git/info/exclude`, and `test_install_external_skills.py` and `test_install_powershell_external_skills.py` test that each installer skips links other tools manage.
+[`test_private_skills.py`](test_private_skills.py) tests [`scripts/private_skills.py`](../scripts/private_skills.py), the [private skills](../docs/draft_specs/private-forks.md) part of that plan: overrides, addenda and their merged copies, and Xorc links; `test_install_private_skills.py` and `test_install_powershell_private_skills.py` test each installer carrying them out, and `test_private_skill_new.py` tests the `just private-skill-new` scaffold.
+The `test_private_fork_*.py` files test the [private-fork templates](../templates/private-fork/README.md) and `scripts/private_fork_setup.sh` against throwaway repositories and local bare remotes, sharing [`private_fork_test_support.py`](private_fork_test_support.py).
 The herdr_send tests (`test_herdr_checks.py`, `test_herdr_runner.py`, `test_herdr_message.py`, `test_herdr_cli.py`, `test_herdr_profiles.py`, `test_herdr_queue.py`) use [`herdr_test_support.py`](herdr_test_support.py).
 The tests for the shared `skills/_lib` packages (`test_yaml_lite.py`, `test_yaml_lite_edges.py`, `test_schema_lite.py`, `test_locked_file.py`, `test_fleet_config.py`, `test_cli_tolerance.py`) import them through [`yaml_lite_test_support.py`](yaml_lite_test_support.py).
 Every test support module, and the todos tests, call [`scratch_env.py`](scratch_env.py), which points `XDG_STATE_HOME` and `TMPDIR` at one scratch directory, so no last good copy or repair copy lands in the user's real directories; `test_scratch_env.py` tests it, and `test_file_repair.py` tests the shared `file_repair` package.
