@@ -56,3 +56,38 @@ python3 "$fleet_skill/scripts/fleet_monitor.py" status --fleet "$fleet"
 
 Require a fresh heartbeat before leaving; enable the new daemon or timer at login only if wanted.
 After the new daemon is healthy, list open decision cards whose key starts with `leader-wake:` and close those that no longer apply; `no-idle:`, `daemon-stale:`, and `herdr-unreachable:` keys are unchanged.
+
+## Manual `macOS` Replacement
+
+Stop any manually run old daemon and other writers first; omit bootout only if the old watchdog is already unloaded.
+These commands use BSD-compatible moves, refuse existing destinations before moving either folder, and remove the old watchdog's login plist only after the move succeeds:
+
+```bash
+set -eu
+fleet=example
+fleet_config="${XDG_CONFIG_HOME:-$HOME/.config}"
+fleet_state="${XDG_STATE_HOME:-$HOME/.local/state}"
+fleet_skill="$HOME/.agents/skills/agent-fleet"
+launchctl bootout "gui/$(id -u)/leader-wake-watchdog.$fleet"
+test -d "$fleet_config/leader-wake/$fleet"
+test ! -e "$fleet_config/fleet-monitor/$fleet"
+test -d "$fleet_state/leader-wake/$fleet"
+test ! -e "$fleet_state/fleet-monitor/$fleet"
+mkdir -p "$fleet_config/fleet-monitor" "$fleet_state/fleet-monitor"
+mv -n "$fleet_config/leader-wake/$fleet" "$fleet_config/fleet-monitor/$fleet"
+test ! -e "$fleet_config/leader-wake/$fleet"
+test -d "$fleet_config/fleet-monitor/$fleet"
+mv -n "$fleet_state/leader-wake/$fleet" "$fleet_state/fleet-monitor/$fleet"
+test ! -e "$fleet_state/leader-wake/$fleet"
+test -d "$fleet_state/fleet-monitor/$fleet"
+rm -f "$HOME/Library/LaunchAgents/leader-wake-watchdog.$fleet.plist"
+unset LEADER_WAKE_FLEET
+export FLEET_MONITOR_FLEET="$fleet"
+python3 "$fleet_skill/scripts/fleet_monitor_policy.py" show
+# Update any policy path values that still name the old folders before validating:
+python3 "$fleet_skill/scripts/fleet_monitor_policy.py" check
+```
+
+If a move fails, leave new jobs unloaded and inspect both locations; finish the move or restore moved folders to absent old paths before restarting the old setup.
+Then prepare the four [macOS user-agent templates](fleet-monitor-setup.md#macos-user-agents), preserving the shell's XDG overrides and the operator's manual-start or login-start choice; replace any other saved old watchdog plist before reusing it.
+Require a fresh new-daemon heartbeat and perform the old-card cleanup above.

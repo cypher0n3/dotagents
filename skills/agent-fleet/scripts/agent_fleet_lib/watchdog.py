@@ -97,7 +97,7 @@ class Watchdog:
                         f"daemon heartbeat {age_text}; {unit.detail}", down,
                         "daemon-down" if down else "stale-heartbeat")
         since = herdr_down_since(WakeLog(self.state_dir, 0).entries())
-        note = units.daemon_check_note(self.io.system)
+        note = units.daemon_check_note(self.io.system, unit)
         alive = unit.running or unit.enabled or not hb_stale
         herdr_out = alive and since is not None and now - since >= noidle.window(self.policy)
         herdr = Finding(f"herdr-unreachable:{self.fleet}", herdr_out,

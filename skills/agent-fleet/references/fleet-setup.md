@@ -210,28 +210,10 @@ Validate the policy:
 python3 ~/.agents/skills/agent-fleet/scripts/fleet_monitor_policy.py check
 ```
 
-## Step 7: Install Systemd User Unit
+## Step 7: Install User Services
 
-The skill ships systemd unit templates in `skills/agent-fleet/references/systemd/`, and the instance name is the fleet name.
-No tool installs or enables them; the operator copies `fleet-monitor@.service` to `$XDG_CONFIG_HOME/systemd/user/` (default `~/.config/systemd/user/`).
-
-```bash
-mkdir -p ~/.config/systemd/user
-cp ~/.agents/skills/agent-fleet/references/systemd/fleet-monitor@.service ~/.config/systemd/user/
-```
-
-Do not set `HERDR_ENV` in the unit.
-[`fleet-monitor-setup.md`](./fleet-monitor-setup.md) covers the unit's contents, how the daemon sends, the coordinator timers, and troubleshooting.
-
-Start the service by hand (it is not enabled at login by default, per Q1; enabling is an explicit operator choice):
-
-```bash
-systemctl --user daemon-reload
-systemctl --user start fleet-monitor@<fleet>.service
-systemctl --user status fleet-monitor@<fleet>.service
-```
-
-Optionally, to start it at every login, the operator runs `systemctl --user enable fleet-monitor@<fleet>.service`.
+Follow [Fleet Monitor Setup](fleet-monitor-setup.md) for Linux systemd or macOS launchd user services, including the watchdog and coordinator jobs.
+Choose manual start or login start explicitly.
 
 ## Step 8: Launch and Name Agents
 
@@ -379,7 +361,7 @@ After setup, verify:
 - [ ] Inbox directories exist for each agent
 - [ ] Task board initialized and contains tasks
 - [ ] Fleet-monitor policy validated
-- [ ] Systemd user unit started
+- [ ] Platform user service started
 - [ ] All agents launched and named in herdr
 - [ ] Lead responds to test message
 - [ ] Daemon logs show tick decisions

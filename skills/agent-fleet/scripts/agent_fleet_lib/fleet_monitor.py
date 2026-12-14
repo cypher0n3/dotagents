@@ -92,26 +92,29 @@ def build_parser() -> cli_tolerance.TolerantParser:
     parser.add_argument("--agents-root", type=Path,
                         help="Root holding skills/herdr and skills/decision-log (default: $AGENTS_HOME, else this "
                              "checkout when it holds them, else ~/.agents)")
+    parser.add_argument("--launchd", action="store_true",
+                        help="launchd plist only: log configuration-fatal errors but exit 0 to prevent restart")
     return parser
 
 
 def main(argv: list[str], io: Io, max_ticks: int | None = None) -> int:
-    """Run the daemon; exit 78 on a configuration-fatal error so systemd does not restart it, 0 on a stop signal."""
+    """Run the daemon; preserve fatal diagnostics, with launchd-specific restart prevention (R-FLEET-122)."""
     parser = build_parser()
     args = cli_tolerance.parse(parser, argv)
-    default_fleet(parser, args, io.env, io.err, EXIT_ERROR if args.command == "status" else ConfigFatal.exit_code)
+    fatal_exit = 0 if args.launchd else ConfigFatal.exit_code
+    default_fleet(parser, args, io.env, io.err, EXIT_ERROR if args.command == "status" else fatal_exit)
     try:
         fleet = require_fleet(args.fleet, io.env)
     except FleetError as error:
         print(f"Error: {error}", file=io.err)
-        return 1 if args.command == "status" else ConfigFatal.exit_code
+        return 1 if args.command == "status" else fatal_exit
     if args.command == "status":
         return print_status(fleet, io)
     try:
         serve(build_daemon(fleet, io, args.agents_root), max_ticks)
     except FleetError as error:
         print(f"Error: {error}", file=io.err)
-        return error.exit_code
+        return fatal_exit if error.exit_code == ConfigFatal.exit_code else error.exit_code
     except OSError as error:
         print(f"Error: {error}", file=io.err)
         return 1
@@ -120,10 +123,11 @@ def main(argv: list[str], io: Io, max_ticks: int | None = None) -> int:
 
 def print_status(fleet: str, io: Io) -> int:
     """Print `fleet-monitor status` YAML; exit 0 when fresh, 3 when stale, and 1 on a bad policy."""
+    daemon_unit = units.daemon_state(io.system, io.units, fleet) if io.system == "Darwin" else None
     try:
         report, code = status.status(fleet, io.env, io.home, io.now(), io.notify_host or notify.real_host(io.env),
                                      herdr_unit=units.herdr_unit_info(io.system, io.units),
-                                     daemon_check=units.daemon_check_note(io.system))
+                                     daemon_check=units.daemon_check_note(io.system, daemon_unit))
     except FleetError as error:
         print(f"Error: {error}", file=io.err)
         return 1

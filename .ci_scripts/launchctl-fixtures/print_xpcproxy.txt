@@ -1,0 +1,86 @@
+gui/<UID>/fleet-monitor.example = {
+	active count = 1
+	path = <root>/xdg/config/fleet-monitor/example/launchd/fleet-monitor.example.plist
+	type = LaunchAgent
+	state = xpcproxy
+
+	program = /usr/bin/env
+	arguments = {
+		/usr/bin/env
+		python3
+		<root>/dotagents/skills/agent-fleet/scripts/fleet_monitor.py
+		--fleet
+		example
+		--launchd
+	}
+
+	stdout path = <root>/xdg/state/fleet-monitor/example/fleet-monitor.stdout.log
+	stderr path = <root>/xdg/state/fleet-monitor/example/fleet-monitor.stderr.log
+	inherited environment = {
+		SSH_AUTH_SOCK => /var/run/com.apple.launchd.<id>/Listeners
+	}
+
+	default environment = {
+		PATH => /usr/bin:/bin:/usr/sbin:/sbin
+	}
+
+	environment = {
+		OSLogRateLimit => 64
+		XDG_CACHE_HOME => <root>/xdg/cache
+		XDG_STATE_HOME => <root>/xdg/state
+		XDG_DATA_HOME => <root>/xdg/data
+		PATH => <HOME>/.local/bin:/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin
+		HOME => <HOME>
+		XDG_CONFIG_HOME => <root>/xdg/config
+		XPC_SERVICE_NAME => fleet-monitor.example
+	}
+
+	domain = gui/<UID> [100015]
+	asid = 100015
+	minimum runtime = 30
+	exit timeout = 5
+	runs = 1
+	pid = 88327
+	immediate reason = speculative
+	forks = 0
+	execs = 0
+	initialized = 0
+	trampolined = 0
+	started suspended = 0
+	proxy started suspended = 0
+	checked allocations = 0 (queried = 0)
+	checked allocations reason = no host
+	checked allocations flags = 0x0
+	last exit code = (never exited)
+
+	semaphores = {
+		successful exit => 0
+	}
+
+	resource coalition = {
+		ID = 271017
+		type = resource
+		state = active
+		active count = 1
+		name = fleet-monitor.example
+	}
+
+	jetsam coalition = {
+		ID = 271018
+		type = jetsam
+		state = active
+		active count = 1
+		name = fleet-monitor.example
+	}
+
+	spawn type = daemon (3)
+	jetsam priority = 40
+	jetsam memory limit (active) = (unlimited)
+	jetsam memory limit (inactive) = (unlimited)
+	jetsamproperties category = daemon
+	jetsam thread limit = 32
+	cpumon = default
+	sanitizer flags = 0x0
+
+	properties = runatload | inferred program
+}

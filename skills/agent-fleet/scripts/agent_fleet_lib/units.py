@@ -1,13 +1,16 @@
 """Read-only questions to the platform scheduler about the daemon and herdr units (spec: Outside Watchdog).
 
-Nothing here starts, stops, enables, or signals a unit; it only asks systemctl for state.
+Nothing here starts, stops, enables, or signals a unit; it only asks systemctl or launchctl for state.
 """
 
 from __future__ import annotations
 
+import os
+
 from collections.abc import Callable
 from dataclasses import dataclass
 
+from . import launchd
 from .bounded import Completed, run_bounded
 
 TIMEOUT_SECONDS = 10
@@ -24,11 +27,12 @@ def real_runner(argv: list[str]) -> Completed:
 
 @dataclass
 class UnitState:
-    """Whether the daemon unit is enabled and running, with the raw platform answer for the alert text."""
+    """Enabled (loaded on launchd) and running, with scheduler evidence and any skipped-check note."""
 
     enabled: bool
     running: bool
     detail: str
+    note: str = ""
 
 
 def daemon_unit(fleet: str) -> str:
@@ -46,15 +50,17 @@ def daemon_state(system: str, run: Runner, fleet: str) -> UnitState:
     """Return the daemon's platform state, or an unknown state where no scheduler is supported."""
     if system == "Linux":
         return systemd_state(run, daemon_unit(fleet))
+    if system == "Darwin":
+        return UnitState(*launchd.daemon_state(run, fleet, os.getuid()))
     return UnitState(False, False, daemon_check_note(system))
 
 
-def daemon_check_note(system: str) -> str:
+def daemon_check_note(system: str, state: UnitState | None = None) -> str:
     """Return why the daemon-down check is skipped on this platform, or '' where it runs."""
     if system == "Linux":
         return ""
     if system == "Darwin":
-        return "heartbeat-only on macOS: no launchd unit ships for the daemon, so the daemon-down check is skipped"
+        return state.note if state else "launchd state unknown; daemon-down check is skipped"
     return f"heartbeat-only on {system}: no supported scheduler, so the daemon-down check is skipped"
 
 

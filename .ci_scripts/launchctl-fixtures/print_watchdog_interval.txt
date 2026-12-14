@@ -1,0 +1,72 @@
+gui/<UID>/fleet-monitor-watchdog.example = {
+	active count = 0
+	path = <root>/xdg/config/fleet-monitor/example/launchd/fleet-monitor-watchdog.example.plist
+	type = LaunchAgent
+	state = not running
+
+	program = /usr/bin/env
+	arguments = {
+		/usr/bin/env
+		python3
+		<root>/dotagents/skills/agent-fleet/scripts/fleet_monitor_watchdog.py
+		--fleet
+		example
+	}
+
+	stdout path = <root>/xdg/state/fleet-monitor/example/fleet-monitor-watchdog.stdout.log
+	stderr path = <root>/xdg/state/fleet-monitor/example/fleet-monitor-watchdog.stderr.log
+	inherited environment = {
+		SSH_AUTH_SOCK => /var/run/com.apple.launchd.<id>/Listeners
+	}
+
+	default environment = {
+		PATH => /usr/bin:/bin:/usr/sbin:/sbin
+	}
+
+	environment = {
+		OSLogRateLimit => 64
+		XDG_CACHE_HOME => <root>/xdg/cache
+		XDG_STATE_HOME => <root>/xdg/state
+		XDG_DATA_HOME => <root>/xdg/data
+		PATH => <HOME>/.local/bin:/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin
+		HOME => <HOME>
+		HERDR_SOCKET_PATH => <HOME>/.config/herdr/herdr.sock
+		XDG_CONFIG_HOME => <root>/xdg/config
+		XPC_SERVICE_NAME => fleet-monitor-watchdog.example
+	}
+
+	domain = gui/<UID> [100015]
+	asid = 100015
+	minimum runtime = 10
+	exit timeout = 5
+	runs = 1
+	last exit code = 0
+
+	resource coalition = {
+		ID = 271033
+		type = resource
+		state = active
+		active count = 1
+		name = fleet-monitor-watchdog.example
+	}
+
+	jetsam coalition = {
+		ID = 271034
+		type = jetsam
+		state = active
+		active count = 1
+		name = fleet-monitor-watchdog.example
+	}
+
+	spawn type = daemon (3)
+	jetsam priority = 40
+	jetsam memory limit (active) = (unlimited)
+	jetsam memory limit (inactive) = (unlimited)
+	jetsamproperties category = daemon
+	jetsam thread limit = 32
+	cpumon = default
+	run interval = 300 seconds
+	sanitizer flags = 0x0
+
+	properties = runatload | inferred program
+}

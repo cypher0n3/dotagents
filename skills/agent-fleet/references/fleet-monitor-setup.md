@@ -2,7 +2,7 @@
 
 ## Overview
 
-This document covers installing, configuring, and operating the fleet-monitor daemon as a systemd user service.
+This document covers installing, configuring, and operating the fleet-monitor daemon as a systemd or launchd user service.
 For the fleet monitor rename, follow [Replacing an Old Leader-Wake Install](migrate-leader-wake.md).
 
 ## Installation Steps
@@ -84,6 +84,7 @@ python3 ~/.agents/skills/agent-fleet/scripts/fleet_monitor_policy.py check
 The skill ships unit templates in `skills/agent-fleet/references/systemd/`, and the instance name is the fleet name.
 The operator copies them to `$XDG_CONFIG_HOME/systemd/user/` (default `~/.config/systemd/user/`); no tool installs or enables them.
 The units must see the same `XDG_STATE_HOME` as the tools run from a shell, since the board's last good copy lives under it; when the shell sets it, run `systemctl --user import-environment XDG_STATE_HOME` or set it in the unit.
+On systemd and on launchd, the job must use the same `XDG_CONFIG_HOME` as the running herdr server; the launchd render loop already takes that value from the shell, and when the job's config home differs, set `HERDR_SOCKET_PATH` in the job to the server's socket.
 The daemon's template is `fleet-monitor@.service`:
 
 ```bash
@@ -133,8 +134,7 @@ systemctl --user daemon-reload
 systemctl --user enable --now fleet-monitor-watchdog@<fleet>.timer
 ```
 
-On macOS, copy `references/launchd/fleet-monitor-watchdog.plist` to `~/Library/LaunchAgents/fleet-monitor-watchdog.<fleet>.plist`, replace `FLEET` and `HOME`, and load it with `launchctl bootstrap gui/$(id -u)` when you choose.
-No launchd unit ships for the daemon, so on macOS the watchdog is heartbeat-only and skips the daemon-down check, which its output and `fleet_monitor.py status` note as `daemon_check`.
+On macOS, use [macOS User Agents](#macos-user-agents) for all four jobs.
 
 Each run reads `state.yaml`, `wake_log.yaml`, and the daemon unit's state.
 It raises one alert per episode when the heartbeat is older than its stale threshold, absent, or unreadable, or when the daemon is enabled but not running (`daemon-stale:<fleet>`), and when the daemon is running, enabled, or showing a fresh heartbeat and its herdr calls have failed for one outcome window (`herdr-unreachable:<fleet>`).
@@ -158,7 +158,7 @@ Enabling the service at login is a separate operator choice, made with `systemct
 ## Coordinator Timers and Wake Instance
 
 A coordinator wake instance is a daemon instance whose policy also has a `coordinator` object (name, inbox, operator inbox, urgent push command, optional budget percentages that default to 5, 15, and 2, and hygiene caps) and a `schedule` of duties.
-Each timed duty runs from a systemd user timer under `$XDG_CONFIG_HOME/systemd/user/`, and the coordinator only reads the result files they write under `$XDG_STATE_HOME`; the daemon wakes the coordinator on the schedule.
+Each timed duty runs from a systemd user timer or the [macOS user agent](#macos-user-agents), and the coordinator only reads the result files they write under `$XDG_STATE_HOME`; the daemon wakes the coordinator on the schedule.
 
 The skill ships these templates in `skills/agent-fleet/references/systemd/`, to be copied by the operator like the daemon's unit:
 
@@ -179,9 +179,94 @@ This skill does not build the budget pace check or the early-reset check; the co
 Start a timer by hand with `systemctl --user start coordinator-hygiene@<fleet>.timer`; enabling it at login is a separate operator choice, as for the daemon.
 A result file older than its duty's `max_age_minutes` is a missed run, logged in `wake_log.yaml` and named in the next wake body.
 
+## `macOS` User Agents
+
+A Mac test confirmed job PATH resolution, launchctl exit 113 and the `state =` parse, the BSD sed and plutil render loop, and the start, stop, kill, exit 78, and watchdog lifecycle.
+Other launchd behavior stays unverified, the tests here still use plistlib and fake scheduler answers on Linux, and a `state = xpcproxy` line still parses as unknown.
+Templates in `references/launchd/` cover `fleet-monitor`, `fleet-monitor-watchdog`, `coordinator-hygiene`, and `coordinator-seat-watch`, with labels `<job>.<fleet>`.
+The daemon's `--launchd` flag logs configuration-fatal causes but returns 0 instead of 78, preventing `KeepAlive.SuccessfulExit=false` from looping; other failures remain restartable with a 30-second throttle, without a shell wrapper or changed signal handling.
+All jobs run at load; watchdog checks repeat every five minutes, hygiene runs hourly, and seat watch runs every half hour with its existing 30-minute lease.
+Calendar firings missed during sleep coalesce on wake; interval firings can be missed while asleep or already running, so inspect result freshness after a gap.
+
+Keep manually started plists outside `~/Library/LaunchAgents`, for example beside the fleet's policy:
+
+```bash
+set -eu
+fleet=example
+config_home="${XDG_CONFIG_HOME:-$HOME/.config}"
+state_home="${XDG_STATE_HOME:-$HOME/.local/state}"
+data_home="${XDG_DATA_HOME:-$HOME/.local/share}"
+cache_home="${XDG_CACHE_HOME:-$HOME/.cache}"
+jobs="$config_home/fleet-monitor/$fleet/launchd"
+fleet_state="$state_home/fleet-monitor/$fleet"
+mkdir -p "$jobs" "$fleet_state"
+plist_value() {
+  printf '%s' "$1" | sed -e 's/&/\&amp;/g' -e 's/</\&lt;/g' -e 's/>/\&gt;/g' -e 's/\\/\\\\/g' -e 's/[&|]/\\&/g'
+}
+home_value=$(plist_value "$HOME")
+fleet_value=$(plist_value "$fleet")
+config_value=$(plist_value "$config_home")
+state_value=$(plist_value "$state_home")
+data_value=$(plist_value "$data_home")
+cache_value=$(plist_value "$cache_home")
+for job in fleet-monitor fleet-monitor-watchdog coordinator-hygiene coordinator-seat-watch; do
+  sed -e "s|@HOME@|$home_value|g" -e "s|@FLEET@|$fleet_value|g" \
+      -e "s|@CONFIG_HOME@|$config_value|g" -e "s|@STATE_HOME@|$state_value|g" \
+      -e "s|@DATA_HOME@|$data_value|g" -e "s|@CACHE_HOME@|$cache_value|g" \
+      "$HOME/.agents/skills/agent-fleet/references/launchd/$job.plist" > "$jobs/$job.$fleet.plist"
+  plutil -lint "$jobs/$job.$fleet.plist"
+done
+```
+
+For a checkout outside `~/.agents`, adjust the template script paths before running the loop.
+Never set `HERDR_ENV`; the daemon sends as an external caller.
+Bootstrap only the jobs wanted after every plist passes lint:
+
+```bash
+launchctl bootstrap "gui/$(id -u)" "$jobs/fleet-monitor.$fleet.plist"
+launchctl bootstrap "gui/$(id -u)" "$jobs/fleet-monitor-watchdog.$fleet.plist"
+# Coordinator fleets only:
+launchctl bootstrap "gui/$(id -u)" "$jobs/coordinator-hygiene.$fleet.plist"
+launchctl bootstrap "gui/$(id -u)" "$jobs/coordinator-seat-watch.$fleet.plist"
+launchctl print "gui/$(id -u)/fleet-monitor.$fleet"
+python3 "$HOME/.agents/skills/agent-fleet/scripts/fleet_monitor.py" status --fleet "$fleet"
+tail -n 100 "$fleet_state/fleet-monitor.stderr.log"
+```
+
+For login start, instead keep only the selected edited plists in `~/Library/LaunchAgents/<job>.<fleet>.plist`; bootstrap those paths to start now, or leave them for the next login.
+To change between locations, boot the existing label out first; never load two daemon instances for one fleet.
+`launchctl bootout` returns before the job is gone.
+Wait until `launchctl print` no longer finds the job, then bootstrap.
+Stop a job that must stay unloaded with the same bootout, then remove its login plist.
+After fixing a configuration-fatal cause from stderr, start a daemon that is still loaded with `launchctl kickstart "gui/$(id -u)/fleet-monitor.$fleet"`.
+The wait below uses `/bin/sh` and BSD tools, gives up after 10 tries, and names the label that stayed loaded:
+
+```sh
+fleet=example
+jobs="${XDG_CONFIG_HOME:-$HOME/.config}/fleet-monitor/$fleet/launchd"
+job=fleet-monitor
+label="gui/$(id -u)/$job.$fleet"
+launchctl bootout "$label"
+tries=0
+while launchctl print "$label" >/dev/null 2>&1; do
+  tries=$((tries + 1))
+  if [ "$tries" -ge 10 ]; then
+    echo "launchctl bootout left $label loaded" >&2
+    exit 1
+  fi
+  sleep 1
+done
+launchctl bootstrap "gui/$(id -u)" "$jobs/$job.$fleet.plist"
+```
+
+The watchdog and status query only `launchctl print`: a loaded stopped daemon can alert even with a fresh heartbeat; an absent job stays heartbeat-only, and denied or unrecognized output is unknown, never proof that the daemon is down.
+
+The [launchctl(1) manual](https://keith.github.io/xcode-man-pages/launchctl.1.html) defines GUI targets and path-based bootstrap and bootout; it warns that print output is not a stable API, hence the conservative unknown result.
+The [launchd.plist(5) manual](https://keith.github.io/xcode-man-pages/launchd.plist.5.html) defines restart conditions, throttling, scheduling, environment, and log paths; [Apple's launchd guide](https://developer.apple.com/library/archive/documentation/MacOSX/Conceptual/BPSystemStartup/Chapters/CreatingLaunchdJobs.html) confirms that the user's LaunchAgents directory is loaded at login.
+
 ## Operation
 
-The daemon is controlled through systemd and monitored through logs and state files.
+The daemon is controlled through its platform scheduler and monitored through logs and state files.
 
 ### Checking Daemon Status
 
