@@ -35,8 +35,15 @@ def valid_kind(**changes: object) -> dict:
 class ShippedDataTests(unittest.TestCase):
     def test_skill_default_validates_and_has_every_kind(self) -> None:
         loaded = kinds.load_kinds(None)
-        self.assertEqual(sorted(loaded), ["agy", "claude", "codex", "cursor", "pi", "xorc"])
-        self.assertTrue(all(spec["verified"] for spec in loaded.values()))
+        self.assertEqual(sorted(loaded), ["agy", "claude", "codex", "cursor", "grok", "pi", "xorc"])
+        self.assertEqual(sorted(name for name, spec in loaded.items() if spec["verified"]),
+                         ["agy", "claude", "codex", "cursor", "pi", "xorc"])
+
+    def test_grok_delivery_does_not_claim_verified_lifecycle(self) -> None:
+        spec = kinds.load_kinds(None)["grok"]
+        self.assertFalse(spec["verified"])
+        self.assertEqual(spec["delivery"], {"mode": "prompt"})
+        self.assertIn("unverified", spec["notes"])
 
     def test_non_goal_loop_kinds_dispatch_with_task_prefix(self) -> None:
         for spec in kinds.load_kinds(None).values():
@@ -67,7 +74,7 @@ class ShippedDataTests(unittest.TestCase):
         self.assertIn("--conversation={session_uuid}", loaded["agy"]["relaunch_command"])
         self.assertIn("-r {session_uuid}", loaded["xorc"]["relaunch_command"])
         self.assertEqual({name: spec.get("interrupt_key", "")[:6] for name, spec in loaded.items() if name != "pi"},
-                         {"claude": "Esc", "codex": "Esc", "cursor": "Esc", "agy": "Esc", "xorc": "Ctrl+C"})
+                         {"claude": "Esc", "codex": "Esc", "cursor": "Esc", "agy": "Esc", "xorc": "Ctrl+C", "grok": ""})
         self.assertEqual({name: spec["trust"]["step"] for name, spec in loaded.items() if "trust" in spec},
                          {"claude": "prompt_per_folder", "codex": "prompt_per_folder", "cursor": "prompt_per_folder",
                           "agy": "trusted_workspaces", "xorc": "none"})

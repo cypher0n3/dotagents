@@ -49,6 +49,8 @@ Callers outside herdr, such as services, add `--external-caller`.
 If `prompt` refuses for `no_profile`, `unrecognized_chrome`, or `target_missing`, retry with `--tui KIND`, then with `--raw-fallback` as well; never use raw herdr sends.
 See [Safe Sends](references/safe-send.md) for retries, saved messages, and exit codes, and [Command Examples](references/command-examples.md) for usage.
 
+Use the `grok` profile for Grok Build, with `--tui grok` for tier 2; it folds line breaks and sends no extra Enter, and its verified frame shapes and steering limits are in [Safe Sends](references/safe-send.md#grok).
+
 Herdr has no `xorc` kind, so `herdr agent prompt` and `herdr agent start` refuse Xorc, though `agent list`, `get`, `wait`, and `read` work; send with `herdr_send.py prompt TARGET --tui xorc`.
 Before you dispatch, unblock, or close an agy agent, read [Antigravity (agy) Agents in Herdr](references/agy-agents.md); never pick a persist or always-allow option in an agy dialog.
 A script that follows lifecycle events through herdr's socket API uses `scripts/herdr_lib/events.py`; read [Event Stream](references/event-stream.md) first.

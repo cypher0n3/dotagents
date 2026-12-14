@@ -1,0 +1,39 @@
+
+  /tmp/profile-test
+
+
+
+
+                                                    ⠀⠀⠀⠀⢀⣠⣴⣦⣄⡀⠀⠀⠀⠀
+                                                    ⠀⣀⣤⣶⣿⣿⣿⣿⣿⣿⣶⣤⣀⠀
+                                                    ⠀⣿⣶⣤⣀⠀⠀⠀⠀⠀⠀⢠⣿⠀
+                                                    ⠀⣿⣿⣿⣿⣷⣦⠀⠀⠀⣰⣿⣿⠀
+                                                    ⠀⣿⣿⣿⣿⣿⣿⠀⠀⣰⣿⣿⣿⠀
+                                                    ⠀⠉⠛⠿⣿⣿⣿⠀⣼⣿⠿⠛⠉⠀
+                                                    ⠀⠀⠀⠀⠈⠙⠻⠞⠋⠁⠀⠀⠀⠀
+
+
+                                     Do you trust the contents of this directory?
+                                                  /tmp/profile-test
+
+                               Grok Build may run or modify contents in this directory,
+                                                posing security risks.
+
+                                             Yes, proceed                 y
+                                             No, quit                     n
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+                                                                                         Grok Build  2.0.21 [unified]

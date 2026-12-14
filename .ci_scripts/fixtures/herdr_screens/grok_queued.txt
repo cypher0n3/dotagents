@@ -1,0 +1,39 @@
+
+  /tmp/profile-test                                                                           19k / 256k │ [Dashboard]
+
+     Hooks loaded with 1 error. See /hooks or grok inspect.
+
+
+     ❯ [agent profile-test, not operator] Run the shell command sleep 25, then reply BASE_DONE. This is a  11:48 PM
+       scratch delivery test. Do not read or edit files or spawn agents.
+
+
+     ◆ Thought for 1.3s
+
+     I'll run sleep 25, then reply BASE_DONE.                                                              11:48 PM
+
+     ◆ Running sleep for 25 seconds
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+   ⠴ Sleep for 25 seconds… 22s                                                                   27s ⇣19.9k [↓][stop]
+
+   ▾ Queued 1
+     #1 [agent profile-test, not operator] Follow-up probe: replace the final reply with FOLLOWUP_SEEN, then stop.
+
+  ╭─────────────────────────────────────────────────────────────────────────────────────────────────────────────────╮
+  │ ❯                                                                                                               │
+  ╰───────────────────────────────────────────────────────────────────────────────── Grok X.X (high) · auto-review ─╯
+
+  Enter:send now  │  Shift+Tab:mode  │  Ctrl+c:cancel  │  Ctrl+b:send to bg  │  Ctrl+;:queue                [unified]

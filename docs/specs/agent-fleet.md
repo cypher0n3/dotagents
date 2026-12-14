@@ -219,8 +219,14 @@ The profile is the one place for this data because `herdr_send.py` reads the pro
   - evidence: Docs: queues by default; Alt+M sends one message the opposite way
   - status: Unverified
 
-Grok Build, which herdr detects as the `grok` kind, has no profile yet.
-Its documentation says Enter queues and `[ui].follow_up_behavior = "steer"` in `~/.grok/config.toml` makes it steer, which would be the `setting` method; a double Enter sends at once and cancels the turn, so it must never get `enter_then_enter`.
+Grok Build uses the `grok` profile for tiers 1 and 2, verified with Grok 2.0.21 and herdr 0.9.5 in an isolated test session.
+Its framed input accepts only the captured empty prompt row, including the welcome screen and narrow panes; typed and multi-line drafts, unknown frame labels, and the folder-trust dialog refuse.
+The captured frame label uses high reasoning and auto-review mode; other frame shapes remain unverified and refuse.
+Enter queued a working-turn follow-up by default, then Grok processed it as a separate turn.
+Grok's [configuration reference](https://github.com/xai-org/grok-build/blob/main/crates/codegen/xai-grok-pager/docs/user-guide/26-config-reference.md) marks `ui.follow_up_behavior` as user-scoped.
+A scratch project `.grok/config.toml` containing `[ui].follow_up_behavior = "steer"` appeared in `grok inspect` but still queued the follow-up; the user-level setting was not changed or live-verified.
+The profile therefore keeps `none_verified`; it must never use `enter_then_enter`, because a second Enter sends now and can cancel the turn.
+Native `herdr agent prompt` submitted a two-line test as one message, but Grok retains conservative line-break folding in both tiers pending broader multi-line verification.
 
 For `enter_then_enter`, the wrapper sends the text and its Enter as before, then presses the second Enter with `herdr pane send-keys <pane> enter` only when the target was working at the check and a fresh screen read shows an empty input box with the queued message visible just above the prompt row, or inside Cursor's framed follow-ups box when one ends above the prompt row and starts within 15 rows of it.
 It matches the header plus the body's opening only where it begins at a row start, across wrapped rows, with a short body matching only a whole row block, and presses nothing when the match is ambiguous: more than one match, a match already on the screen read before the send, or a steering mark ahead of it.
@@ -237,7 +243,7 @@ The system enforces command-first discipline: slash commands must be the first c
 A kind without a goal loop (`goal_loop: false` in its agent-kinds data) cannot receive a slash command, so work dispatch for it is a plain prompt whose first characters are the fixed prefix token `TASK:`.
 This is the only exception to goal-loop dispatch, and the fixed prefix keeps such dispatches greppable in pane history.
 
-The system supports multiple agent kinds (pi, claude, codex, cursor, agy, xorc).
+The system supports multiple agent kinds (pi, claude, codex, cursor, agy, xorc, grok).
 Agent-kind-specific behavior is defined in a configuration file at `skills/agent-fleet/references/agent-kinds.yaml`.
 A project may add `kinds` to its fleet configuration file (see [Fleet Configuration and Agent File Layout](fleet-config.md)), which is merged over the skill default key by key, so common kinds work out of the box and a project can override them for a custom runtime or command.
 The reference template is at `skills/agent-fleet/references/agent-kinds.yaml`.
@@ -258,7 +264,7 @@ Each agent kind defines:
 
 A kind's delivery and relaunch commands count as verified only after a live run against a test agent of that kind, which catches integration problems that mock profiles miss.
 The verification agent runs those live checks, may propose changes to the kinds or commands, and accepted proposals are folded into `agent-kinds.yaml`.
-Each kind's `verified` flag and `notes` in `agent-kinds.yaml` are the compatibility matrix; pi, claude, codex, cursor, agy, and xorc are all verified.
+Each kind's `verified` flag and `notes` in `agent-kinds.yaml` are the compatibility matrix; pi, claude, codex, cursor, agy, and xorc are all verified; grok delivery is verified, while its broader lifecycle remains unverified.
 A kind may be marked `verified: true` only when its `stall_ignore` list is non-empty or a `stall_ignore_reason` records why none is needed.
 
 Agent-to-agent messages include a header, written by `herdr_send.py` on the same line as the one-line message:

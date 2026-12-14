@@ -1,0 +1,39 @@
+
+  /tmp/profile-test                                                                             0 / 256k │ [Dashboard]
+
+     Hooks loaded with 1 error. See /hooks or grok inspect.
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+  ╭─────────────────────────────────────────────────────────────────────────────────────────────────────────────────╮
+  │ ❯ UNSENT draft safety probe                                                                                     │
+  ╰───────────────────────────────────────────────────────────────────────────────── Grok X.X (high) · auto-review ─╯
+
+  Enter:send  │  Shift+Enter/Alt+Enter:newline  │  Shift+Tab:mode  │  Ctrl+.:shortcuts                      [unified]

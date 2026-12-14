@@ -53,6 +53,18 @@ Each send's report carries a `steer` block with `method` and `result`:
 - `not_needed`: the target was not working at the check, so the message started a turn and nothing was queued.
 - `sent_not_steered`: the message was sent, but the second Enter failed or could not be confirmed; `detail` says why, and the message may be queued behind the turn.
 
+### Grok
+
+Use the `grok` profile for detected Grok Build seats or pass `--tui grok` for tier 2.
+Live tests used Grok 2.0.21 and herdr 0.9.5: the welcome screen, idle and working empty boxes, queued follow-ups, and narrow panes passed; typed and multi-line drafts and the folder-trust dialog refused.
+Only the captured high-reasoning, auto-review frame label is recognized; unknown frame shapes refuse.
+A working-turn message queued by default and ran as a separate turn.
+Keep the profile's `none_verified` method and never send a second Enter to Grok, because its send-now action can cancel the turn.
+Grok documents `[ui].follow_up_behavior = "steer"` as a user-scoped setting in its [configuration reference](https://github.com/xai-org/grok-build/blob/main/crates/codegen/xai-grok-pager/docs/user-guide/26-config-reference.md).
+Recommend that setting when an operator wants next-step steering, but do not edit configuration as part of sending.
+The scratch project config appeared in `grok inspect` yet still queued the follow-up, so the user-level setting remains unverified by these tests.
+Native `herdr agent prompt` submitted one two-line test as one message; both wrapper tiers still fold Grok line breaks pending broader verification.
+
 ## Retries and Saved Messages
 
 Retries back off from `--interval` (2 s), doubling to 30 s with jitter, for `--wait` seconds: 10 for `prompt` and 0 for `check`; `--wait 0` is one attempt.

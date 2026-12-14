@@ -1,0 +1,37 @@
+
+  /tmp/profile-test
+
+
+                     ⠀⠀⠀⠀⢀⣠⣴⣦⣄⡀⠀⠀⠀⠀
+                     ⠀⣀⣤⣶⣿⣿⣿⣿⣿⣿⣶⣤⣀⠀
+                     ⠀⣿⣶⣤⣀⠀⠀⠀⠀⠀⠀⢠⣿⠀
+                     ⠀⣿⣿⣿⣿⣷⣦⠀⠀⠀⣰⣿⣿⠀
+                     ⠀⣿⣿⣿⣿⣿⣿⠀⠀⣰⣿⣿⣿⠀
+                     ⠀⠉⠛⠿⣿⣿⣿⠀⣼⣿⠿⠛⠉⠀
+                     ⠀⠀⠀⠀⠈⠙⠻⠞⠋⠁⠀⠀⠀⠀
+
+
+ Hooks loaded with 1 error. See /hooks or grok inspect.
+
+   Resume session                               ctrl+r
+   New worktree                                 ctrl+w
+   Changelog
+   Quit                                         ctrl+q
+
+   Welcome to the new Grok Build!
+   Check out all the new features in /changelog or
+   https://docs.grok.com/build/whats-new
+
+
+
+
+
+
+   Tip: Use @! for hidden or ignored files: @!.github/
+   workflows.
+
+  ╭───────────────────────────────────────────────────╮
+  │ ❯                                                 │
+  ╰─────────────────── Grok X.X (high) · auto-review ─╯
+
+                           Grok Build  2.0.21 [unified]

@@ -69,5 +69,13 @@
       "^\\s*>\\s*$",
       "^\\s*❯\\s*$"
     ]
+  },
+  "grok": {
+    "steer": "none_verified",
+    "frame_rule_regex": "^\\s*(╭─{20,}╮|╰─+ Grok [A-Za-z0-9. -]+ \\(high\\) · auto-review ─╯)\\s*$",
+    "idle_chrome_patterns": [
+      "^\\s*│ ❯\\s*│\\s*$"
+    ],
+    "note": "Grok Build 2.0.21, herdr 0.9.5, Dec 2026: framed empty input verified idle, working, queued, welcome, and at narrow width. Only the captured high-reasoning auto-review frame is recognized. Model labels vary; typed or multi-line content inside the sides refuses. Default follow-ups queue. Project ui.follow_up_behavior=steer was discovered by inspect but still queued (the setting is user-scoped); user-level steering remains unverified. Never send a second Enter. Native two-line submission passed one probe; the wrapper conservatively folds line breaks."
   }
 }
