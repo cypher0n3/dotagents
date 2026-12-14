@@ -1,0 +1,56 @@
+# Private Fork
+
+## Overview
+
+This branch, `{{PRIVATE_BRANCH}}`, is a private copy of the public `dotagents` repository at `{{UPSTREAM_URL}}`.
+It follows public `main` and adds private content that is never published.
+The design is specified in `docs/draft_specs/private-forks.md`.
+
+## Branches
+
+- `{{MIRROR_BRANCH}}` on `{{PRIVATE_REMOTE}}` is an exact copy of public `main`; nobody commits to it.
+- `{{PRIVATE_BRANCH}}` is the mirror plus the private commits; machines install from it.
+- Update a clone with `git pull --ff-only` on `{{PRIVATE_BRANCH}}`.
+- Public work happens on a branch from `{{PUBLIC_REMOTE}}/main` and never on `{{PRIVATE_BRANCH}}`.
+
+## Private Content
+
+Private commits only add files under private-only paths and never edit a file that public `main` contains, so a merge from upstream cannot conflict.
+
+- Private skills go in `private-skills/<name>/`; create one with `just private-skill-new <name>`.
+- Private Python roots go in `.ci_scripts/extra_python_roots`.
+- The private pipeline, sync script, and push guard live in `.private-fork/`.
+
+## First Pushes
+
+The sync needs both branches to exist on `{{PRIVATE_REMOTE}}`, so push them once by hand:
+
+1. Run `git fetch {{PUBLIC_REMOTE}}`.
+2. Run `git push {{PRIVATE_REMOTE}} refs/remotes/{{PUBLIC_REMOTE}}/main:refs/heads/{{MIRROR_BRANCH}}`.
+3. Commit these copied files on `{{PRIVATE_BRANCH}}` and run `git push {{PRIVATE_REMOTE}} {{PRIVATE_BRANCH}}`.
+
+## Sync
+
+A scheduled job runs `.private-fork/sync-upstream.sh`.
+It moves the mirror to public `main`, fast-forwards or merges it into `{{PRIVATE_BRANCH}}`, runs `just ci`, and pushes with a plain push.
+The job token makes that push, and GitLab starts no pipeline for it, so the `just ci` run inside the job is the check.
+When the merge conflicts or `just ci` fails, it pushes the attempt to an `upstream-sync/<date>-<sha>` branch, opens a merge request, and fails the job.
+
+## When the Sync Fails
+
+1. Run `git fetch {{PRIVATE_REMOTE}}` and `git switch {{PRIVATE_BRANCH}}`.
+2. Run `git merge {{PRIVATE_REMOTE}}/{{MIRROR_BRANCH}}`.
+3. Move any private edit of a shared file to a private-only path.
+4. Run `just ci`, then `git push`.
+5. Close the merge request the job opened without merging it.
+
+## Push Guards
+
+- The pre-push hook allows every push to the push URL of `{{PRIVATE_REMOTE}}` that setup recorded, and refuses private commits anywhere else.
+  Rerun `just private-fork-setup` after the hook, the private URL, or the public URL changes.
+- The hook compares commits, not contents: private content that you cherry-pick, rebase, or copy into a new commit passes, so review what you push.
+- In a shallow clone the hook refuses every push except to the private URL; run `git fetch --unshallow {{PRIVATE_REMOTE}}` first.
+- Push a feature branch to the public repository before merging it into `{{PRIVATE_BRANCH}}`.
+  Once merged there, its commits count as private until public `main` has them, so its first public push is refused.
+- The `guard:no-public-push` job fails when the clone could push anywhere but this project.
+- Keep `{{PUBLIC_REMOTE}}` fetch-only with `git remote set-url --push {{PUBLIC_REMOTE}} DISABLED`.
