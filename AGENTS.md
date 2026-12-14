@@ -5,6 +5,7 @@
 - Look for and read repo-local `meta.md` file if it exists.
 - Look for and read repo-local `AGENTS.override.md` if it exists.
 - For structured data outputs that are saved to a file or meant to be read/interpreted by humans (even in stdout for example), ALWAYS prefer YAML over JSON, NDJSON, etc. whenever possible.
+- When updating any `AGENTS.md` or `SKILL.md` file, keep it DRY and on a token diet: state each rule once, link to details instead of copying them, and include only what changes how an agent acts.
 
 ## Commits
 
@@ -12,8 +13,9 @@
 
 ## Worktrees
 
-- NEVER create a git worktree inside the project directory, including under `.claude/worktrees/`; repository-wide tooling run from the main checkout sweeps nested worktrees in with it.
-- Create worktrees outside the project, as siblings of its other worktrees (for example `~/projects/personal/<project>_wtN`).
+- NEVER create a worktree of a repo inside that same repo, including under `.claude/worktrees/`; its repo-wide tooling would sweep the nested worktree in.
+  A submodule's worktree may go inside the parent repo only where the parent is set up for it, in a git-ignored location.
+- Create worktrees where the project's own instructions say; otherwise, as siblings of the repo's top-level checkout (for example `~/projects/personal/<project>_wtN`), or of the parent repo's if it's a submodule.
 
 ## Asking Questions
 
