@@ -10,7 +10,10 @@ import tempfile
 import unittest
 from pathlib import Path
 
-REPO = Path(__file__).resolve().parents[1]
+from repo_copy import USER_LOCATIONS, repo_copy
+
+# A copy: the installer changes the checkout it runs from.
+REPO = repo_copy()
 INSTALLER = REPO / "scripts" / "install.ps1"
 PWSH = shutil.which("pwsh")
 STAMP = r"\d{8}T\d{6}\.\d{6}[+-]\d{4}"
@@ -101,7 +104,7 @@ class PowerShellTestCase(unittest.TestCase):
         if not personalities:
             flags = ("-NoHermesPersonalities", *flags)
         env = os.environ.copy()
-        for key in ("CURSOR_CONFIG_DIR", "XDG_CONFIG_HOME", "XDG_STATE_HOME"):
+        for key in USER_LOCATIONS:
             env.pop(key, None)
         # The install record lives under LOCALAPPDATA on Windows; keep it in the temporary home.
         env.update(LOCALAPPDATA=str(self.home / "AppData/Local"))

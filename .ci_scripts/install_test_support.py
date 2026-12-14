@@ -11,7 +11,10 @@ import tempfile
 import unittest
 from pathlib import Path
 
-REPO = Path(__file__).resolve().parents[1]
+from repo_copy import USER_LOCATIONS, repo_copy
+
+# A copy: the installer changes the checkout it runs from.
+REPO = repo_copy()
 
 # The agent generator and the modules it imports, which a fake repository needs.
 GENERATOR_MODULES = ("generate_agents.py", "agent_front_matter.py", "agent_source.py", "agent_render.py")
@@ -28,13 +31,13 @@ def make_temp_dir(test: unittest.TestCase, prefix: str | None = None) -> Path:
 
 @REQUIRES_BASH
 class InstallerTestCase(unittest.TestCase):
-    """Runs the real installer against a throwaway home seeded with settings files."""
+    """Runs the installer of a copy of this checkout against a throwaway home seeded with settings files."""
 
     def setUp(self) -> None:
         self.home = make_temp_dir(self)
         self.env = dict(os.environ, HOME=str(self.home), TZ="EST5",
                         HERMES_HOME=str(self.home / ".hermes"))
-        for key in ("CURSOR_CONFIG_DIR", "XDG_CONFIG_HOME", "XDG_STATE_HOME"):
+        for key in USER_LOCATIONS:
             self.env.pop(key, None)
         self.paths = [
             self.home / ".claude/settings.json",
@@ -181,10 +184,12 @@ class LinkTestCase(unittest.TestCase):
         # A fake repository keeps the real skills/ untouched.
         self.repo = root / "repo"
         (self.repo / "scripts").mkdir(parents=True)
-        for script in ("install.sh", "install_settings.py"):
+        for script in ("install.sh", "install_settings.py", "external_skills.py", "private_skills.py",
+                       "exclude_block.py", "skill_copies.py"):
             shutil.copy(REPO / "scripts" / script, self.repo / "scripts" / script)
         (self.repo / ".ci_scripts").mkdir()
-        for module in GENERATOR_MODULES:
+        # external_skills.py also imports tracked_skills.py.
+        for module in (*GENERATOR_MODULES, "tracked_skills.py"):
             shutil.copy(REPO / ".ci_scripts" / module, self.repo / ".ci_scripts" / module)
         (self.repo / "agent_sources").mkdir()
         (self.repo / "agent_sources/README.md").write_text("# Agent Index\n", encoding="utf-8")
@@ -195,7 +200,7 @@ class LinkTestCase(unittest.TestCase):
             (self.repo / "skills" / name / "SKILL.md").write_text("Skill\n", encoding="utf-8")
         self.skills = self.repo / "skills"
         self.env = dict(os.environ, HOME=str(self.home))
-        for key in ("CURSOR_CONFIG_DIR", "XDG_CONFIG_HOME", "XDG_STATE_HOME"):
+        for key in USER_LOCATIONS:
             self.env.pop(key, None)
 
     def install(self, *args: str, check=True) -> subprocess.CompletedProcess:

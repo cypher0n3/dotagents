@@ -9,8 +9,8 @@ from pathlib import Path
 # _lib sits beside the skill.
 _LIB = Path(__file__).resolve().parents[3] / "_lib"
 # The herdr event-stream client and the safe-send screen checks live in the herdr skill's herdr_lib,
-# found the same way beside this skill.
-_HERDR_SCRIPTS = _LIB.parent / "herdr" / "scripts"
+# found beside the real _lib, because beside a private copy of this skill _lib is a link and herdr is missing.
+_HERDR_SCRIPTS = _LIB.resolve().parent / "herdr" / "scripts"
 for _path in (_LIB, _HERDR_SCRIPTS):
     if str(_path) not in sys.path:
         sys.path.insert(0, str(_path))

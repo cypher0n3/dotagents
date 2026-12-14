@@ -190,7 +190,7 @@ Rendering never touches the home directory, and installing never renders anythin
 - An invalid agent source stops the install with the generator's error.
 - A dry run still generates `generated/` in the clone, which installs nothing by itself, and changes nothing in the home directory.
 - For Xorc, a clone at `~/.agents` needs nothing.
-  For a clone anywhere else, when Xorc's configuration directory exists (`$XDG_CONFIG_HOME/xorc`, or `~/.config/xorc` when that variable is empty), the installers link `AGENTS.md` and each skill into `~/.agents` one at a time, and `agent_sources/` as a whole, so an agent added to the clone appears without reinstalling and a `/model` write lands in the clone.
+  For a clone anywhere else, when Xorc's configuration directory exists (`$XORC_ROOT/config`, else `$XDG_CONFIG_HOME/xorc`, else `~/.config/xorc`), the installers link `AGENTS.md` and each skill into `~/.agents` one at a time, and `agent_sources/` as a whole, so an agent added to the clone appears without reinstalling and a `/model` write lands in the clone.
   `AGENTS.override.md` holds this repository's own rules and is never linked; `--no-xorc`, or `-NoXorc` in PowerShell, skips the step.
 
 Every destination stays a real directory the tool owns.
