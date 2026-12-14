@@ -330,7 +330,14 @@ class PromptTest(HerdrSendTestCase):
         old = self.save_old("racing")
         store = self.store()
         store.claim(old, "w1:p8")
-        with mock.patch.object(Path, "stat", side_effect=FileNotFoundError):
+        real_stat = Path.stat
+
+        def stat(path: Path, **kwargs: bool) -> os.stat_result:
+            if path.suffix == ".sending":
+                raise FileNotFoundError(path)
+            return real_stat(path, **kwargs)
+
+        with mock.patch.object(Path, "stat", stat):
             store.sweep(self.clock.now + 10 * pending.SENDING_STALE)
         self.assertIsNone(store.dead(old))
 
