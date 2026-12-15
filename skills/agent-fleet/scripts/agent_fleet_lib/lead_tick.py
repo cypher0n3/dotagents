@@ -92,9 +92,13 @@ def fleet_seats(ctx: Context) -> list[backends.SeatView]:
 
 
 def _name_backends(entries: dict) -> dict[str, str]:
-    """Return lowercase entry name to backend for entries that set one."""
-    return {str(name).casefold(): str(entry["backend"]) for name, entry in entries.items()
-            if isinstance(entry, dict) and entry.get("backend")}
+    """Return lowercase entry name to backend for entries that count as local."""
+    named: dict[str, str] = {}
+    for name, entry in entries.items():
+        backend = backends.local_backend(entry)
+        if backend is not None:
+            named[str(name).casefold()] = backend
+    return named
 
 
 def _entry_assignments(ctx: Context) -> tuple[dict[str, str], list[str]]:

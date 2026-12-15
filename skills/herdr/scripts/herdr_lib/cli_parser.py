@@ -146,6 +146,11 @@ def _command(
                  "(result timeout or refused, as before); for a caller that drops stale messages itself",
         )
         cmd.add_argument(
+            "--again",
+            action="store_true",
+            help="Send even when the same text and role were delivered within 60 seconds",
+        )
+        cmd.add_argument(
             "--raw-fallback",
             action="store_true",
             help="Tier 3: when the checks refuse only for a profile or detection reason (no_profile, "

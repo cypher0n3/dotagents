@@ -1,4 +1,7 @@
-"""Create, read, update, and delete agents entries (spec: docs/specs/fleet-config.md, Agent Tool)."""
+"""Create, read, update, and delete agents entries, and run agents from them.
+
+Spec: docs/specs/fleet-config.md, Agent Tool.
+"""
 
 from __future__ import annotations
 
@@ -8,10 +11,11 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import TextIO
 
-from . import backends, cli_tolerance, eventlog, fleet_config, kinds, yaml_lite
+from . import agent_run, backends, cli_tolerance, eventlog, fleet_config, kinds, yaml_lite
 from .errors import EXIT_ERROR, EXIT_USAGE, FleetError
 from .names import FLEET_SYNONYMS, require_fleet
 from .paths import config_dir, state_dir
+from .lockfile import locked
 from .policy import PolicyStore
 
 STRING_KEYS = ("purpose", "kind", "model", "effort", "backend", "lead", "seat_dir")
@@ -30,21 +34,34 @@ class Io:
     now: Callable[[], float]
     out: TextIO
     err: TextIO
+    herdr_run: Callable[[list[str]], str] | None = None
+    send_run: Callable[[list[str]], tuple[int, str, str]] | None = None
+    mono: Callable[[], float] | None = None
+    sleep: Callable[[float], None] | None = None
 
 
 def main(argv: list[str], io: Io) -> int:
-    """Run one entry command. Launch, relaunch, and stop are a later stage."""
+    """Run one entry or agent command."""
     prepared, rejected = _prepare_argv(list(argv))
     args = cli_tolerance.parse(_parser(), prepared)
     try:
+        fleet = require_fleet(args.fleet, io.env)
+        if args.group == "agent":
+            return _agent(io, args, fleet)
         if rejected:
             _usage(io, f"a positional value for args is ambiguous; use entry set {args.name} args --arg VALUE")
-        fleet = require_fleet(args.fleet, io.env)
         _COMMANDS[args.entry_command](io, args, fleet)
     except (FleetError, fleet_config.FleetConfigError) as error:
         print(f"Error: {error}", file=io.err)
         return getattr(error, "exit_code", EXIT_ERROR)
     return 0
+
+
+def _agent(io: Io, args, fleet: str) -> int:
+    """Dispatch one agent command. The entry helpers stay the one writer and the one reader."""
+    return agent_run.run(io, args, fleet, agent_run.Api(
+        loaded=_loaded, find=_find, entries=_entries, append=_append, emit=_emit, kind=_kind,
+        problems=_problems, usage=_usage))
 
 
 def _usage(io: Io, message: str) -> None:
@@ -123,10 +140,12 @@ def _is_bound_option(word: str) -> bool:
 
 
 def _parser():
-    """Return the entry-command parser."""
-    parser = cli_tolerance.TolerantParser(prog="fleet_agents.py", description="Edit the agents map.",
+    """Return the entry and agent command parser."""
+    parser = cli_tolerance.TolerantParser(prog="fleet_agents.py", description="Edit and run the agents map.",
                                           synonyms=FLEET_SYNONYMS)
-    entry = parser.add_subparsers(dest="group", required=True).add_parser("entry")
+    groups = parser.add_subparsers(dest="group", required=True)
+    entry = groups.add_parser("entry", help="Edit the agents map")
+    _agent_parser(groups.add_parser("agent", help="Launch, relaunch, stop, or check agents"))
     commands = entry.add_subparsers(dest="entry_command", required=True)
     listing = _fleet(commands.add_parser("list", help="List entries"))
     listing.add_argument("--lead", help="Only entries dispatched by this lead")
@@ -154,6 +173,26 @@ def _parser():
     _fleet(commands.add_parser("remove", help="Delete an entry")).add_argument("name")
     _fleet(commands.add_parser("validate", help="Check the file"))
     return parser
+
+
+def _agent_parser(agent) -> None:
+    """Add launch, relaunch, stop, and check."""
+    commands = agent.add_subparsers(dest="agent_command", required=True)
+    launch = _fleet(commands.add_parser("launch", help="Start a listed agent that is not running"))
+    launch.add_argument("name")
+    launch.add_argument("pane", nargs="?")
+    launch.add_argument("--dry-run", action="store_true")
+    relaunch = _fleet(commands.add_parser("relaunch", help="Exit an agent and start it again in the same pane"))
+    relaunch.add_argument("name")
+    relaunch.add_argument("--fresh", action="store_true")
+    relaunch.add_argument("--session")
+    relaunch.add_argument("--wait", type=float, help="Seconds to wait for a working turn to end")
+    relaunch.add_argument("--dry-run", action="store_true")
+    stop = _fleet(commands.add_parser("stop", help="Exit an agent and leave its tab open"))
+    stop.add_argument("name")
+    stop.add_argument("--wait", type=float, help="Seconds to wait for a working turn to end")
+    stop.add_argument("--dry-run", action="store_true")
+    _fleet(commands.add_parser("check", help="Report differences between the map and live agents"))
 
 
 def _fleet(command):
@@ -266,18 +305,24 @@ def _loaded(io: Io) -> tuple[object, Path, dict]:
 
 def _commit(io: Io, fleet: str, action: str, name: str, change: Callable[[dict], tuple[object, object]],
             *, key: str = "") -> None:
-    """Validate the edited document, then write it and append the old and new values."""
-    config, path, document = _loaded(io)
-    entries = _agents(document)
-    old, new = change(entries)
-    fleet_config.check_document(path, document)
-    problems = _problems(config, _plain_entries(entries), io, fleet)
-    if problems:
-        raise FleetError("; ".join(problems))
-    yaml_lite.dump_checked(document, path)
-    subject = f"{action} {name}" + (f" {key}" if key else "")
-    _append(io, fleet, f"agents {subject} old={_span(old)} new={_span(new)}")
-    _emit(io, {"action": action, "name": name})
+    """Validate the edited document, then write it and append the old and new values.
+
+    The lock covers the load, the change, the validation, and the write, the same lock a policy edit holds.
+    """
+    config = fleet_config.load(io.env, io.cwd)
+    path = config.project_path or config.require_work_root() / fleet_config.CONFIG_NAME
+    with locked(path):
+        config, path, document = _loaded(io)
+        entries = _agents(document)
+        old, new = change(entries)
+        fleet_config.check_document(path, document)
+        problems = _problems(config, _plain_entries(entries), io, fleet)
+        if problems:
+            raise FleetError("; ".join(problems))
+        yaml_lite.dump_checked(document, path)
+        subject = f"{action} {name}" + (f" {key}" if key else "")
+        _append(io, fleet, f"agents {subject} old={_span(old)} new={_span(new)}")
+        _emit(io, {"action": action, "name": name})
 
 
 def _agents(document: dict) -> dict:
@@ -342,15 +387,23 @@ def _entry_problems(entries: dict, merged: dict) -> list[str]:
 
 
 def _backend_problems(entries: dict, io: Io, fleet: str) -> list[str]:
-    wanted = [entry.get("backend") for entry in entries.values() if entry.get("backend")]
+    wanted = []
+    for entry in entries.values():
+        backend = backends.local_backend(entry)
+        if backend is not None:
+            wanted.append(backend)
     if not wanted:
         return []
     try:
         names = _registry_names(io, fleet)
     except FleetError as error:
         return [str(error)]
-    return [f"{agent}: backend {entry['backend']} is not in the registry"
-            for agent, entry in entries.items() if entry.get("backend") and entry["backend"] not in names]
+    problems = []
+    for agent, entry in entries.items():
+        backend = backends.local_backend(entry)
+        if backend is not None and backend not in names:
+            problems.append(f"{agent}: backend {backend} is not in the registry")
+    return problems
 
 
 def _kind(merged: dict, name: str) -> dict | None:

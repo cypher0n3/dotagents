@@ -143,7 +143,11 @@ The herdr skill implements:
 - Fail-closed policy: unverifiable input frame, unsubmitted text, or blocked dialog all refuse the send.
 - Working target handling: working targets are allowed by default, and senders rely on each agent's own queuing and steering of a message it receives while working and never rebuild queuing on top.
 - Steering: a message to a working target should steer the running turn, through the steer method its TUI profile names (R-FLEET-042); see [Steer Methods](../../skills/herdr/references/safe-send.md#steer-methods).
-  Only `--disable-working` refuses them with exit 12; it is a rare opt-in, not for routine use, and no caller in this repository passes it.
+  Only `--disable-working` refuses a working target, with exit 12.
+  It is a rare opt-in, not for routine use.
+  The agent tool's exit send is the one caller that passes it, because that send must not reach an agent that became busy after the idle check.
+  Inside a pane, that exit send and the naming send omit `--external-caller`.
+  Outside a pane, they pass `--external-caller` and `--from-role fleet-agents`, because a message saved as `fleet-monitor` would be dropped by the daemon's sweep.
 - Multi-line text follows the delivery path, because the two paths treat a line break differently.
   `herdr agent prompt`, which tier 1 uses, delivers the text as one bracketed paste followed by Enter for claude, pi, and codex, the only kinds verified, so a multi-line message stays one message and tier 1 accepts it for those kinds; every other kind, cursor and agy included, folds line breaks as the raw paths do until it is verified.
   `herdr pane run` and `pane send-text` type raw characters, so a line break submits the message early; tier 2, tier 3, `--tui`, `--raw-fallback`, xorc, and the `run` command use `pane run`, and for them `herdr_send.py` folds each run of line breaks into ` / ` with a `Note:` line, as [Single-Line Text](cli-tolerance.md#single-line-text) defines.
@@ -199,7 +203,10 @@ Once environment, validation, and target resolution succeed, `prompt` saves the 
 On timeout or refusal, the message stays saved; `prompt` then starts the pane's background deliverer unless one runs and returns `result: queued` with exit 0, or, with `--no-handoff` or when the deliverer cannot start (`handoff_error`), returns the last refusal code (not 0).
 The background deliverer, `herdr_send.py deliver <pane>`, is started detached in a new session, holds an exclusive lock on the pane's `deliverer.lock` while it runs so a second one exits at once, delivers the pane's saved messages oldest first with every check on every attempt, kills a message as `expired` when its time runs out, and logs each event to `deliverer.log` under the state root ([Safe Sends](../../skills/herdr/references/safe-send.md) is authoritative).
 A later `prompt` to the same target delivers saved messages oldest first.
-A repeated identical `prompt` of 20 characters or more within 60 seconds does not save or send a second copy, as [Retried Commands](cli-tolerance.md#retried-commands) defines.
+A repeated identical `prompt` of 20 characters or more within 60 seconds does not save or send a second copy, as [Retried Commands](cli-tolerance.md#retried-commands) defines, unless the caller passes `--again`.
+The fleet naming send passes `--again`, so a new session's rename and the resend are typed.
+Every fleet exit, including stop, an up relaunch, and `--fresh`, sends the exit once more with `--again` when the first send was not typed and the agent is still the foreground.
+That resend does not rely on `/quit` or `/exit` being shorter than 20 characters.
 
 Exit codes are:
 

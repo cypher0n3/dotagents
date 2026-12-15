@@ -1,0 +1,2 @@
+1. Trust and continue
+Trusting this folder applies to the git root and the decision is saved.

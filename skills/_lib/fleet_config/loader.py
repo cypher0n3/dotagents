@@ -47,8 +47,8 @@ class FleetConfig:
         return self.work_root
 
     def root_dir(self) -> Path:
-        """Return the agent root directory under the work root."""
-        return self.require_work_root() / self.root
+        """Return the agent root under the work root, matching an existing directory in any case."""
+        return layout.resolve(self.require_work_root(), self.root)
 
     def agents_file_path(self, name: str) -> Path:
         """Return the resolved AGENTS.md path of an agent."""

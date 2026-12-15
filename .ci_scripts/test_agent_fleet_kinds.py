@@ -69,7 +69,17 @@ class ShippedDataTests(unittest.TestCase):
                                                            "redirect_running": "{guidance}",
                                                            "resume_idle": "/goal resume"})
         self.assertTrue(all("relaunch_command" not in spec for spec in loaded.values()))
-        self.assertTrue(all("session_args" not in spec for spec in loaded.values()))
+        self.assertEqual(loaded["pi"]["session_args"], ["--session", "{session_uuid}"])
+        self.assertEqual(loaded["pi"]["setting_args"]["effort"], ["--thinking", "{effort}"])
+        self.assertEqual(loaded["claude"]["session_args"], ["--resume", "{session_uuid}"])
+        self.assertEqual(loaded["claude"]["setting_args"]["model"], ["--model", "{model}"])
+        self.assertEqual(loaded["codex"]["session_args"], ["resume", "{session_uuid}"])
+        self.assertNotIn("effort", loaded["codex"]["setting_args"])
+        self.assertEqual(loaded["cursor"]["session_args"], ["--resume", "{session_uuid}"])
+        self.assertNotIn("effort", loaded["cursor"]["setting_args"])
+        self.assertEqual(loaded["agy"]["session_args"], ["--conversation={session_uuid}"])
+        for name in ("xorc", "grok"):
+            self.assertNotIn("session_args", loaded[name])
         self.assertEqual({name: spec.get("interrupt_key", "")[:6] for name, spec in loaded.items() if name != "pi"},
                          {"claude": "Esc", "codex": "Esc", "cursor": "Esc", "agy": "Esc", "xorc": "Ctrl+C", "grok": ""})
         self.assertEqual({name: spec["trust"]["step"] for name, spec in loaded.items() if "trust" in spec},

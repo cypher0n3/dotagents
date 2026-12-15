@@ -124,6 +124,7 @@ A repeat is reported with `note_fix` as `Note: returned the existing <item>, whi
 - `herdr_send.py prompt`, except from the external `fleet-monitor` sender, looks in the target's store for a record with the same `from_role` and `text` that is waiting and was created, or was delivered, within the last 60 seconds.
   A dead record never matches, and neither does a message shorter than 20 characters after the header, so a second short reply such as `OK` or `done` is sent.
   A waiting match saves no new copy, and the command waits for delivery of that message as if it were its own; a delivered match sends nothing, reports the result `sent`, and exits `0`.
+  `--again` skips this match and sends the prompt.
   Either way the report carries the existing `message_id`.
   So that a delivered match can be found, the record of a delivered message is not removed when its sender reads it, and stays until the one-hour sweep of delivered records.
 

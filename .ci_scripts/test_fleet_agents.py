@@ -4,8 +4,10 @@
 from __future__ import annotations
 
 import importlib
+import io
 import os
 import tempfile
+import threading
 import unittest
 from pathlib import Path
 from unittest import mock
@@ -171,16 +173,12 @@ class WriteTests(EntryCase):
         self.write_config()
         before = self.path.read_bytes()
         refused = (
-            ("entry", "set", "Implementer", "model", "example-model"),
-            ("entry", "set", "Implementer", "effort", "high"),
             ("entry", "set", "Implementer", "home", "somewhere"),
             ("entry", "set", "Implementer", "purpose", "x" * 301),
             ("entry", "unset", "Implementer", "purpose"),
-            ("entry", "unset", "Implementer", "model"),
             ("entry", "remove", "Nobody"),
         )
-        fragments = ("no template for model", "no template for effort", "unknown key 'home'", "longer than",
-                     "required property", "has no model", "unknown agent")
+        fragments = ("unknown key 'home'", "longer than", "required property", "unknown agent")
         for argv, fragment in zip(refused, fragments, strict=True):
             with self.subTest(argv=argv):
                 code, _out, err = self.command(*argv)
@@ -191,6 +189,13 @@ class WriteTests(EntryCase):
 
     def test_a_valid_edit_keeps_comments_and_untouched_keys(self) -> None:
         self.write_config(MAP + "    args: [--example-flag]\n")
+        code, _out, err = self.command("entry", "set", "Implementer", "model", "example-model")
+        self.assertEqual((code, err), (0, ""))
+        code, _out, err = self.command("entry", "set", "Implementer", "effort", "high")
+        self.assertEqual((code, err), (0, ""))
+        text = self.path.read_text(encoding="utf-8")
+        self.assertIn("example-model", text)
+        self.assertIn("effort: high", text)
         code, _out, err = self.command("entry", "set", "Implementer", "seat_dir", "seats/implementer")
         self.assertEqual((code, err), (0, ""))
         text = self.path.read_text(encoding="utf-8")
@@ -311,6 +316,54 @@ class WriteTests(EntryCase):
         self.assertIn("no fleet name", err)
         code, _out, err = self.command("entry", "list", "--fleet-name", FLEET, env=env)
         self.assertEqual(code, 0)
+
+
+class InterleavedWriteTests(EntryCase):
+    def test_two_interleaved_writers_both_keep_their_change(self) -> None:
+        self.write_config()
+        loaded = fleet_agents._loaded
+        first = threading.Event()
+        second = threading.Event()
+        release = threading.Event()
+        state = {"n": 0}
+
+        def slow(io):
+            result = loaded(io)
+            state["n"] += 1
+            if state["n"] == 1:
+                first.set()
+                self.assertTrue(release.wait(5))
+            else:
+                second.set()
+            return result
+
+        failures: list[str] = []
+
+        def write(key: str, value: str) -> None:
+            out, err = io.StringIO(), io.StringIO()
+            code = fleet_agents.main(["entry", "set", "Implementer", key, value],
+                                     fleet_agents.Io(env=self.env, cwd=self.work, home=self.home,
+                                                     now=lambda: NOW, out=out, err=err))
+            if code != 0 or err.getvalue():
+                failures.append(err.getvalue() or f"exit {code}")
+
+        with mock.patch.object(fleet_agents, "_loaded", slow):
+            left = threading.Thread(target=write, args=("model", "one"))
+            right = threading.Thread(target=write, args=("effort", "low"))
+            left.start()
+            self.assertTrue(first.wait(5))
+            right.start()
+            try:
+                self.assertFalse(second.wait(0.5))
+            finally:
+                release.set()
+            left.join(5)
+            right.join(5)
+        self.assertEqual(failures, [])
+        self.assertFalse(left.is_alive() or right.is_alive())
+        text = self.path.read_text(encoding="utf-8")
+        self.assertIn("one", text)
+        self.assertIn("low", text)
 
 
 if __name__ == "__main__":

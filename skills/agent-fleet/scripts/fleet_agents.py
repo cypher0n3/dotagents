@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Create, read, update, and delete agents entries."""
+"""Create, read, update, and delete agents entries, and launch, relaunch, and stop agents."""
 
 from __future__ import annotations
 

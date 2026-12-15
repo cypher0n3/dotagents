@@ -60,10 +60,10 @@ def grant_request(pool: str) -> str:
 
 
 def _is_local(io: GateIo, name: str) -> bool:
-    """Return whether the named agent's entry sets a backend (R-FLEET-052, R-FLEET-137)."""
+    """Return whether the named agent's entry counts as local (R-FLEET-052, R-FLEET-137)."""
     if io.is_local is not None:
         return io.is_local(name)
-    return backends.agent_backend(io.env, io.policy, name) is not None
+    return backends.local_backend(backends.agent_entry(io.env, io.policy, name)) is not None
 
 
 def _pool(policy: dict, facts: Facts) -> dict:

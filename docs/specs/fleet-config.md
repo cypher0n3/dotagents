@@ -201,6 +201,9 @@ Any other key, including `home`, is a configuration error.
 Panes, tabs, session ids, status, and current tasks are never stored.
 Home and inbox come from [Resolving Paths](#resolving-paths).
 `{home}` in a launch template is that home directory, which is also the working directory the agent starts in.
+Launch and relaunch create that directory, including missing parents, before opening a tab there or sending `cd`.
+The directory must be inside the configured agent root, and any other path is an error that names it.
+The agent root is resolved the same way as the home, so an existing directory whose name differs only in case is the one that is used.
 
 ## Schema File
 
@@ -285,7 +288,7 @@ Any other placeholder in a template is a configuration error that names the temp
 `agent` commands:
 
 - `agent launch NAME [PANE]` starts a listed agent that is not running.
-- `agent relaunch NAME [--fresh]` exits the agent and starts it again in the same pane, resuming its session by default.
+- `agent relaunch NAME [--fresh] [--session ID]` exits the agent and starts it again in the same pane, resuming its session by default.
 - `agent stop NAME` exits the agent and leaves its tab open.
 - `agent check` reports differences between the map and what is running.
 
@@ -311,18 +314,75 @@ A kind with `verified: false` gets that dry-run output only.
 1. Refuse when the agent is already running.
 2. Use PANE when it is given, and that pane must be at a shell prompt.
    Otherwise use the agent's existing tab, or else a new tab named after the agent.
-3. Start the agent in its home, and wait a bounded time until herdr reports it ready.
-4. Set its thread name with the kind's `session_naming` when the kind defines one.
+3. Read the kind's trust step before starting.
+   A `trusted_workspaces` kind is refused when its home is not listed in the kind's record, and the `Error:` names the home, the record, and the step.
+   The tool reads that record and never writes it.
+   A `prompt_per_folder` kind whose record already lists the home starts as usual, and it does not wait on dialog chrome.
+   For codex, a trusted project entry counts when its path is the agent home or any ancestor up to and including the git root.
+   When the home has no git root, only the home itself is checked.
+   For cursor, the slug is the resolved path with each run of characters other than ASCII letters and digits replaced by one hyphen, and with leading and trailing hyphens dropped.
+   When that record is absent, the tool starts the agent, and when the trust dialog shows it stops at once with status `needs_trust` and exit 3, leaves the agent up, and does not send the naming line.
+   While that record is absent, idle or done alone is not ready.
+   The tool keeps waiting until the dialog shows, or until the kind's ready screen shows with no dialog, within the same bound.
+   A ready wait that runs out names the pane and includes its last lines.
+   The operator accepts the dialog, then runs the remaining command the report printed.
+4. Start the agent in its home, and wait a bounded time until herdr reports it ready.
+   A non-zero `herdr agent start` whose error is `agent_not_ready` is not a failed start.
+   The agent exists, and the tool treats that result as the trust dialog or as not ready yet.
+5. Set its thread name with the kind's `session_naming` when the kind defines one.
+   That send passes `--no-handoff`, and only a herdr_send report of `result: sent` counts.
+   A refused or queued send is a failed step, and the tool prints the remaining command.
+   The naming send does not pass `--disable-working` or `--wait 0`.
+
+A pane is at a shell prompt when `herdr pane process-info` reports the same `shell_pid` and `foreground_process_group_id`.
 
 `agent relaunch` proceeds in this order (R-FLEET-124):
 
-1. Read the pane and session from herdr, and append both to the fleet event log before anything closes.
+1. Read the pane and session from herdr.
 2. Run the checks below.
-3. Send the kind's exit command through `herdr_send.py`, and wait a bounded time for the shell prompt.
-4. Start the agent in the same pane with the session arguments, or without them when `--fresh` is set, then finish as `agent launch` does from the ready wait onward.
+3. Append the pane and the session id to the fleet event log.
+   A quit-line relaunch whose id is not known yet records pending, with no session id.
+4. Send the kind's exit command through `herdr_send.py`, and wait, within one bound, until the pane is at a shell prompt and `herdr agent get` answers `agent_not_found`.
+5. Start the agent in the same pane with the session arguments, or without them when `--fresh` is set, then finish as `agent launch` does from the ready wait onward.
+   A quit-line relaunch appends the id from the quit line to the event log after this start succeeds.
 
-When the agent has already exited, relaunch skips the exit and takes the session from the event log or from `--session ID`.
-`agent stop` runs the first three steps of relaunch.
+A bound that runs out before the name is gone is the same report as a start that does not finish in time.
+While the agent is running, `--session ID` is the session that is resumed, in place of the live session.
+After `--fresh`, the reported session is the one herdr gives the new agent, or null when herdr has none yet.
+When the agent has already exited, relaunch skips the exit and takes the session from `--session ID` or else the event log.
+A recorded session of pending, unknown, or `from the exit line` counts as no session, and the tool stops with the no-session error.
+When that recorded pane is not at a shell prompt and the agent has no tab at a prompt, the error names the pane and says it is not at a prompt.
+`agent stop` runs through the exit and does not start.
+The session field changes only on a start or a resume.
+`agent stop` logs herdr's session when the kind trusts herdr and herdr has one.
+Otherwise it logs the quit line this exit printed, when the kind has one.
+Otherwise it carries the last session field forward, unchanged.
+`unknown` is that field only when the log holds no id, which is already the record after `--fresh` or a fresh launch.
+A stop of a kind whose `quit_line` sets `herdr: false` does not log herdr's agent_session.
+`--fresh`, and a launch whose id is not known yet, log `unknown` before the start, and that replaces the older id.
+A `--fresh` relaunch that stops before the start finishes, including `needs_trust`, leaves `unknown`, and the next down relaunch has no session.
+When that launch reaches ready and herdr has a session the kind trusts, the tool appends that id.
+A launch that stops at `needs_trust`, a ready timeout, a failed naming send, or `agent_not_ready` leaves `unknown` as the last session.
+A relaunch record that names a session is appended only after that start succeeds.
+A failed start appends a record that says it failed, and that record does not replace the last good session.
+A start the agent rejects at once, by returning to the shell or by printing `No conversation found`, fails with that pane text and does not wait out the bound.
+A naming send that does not take is a failed step, and the error includes that command.
+The ready wait requires a verified empty input box for every kind.
+Herdr reporting the seat idle is not enough, including when a trust record means the tool does not wait on dialog chrome.
+The herdr_send tool accepts one empty frame and can report sent before that frame keeps the text, so the naming line is sent once more when it does not take.
+The naming check uses the kind's `title` rule.
+A rule of `{name}` matches that name alone, and `{name} | *` matches a title that continues after the name.
+The naming send passes `--again`, so a prompt repeated within 60 seconds is typed.
+A refused or queued naming send fails at once with herdr_send's result.
+Every exit send, including stop, an up relaunch, and `--fresh`, waits for a verified empty input box before the exit send.
+After that send, the exit requires the exit text on a new line or the process to leave.
+When neither happens within a short bound and the agent is still the foreground, the exit is sent once more with `--again`, then fails with the pane's last lines and the remaining command.
+That resend, and every other fleet resend, passes `--again` and does not depend on the exit text being shorter than 20 characters.
+The exit is not typed once the shell is the foreground.
+A line already on the pane before that send does not count as the rename.
+A kind whose `ready` is `unverified` fails the ready wait at once with that reason.
+`--session ID` and a parsed quit line log that id.
+A down relaunch still reads only the last record.
 
 The checks before an exit:
 
@@ -332,12 +392,46 @@ The checks before an exit:
 - Its input box holds no unsent text, read through the herdr safe-send profile.
 - No dialog is open.
 - A resume has a session value.
-  Without one, the tool stops with an `Error:` line that says `--fresh` needs direction to start without context, and it asks the operator.
+  Without one, and when the kind's session comes only from herdr, the tool stops with an `Error:` line that says `--fresh` needs direction to start without context, and it asks the operator.
+  That error names the agent, says nothing was closed, and names both `--session ID` and `--fresh`.
+  The tool does not send the exit.
+  agy does not take a session from the quit line.
+  A kind whose `quit_line` names the resume line may have no herdr session.
+  The session is `--session`, then herdr's `agent_session`, and only then that quit line, unless `quit_line` sets `herdr: false`.
+  Before the exit, `--dry-run` and the pre-exit report show the session as `from the exit line`.
+  That text is not stored as a session.
+  The event log records the relaunch as pending, and appends the id from the quit line after the start succeeds.
+  The tool sends the exit and reads the session from the resume line after the last shell echo of the start command this tool ran in that pane.
+  That echo is the command this tool ran, quoted the same way as the start, matched as a whole line, after a leading `$` prompt is stripped.
+  The fresh echo omits the session arguments, and the resume echo includes them.
+The last line that equals either echo is the anchor, including when that line is also a quit line.
+A quit id is a match after that anchor.
+When the event log's last launch or relaunch for that pane records a resume of an id, that id is the session unless a quit line after that resume's echo names a different id.
+When that record is a fresh start, a quit line after the fresh echo is required, and none means no session.
+Those two readings apply before the text-only anchor, and the text-only anchor applies only when the log has no start for that pane.
+An up relaunch takes herdr's agent_session when the kind trusts herdr and herdr has one, otherwise the quit line, and it does not start when that line has none.
+  A longer line that only begins with that command does not count as the echo.
+  A resume line before that echo does not count, including one an alternate screen hid from the before snapshot.
+  An id that also appears before the echo still counts on the resume line after it.
+  When the history has no such echo, that exit has no resume line.
+  When the line is missing or does not parse, the event log shows the session as unknown, and the tool stops without starting.
+  The report says the agent is down, names its pane, includes the pane's last lines, and names both `agent relaunch NAME --session ID` and `agent relaunch NAME --fresh`.
+  A kind whose `quit_line` sets `herdr: false` does not resume herdr's agent_session, including the session read after `--wait`.
+  Claude takes its session from `--session` or from that quit line.
 
 A failed check exits nonzero and changes nothing (R-FLEET-134).
 All input goes through `herdr_send.py`.
+Inside a pane, the exit send and the naming send omit `--external-caller`.
+Outside a pane, they pass `--external-caller` and `--from-role fleet-agents`, because the daemon's fleet-monitor sweep would drop a message saved under that role.
+The naming send and the exit send both pass `--no-handoff`.
+The exit send also passes `--wait 0` and `--disable-working`.
+Only a report of `result: sent` counts for either send.
+A refused or queued naming send is a failed step, and the remaining command is printed.
+A refused exit drops that message by id and reports that nothing was closed.
 The tool never answers a trust or permission dialog, never kills a process, and never closes a tab.
-When the agent does not exit or start in time, the tool stops, reports the last step that worked, and prints the remaining commands with the session value.
+When the agent does not exit or start in time, or a later command fails, the tool stops, reports the last step that worked, and prints the remaining commands with the session value.
+A herdr_send that runs past its bound is that same report.
+When the exit send is the one that did not finish, the last step that worked is the event-log record.
 
 The caller's herdr pane decides who may run the command (R-FLEET-135).
 An agent's configured lead, the coordinator, or the operator may launch, relaunch, and stop it.
@@ -390,7 +484,7 @@ The ban on roster files stays, and it says that `agents` holds intended setup on
 
 ## Verification
 
-Later stages cover this contract with the following tests.
+These tests cover this contract.
 Unit tests cover each schema rule and cross-check, every create, read, update, and delete command, a refused change that leaves the file untouched, name case, launch, relaunch, and stop for every kind with a fake herdr, each refused check, a failure at each step, the caller check, each `check` result, and the event log entry.
 The lane count, over-limit, and notional gate tests run from agent entries, and a policy holding `seats.local` is refused.
 A live run on scratch agents launches, resumes, starts fresh, and stops each verified kind, and confirms that each shipped template applies the model and effort on a resume and on a fresh start.

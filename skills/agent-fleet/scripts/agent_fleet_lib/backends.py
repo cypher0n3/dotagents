@@ -123,11 +123,22 @@ def work_area_entries(env: Mapping[str, str], work_area: str) -> tuple[dict, str
     return dict(config.entries), None
 
 
-def agent_backend(env: Mapping[str, str], policy: dict, name: str) -> str | None:
-    """Return the backend on the named agent's entry, or None when that agent counts as cloud (R-FLEET-052).
+def local_backend(entry: object) -> str | None:
+    """Return the backend that makes this entry local, or None when it counts as cloud (R-FLEET-052).
 
-    The first lead whose project file contains the name, compared case-insensitively, decides.
-    A missing or invalid file leaves the agent cloud.
+    An entry with `backend` set is local.
+    """
+    if not isinstance(entry, dict):
+        return None
+    backend = entry.get("backend")
+    return str(backend) if backend else None
+
+
+def agent_entry(env: Mapping[str, str], policy: dict, name: str) -> dict | None:
+    """Return the named agent's entry, or None when no readable project file contains the name.
+
+    The first lead whose file contains the name, compared case-insensitively, decides.
+    A missing or invalid file is skipped.
     """
     folded = name.casefold()
     for lead in policy.get("leads") or []:
@@ -136,19 +147,27 @@ def agent_backend(env: Mapping[str, str], policy: dict, name: str) -> str | None
         entries, error = work_area_entries(env, str(lead.get("work_area", "")))
         if error:
             continue
-        found, backend = _entry_backend(entries, folded)
-        if found:
-            return backend
+        match = _matching_entry(entries, folded)
+        if match is not None:
+            return match
     return None
 
 
-def _entry_backend(entries: dict, folded: str) -> tuple[bool, str | None]:
-    """Return whether the case-insensitive name is in entries, and its backend when it has one."""
+def agent_backend(env: Mapping[str, str], policy: dict, name: str) -> str | None:
+    """Return the backend on the named agent's entry, or None when that agent counts as cloud (R-FLEET-052).
+
+    The first lead whose project file contains the name, compared case-insensitively, decides.
+    A missing or invalid file leaves the agent cloud.
+    """
+    return local_backend(agent_entry(env, policy, name))
+
+
+def _matching_entry(entries: dict, folded: str) -> dict | None:
+    """Return the entry whose name matches, compared case-insensitively."""
     for key, entry in entries.items():
         if str(key).casefold() == folded and isinstance(entry, dict):
-            backend = entry.get("backend")
-            return True, str(backend) if backend else None
-    return False, None
+            return entry
+    return None
 
 
 def entry_backend_problems(policy: dict, registry: Iterable[dict], path: Path, env: Mapping[str, str]) -> list[str]:
@@ -170,9 +189,12 @@ def _lead_backend_problems(lead: dict, known: set[str], path: Path, env: Mapping
     entries, error = work_area_entries(env, str(lead.get("work_area", "")))
     if error:
         return [] if error.startswith(f"no {fleet_config.CONFIG_NAME}") else [error]
-    return [f"{name} names backend {entry['backend']} not in {path}"
-            for name, entry in entries.items()
-            if isinstance(entry, dict) and entry.get("backend") and entry["backend"] not in known]
+    problems = []
+    for name, entry in entries.items():
+        backend = local_backend(entry)
+        if backend is not None and backend not in known:
+            problems.append(f"{name} names backend {backend} not in {path}")
+    return problems
 
 
 def _read_body(response: http.client.HTTPResponse, sock_owner: http.client.HTTPConnection, deadline: float) -> bytes:

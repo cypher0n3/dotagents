@@ -124,6 +124,16 @@
             "type": "string",
             "description": "Command that names the session, with {name}."
           },
+          "title": {
+            "type": "string",
+            "description": "Title rule after naming. {name} is the agent name. A * matches the rest of a codex title such as '{name} | *'."
+          },
+          "ready": {
+            "enum": [
+              "unverified"
+            ],
+            "description": "When unverified, the ready wait fails at once instead of waiting out the bound."
+          },
           "exit_command": {
             "type": "string",
             "minLength": 1
@@ -210,6 +220,23 @@
           },
           "session_source": {
             "type": "string"
+          },
+          "quit_line": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "pattern"
+            ],
+            "description": "The resume line printed by the exit command. pattern is the sample with <uuid> or <id>, and ... for anything between. A missing line stops and does not start. herdr false means herdr's agent_session is not a resume id, including after --wait.",
+            "properties": {
+              "pattern": {
+                "type": "string",
+                "minLength": 1
+              },
+              "herdr": {
+                "type": "boolean"
+              }
+            }
           },
           "notes": {
             "type": "string"
