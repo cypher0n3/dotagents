@@ -453,6 +453,12 @@ class CliTests(unittest.TestCase):
         self.assertIn("no budget pool", handle.err.getvalue())
 
     def test_script_entry_point(self) -> None:
+        # The script reads the real clock, so its meter window is built around the real time.
+        now = datetime.now(timezone.utc).replace(microsecond=0)
+        stamp = "%Y-%m-%dT%H:%M:%SZ"
+        live = (f"used_percent: 40\nwindow_start: '{(now - timedelta(days=3)).strftime(stamp)}'\n"
+                f"resets_at: '{(now + timedelta(days=3)).strftime(stamp)}'\n")
+        self.meter.write_text(f"print({live!r})\n", encoding="utf-8")
         code, out, _ = run_script("meter_reader.py", ["--fleet", "alpha", "pro"], self.env, self.work)
         self.assertEqual((code, "ok used=40" in out), (0, True))
 
