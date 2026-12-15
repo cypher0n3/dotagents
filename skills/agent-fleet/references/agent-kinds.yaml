@@ -16,7 +16,6 @@ agent_kinds:
       new_draft: "/goal"
       redirect_running: "/goal-tweak {guidance}"
       resume_idle: "/goal-resume"
-    relaunch_command: "herdr agent start {name} --pane {pane} --kind pi -- --session {session_uuid}"
     session_naming: "/name {name}"
     exit_command: "/quit"
     state_field: "agent_status"
@@ -36,7 +35,6 @@ agent_kinds:
       new_draft: "/goal {brief}"
       redirect_running: "/goal {brief}"
       resume_idle: "/goal resume"
-    relaunch_command: "herdr agent start {name} --pane {pane} --kind claude -- --resume {session_uuid}"
     session_naming: "/rename {name}"
     exit_command: "/exit"
     state_field: "agent_status"
@@ -76,7 +74,6 @@ agent_kinds:
       new_draft: "TASK: {brief}"
       redirect_running: "TASK: {brief}"
       resume_idle: "TASK: continue"
-    relaunch_command: "herdr agent start {name} --pane {pane} --kind codex -- resume {session_uuid}"
     session_naming: "/rename {name}"
     exit_command: "/quit"
     state_field: "agent_status"
@@ -120,7 +117,6 @@ agent_kinds:
       new_draft: "TASK: {brief}"
       redirect_running: "TASK: {brief}"
       resume_idle: "TASK: continue"
-    relaunch_command: "herdr agent start {name} --pane {pane} --kind cursor -- --resume={session_uuid}"
     session_naming: "/rename {name}"
     exit_command: "/quit"
     state_field: "agent_status"
@@ -159,7 +155,6 @@ agent_kinds:
       new_draft: "/goal {brief}"
       redirect_running: "/goal-tweak {guidance}"
       resume_idle: "/goal resume"
-    relaunch_command: "herdr agent start {name} --pane {pane} --kind agy -- --conversation={session_uuid}"
     exit_command: "/quit"
     state_field: "agent_status"
     stall_ignore:
@@ -190,7 +185,6 @@ agent_kinds:
       new_draft: "{brief}"
       redirect_running: "{guidance}"
       resume_idle: "/goal resume"
-    relaunch_command: "XDG_DATA_HOME={seat_dir}/data XDG_STATE_HOME={seat_dir}/state xorc --approval-mode approve-for-me --backend {backend} -r {session_uuid} {workdir}"
     exit_command: "/quit"
     state_field: "agent_status"
     stall_ignore:
@@ -227,7 +221,6 @@ agent_kinds:
       new_draft: "TASK: {brief}"
       redirect_running: "TASK: {brief}"
       resume_idle: "TASK: continue"
-    relaunch_command: "herdr agent start {name} --pane {pane} --kind grok -- --resume {session_uuid}"
     session_naming: "/rename {name}"
     exit_command: "/quit"
     state_field: "agent_status"
@@ -251,8 +244,8 @@ agent_kinds:
 #   resume_idle: Template for resuming an idle goal.
 #   Placeholders: {brief}, {guidance}
 #
-# relaunch_command: string - For fresh starts, drop the argument holding {session_uuid}, with its flag or subcommand.
-#   Placeholders: {name}, {pane}, {session_uuid}; xorc also takes {seat_dir}, {backend}, and {workdir}.
+# session_args, setting_args, launch: optional argument templates. A generated command uses them.
+#   They ship only after a live check. relaunch_command is refused.
 #
 # session_naming: string - Optional thread-name command; {name} is cased here, lowercase for herdr relaunch.
 # exit_command: string - Optional command to exit the agent.

@@ -7,6 +7,7 @@ key by key over the user-wide file under $XDG_CONFIG_HOME, which merges over the
 from __future__ import annotations
 
 import importlib
+import json
 from collections.abc import Mapping
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -15,6 +16,8 @@ from . import layout
 from .layout import FleetConfigError
 
 yaml_lite = importlib.import_module("yaml_lite")
+schema_lite = importlib.import_module("schema_lite")
+SCHEMA_PATH = Path(__file__).resolve().parents[2] / "agent-fleet" / "references" / "fleet-config.schema.json"
 
 CONFIG_NAME = "fleet-config.yaml"
 LEGACY_NAME = "agent-kinds.yaml"
@@ -34,6 +37,8 @@ class FleetConfig:
     inbox: str = DEFAULTS["inbox"]
     kinds: dict = field(default_factory=dict)
     warnings: tuple[str, ...] = ()
+    entries: dict = field(default_factory=dict)
+    project_path: Path | None = None
 
     def require_work_root(self) -> Path:
         """Return the work root, or raise FleetConfigError when none was found."""
@@ -92,25 +97,73 @@ def _mapping(path: Path, key: str, value: object) -> dict:
     return value or {}
 
 
-def _unknown(path: Path, prefix: str, data: dict, known: set[str]) -> None:
-    unknown = sorted(set(data) - known)
-    if unknown:
-        raise FleetConfigError(f"{path}: unknown key {prefix}{unknown[0]}")
+def _schema() -> dict:
+    """Return the shipped fleet-config schema."""
+    try:
+        schema = json.loads(SCHEMA_PATH.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError) as error:
+        raise FleetConfigError(f"cannot read {SCHEMA_PATH}: {error}") from error
+    if not isinstance(schema, dict):
+        raise FleetConfigError(f"{SCHEMA_PATH} must hold a JSON object")
+    return schema
 
 
-def _layer(path: Path, legacy: bool) -> dict:
-    """Return the settings one file sets as flat keys root, agents_file, inbox, and kinds."""
+def _schema_message(error: schema_lite.SchemaValidationError) -> str:
+    """Return a configuration error that names the key, in the words the reader already uses."""
+    message = error.message
+    if message.startswith("additional property "):
+        key = message.split("'", 2)[1]
+        parent = error.path.removeprefix("$").lstrip(".")
+        return f"unknown key {parent + '.' if parent else ''}{key}"
+    leaf = error.path.rsplit(".", 1)[-1].removeprefix("$")
+    if "is not of type object" in message:
+        return f"{leaf} must be a mapping"
+    if "is not of type string" in message or "shorter than" in message:
+        name = KEY_NAMES.get(leaf, leaf)
+        return f"{name} must be a non-empty string"
+    return f"{error.path}: {message}"
+
+
+def _check_schema(path: Path, data: dict) -> None:
+    """Raise FleetConfigError when data breaks the fleet-config schema."""
+    problems = [_schema_message(error) for error in schema_lite.iter_errors(data, _schema())]
+    if problems:
+        raise FleetConfigError(f"{path}: " + "; ".join(problems))
+
+
+def _case_clash(path: Path, entries: dict) -> None:
+    """Raise FleetConfigError when two agent names differ only in case."""
+    folded: dict[str, str] = {}
+    for name in entries:
+        previous = folded.setdefault(name.casefold(), name)
+        if previous != name:
+            raise FleetConfigError(f"{path}: agents names differ only in case: {previous}, {name}")
+
+
+def check_document(path: Path, data: dict) -> None:
+    """Raise FleetConfigError when a fleet-config document breaks the schema or the case rule."""
+    if not isinstance(data, dict):
+        raise FleetConfigError(f"{path} must hold a YAML mapping")
+    _check_schema(path, data)
+    entries = data.get("agents") or {}
+    if not isinstance(entries, dict):
+        raise FleetConfigError(f"{path}: agents must be a mapping")
+    _case_clash(path, entries)
+
+
+def _layer(path: Path, legacy: bool, project: bool = False) -> dict:
+    """Return the settings one file sets as flat keys root, agents_file, inbox, kinds, and entries."""
     data = _read_mapping(path)
     if legacy:
-        return {"kinds": _mapping(path, "agent_kinds", data.get("agent_kinds"))}
-    _unknown(path, "", data, {"root", "layout", "kinds"})
+        return {"kinds": _mapping(path, "agent_kinds", data.get("agent_kinds")), "entries": {}, "project": False}
+    _check_schema(path, data)
+    if not project and "agents" in data:
+        raise FleetConfigError(f"{path}: agents is not allowed in the user-wide file")
     section = _mapping(path, "layout", data.get("layout"))
-    _unknown(path, "layout.", section, {"agents_file", "inbox"})
     settings = {**section, **({"root": data["root"]} if "root" in data else {})}
-    for key, value in settings.items():
-        if not isinstance(value, str) or not value:
-            raise FleetConfigError(f"{path}: {KEY_NAMES[key]} must be a non-empty string")
-    return {**settings, "kinds": _mapping(path, "kinds", data.get("kinds"))}
+    entries = data.get("agents") or {}
+    _case_clash(path, entries)
+    return {**settings, "kinds": _mapping(path, "kinds", data.get("kinds")), "entries": entries, "project": project}
 
 
 def _first(directory: Path, name: str) -> Path | None:
@@ -173,6 +226,56 @@ def _named_work_root(path: Path, root: str) -> Path:
     return parent
 
 
+def _user_layer(env: Mapping[str, str]) -> tuple[Path, dict] | None:
+    """Return the user-wide file and its layer, or None when that file is absent."""
+    xdg = env.get("XDG_CONFIG_HOME") or (str(Path(env["HOME"]) / ".config") if env.get("HOME") else "")
+    if not xdg:
+        return None
+    user = Path(xdg) / "agent-fleet" / CONFIG_NAME
+    return (user, _layer(user, False)) if user.is_file() else None
+
+
+def _locate(env: Mapping[str, str], cwd: Path, work_root: Path | None, layers: list[tuple[Path, dict]], *,
+            flag: str | None, legacy: bool) -> tuple[Path | None, tuple[Path, bool] | None, bool, Path | None]:
+    """Return the work root, its file, whether AGENT_WORK_ROOT named it, and an explicit configuration file."""
+    named = _named_file(flag, env)
+    root = layers[0][1].get("root", DEFAULTS["root"]) if layers else DEFAULTS["root"]
+    from_env = work_root is None and bool(env.get("AGENT_WORK_ROOT"))
+    if work_root is not None or from_env:
+        work_root = Path(work_root or env["AGENT_WORK_ROOT"]).expanduser().resolve()
+        found = _project_in(work_root, legacy)
+    else:
+        work_root, found = _walk(cwd, legacy, root)
+    if named is not None:
+        found = (named, False)
+    return work_root, found, from_env, named
+
+
+def _apply_layers(layers: list[tuple[Path, dict]]) -> tuple[dict, dict, dict, dict, Path | None]:
+    """Merge layers over the defaults. A project layer supplies the agents map; a user layer cannot."""
+    settings, sources, kinds = dict(DEFAULTS), dict.fromkeys(DEFAULTS, "built-in defaults"), {}
+    entries: dict = {}
+    project_path = None
+    for path, layer in layers:
+        kinds.update(layer.pop("kinds"))
+        if layer.pop("project"):
+            entries = layer.pop("entries")
+            project_path = path
+        else:
+            layer.pop("entries")
+        settings.update(layer)
+        sources.update(dict.fromkeys(layer, str(path)))
+    return settings, sources, kinds, entries, project_path
+
+
+def _legacy_warning(found: tuple[Path, bool] | None) -> tuple[str, ...]:
+    """Return the deprecation warning for a legacy kinds file, or none."""
+    if found is None or not found[1]:
+        return ()
+    return (f"deprecated: {found[0]} is the legacy {LEGACY_NAME}; move its agent_kinds map into kinds of "
+            f"{CONFIG_NAME}",)
+
+
 def load(env: Mapping[str, str], cwd: Path, flag: str | None = None, work_root: Path | None = None,
          legacy: bool = True) -> FleetConfig:
     """Return the effective fleet configuration; raise FleetConfigError on a missing named file or bad value.
@@ -180,30 +283,16 @@ def load(env: Mapping[str, str], cwd: Path, flag: str | None = None, work_root: 
     work_root, when given, is a known work root such as a lead's work_area; otherwise AGENT_WORK_ROOT, else the walk.
     legacy=False ignores the legacy kinds file, for readers that do not use kinds.
     """
-    xdg = env.get("XDG_CONFIG_HOME") or (str(Path(env["HOME"]) / ".config") if env.get("HOME") else "")
-    user = Path(xdg) / "agent-fleet" / CONFIG_NAME if xdg else None
-    layers = [(user, _layer(user, False))] if user is not None and user.is_file() else []
-    named = _named_file(flag, env)
-    from_env = work_root is None and bool(env.get("AGENT_WORK_ROOT"))
-    if work_root is not None or from_env:
-        work_root = Path(work_root or env["AGENT_WORK_ROOT"]).expanduser().resolve()
-        found = _project_in(work_root, legacy)
-    else:
-        work_root, found = _walk(cwd, legacy, layers[0][1].get("root", DEFAULTS["root"]) if layers
-                                 else DEFAULTS["root"])
-    found = (named, False) if named is not None else found
+    user = _user_layer(env)
+    layers = [user] if user is not None else []
+    work_root, found, from_env, named = _locate(env, cwd, work_root, layers, flag=flag, legacy=legacy)
     if found is not None:
-        layers.append((found[0], _layer(*found)))
-    settings, sources, kinds = dict(DEFAULTS), dict.fromkeys(DEFAULTS, "built-in defaults"), {}
-    for path, layer in layers:
-        kinds.update(layer.pop("kinds"))
-        settings.update(layer)
-        sources.update(dict.fromkeys(layer, str(path)))
+        layers.append((found[0], _layer(found[0], found[1], project=not found[1])))
+    settings, sources, kinds, entries, project_path = _apply_layers(layers)
     _validate(settings, sources)
     if work_root is None and named is not None:
         work_root = _named_work_root(named, settings["root"])
     if from_env and not (work_root / settings["root"]).is_dir():
         raise FleetConfigError(f"AGENT_WORK_ROOT={env['AGENT_WORK_ROOT']} holds no {settings['root']}/ directory")
-    warnings = (f"deprecated: {found[0]} is the legacy {LEGACY_NAME}; move its agent_kinds map into kinds of "
-                f"{CONFIG_NAME}",) if found is not None and found[1] else ()
-    return FleetConfig(work_root, settings["root"], settings["agents_file"], settings["inbox"], kinds, warnings)
+    return FleetConfig(work_root, settings["root"], settings["agents_file"], settings["inbox"], kinds,
+                       _legacy_warning(found), entries, project_path)

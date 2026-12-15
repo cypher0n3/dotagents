@@ -6,6 +6,6 @@ docs/specs/fleet-config.md is the contract; the agent-fleet and decision-log ski
 from __future__ import annotations
 
 from .layout import FleetConfigError
-from .loader import CONFIG_NAME, FleetConfig, load
+from .loader import CONFIG_NAME, FleetConfig, check_document, load
 
-__all__ = ["CONFIG_NAME", "FleetConfig", "FleetConfigError", "load"]
+__all__ = ["CONFIG_NAME", "FleetConfig", "FleetConfigError", "check_document", "load"]

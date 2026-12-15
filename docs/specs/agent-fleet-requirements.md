@@ -1207,12 +1207,17 @@ Rules that need another file, or a comparison between keys, SHALL be checked in 
 
 `skills/agent-fleet/scripts/fleet_agents.py` SHALL create, read, update, and delete `agents` entries, SHALL print YAML, and SHALL accept agent names in any case.
 `entry list` SHALL accept `--lead NAME`, and `entry list` and `entry show` SHALL include each entry's resolved home and inbox paths.
-`entry add` SHALL take the name, `--purpose`, and `--kind`, and MAY take `--model`, `--effort`, `--backend`, and `--lead`.
+`entry add` SHALL take the name, `--purpose`, and `--kind`, and MAY take `--model`, `--effort`, `--backend`, `--lead`, `--seat-dir`, and repeatable `--arg VALUE`.
 `entry add` SHALL refuse a name that already exists and SHALL name `entry set`.
 `entry set`, `entry unset`, `entry remove`, and `entry show` SHALL refuse an unknown name and SHALL list the known names.
 `entry remove` SHALL delete the entry only, and SHALL leave the agent, its home, and its inbox in place.
 `entry set NAME KEY VALUE` SHALL set one string-valued key.
-The command-line encoding of a list value such as `args` is unresolved, and the tool SHALL NOT guess one.
+`entry add` and `entry set NAME args` SHALL accept repeatable `--arg VALUE`, and `entry set` SHALL replace the whole `args` list in the order given.
+The word after `--arg` SHALL be that flag's value, including a word that starts with a dash, and `--arg=VALUE` SHALL mean the same value.
+`entry set NAME args` with no `--arg` SHALL be a usage error that names `--arg` and `entry unset NAME args`.
+`--arg` on any other key SHALL be a usage error.
+A positional value for `args` SHALL be refused, and the error SHALL show the `--arg` form.
+`entry unset NAME args` SHALL remove the list.
 
 ### R-FLEET-129: Purpose Stays Short
 

@@ -188,7 +188,12 @@ The fields are:
   When it is absent, the agent is a lead itself or the fleet has one lead.
 - `args`: an optional list of strings, extra launch arguments.
   The list never holds credentials, because process arguments are visible to other programs.
-  `entry set` does not yet define how a list is passed as its one VALUE, so this specification does not choose a syntax for it.
+  `entry add` and `entry set NAME args` take repeatable `--arg VALUE`, and `entry set` replaces the whole list in the order given.
+  The word after `--arg` is that flag's value, including a word that starts with a dash, and `--arg=VALUE` is the same value.
+  `entry set NAME args` with no `--arg` is a usage error that names `--arg` and `entry unset NAME args`.
+  `--arg` on any other key is a usage error.
+  A positional value for `args` is refused, and the error shows the `--arg` form.
+  `entry unset NAME args` removes the list.
 - `seat_dir`: an optional string.
   Command generation requires it when the kind's `launch` template uses `{seat_dir}`, and the error names that key.
 
@@ -287,8 +292,8 @@ Any other placeholder in a template is a configuration error that names the temp
 `entry` commands:
 
 - `entry list [--lead NAME]` and `entry show NAME` print the entries, each with its resolved home and inbox.
-- `entry add NAME --purpose TEXT --kind KIND [--model M] [--effort E] [--backend B] [--lead NAME]` adds an entry.
-- `entry set NAME KEY VALUE` sets one string-valued key, and `entry unset NAME KEY` removes a key.
+- `entry add NAME --purpose TEXT --kind KIND [--model M] [--effort E] [--backend B] [--lead NAME] [--seat-dir PATH] [--arg VALUE ...]` adds an entry.
+- `entry set NAME KEY VALUE` sets one string-valued key, `entry set NAME args --arg VALUE [--arg VALUE ...]` replaces the args list, and `entry unset NAME KEY` removes a key.
 - `entry remove NAME` deletes the entry only.
   The agent, its home, and its inbox stay.
 - `entry validate` runs the checks in [Schema File](#schema-file).
@@ -296,7 +301,7 @@ Any other placeholder in a template is a configuration error that names the temp
 `entry add` refuses a name that exists and names `entry set`.
 The other entry commands that name one agent refuse an unknown name and list the known ones.
 Each change is validated before an atomic write, so an invalid change leaves the file as it was, and comments and keys the change does not touch are kept (R-FLEET-136).
-The list form of `args` has no command-line encoding in this specification.
+`entry set` of `args` replaces that list and does not append to it.
 
 `--dry-run` on launch, relaunch, or stop prints the generated commands and the checks' results, and changes nothing (R-FLEET-133).
 A kind with `verified: false` gets that dry-run output only.
