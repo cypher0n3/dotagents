@@ -38,7 +38,7 @@ class MacReplacementTests(unittest.TestCase):
         if missing_state:
             (state / 'leader-wake/example/event_log.yaml').unlink()
             (state / 'leader-wake/example').rmdir()
-        commands = re.split(r'## Manual `macOS` Replacement\n', REFERENCE.read_text(),
+        commands = re.split(r'## Manual macOS Replacement\n', REFERENCE.read_text(),
                             maxsplit=1, flags=re.IGNORECASE)[1]
         commands = commands.split('```bash\n', 1)[1].split('```', 1)[0]
         with scrubbed_os_environ():

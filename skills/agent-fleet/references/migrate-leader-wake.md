@@ -57,7 +57,7 @@ python3 "$fleet_skill/scripts/fleet_monitor.py" status --fleet "$fleet"
 Require a fresh heartbeat before leaving; enable the new daemon or timer at login only if wanted.
 After the new daemon is healthy, list open decision cards whose key starts with `leader-wake:` and close those that no longer apply; `no-idle:`, `daemon-stale:`, and `herdr-unreachable:` keys are unchanged.
 
-## Manual `macOS` Replacement
+## Manual macOS Replacement
 
 Stop any manually run old daemon and other writers first; omit bootout only if the old watchdog is already unloaded.
 These commands use BSD-compatible moves, refuse existing destinations before moving either folder, and remove the old watchdog's login plist only after the move succeeds:

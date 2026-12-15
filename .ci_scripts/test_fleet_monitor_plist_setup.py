@@ -32,7 +32,7 @@ class PlistSetupTests(unittest.TestCase):
                           '[ "$FAIL_PLUTIL" = 0 ] || exit 9\n')
         binary.chmod(0o755)
         source = (SKILL / 'references/fleet-monitor-setup.md').read_text()
-        section = re.split(r'## `macOS` User Agents\n', source, maxsplit=1, flags=re.IGNORECASE)[1]
+        section = re.split(r'## macOS User Agents\n', source, maxsplit=1, flags=re.IGNORECASE)[1]
         commands = section.split('```bash\n', 1)[1].split('```', 1)[0]
         with scrubbed_os_environ():
             env = {key: value for key, value in os.environ.items() if key not in XDG_DEFAULTS}

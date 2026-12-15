@@ -1146,12 +1146,12 @@ On every wake, a lead SHALL use `decision_log.py list --fleet --status answered 
 
 Decision-log listings SHALL support inclusive `--since` and `--until` bounds, alone or combined with existing filters and unchanged status defaults, using the latest answer or closing time for resolved cards and creation time otherwise, including archived cards and showing each matched change date; bounds SHALL accept the existing timestamp forms, UTC dates, or durations ago, and invalid values SHALL be usage errors naming those forms.
 
-### R-FLEET-122: `macOS` User Services
+### R-FLEET-122: macOS User Services
 
 The fleet SHALL provide operator-installed launchd user-agent templates for the daemon, five-minute watchdog, hourly coordinator hygiene, and half-hourly seat watch, with explicit executable search paths, matching shell XDG roots, fleet-state logs, and separate manual-start and login-start choices.
 The daemon's launchd mode SHALL retain logged configuration-fatal causes while preventing their automatic restart; other failures SHALL be restartable with a 30-second throttle, without a shell wrapper or changed signal handling.
 
-### R-FLEET-123: Read-Only `macOS` Daemon State
+### R-FLEET-123: Read-Only macOS Daemon State
 
 The watchdog SHALL detect a loaded but stopped launchd daemon through read-only queries, retain heartbeat-only checks when the job is not loaded, and report unreadable scheduler state as unknown rather than down.
 

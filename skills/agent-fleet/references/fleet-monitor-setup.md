@@ -186,7 +186,7 @@ This skill does not build the budget pace check or the early-reset check; the co
 Start a timer by hand with `systemctl --user start coordinator-hygiene@<fleet>.timer`; enabling it at login is a separate operator choice, as for the daemon.
 A result file older than its duty's `max_age_minutes` is a missed run, logged in `wake_log.yaml` and named in the next wake body.
 
-## `macOS` User Agents
+## macOS User Agents
 
 A Mac test confirmed job PATH resolution, launchctl exit 113 and the `state =` parse, the BSD sed and plutil render loop, and the start, stop, kill, exit 78, and watchdog lifecycle.
 Other launchd behavior stays unverified, the tests here still use plistlib and fake scheduler answers on Linux, and a `state = xpcproxy` line still parses as unknown.
