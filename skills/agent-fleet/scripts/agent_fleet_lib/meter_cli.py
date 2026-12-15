@@ -103,7 +103,7 @@ def gate_io(fleet: Fleet, io: Io) -> GateIo:
     return GateIo(policy=fleet.policy, now=now, local_time=io.now().astimezone().time(),
                   entries=lambda: log_entries(fleet.log), log_started=lambda: log_started(fleet.log),
                   read_meter=lambda pool: read_pool(pool, io.now), append=appender(fleet, io.now),
-                  tasks=lambda: board.load_board(board_path(fleet.policy, config)))
+                  tasks=lambda: board.load_board(board_path(fleet.policy, config)), env=io.env)
 
 
 def gate_word_error(args: argparse.Namespace) -> str | None:

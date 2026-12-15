@@ -78,7 +78,8 @@ Install and start the daemon by hand as `fleet-monitor@<fleet>.service`, copying
 The daemon is `python3 ~/.agents/skills/agent-fleet/scripts/fleet_monitor.py --fleet <fleet>`, and it sends tier 1, or tier 2 when the lead's kind has delivery mode `run`, and never `--raw-fallback`.
 The fleet name comes from `--fleet` or `FLEET_MONITOR_FLEET`; start a new lead with `fleet_monitor_policy.py set leads.0.work_area <absolute path>`, which derives the rest.
 Change the policy at `$XDG_CONFIG_HOME/fleet-monitor/<fleet>/policy.yaml` and the hang watch list `hang_watch.yaml` beside it only with `python3 ~/.agents/skills/agent-fleet/scripts/fleet_monitor_policy.py` (`show`, `get`, `set`, `prompt`, `check`, `watch add`, `watch remove`, `watch show`); never edit either file directly or with any other tool, such as an editor, `sed`, `yq`, or an ad-hoc script.
-Mark local-inference seats in the policy's `seats.local` with `fleet_monitor_policy.py local add --backend <name> --name-pattern <glob>` (also `local list` and `local remove <index>`).
+An agent runs on local inference when its entry sets `backend`, which `fleet_agents.py entry set` writes.
+The policy has no `seats.local` list and no `local` subcommand.
 Keep the backend registry at `backends.registry` (default `backends.yaml` beside the policy) in the form of `references/backend-registry-schema.yaml` and `references/backend-registry-example.yaml`; check it with `fleet_monitor_policy.py backends check` and print it with `backends show`.
 Stay within your fleet's lane limit on each backend, from the `Backends:` section of a review wake; nothing enforces it, so report spare or starved capacity to the coordinator, or escalate when there is none ([R-FLEET-054](../../docs/specs/agent-fleet-requirements.md#r-fleet-054-lane-limits-are-visibility-only)).
 Handle each wake per "Handling a WAKE" in your `AGENTS.md`, using its wake id to recognize retries.

@@ -14,8 +14,8 @@ from .errors import EXIT_ERROR, FleetError
 from .herdr import Herdr, Runner, subprocess_runner
 from .names import FLEET_SYNONYMS, default_fleet, require_fleet, require_name
 from .paths import config_dir, state_dir
-from .policy import (PolicyStore, add_local, backups_keep, get_key, parse_value, policy_errors, remove_local,
-                     render_wake_sample, set_key)
+from .policy import (PolicyStore, backups_keep, get_key, parse_value, policy_errors, render_wake_sample,
+                     set_key)
 from .watchlist import WatchEdit, edit_watch, load_watch, require_watch_entry
 from .yamlio import dump_yaml, plain
 
@@ -55,18 +55,6 @@ def build_parser() -> cli_tolerance.TolerantParser:
         edit.add_argument("lead")
         edit.add_argument("name", help="An agent name, or pane:<pane id> for a seat herdr shows without a name")
     actions.add_parser("show", help="Print the hang watch list")
-    local = sub.add_parser("local", help="List, add, or remove whole seats.local entries")
-    local_actions = local.add_subparsers(dest="local_command", required=True)
-    local_actions.add_parser("list", help="Print the seats.local entries with their indexes")
-    add = local_actions.add_parser("add", synonyms={"--backend-name": "--backend", "--pattern": "--name-pattern"},
-                                   help="Append one seats.local entry")
-    add.add_argument("--backend", required=True, help="A backend name in the registry")
-    match = add.add_mutually_exclusive_group(required=True)
-    match.add_argument("--name-pattern", help="Shell-style pattern for the seat's herdr name")
-    match.add_argument("--kind", help="Agent kind; needs --model")
-    add.add_argument("--model", help="Model a seat of that kind runs; needs --kind")
-    remove = local_actions.add_parser("remove", help="Remove the entry at an index")
-    remove.add_argument("index", type=int)
     gate = sub.add_parser("notional-gate", synonyms={"--reasoning-effort": "--effort", "--budget-pool": "--pool"},
                           help="Ask whether a notional seat may open; exit 0 allowed, 3 denied")
     gate.add_argument("seat", help="The seat's herdr name")
@@ -78,7 +66,7 @@ def build_parser() -> cli_tolerance.TolerantParser:
     registry = sub.add_parser("backends", help="Show or check the backend registry")
     registry_actions = registry.add_subparsers(dest="backends_command", required=True)
     registry_actions.add_parser("show", help="Print the backend registry")
-    registry_actions.add_parser("check", help="Validate the backend registry and the seats.local backend names")
+    registry_actions.add_parser("check", help="Validate the backend registry and the agent entry backend names")
     return parser
 
 
@@ -140,34 +128,16 @@ def _watch(store: PolicyStore, args: argparse.Namespace, now: datetime) -> str:
     return dump_yaml(watch) if watch else "{}\n"
 
 
-def _backends(store: PolicyStore, command: str) -> str:
+def _backends(store: PolicyStore, command: str, env: Mapping[str, str]) -> str:
     policy = store.load_valid()
     path = backends.registry_path(policy, store.directory)
     registry = backends.load_registry(path)
     if command == "show":
         return dump_yaml({"backends": registry})
-    unknown = backends.unknown_backends(policy, registry)
-    if unknown:
-        raise FleetError(f"seats.local names backends not in {path}: {', '.join(unknown)}")
+    problems = backends.entry_backend_problems(policy, registry, path, env)
+    if problems:
+        raise FleetError("; ".join(problems))
     return f"backend registry OK: {path}\n"
-
-
-def _local_entry(args: argparse.Namespace) -> dict:
-    if args.name_pattern is not None:
-        return {"backend": args.backend, "name_pattern": args.name_pattern}
-    return {"backend": args.backend, "kind": args.kind, "model": args.model}
-
-
-def _local(store: PolicyStore, args: argparse.Namespace) -> str:
-    if args.local_command == "list":
-        entries = (store.load_valid().get("seats") or {}).get("local") or []
-        return dump_yaml([{"index": index, **entry} for index, entry in enumerate(entries)]) if entries else "[]\n"
-    if args.local_command == "add":
-        entry = _local_entry(args)
-        store.edit(lambda policy: add_local(policy, entry))
-        return f"added seats.local entry for backend {args.backend} in {store.policy_path}\n"
-    store.edit(lambda policy: remove_local(policy, args.index))
-    return f"removed seats.local entry {args.index} in {store.policy_path}\n"
 
 
 def _set_usage(parser: cli_tolerance.TolerantParser, args: argparse.Namespace) -> None:
@@ -182,17 +152,11 @@ def _set_usage(parser: cli_tolerance.TolerantParser, args: argparse.Namespace) -
 
 
 def _check_arguments(parser: cli_tolerance.TolerantParser, args: argparse.Namespace) -> None:
-    """Report the notional-gate word errors and the local add pairing errors as usage errors, keeping exit code 1."""
+    """Report set usage errors and a notional-gate word error as usage errors, keeping exit code 1."""
     _set_usage(parser, args)
     word_error = meter_cli.gate_word_error(args) if args.command == "notional-gate" else None
     if word_error:
         parser.error(word_error, EXIT_ERROR)
-    if args.command != "local" or args.local_command != "add":
-        return
-    if args.name_pattern is not None and args.model is not None:
-        parser.error("--model goes with --kind, not --name-pattern", EXIT_ERROR)
-    if args.kind is not None and args.model is None:
-        parser.error("the following arguments are required: --model", EXIT_ERROR)
 
 
 def _repair(store: PolicyStore, args: argparse.Namespace, err: TextIO) -> None:
@@ -228,10 +192,8 @@ def run(args: argparse.Namespace, store: PolicyStore, now: datetime, env: Mappin
         return render_wake_sample(store.load_valid())
     if args.command == "check":
         return _check(store)
-    if args.command == "local":
-        return _local(store, args)
     if args.command == "backends":
-        return _backends(store, args.backends_command)
+        return _backends(store, args.backends_command, env)
     return _watch(store, args, now)
 
 

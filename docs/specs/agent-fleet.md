@@ -334,7 +334,6 @@ Two executables, `fleet_monitor.py` (the daemon, called `fleet-monitor` below) a
   A single `set <key> <value>` and `set <key> --file <path>` stay as they are; `--file` still takes one key and multi-line values such as prompt templates.
   An odd number of KEY VALUE arguments is a usage error.
   Keys required together, such as `coordinator` and `coordinator_inbox`, are set in that one call, as Self-Coordinating Lead states.
-- `fleet-monitor-policy local list`, `local add`, and `local remove` edit the `seats.local` entries as whole entries (see Local Seats in Policy).
 
 Both take `--fleet <name>` (or the `FLEET_MONITOR_FLEET` environment variable), and everything the daemon owns is instanced by fleet name so several fleets can share one host.
 
@@ -1046,30 +1045,16 @@ A lead with no coordinator takes these on for its own fleet:
 Allowances, reserves, reset-eve windows, grants, larger changes, money, and hard caps are not the lead's to change; a grant goes to the coordinator, and the rest go to the operator.
 The outcome checks in this section stay in the daemon, and on the lead ladder the coordinator rung is skipped for such a lead.
 
-### Local Seats in Policy
+### Local Inference
 
 Traces To: R-FLEET-052
 
-The policy gains `seats.local`, a list (default empty) of entries, each a mapping with:
-
-- `backend`: string, required; the `name` of a backend in the registry, which `fleet-monitor-policy set` refuses when the registry has no such backend;
-- `kind`: string; an agent kind from the agent-kinds data;
-- `model`: string; the model a seat of that kind runs;
-- `name_pattern`: string; a shell-style pattern matched against the seat's herdr name.
-
-Each entry names either `name_pattern`, or both `kind` and `model`; an entry with any other combination is invalid.
-The daemon derives a seat's backend on every tick by taking the first entry that matches the seat in list order, matching `kind` and `model` against the live herdr listing and the kind data's model report, and `name_pattern` against the herdr name.
-When the model of a seat cannot be read, only a `name_pattern` entry can match it.
-A seat that matches no entry counts as cloud, and nothing about the match is stored in fleet state or on the board (R-FLEET-019).
-Matching by `kind` and `model` works only once a kind reports its model, so until then `name_pattern` is the usable form.
-
-Entries are edited only through `fleet-monitor-policy`, because setting one key at a time fails whole-entry validation:
-
-- `fleet-monitor-policy local list` prints the entries with their indexes.
-- `fleet-monitor-policy local add --backend <name> (--name-pattern <glob> | --kind <kind> --model <model>)` validates the whole entry, including that the backend exists in the registry, and appends it.
-- `fleet-monitor-policy local remove <index>` removes the entry at that index.
-
-`local add` and `local remove` take the same lock and validation as `set`, and the daemon picks them up at its next hot reload.
+An agent's entry is the only source for whether that agent runs on local inference and on which backend.
+With `backend` set, the agent counts as local.
+With no `backend`, or with no entry, the agent counts as cloud.
+The fleet policy does not hold `seats.local`, the policy schema refuses that key, and there is no `local` subcommand.
+The backend is not recorded in fleet state.
+How an entry is written is in [fleet-config.md](fleet-config.md).
 
 ### Backend Registry
 
@@ -1106,7 +1091,7 @@ Traces To: R-FLEET-054
 
 The daemon never leases, locks, or refuses a dispatch or a notional seat by backend capacity.
 Backend use is read from the backend's own load reading and from seats by herdr state, never from seat processes, since an idle local seat holds a process but no lane.
-The daemon compares this fleet's `working` seats on a backend, the seats matched by `seats.local`, with this fleet's lane limit, and marks the backend `OVER LIMIT` in the wake when the working count is greater than the limit.
+The daemon compares this fleet's `working` seats whose entries set a backend with this fleet's lane limit, and marks the backend `OVER LIMIT` in the wake when the working count is greater than the limit.
 Coordinator moves follow [Coordinator Role](#coordinator-role) and preserve the backend total; append their old and new limits to the event log, and have leads report spare or starved capacity rather than taking another fleet's share.
 
 ### Backend Section in Review Wakes
@@ -1114,7 +1099,7 @@ Coordinator moves follow [Coordinator Role](#coordinator-role) and preserve the 
 Traces To: R-FLEET-055
 
 A `backlog-review` or `running-review` wake carries a `Backends:` section after the board-blocked items and before the running-review and hourly-duties markers.
-The section has one line per backend that has a `seats.local` entry in this fleet's policy, in registry order:
+The section has one line per backend that an agent entry in this fleet names, in registry order:
 
 The heading line is `Backends:`, and each backend line, indented two spaces, has the form `<name>: status <status>, load <n> of <lanes>, seats <total> (<working> working), limit <n>`.
 It reads `load unknown` in place of the load phrase when no reading is available, `no limit` in place of the limit phrase when the registry has none for this fleet, and ends with `OVER LIMIT` when the working count is greater than the limit.
@@ -1225,9 +1210,9 @@ The gate decides in this order, and the first rule that ends in a decision ends 
 The lead declares the seat's facts at gate time, and the gate reads them from nothing else: not from kind data and not from herdr, and the kinds schema does not change.
 The lead SHALL open the seat with exactly the facts it declared.
 
-1. A seat that `seats.local` marks as local is allowed, matched by the declared `kind` and `model` or by the seat name against `name_pattern`.
+1. A seat whose entry sets `backend` is local and is allowed.
    Its backend's lane limit is visibility only, so the gate does not check it.
-2. A seat that matches no local entry is cloud and must name `--pool`, a pool that exists in `budget.pools`; a seat with no pool, or with an unknown pool, is denied.
+2. A seat whose entry sets no `backend` is cloud and must name `--pool`, a pool that exists in `budget.pools`; a seat with no pool, or with an unknown pool, is denied.
 3. Look for an unexpired grant on the pool in `budget.grants`, the first in list order.
    A grant replaces the reserve, pace gate, and reset-eve limits and nothing else, so the cheap-model list, the grant's own line, and the burn check in rules 5 through 8 still apply to a grant's pool.
 4. Without a grant, a pool with `money: true` is denied, a pool with no effective allowance is denied, and a time inside `budget.quiet_hours` is denied.
@@ -1280,7 +1265,7 @@ Each decision below records the operator's answer from the review that settled i
 - Outcome checks and an escalation ladder: the daemon checks every review wake for a visible outcome within a window of 10 minutes by default, and a miss climbs lead, coordinator, then operator (Outcome Checks and Escalation Ladder).
 - Seat inference comes from policy, over several backends: local inference comes from several backends, not one, such as two separate servers that each serve local models, and a backend may serve other models too.
   Each backend has its own limits, such as the concurrent requests or threads it can serve, and the fleet policy and registry take those limits into account.
-  Several fleets on one host may share a backend, so each lead sees the backend's live load, which includes the other fleets' use, and it is the lead's duty to stay within its share (Local Seats in Policy, Backend Registry, Visibility Without Enforcement).
+  Several fleets on one host may share a backend, so each lead sees the backend's live load, which includes the other fleets' use, and it is the lead's duty to stay within its share (Local Inference, Backend Registry, Visibility Without Enforcement).
 - Leads see the backends and decide: the fleet gives visibility and no checkout mechanism, and the daemon never leases, locks, or refuses a dispatch by backend capacity.
   Leads read what each backend offers and how it is shared, track which of their seats use which backend, and decide for themselves how to stay within the shares (Visibility Without Enforcement, Backend Section in Review Wakes).
 - A backend registry, lane limits, and a backend section in wakes: lane limits exist for a backend shared by several hosts that run different fleets, and they are visibility and not enforcement (Backend Registry).

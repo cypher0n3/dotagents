@@ -1,23 +1,23 @@
-"""Local seats, the backend registry, and the backend section of review wakes (No-Idle Protocol).
+"""Agent entries, the backend registry, and the backend section of review wakes (No-Idle Protocol).
 
 Lane limits are visibility only: nothing here leases, locks, or refuses a dispatch by capacity (R-FLEET-054).
+Whether an agent is local comes from its entry, not from the policy (R-FLEET-052, R-FLEET-137).
 """
 
 from __future__ import annotations
 
-import fnmatch
 import http.client
 import json
 import math
 import os
 import re
 import time
-from collections.abc import Callable, Iterable
-from dataclasses import dataclass
+from collections.abc import Callable, Iterable, Mapping
+from dataclasses import dataclass, field
 from pathlib import Path
 from urllib.parse import urlsplit
 
-from . import schema_lite
+from . import fleet_config, schema_lite
 from .errors import FleetError
 from .paths import REFERENCES
 from .yamlio import load_mapping, plain_mapping
@@ -108,36 +108,71 @@ def load_registry(path: Path) -> list[dict]:
     return registry["backends"]
 
 
-def local_entries(policy: dict) -> list[dict]:
-    """Return the policy's seats.local entries, empty when unset."""
-    return list((policy.get("seats") or {}).get("local") or [])
+def work_area_entries(env: Mapping[str, str], work_area: str) -> tuple[dict, str | None]:
+    """Return one work area's agents map, or ({}, error) when its project file is missing or invalid.
+
+    A valid file with an empty map is ({}, None). A missing file's error starts with 'no fleet-config.yaml'.
+    """
+    root = Path(work_area)
+    try:
+        config = fleet_config.load(env, root, work_root=root)
+    except fleet_config.FleetConfigError as error:
+        return {}, str(error)
+    if config.project_path is None:
+        return {}, f"no {fleet_config.CONFIG_NAME} for {work_area}"
+    return dict(config.entries), None
 
 
-def seat_entry_errors(policy: dict) -> list[str]:
-    """Return the seats.local entries that name neither name_pattern alone nor both kind and model."""
-    errors = []
-    for index, entry in enumerate(local_entries(policy)):
-        keys = {key for key in ("kind", "model", "name_pattern") if key in entry}
-        if keys not in ({"name_pattern"}, {"kind", "model"}):
-            errors.append(f"$.seats.local[{index}]: give either name_pattern, or both kind and model")
-    return errors
+def agent_backend(env: Mapping[str, str], policy: dict, name: str) -> str | None:
+    """Return the backend on the named agent's entry, or None when that agent counts as cloud (R-FLEET-052).
+
+    The first lead whose project file contains the name, compared case-insensitively, decides.
+    A missing or invalid file leaves the agent cloud.
+    """
+    folded = name.casefold()
+    for lead in policy.get("leads") or []:
+        if not isinstance(lead, dict):
+            continue
+        entries, error = work_area_entries(env, str(lead.get("work_area", "")))
+        if error:
+            continue
+        found, backend = _entry_backend(entries, folded)
+        if found:
+            return backend
+    return None
 
 
-def unknown_backends(policy: dict, backends: Iterable[dict]) -> list[str]:
-    """Return the seats.local backend names the registry does not hold."""
-    known = {backend["name"] for backend in backends}
-    return sorted({entry["backend"] for entry in local_entries(policy)} - known)
+def _entry_backend(entries: dict, folded: str) -> tuple[bool, str | None]:
+    """Return whether the case-insensitive name is in entries, and its backend when it has one."""
+    for key, entry in entries.items():
+        if str(key).casefold() == folded and isinstance(entry, dict):
+            backend = entry.get("backend")
+            return True, str(backend) if backend else None
+    return False, None
 
 
-def _matches(entry: dict, seat: SeatView) -> bool:
-    if "name_pattern" in entry:
-        return fnmatch.fnmatchcase(seat.name, entry["name_pattern"])
-    return seat.model is not None and entry["kind"] == seat.kind and entry["model"] == seat.model
+def entry_backend_problems(policy: dict, registry: Iterable[dict], path: Path, env: Mapping[str, str]) -> list[str]:
+    """Return invalid entry files and entries whose backend the registry does not hold (R-FLEET-137).
+
+    A missing project file has no entries to report.
+    """
+    known = {item["name"] for item in registry}
+    problems: list[str] = []
+    for lead in policy.get("leads") or []:
+        if not isinstance(lead, dict):
+            continue
+        problems.extend(_lead_backend_problems(lead, known, path, env))
+    return problems
 
 
-def seat_backend(entries: list[dict], seat: SeatView) -> str | None:
-    """Return the backend of the first entry that matches the seat, or None for a cloud seat (R-FLEET-052)."""
-    return next((entry["backend"] for entry in entries if _matches(entry, seat)), None)
+def _lead_backend_problems(lead: dict, known: set[str], path: Path, env: Mapping[str, str]) -> list[str]:
+    """Return one lead's invalid-file or unknown-backend problems."""
+    entries, error = work_area_entries(env, str(lead.get("work_area", "")))
+    if error:
+        return [] if error.startswith(f"no {fleet_config.CONFIG_NAME}") else [error]
+    return [f"{name} names backend {entry['backend']} not in {path}"
+            for name, entry in entries.items()
+            if isinstance(entry, dict) and entry.get("backend") and entry["backend"] not in known]
 
 
 def _read_body(response: http.client.HTTPResponse, sock_owner: http.client.HTTPConnection, deadline: float) -> bytes:
@@ -244,12 +279,13 @@ def backend_line(backend: dict, load: float | None, seats: list[SeatView], limit
 
 @dataclass(frozen=True)
 class Reading:
-    """What one backend section reads: the policy, the fleet name, the registry backends, and the fleet's seats."""
+    """What one backend section reads: the policy, the fleet, the registry, the seats, and name-to-backend."""
 
     policy: dict
     fleet: str
     backends: list[dict]
     seats: list[SeatView]
+    assignments: dict[str, str] = field(default_factory=dict)
 
 
 def _safe_load(backend: dict, fetch: Fetch, timeout: float, report: Callable[[str], None]) -> float | None:
@@ -262,9 +298,8 @@ def _safe_load(backend: dict, fetch: Fetch, timeout: float, report: Callable[[st
 
 
 def section(reading: Reading, fetch: Fetch, report: Callable[[str], None]) -> list[str]:
-    """Return the Backends: section, one line per backend a seats.local entry names, in registry order."""
-    entries = local_entries(reading.policy)
-    used = {entry["backend"] for entry in entries}
+    """Return the Backends: section, one line per backend an entry names, in registry order (R-FLEET-137)."""
+    used = set(reading.assignments.values())
     settings = reading.policy.get("backends") or {}
     holders = list(settings.get("holders") or [reading.fleet])
     timeout = float(settings.get("timeout_seconds", DEFAULT_TIMEOUT_SECONDS))
@@ -272,7 +307,8 @@ def section(reading: Reading, fetch: Fetch, report: Callable[[str], None]) -> li
     for backend in reading.backends:
         if backend["name"] not in used:
             continue
-        on_backend = [seat for seat in reading.seats if seat_backend(entries, seat) == backend["name"]]
+        on_backend = [seat for seat in reading.seats
+                      if reading.assignments.get(seat.name.casefold()) == backend["name"]]
         lines.append(backend_line(backend, _safe_load(backend, fetch, timeout, report), on_backend,
                                   lane_limit(backend, holders)))
     return lines

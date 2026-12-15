@@ -15,13 +15,24 @@ REGISTRY = {"backends": [{"name": "gpu-a", "endpoint": "http://gpu-server-a.exam
                           "lane_limits": [{"holder": "alpha", "lanes": 1, "ruling": "example-log:1"}]}]}
 
 
+def _entry(backend: str | None = None) -> dict:
+    item = {"purpose": "writes code", "kind": "pi"}
+    if backend:
+        item["backend"] = backend
+    return item
+
+
 class BackendWakeTests(DaemonCase):
     def setUp(self) -> None:
         super().setUp()
         self.board([])
         self.policy["prompting"]["cooldown_seconds"] = 0
-        self.policy["seats"] = {"local": [{"backend": "gpu-a", "name_pattern": "coder*"}]}
         self.write_policy()
+        self.write_entries({"coder": _entry("gpu-a")})
+
+    def write_entries(self, agents: dict) -> None:
+        (self.root / "agent_files" / "fleet-config.yaml").write_text(yamlio.dump_yaml({"agents": agents}),
+                                                                     encoding="utf-8")
 
     def write_registry(self) -> None:
         (self.config / "backends.yaml").write_text(yamlio.dump_yaml(REGISTRY), encoding="utf-8")
@@ -39,6 +50,7 @@ class BackendWakeTests(DaemonCase):
 
     def test_over_limit_is_marked_and_the_wake_still_goes_out(self) -> None:
         self.write_registry()
+        self.write_entries({"coder": _entry("gpu-a"), "coder2": _entry("gpu-a"), "coder3": _entry("gpu-a")})
         self.world.agents += [agent("w1:p3", "coder2", status="working"),
                               agent("w1:p4", "coder3", status="working")]
         self.world.tails.update({"w1:p3": "a\n", "w1:p4": "b\n"})
@@ -61,12 +73,27 @@ class BackendWakeTests(DaemonCase):
         self.assertIn("RECOVERED fleet-monitor: backend registry unreadable",
                       (self.state / "event_log.yaml").read_text(encoding="utf-8"))
 
-    def test_no_section_without_local_seats(self) -> None:
-        del self.policy["seats"]
-        self.write_policy()
+    def test_no_section_without_a_backend_on_the_entry(self) -> None:
+        self.write_entries({"coder": _entry()})
         self.run_ticks()
         self.assertNotIn("Backends:", self.wake_text())
         self.assertNotIn("backend registry", self.wake_text())
+
+    def test_missing_file_names_the_error_and_counts_cloud(self) -> None:
+        (self.root / "agent_files" / "fleet-config.yaml").unlink()
+        self.run_ticks()
+        text = self.wake_text()
+        self.assertIn("no fleet-config.yaml", text)
+        self.assertNotIn("Backends:", text)
+        self.assertNotIn("backend registry", text)
+
+    def test_invalid_file_names_the_error_and_counts_cloud(self) -> None:
+        (self.root / "agent_files" / "fleet-config.yaml").write_text("agents: []\n", encoding="utf-8")
+        self.run_ticks()
+        text = self.wake_text()
+        self.assertIn("agents must be a mapping", text)
+        self.assertNotIn("Backends:", text)
+        self.assertNotIn("backend registry", text)
 
 
 if __name__ == "__main__":

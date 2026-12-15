@@ -52,8 +52,6 @@ class TableTests(unittest.TestCase):
             (["show", "--fleet", "alpha"], "fleet", "alpha"), (["--fleet-name", "alpha", "show"], "fleet", "alpha"),
             (["get", "k", "--fleet-name", "alpha"], "fleet", "alpha"),
             (["set", "k", "--from-file", "v.txt"], "file", Path("v.txt")),
-            (["local", "add", "--backend-name", "gpu", "--pattern", "x"], "backend", "gpu"),
-            (["local", "add", "--backend", "gpu", "--pattern", "x"], "name_pattern", "x"),
             (["notional-gate", "s", "--kind", "pi", "--model", "m", "--reasoning-effort", "high"], "effort", "high"),
             (["notional-gate", "s", "--kind", "pi", "--model", "m", "--effort", "e", "--budget-pool", "p"], "pool",
              "p"),
@@ -148,17 +146,14 @@ class KickoffDefaultTests(unittest.TestCase):
 
 
 class PolicyUsageTests(unittest.TestCase):
-    def test_local_add_pairing_errors_keep_exit_1(self) -> None:
+    def test_local_command_is_not_recognized(self) -> None:
         env = {**NO_XDG_ENV, "FLEET_MONITOR_FLEET": "alpha"}
-        for argv, message in ((["--kind", "pi"], "the following arguments are required: --model"),
-                              (["--pattern", "x", "--model", "m"], "--model goes with --kind, not --name-pattern")):
-            with self.subTest(argv=argv):
-                code, _, err = call_main(policy_cli.main, ["local", "add", "--backend", "gpu", *argv],
-                                         lambda out, err: policy_cli.Io(env=env, home=Path("/nonexistent"),
-                                                                        now=datetime.now, out=out, err=err))
-                self.assertEqual(code, 1)
-                self.assertIn(message, err)
-                self.assertIn("Example: fleet_monitor_policy.py local add --backend gpu", err)
+        code, _, err = call_main(policy_cli.main, ["local", "add", "--backend", "gpu", "--pattern", "x"],
+                                 lambda out, err: policy_cli.Io(env=env, home=Path("/nonexistent"),
+                                                                now=datetime.now, out=out, err=err))
+        self.assertNotEqual(code, 0)
+        self.assertIn("local", err)
+        self.assertNotIn("seats.local", err)
 
     def test_notional_gate_word_errors_keep_exit_1(self) -> None:
         env = {**NO_XDG_ENV, "FLEET_MONITOR_FLEET": "alpha"}

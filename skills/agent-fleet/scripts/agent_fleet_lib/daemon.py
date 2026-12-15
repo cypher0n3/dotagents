@@ -8,7 +8,8 @@ from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field, replace
 from pathlib import Path
 
-from . import backends, coordinator_tick, eventlog, heartbeat, lead_find, lead_tick, noidle_lead, notify, sender
+from . import (backends, coordinator_tick, eventlog, fleet_config, heartbeat, lead_find,
+               lead_tick, noidle_lead, notify, sender)
 from .degraded import DegradedStates
 from .errors import ConfigFatal, FleetError
 from .herdr import Herdr, HerdrUnavailable, seats
@@ -196,7 +197,8 @@ class Daemon:
             outcome_checks=self.state.setdefault("outcome_checks", {}), pane_bad=self.pane_bad,
             lead_missing=self.lead_missing, anchors=self.state.setdefault("lead_anchor", {}),
             rename_ok=self.rename_ok, instance_tried=self.instance_tried,
-            registry_path=backends.registry_path(self.policy, self.store.directory), notifier=self._notifier(),
+            registry_path=backends.registry_path(self.policy, self.store.directory), env=self.deps.env,
+            notifier=self._notifier(),
             pending_wakes=self.state.setdefault("pending_wake", {}),
             unresolved_wakes=self.state.setdefault("unresolved_wakes", []))
 
@@ -261,10 +263,21 @@ class Daemon:
         with locked(self.state_path):
             write_checked(self.state_path, self.state)
 
+    def _lead_config(self, lead: dict) -> fleet_config.FleetConfig:
+        """Return the lead's fleet configuration. An unreadable file still lets the tick run.
+
+        The backend section names that error on the wake and counts the work area's agents as cloud.
+        """
+        work = Path(lead["work_area"])
+        try:
+            return config_for(self.deps.env, work, work_root=work)
+        except FleetError:
+            return fleet_config.FleetConfig(work)
+
     def _lead_entries(self, lead: dict, agents: list) -> list[Entry]:
         record = self.state["leads"].setdefault(lead["name"], {"work_area": lead["work_area"]})
+        config = self._lead_config(lead)
         try:
-            config = config_for(self.deps.env, Path(lead["work_area"]), work_root=Path(lead["work_area"]))
             ctx = replace(self._context(agents, load_kinds(config.kinds)), board=board_path(self.policy, config))
         except FleetError as error:
             return [self._entry("error", str(error), lead["name"])]

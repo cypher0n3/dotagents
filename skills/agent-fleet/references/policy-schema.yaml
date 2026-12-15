@@ -324,33 +324,6 @@ properties:
               type: integer
               minimum: 1
               description: A result file older than this is a missed run, logged as missed in wake_log.yaml and reported in the next wake file.
-  seats:
-    type: object
-    additionalProperties: false
-    description: Optional seat settings.
-    properties:
-      local:
-        type: array
-        default: []
-        description: Seats that run on local inference; the first entry that matches a seat, in list order, names its backend, and a seat no entry matches counts as cloud. Each entry names either name_pattern, or both kind and model.
-        items:
-          type: object
-          additionalProperties: false
-          required:
-            - backend
-          properties:
-            backend:
-              type: string
-              description: The name of a backend in the backend registry; fleet-monitor-policy set refuses a name the registry does not hold.
-            kind:
-              type: string
-              description: An agent kind from the agent-kinds data.
-            model:
-              type: string
-              description: The model a seat of that kind runs; a seat whose model cannot be read matches only a name_pattern entry.
-            name_pattern:
-              type: string
-              description: A shell-style pattern matched against the seat's herdr name.
   backends:
     type: object
     additionalProperties: false

@@ -10,7 +10,7 @@ import re
 from collections.abc import Callable, Iterator, Mapping
 from pathlib import Path
 
-from . import backends, budget, file_repair, fleet_config, schema_lite, yaml_lite
+from . import budget, file_repair, fleet_config, schema_lite, yaml_lite
 from .errors import FleetError
 from .lockfile import locked
 from .names import is_safe_name
@@ -121,7 +121,7 @@ def _semantic_errors(policy: dict) -> list[str]:
     registry = (policy.get("backends") or {}).get("registry")
     if registry is not None and not (os.path.isabs(registry) or registry.startswith("~")):
         errors.append(f"$.backends.registry: {registry!r} must be an absolute or ~-relative path")
-    return errors + backends.seat_entry_errors(policy) + budget.budget_errors(policy)
+    return errors + budget.budget_errors(policy)
 
 
 def policy_errors(policy: dict) -> list[str]:
@@ -174,18 +174,9 @@ class PolicyStore:
         with locked(self.policy_path):
             policy = self.load() if self.exists() else copy.deepcopy(DEFAULT_POLICY)
             change(policy)
-            self._require_known_backends(require_valid(policy, "(not written)"))
+            require_valid(policy, "(not written)")
             self.seed_schema()
             atomic_write(self.policy_path, dump_yaml(file_repair.schema_order(policy, policy_schema())))
-
-    def _require_known_backends(self, policy: dict) -> None:
-        """Refuse a seats.local backend the registry does not hold; with no seats.local the registry is not read."""
-        if not backends.local_entries(policy):
-            return
-        path = backends.registry_path(policy, self.directory)
-        unknown = backends.unknown_backends(policy, backends.load_registry(path))
-        if unknown:
-            raise FleetError(f"seats.local names backends not in {path}: {', '.join(unknown)}")
 
     def hang_watch_path(self, policy: dict | None = None) -> Path:
         """Return the hang watch list path named by policy, else by policy.yaml as it stands, else the default.
@@ -287,14 +278,11 @@ def _rename_lead(lead: dict, name: object, env: Mapping[str, str]) -> None:
     lead["name"] = name
 
 
-def _list_item(name: str, items: list, index: int, field: str, value: object, *, env: Mapping[str, str]) -> dict:
+def _list_item(items: list, index: int, field: str, value: object, *, env: Mapping[str, str]) -> dict:
     """Return items[index], appending a new lead when index is the next free slot."""
     if index > len(items):
         raise FleetError(f"list index {index} is past the end; the next new item is {len(items)}")
     if index == len(items):
-        if name == "local":
-            raise FleetError("add a seats.local entry whole with: local add --backend <name> "
-                             "(--name-pattern <glob> | --kind <kind> --model <model>)")
         items.append(new_lead(field, value, env, items))
     return items[index]
 
@@ -313,7 +301,7 @@ def set_key(policy: dict, key: str, value: object, env: Mapping[str, str]) -> di
         if following.isdigit():
             if not isinstance(node.get(part), list):
                 node[part] = []
-            node = _list_item(part, node[part], int(following), parts[index + 2], value, env=env)
+            node = _list_item(node[part], int(following), parts[index + 2], value, env=env)
         else:
             if not isinstance(node.get(part), dict):
                 node[part] = {}
@@ -330,16 +318,3 @@ def render_wake_sample(policy: dict) -> str:
     body = WakeBody(reasons=["work-pending", "stall-likely:<agent>", "hourly-duties"],
                     board_blocked=["<task>: <blocker>"], duties=True, running_review=True)
     return render(body, policy.get("prompt") or {})
-
-
-def add_local(policy: dict, entry: dict) -> None:
-    """Append one whole seats.local entry; validation of the result happens in PolicyStore.edit."""
-    policy.setdefault("seats", {}).setdefault("local", []).append(entry)
-
-
-def remove_local(policy: dict, index: int) -> None:
-    """Remove the seats.local entry at index."""
-    entries = (policy.get("seats") or {}).get("local") or []
-    if not 0 <= index < len(entries):
-        raise FleetError(f"seats.local has no entry {index}; see: local list")
-    del entries[index]

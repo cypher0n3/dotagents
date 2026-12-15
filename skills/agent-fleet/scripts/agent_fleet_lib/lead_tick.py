@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import re
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field, replace
 from datetime import datetime
 from pathlib import Path
@@ -58,6 +58,7 @@ class Context:
     workspace_error: str = ""
     instance_tried: dict[str, float] = field(default_factory=dict)
     registry_path: Path | None = None
+    env: Mapping[str, str] = field(default_factory=dict)
     fetch: backends.Fetch = backends.fetch_url
     notifier: notify.Notifier | None = None
     pending_wakes: dict[str, dict] = field(default_factory=dict)
@@ -83,16 +84,52 @@ def scope(ctx: Context, lead: dict) -> list[Seat]:
 
 
 def fleet_seats(ctx: Context) -> list[backends.SeatView]:
-    """Return every lead's agents once each; herdr reports no model, so only name_pattern entries can match."""
+    """Return every lead's agents once each. A seat's backend is its entry, matched by lowercase name."""
     seen: dict[str, Seat] = {}
     for lead in ctx.policy["leads"]:
         seen.update((seat.pane, seat) for seat in scope(ctx, lead))
     return [backends.SeatView(name=seat.name, kind=seat.kind, state=seat.state) for seat in seen.values()]
 
 
+def _name_backends(entries: dict) -> dict[str, str]:
+    """Return lowercase entry name to backend for entries that set one."""
+    return {str(name).casefold(): str(entry["backend"]) for name, entry in entries.items()
+            if isinstance(entry, dict) and entry.get("backend")}
+
+
+def _entry_assignments(ctx: Context) -> tuple[dict[str, str], list[str]]:
+    """Return lowercase herdr name to backend, and one error per missing or invalid project file.
+
+    Loaded on every call, so a changed file is read on the next tick. A live seat takes the backend from
+    the lead whose scope holds it. An entry with a backend and no live seat still names that backend.
+    """
+    assigned: dict[str, str] = {}
+    errors: list[str] = []
+    scoped: list[tuple[dict, dict[str, str]]] = []
+    for lead in ctx.policy.get("leads") or []:
+        entries, error = backends.work_area_entries(ctx.env, str(lead["work_area"]))
+        mapping = {} if error else _name_backends(entries)
+        if error:
+            errors.append(error)
+        else:
+            for name, backend in mapping.items():
+                assigned.setdefault(name, backend)
+        scoped.append((lead, mapping))
+    for lead, mapping in scoped:
+        for seat in scope(ctx, lead):
+            backend = mapping.get(seat.name.casefold())
+            if backend:
+                assigned[seat.name.casefold()] = backend
+    return assigned, errors
+
+
 def backend_section(ctx: Context, found: Found, warnings: list[str]) -> list[str]:
-    """Return the Backends: section for a review wake; an unreadable registry adds a degraded warning instead."""
-    if not ("backlog-review" in found.reasons or found.running_review) or not backends.local_entries(ctx.policy):
+    """Return the Backends: section for a review wake. A missing or invalid entry file is named on the wake."""
+    assignments, errors = _entry_assignments(ctx)
+    for error in errors:
+        if error not in warnings:
+            warnings.append(error)
+    if not ("backlog-review" in found.reasons or found.running_review) or not assignments:
         return []
     try:
         if ctx.registry_path is None:
@@ -105,8 +142,8 @@ def backend_section(ctx: Context, found: Found, warnings: list[str]) -> list[str
             warnings.append(warning)
         return []
     _degraded(ctx.degraded.leave, "", warnings)
-    return backends.section(backends.Reading(ctx.policy, ctx.fleet, registry, fleet_seats(ctx)), ctx.fetch,
-                            warnings.append)
+    return backends.section(backends.Reading(ctx.policy, ctx.fleet, registry, fleet_seats(ctx), assignments),
+                            ctx.fetch, warnings.append)
 
 
 def _degraded(change: Callable[..., None], detail: str, warnings: list[str]) -> None:

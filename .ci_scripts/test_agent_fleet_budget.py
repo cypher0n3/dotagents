@@ -251,11 +251,18 @@ class FakeGate:
         self.log: list[str] = list(kw.get("log", []))
         self.tasks = list(kw.get("tasks", []))
         self.reading = kw.get("reading") or reading(used)
+        local_names = kw.get("local_names")
+        folded = {str(name).casefold() for name in local_names} if local_names is not None else None
+
+        def matches(seat: str) -> bool:
+            return folded is not None and seat.casefold() in folded
+
         self.io = gate.GateIo(policy=policy_data, now=NOW, local_time=kw.get("local", time(14, 0)),
                               entries=lambda: list(self.log), log_started=lambda: kw.get("log_started"),
                               read_meter=lambda pool: self.reading,
                               append=lambda text: self.log.append(f"2026-12-12T12:00:00Z {text}"),
-                              tasks=self.board)
+                              tasks=self.board, env=kw.get("env") or {},
+                              is_local=matches if folded is not None else None)
 
     def board(self) -> list[dict]:
         if self.tasks == ["unreadable"]:
@@ -282,14 +289,28 @@ class GateRuleTests(unittest.TestCase):
         self.assertIn("METER pro", fake.log[0])
         self.assertTrue(fake.log[1].endswith("NOTIONAL-START pro w1 pi small low 2026-12-12T12:00:00Z used=20"))
 
-    def test_local_seat_by_pattern_or_kind_model(self) -> None:
-        data = base_policy()
-        data["seats"] = {"local": [{"backend": "b", "name_pattern": "loc-*"},
-                                   {"backend": "b", "kind": "pi", "model": "qwen"}]}
-        self.assertEqual(FakeGate(data).decide(seat="loc-1", pool=None).reason, "local seat")
-        fake = FakeGate(data)
+    def test_local_seat_is_the_entry_name(self) -> None:
+        self.assertEqual(FakeGate(base_policy(), local_names={"loc-1"}).decide(seat="loc-1", pool=None).reason,
+                         "local seat")
+        fake = FakeGate(base_policy(), local_names={"w1"})
         self.assertEqual(fake.decide(model="qwen", pool=None).reason, "local seat")
         self.assertEqual(fake.log, [])
+        self.assertEqual(FakeGate(base_policy()).decide(seat="loc-1", pool=None),
+                         gate.Decision(False, "cloud seat names no pool"))
+
+    def test_gate_reads_the_named_entry(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / "fleet-config.yaml").write_text(yamlio.dump_yaml({
+                "agents": {"Coder": {"purpose": "writes code", "kind": "pi", "backend": "gpu-a"},
+                           "scribe": {"purpose": "writes notes", "kind": "pi"}}}), encoding="utf-8")
+            data = base_policy()
+            data["leads"][0]["work_area"] = str(root)
+            fake = FakeGate(data, env=NO_XDG_ENV)
+            self.assertEqual(fake.decide(seat="coder", pool=None).reason, "local seat")
+            self.assertEqual(fake.log, [])
+            self.assertEqual(FakeGate(data, env=NO_XDG_ENV).decide(seat="scribe", pool=None),
+                             gate.Decision(False, "cloud seat names no pool"))
 
     def test_cloud_seat_needs_known_pool(self) -> None:
         self.assertEqual(FakeGate(base_policy()).decide(pool=None), gate.Decision(False, "cloud seat names no pool"))
@@ -403,9 +424,7 @@ class BurnCheckTests(unittest.TestCase):
         self.assertIn("no NOTIONAL-START", FakeGate(base_policy(), tasks=[untagged]).decide().reason)
         unassigned = {**untagged, "assignee": {}}
         self.assertIn("no NOTIONAL-START", FakeGate(base_policy(), tasks=[unassigned]).decide().reason)
-        data = base_policy()
-        data["seats"] = {"local": [{"backend": "b", "name_pattern": "w2"}]}
-        self.assertTrue(FakeGate(data, tasks=[untagged]).decide().allowed)
+        self.assertTrue(FakeGate(base_policy(), local_names={"w2"}, tasks=[untagged]).decide().allowed)
 
     def test_other_pools_and_idle_tasks_do_not_count(self) -> None:
         tasks = [task(tags=("notional", "budget:other")), task(status="pending"), task(tags=("budget:pro",))]

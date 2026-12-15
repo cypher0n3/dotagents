@@ -35,7 +35,7 @@ properties:
         name:
           type: string
           pattern: ^[a-z][a-z0-9_-]{0,31}$
-          description: Unique backend name, matching [a-z][a-z0-9_-]{0,31}; seats.local entries name it.
+          description: Unique backend name, matching [a-z][a-z0-9_-]{0,31}; agent entries name it.
         endpoint:
           type: string
           pattern: '^https?://'

@@ -53,7 +53,7 @@ A declaration gains these optional keys, set once with `fleet-monitor-policy set
 - `unit`: `percent` (default) or `amount`; an amount pool is a pool of credit or money whose meter reports an amount.
 - `window_hours`: number, minimum 1; the expected length of the pool's window, which [Window Objects](#window-objects) checks.
 - `meter.step`: number, minimum 0, default 1; the smallest change the meter reports, such as one whole percent, and 0 for a continuous meter.
-- `members`: list of mappings with `name_pattern`, a regular expression matched against the seat's herdr name, as `seats.local` entries match; the seats that spend this pool.
+- `members`: list of mappings with `name_pattern`, a regular expression matched against the seat's herdr name; the seats that spend this pool.
 - `coordination_only`: boolean, default false; true when only leads and the coordinator spend the pool and no worker seat does.
 
 The shared `budget` mapping gains:

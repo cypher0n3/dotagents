@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Tests for local seats in the policy, the backend registry, live load reads, and the wake's backend section."""
+"""Tests for agent-entry backends, the backend registry, live load reads, and the wake's backend section."""
 
 from __future__ import annotations
 
@@ -96,28 +96,48 @@ class RegistrySchemaTests(unittest.TestCase):
                          .startswith("~"))
 
 
-class SeatMatchTests(unittest.TestCase):
-    ENTRIES = [{"backend": "gpu-a", "kind": "pi", "model": "m1"},
-               {"backend": "gpu-b", "name_pattern": "local-*"}]
+def _entry(backend: str | None = None) -> dict:
+    item = {"purpose": "writes code", "kind": "pi"}
+    if backend:
+        item["backend"] = backend
+    return item
 
-    def test_first_matching_entry_wins(self) -> None:
-        cases = [
-            (SeatView("coder", "pi", "idle", "m1"), "gpu-a"),
-            (SeatView("local-coder", "pi", "idle", "m1"), "gpu-a"),
-            (SeatView("local-coder", "pi", "idle", "m2"), "gpu-b"),
-            (SeatView("coder", "codex", "idle", "m1"), None),
-            (SeatView("coder", "pi", "idle", "m2"), None),
-        ]
-        for seat, expected in cases:
-            with self.subTest(seat=seat):
-                self.assertEqual(backends.seat_backend(self.ENTRIES, seat), expected)
 
-    def test_unknown_model_matches_only_a_name_pattern(self) -> None:
-        self.assertIsNone(backends.seat_backend(self.ENTRIES, SeatView("coder", "pi", "idle")))
-        self.assertEqual(backends.seat_backend(self.ENTRIES, SeatView("local-x", "pi", "idle")), "gpu-b")
+class EntryReadTests(unittest.TestCase):
+    def setUp(self) -> None:
+        self.tmp = tempfile.TemporaryDirectory()
+        self.root = Path(self.tmp.name)
+        self.env = dict(NO_XDG_ENV)
+        self.policy = {"leads": [{"work_area": str(self.root)}]}
 
-    def test_unmarked_seat_is_cloud(self) -> None:
-        self.assertIsNone(backends.seat_backend([], SeatView("coder", "pi", "idle", "m1")))
+    def tearDown(self) -> None:
+        self.tmp.cleanup()
+
+    def write(self, text: str) -> None:
+        (self.root / "fleet-config.yaml").write_text(text, encoding="utf-8")
+
+    def test_missing_file_is_an_error_and_the_agent_is_cloud(self) -> None:
+        entries, error = backends.work_area_entries(self.env, str(self.root))
+        self.assertEqual(entries, {})
+        self.assertIn("no fleet-config.yaml", error or "")
+        self.assertIsNone(backends.agent_backend(self.env, self.policy, "coder"))
+
+    def test_invalid_file_is_named_and_the_agent_is_cloud(self) -> None:
+        self.write("agents: []\n")
+        _entries, error = backends.work_area_entries(self.env, str(self.root))
+        self.assertIn("agents must be a mapping", error or "")
+        self.assertIsNone(backends.agent_backend(self.env, self.policy, "coder"))
+
+    def test_name_match_is_case_insensitive_and_no_backend_is_cloud(self) -> None:
+        self.write(yamlio.dump_yaml({"agents": {"Coder": _entry("gpu-a"), "scribe": _entry()}}))
+        self.assertEqual(backends.agent_backend(self.env, self.policy, "coder"), "gpu-a")
+        self.assertIsNone(backends.agent_backend(self.env, self.policy, "scribe"))
+        self.assertIsNone(backends.agent_backend(self.env, self.policy, "other"))
+
+    def test_empty_agents_is_not_an_error(self) -> None:
+        self.write("agents: {}\n")
+        entries, error = backends.work_area_entries(self.env, str(self.root))
+        self.assertEqual((entries, error), ({}, None))
 
 
 class LoadParsingTests(unittest.TestCase):
@@ -243,8 +263,11 @@ class FetchUrlTests(unittest.TestCase):
 
 class SectionTests(unittest.TestCase):
     def reading(self, seats: list, policy_extra: dict | None = None, data: dict | None = None):
-        local = {"seats": {"local": [{"backend": "gpu-a", "name_pattern": "local-*"}]}}
-        return backends.Reading({**local, **(policy_extra or {})}, "alpha", (data or registry())["backends"], seats)
+        assignments = {seat.name.casefold(): "gpu-a" for seat in seats if seat.name.startswith("local-")}
+        if not assignments:
+            assignments = {"listed": "gpu-a"}
+        return backends.Reading({**(policy_extra or {})}, "alpha", (data or registry())["backends"], seats,
+                                assignments)
 
     def test_line_with_load_seats_and_limit(self) -> None:
         seats = [SeatView("local-1", "pi", "working"), SeatView("local-2", "pi", "idle"),
@@ -299,14 +322,9 @@ class PolicyTests(unittest.TestCase):
         data.update(extra)
         return data
 
-    def test_seat_entries_need_name_pattern_or_kind_and_model(self) -> None:
-        good = [{"backend": "a", "name_pattern": "x*"}, {"backend": "a", "kind": "pi", "model": "m"}]
-        self.assertEqual(policy.policy_errors(self.base(seats={"local": good})), [])
-        for entry in ({"backend": "a"}, {"backend": "a", "kind": "pi"},
-                      {"backend": "a", "kind": "pi", "model": "m", "name_pattern": "x"}, {"name_pattern": "x"},
-                      {"backend": "a", "name_pattern": "x", "extra": 1}):
-            with self.subTest(entry=entry):
-                self.assertTrue(policy.policy_errors(self.base(seats={"local": [entry]})))
+    def test_seats_local_is_refused(self) -> None:
+        errors = policy.policy_errors(self.base(seats={"local": []}))
+        self.assertTrue(any("seats" in error and "not allowed" in error for error in errors))
 
     def test_backends_settings(self) -> None:
         good = {"registry": "~/b.yaml", "holders": ["alpha"], "timeout_seconds": 1}
@@ -338,26 +356,18 @@ class CliCase(unittest.TestCase):
 
 
 class CliTests(CliCase):
-    def add_seat_entry(self, backend: str) -> None:
-        store = policy.PolicyStore(self.dir)
-        data = yamlio.plain(store.load())
-        data["seats"] = {"local": [{"backend": backend, "name_pattern": "local-*"}]}
-        store.policy_path.write_text(yamlio.dump_yaml(data), encoding="utf-8")
+    def write_entries(self, agents: dict) -> None:
+        (self.home / "fleet-config.yaml").write_text(yamlio.dump_yaml({"agents": agents}), encoding="utf-8")
 
-    def test_set_refuses_a_backend_the_registry_does_not_hold(self) -> None:
-        self.add_seat_entry("gpu-a")
+    def test_set_refuses_seats_and_does_not_read_the_entry_file(self) -> None:
+        (self.home / "fleet-config.yaml").write_text("agents: []\n", encoding="utf-8")
         code, _, err = self.cli("set", "seats.local.0.backend", "gpu-q")
         self.assertEqual(code, 1)
-        self.assertIn("backends.yaml", err)
-        (self.dir / "backends.yaml").write_text(yamlio.dump_yaml(registry()), encoding="utf-8")
-        code, _, err = self.cli("set", "seats.local.0.backend", "gpu-q")
-        self.assertEqual(code, 1)
-        self.assertIn("seats.local names backends not in", err)
-        self.assertEqual(self.cli("set", "seats.local.0.backend", "gpu-a")[0], 0)
+        self.assertIn("unknown policy key", err)
+        self.assertNotIn("seats", policy.PolicyStore(self.dir).load())
         self.assertEqual(self.cli("set", "backends.timeout_seconds", "5")[0], 0)
 
     def test_backends_show_and_check(self) -> None:
-        self.add_seat_entry("gpu-a")
         self.assertEqual(self.cli("backends", "check")[0], 1)
         (self.dir / "backends.yaml").write_text(yamlio.dump_yaml(registry()), encoding="utf-8")
         code, out, _ = self.cli("backends", "show")
@@ -365,49 +375,19 @@ class CliTests(CliCase):
         self.assertIn("gpu-a", out)
         self.assertEqual(self.cli("backends", "check"), (0, f"backend registry OK: {self.dir / 'backends.yaml'}\n",
                                                          ""))
-        self.add_seat_entry("gpu-q")
+        self.write_entries({"coder": _entry("gpu-q")})
         code, _, err = self.cli("backends", "check")
         self.assertEqual(code, 1)
-        self.assertIn("gpu-q", err)
+        self.assertIn("coder names backend gpu-q", err)
+        self.write_entries({"coder": _entry("gpu-a")})
+        self.assertEqual(self.cli("backends", "check")[0], 0)
 
-
-class LocalCommandTests(CliCase):
-    def setUp(self) -> None:
-        super().setUp()
+    def test_check_names_an_invalid_entry_file(self) -> None:
         (self.dir / "backends.yaml").write_text(yamlio.dump_yaml(registry()), encoding="utf-8")
-
-    def test_add_list_remove(self) -> None:
-        self.assertEqual(self.cli("local", "list"), (0, "[]\n", ""))
-        self.assertEqual(self.cli("local", "add", "--backend", "gpu-a", "--name-pattern", "local-*")[0], 0)
-        self.assertEqual(self.cli("local", "add", "--backend", "gpu-a", "--kind", "pi", "--model", "m1")[0], 0)
-        code, out, _ = self.cli("local", "list")
-        self.assertEqual(code, 0)
-        self.assertEqual(yamlio.plain(lib("policy").yaml_lite.loads(out)),
-                         [{"index": 0, "backend": "gpu-a", "name_pattern": "local-*"},
-                          {"index": 1, "backend": "gpu-a", "kind": "pi", "model": "m1"}])
-        self.assertEqual(self.cli("local", "remove", "0")[0], 0)
-        self.assertEqual(policy.PolicyStore(self.dir).load_valid()["seats"]["local"],
-                         [{"backend": "gpu-a", "kind": "pi", "model": "m1"}])
-        code, _, err = self.cli("local", "remove", "5")
+        (self.home / "fleet-config.yaml").write_text("agents: []\n", encoding="utf-8")
+        code, _, err = self.cli("backends", "check")
         self.assertEqual(code, 1)
-        self.assertIn("no entry 5", err)
-
-    def test_add_refuses_bad_entries(self) -> None:
-        cases = [(["--backend", "gpu-q", "--name-pattern", "x"], "gpu-q"),
-                 (["--backend", "gpu-a", "--kind", "pi"], "the following arguments are required: --model"),
-                 (["--backend", "gpu-a", "--name-pattern", "x", "--model", "m"], "--model goes with --kind")]
-        for argv, message in cases:
-            with self.subTest(argv=argv):
-                code, _, err = self.cli("local", "add", *argv)
-                self.assertEqual(code, 1)
-                self.assertIn(message, err)
-        self.assertNotIn("seats", policy.PolicyStore(self.dir).load())
-
-    def test_set_on_a_new_entry_points_to_local_add(self) -> None:
-        code, _, err = self.cli("set", "seats.local.0.backend", "gpu-a")
-        self.assertEqual(code, 1)
-        self.assertIn("local add", err)
-        self.assertNotIn("work_area", err)
+        self.assertIn("agents must be a mapping", err)
 
 
 if __name__ == "__main__":
