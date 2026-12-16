@@ -19,7 +19,7 @@ Private commits only add files under private-only paths and never edit a file th
 
 - Private skills go in `private-skills/<name>/`; create one with `just private-skill-new <name>`.
 - Private Python roots go in `.ci_scripts/extra_python_roots`.
-- The private pipeline, sync script, and push guard live in `.private-fork/`.
+- The private pipeline and push guard live in `.private-fork/`; the sync is `scripts/private_fork_sync.sh`, which this branch has like every public file.
 
 ## First Pushes
 
@@ -31,10 +31,17 @@ The sync needs both branches to exist on `{{PRIVATE_REMOTE}}`, so push them once
 
 ## Sync
 
-A scheduled job runs `.private-fork/sync-upstream.sh`.
-It moves the mirror to public `main`, fast-forwards or merges it into `{{PRIVATE_BRANCH}}`, runs `just ci`, and pushes with a plain push.
-The job token makes that push, and GitLab starts no pipeline for it, so the `just ci` run inside the job is the check.
-When the merge conflicts or `just ci` fails, it pushes the attempt to an `upstream-sync/<date>-<sha>` branch, opens a merge request, and fails the job.
+`scripts/private_fork_sync.sh` moves the mirror to public `main`, fast-forwards or merges it into `{{PRIVATE_BRANCH}}`, and pushes with a plain push.
+It runs no checks of its own; this branch's pipeline checks a synced commit after it lands.
+When the merge conflicts, it pushes the public commit to an `upstream-sync/<date>-<sha>` branch, opens a request into `{{PRIVATE_BRANCH}}`, and fails.
+
+One of two runners runs it on a schedule:
+
+- GitLab CI: a scheduled pipeline's `sync-upstream` job runs it with the job token.
+  GitLab starts no pipeline for a job-token push, so the job then starts one for `{{PRIVATE_BRANCH}}` to check the synced commit.
+- This machine: `just private-fork-sync install` runs it daily with your own git credentials, in a separate clone under `~/.cache/dotagents/private-fork-sync/`, so it never touches this checkout.
+  `just private-fork-sync status` shows the schedule and the latest log, `just private-fork-sync run` syncs once, and `just private-fork-sync uninstall` removes the schedule.
+  The time is `--at HH:MM`, else `DOTAGENTS_PRIVATE_FORK_SYNC_AT`, else 07:30, read when you install.
 
 ## When the Sync Fails
 
@@ -42,7 +49,7 @@ When the merge conflicts or `just ci` fails, it pushes the attempt to an `upstre
 2. Run `git merge {{PRIVATE_REMOTE}}/{{MIRROR_BRANCH}}`.
 3. Move any private edit of a shared file to a private-only path.
 4. Run `just ci`, then `git push`.
-5. Close the merge request the job opened without merging it.
+5. Close the request the sync opened without merging it.
 
 ## Push Guards
 

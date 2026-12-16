@@ -1,0 +1,10 @@
+# Written by `just private-fork-sync install`; see PRIVATE.md.
+[Unit]
+Description=Sync the dotagents private fork daily
+
+[Timer]
+OnCalendar=*-*-* {{HOUR}}:{{MINUTE}}:00
+Persistent=true
+
+[Install]
+WantedBy=timers.target
