@@ -30,11 +30,11 @@ The sender is identified the same way as `herdr_send.py --from-role` and the age
 There are two levels:
 
 - `urgent`: critical urgency, so the notification stays on screen until the operator dismisses it.
-  It is sent during quiet hours.
-  Each sender may send at most one urgent note every 15 minutes.
+  By default it is sent during quiet hours.
+  By default each sender may send at most one urgent note every 15 minutes.
 - `fyi`: normal urgency, so the notification closes on its own after the desktop's usual time.
-  It is held during quiet hours and sent when they end.
-  The fleet may send at most one FYI note per hour, across all senders.
+  By default it is held during quiet hours and sent when they end.
+  By default the fleet may send at most one FYI note per hour, across all senders.
 
 A note over its limit is still written as a card but is not shown.
 The next note that is shown adds a line that says how many notes were held since the last one, for example `+3 more since 14:05; see the decision log`.
@@ -44,8 +44,8 @@ On macOS, an `urgent` note stays on screen only when the alert style for Script 
 
 A note carries real detail, so the operator can act on it without opening the card:
 
-- `--title`: what happened, at most 60 characters, for example `alpha: push blocked by failing CI`.
-- `--body`: what is wrong and what the sender needs from the operator, at most 300 characters.
+- `--title`: what happened, at most 60 characters by default, for example `alpha: push blocked by failing CI`.
+- `--body`: what is wrong and what the sender needs from the operator, at most 300 characters by default.
 - `--link`: optional.
   A local path is turned into an absolute `file://` URL, so the operator can click it.
   Anything else must be an `https://` URL.
@@ -53,6 +53,27 @@ A note carries real detail, so the operator can act on it without opening the ca
 An empty or over-long title or body, or a link that is neither an existing local path nor an `https://` URL, is refused with a usage error and the limit that was broken.
 The tool never truncates a note.
 Every value passes through the notifier's existing `one_line` sanitizer.
+
+## Configuration
+
+Every limit and behavior above is set in the fleet policy, under `notify.notes`, and each key is optional with the default shown:
+
+```yaml
+notify:
+  notes:
+    title_max: 60            # characters
+    body_max: 300            # characters
+    urgent:
+      per_sender_seconds: 900   # one urgent note per sender per interval; 0 turns the limit off
+      quiet_hours: send         # send or hold
+    fyi:
+      per_fleet_seconds: 3600   # one FYI note per fleet per interval; 0 turns the limit off
+      quiet_hours: hold         # hold, send, or drop
+```
+
+Intervals are in seconds, like the policy's other `_seconds` keys.
+`fleet-monitor-policy set` validates these keys like any other policy key, and an unknown key or a value out of range is refused.
+Who may send and the two level names are fixed, because they are rules, not tuning.
 
 ## Result for the Sender
 
