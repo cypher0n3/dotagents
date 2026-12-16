@@ -6,11 +6,11 @@ import json
 import os
 import shutil
 import subprocess
-import sys
 import tempfile
 import unittest
 from pathlib import Path
 
+import hermes_test_support
 from repo_copy import USER_LOCATIONS, repo_copy
 
 # A copy: the installer changes the checkout it runs from.
@@ -21,6 +21,9 @@ GENERATOR_MODULES = ("generate_agents.py", "agent_front_matter.py", "agent_sourc
 
 REQUIRES_BASH = unittest.skipUnless(shutil.which("bash") and os.name != "nt", "requires Unix Bash")
 
+# The external commands install.sh runs, other than python3 and the tools it configures.
+INSTALLER_COMMANDS = ("bash", "dirname", "basename", "readlink", "mkdir", "ln", "rm")
+
 
 def make_temp_dir(test: unittest.TestCase, prefix: str | None = None) -> Path:
     """Create a temporary directory that is removed when the test ends."""
@@ -29,12 +32,24 @@ def make_temp_dir(test: unittest.TestCase, prefix: str | None = None) -> Path:
     return path
 
 
+def tools_without_python(home: Path, *extra: str) -> Path:
+    """Return a folder, for use as PATH, with links to the commands install.sh needs and no python3."""
+    tools = home / "no-python-bin"
+    tools.mkdir(exist_ok=True)
+    for command in (*INSTALLER_COMMANDS, *extra):
+        executable = shutil.which(command)
+        if executable and not (tools / command).exists():
+            (tools / command).symlink_to(executable)
+    return tools
+
+
 @REQUIRES_BASH
 class InstallerTestCase(unittest.TestCase):
     """Runs the installer of a copy of this checkout against a throwaway home seeded with settings files."""
 
     def setUp(self) -> None:
         self.home = make_temp_dir(self)
+        self.hermes = None
         self.env = dict(os.environ, HOME=str(self.home), TZ="EST5",
                         HERMES_HOME=str(self.home / ".hermes"))
         for key in USER_LOCATIONS:
@@ -64,7 +79,8 @@ class InstallerTestCase(unittest.TestCase):
             cwd=REPO,
             text=True,
             capture_output=True,
-            timeout=30,
+            # Each real Hermes call takes seconds, and setting personalities makes about twenty.
+            timeout=900,
         )
         if check:
             self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
@@ -73,74 +89,38 @@ class InstallerTestCase(unittest.TestCase):
     def backups(self, path: Path) -> list[Path]:
         return sorted(path.parent.glob(path.name + "*.bak"))
 
-    def seed_hermes(self, external_dirs=None, config_home=None):
+    def seed_hermes(self, external_dirs=None, config_home=None, cli=True, offline=False):
+        """Write a Hermes home and, unless CLI is false, put the real Hermes, or with OFFLINE its double, on PATH."""
         root = config_home or self.home / ".hermes"
         root.mkdir(parents=True)
         config = root / "config.yaml"
-        config.write_text(json.dumps({"model": {"default": "keep"}, "skills": {
+        config.write_text(hermes_test_support.config_text({"model": {"default": "keep"}, "skills": {
             "external_dirs": external_dirs if external_dirs is not None else [],
-            "config": {"keep": True}}}) + "\n", encoding="utf-8")
+            "config": {"keep": True}}}), encoding="utf-8")
         (root / "SOUL.md").write_text("User identity\n", encoding="utf-8")
         (root / "skills/local-skill").mkdir(parents=True)
         (root / "skills/local-skill/SKILL.md").write_text("Local skill\n", encoding="utf-8")
-        tools = self.home / "hermes-bin"
-        tools.mkdir(exist_ok=True)
-        executable = tools / "hermes"
-        # Offline CLI double. Its JSON config is valid YAML; production writes
-        # must go through config set, never through the fixture's storage format.
-        executable.write_text("#!" + sys.executable + "\n" + r"""
-import json, os, sys
-from pathlib import Path
-root = Path(os.environ['HERMES_HOME'])
-config = root / 'config.yaml'
-with (Path.home() / 'hermes-calls').open('a') as log:
-    log.write(json.dumps(sys.argv[1:]) + '\n')
-args = sys.argv[1:]
-mode = os.environ.get('DOTAGENTS_HERMES_TEST_MODE', '')
-if args == ['config', 'path']:
-    print(config if mode != 'wrong-path' else root / 'other/config.yaml')
-elif args == ['config', 'get', 'skills.external_dirs', '--json']:
-    if mode == 'read-fail':
-        sys.exit(5)
-    if mode == 'bad-json':
-        print('not JSON')
-    else:
-        directories = json.loads(config.read_text())['skills']['external_dirs']
-        if mode == 'expand-env':
-            directories = [os.path.expandvars(p) for p in directories]
-        print(json.dumps(directories))
-elif args[:3] == ['config', 'set', 'skills.external_dirs']:
-    if mode == 'write-fail':
-        sys.exit(6)
-    if mode != 'no-write':
-        value = json.loads(config.read_text())
-        value['skills']['external_dirs'] = json.loads(args[3])
-        config.write_text(json.dumps(value) + '\n')
-elif args == ['config', 'get', 'agent.personalities', '--json']:
-    if mode == 'personalities-bad':
-        print('["not", "a", "mapping"]')
-    else:
-        print(json.dumps(json.loads(config.read_text()).get('agent', {}).get('personalities')))
-elif args[:2] == ['config', 'get'] and args[2].startswith('agent.personalities.') and args[3:] == ['--json']:
-    name = args[2].split('.', 2)[2]
-    personalities = json.loads(config.read_text()).get('agent', {}).get('personalities') or {}
-    print(json.dumps(personalities.get(name)))
-elif args[:2] == ['config', 'set'] and args[2].startswith('agent.personalities.') and len(args) == 4:
-    if mode != 'personality-no-write':
-        value = json.loads(config.read_text())
-        name = args[2].split('.', 2)[2]
-        value.setdefault('agent', {}).setdefault('personalities', {})[name] = json.loads(args[3])
-        config.write_text(json.dumps(value) + '\n')
-else:
-    sys.exit(7)
-""", encoding="utf-8")
-        executable.chmod(0o755)
-        self.env["PATH"] = str(tools) + os.pathsep + self.env["PATH"]
+        if cli:
+            self.hermes = hermes_test_support.require(self, offline)
+            tools = hermes_test_support.write_launcher(self.hermes, self.home / "hermes-bin")
+            self.env["PATH"] = str(tools) + os.pathsep + self.env["PATH"]
         self.env["HERMES_HOME"] = str(root)
         return config
 
+    def hermes_value(self, config, key):
+        """Return KEY as the real Hermes reads it from CONFIG's home."""
+        return self.hermes.get(config.parent, key)
+
     def personalities(self, config):
-        return json.loads(config.read_text()).get("agent", {}).get("personalities", {})
+        return self.hermes_value(config, "personalities") or {}
+
+    def legacy_personalities(self, config):
+        """Return agent.personalities, where installs before the move to the top level wrote."""
+        return self.hermes_value(config, "agent.personalities") or {}
+
+    def hermes_calls(self):
+        path = self.home / hermes_test_support.CALLS
+        return path.read_text().splitlines() if path.exists() else []
 
     def generated_personality(self, name):
         path = REPO / "generated/hermes/personalities" / (name + ".yaml")

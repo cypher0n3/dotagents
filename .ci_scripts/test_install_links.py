@@ -6,7 +6,7 @@ from __future__ import annotations
 import shutil
 import unittest
 
-from install_test_support import HELPER_SOURCE, SKILL_TARGETS, LinkTestCase
+from install_test_support import HELPER_SOURCE, SKILL_TARGETS, LinkTestCase, tools_without_python
 
 
 class InstallLinksTest(LinkTestCase):
@@ -166,13 +166,7 @@ class InstallLinksTest(LinkTestCase):
         self.assertIn("schema must be 1", result.stderr)
 
     def test_without_python_agents_are_skipped_and_skills_installed(self) -> None:
-        tools = self.home / "no-python-bin"
-        tools.mkdir()
-        for command in ("bash", "dirname", "basename", "readlink", "mkdir", "ln", "rm", "find", "sort", "sed"):
-            executable = shutil.which(command)
-            if executable:
-                (tools / command).symlink_to(executable)
-        self.env["PATH"] = str(tools)
+        self.env["PATH"] = str(tools_without_python(self.home))
         result = self.install()
         self.assertIn("skip: python3 not found", result.stdout)
         self.assertFalse((self.home / ".claude/agents").exists())

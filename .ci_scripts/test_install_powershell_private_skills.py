@@ -8,7 +8,7 @@ import sys
 from pathlib import Path
 
 from git_test_support import scrubbed_os_environ
-from powershell_test_support import FAKE_HERMES, REPO, PowerShellTestCase, make_temp_dir
+from powershell_test_support import REPO, PowerShellTestCase, make_temp_dir
 
 QUIET = ("-NoStatusline", "-NoAttribution", "-NoHermes")
 COPIED = ("scripts/install.ps1", "scripts/install_settings.py", "scripts/external_skills.py",
@@ -162,6 +162,6 @@ class PowerShellPrivateSkillsTest(PowerShellTestCase):
     def test_hermes_gets_the_notice(self):
         self.seed_hermes([])
         write(self.private / "alpha/SKILL.md", TRACKED)
-        result = self.install(quiet=("-NoStatusline", "-NoAttribution"), setup=FAKE_HERMES)
+        result = self.install(quiet=("-NoStatusline", "-NoAttribution"))
         self.assertIn("notice: Hermes reads skills/ directly and will see the tracked alpha, not the private version",
                       result.stdout)

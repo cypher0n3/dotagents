@@ -10,6 +10,10 @@ install.sh runs this after linking skills and agents. It:
 Every file is backed up once, before its first change, and every backup in one
 run shares a timestamp. Running everything in one process is what makes that
 possible. Hermes is only ever changed through its own CLI.
+
+README.md documents the behavior under "Hermes Agent", "Cursor CLI Configuration
+Location", and "Settings Backups". scripts/install.ps1 makes the same changes in
+PowerShell.
 """
 
 from __future__ import annotations
@@ -20,6 +24,7 @@ import json
 import os
 import shutil
 import subprocess
+import sys
 from datetime import datetime
 from pathlib import Path
 
@@ -30,6 +35,7 @@ except ImportError:  # Python older than 3.11
 
 
 def say(message: str) -> None:
+    """Print one indented line of the installer's report."""
     print("  " + message)
 
 
@@ -41,6 +47,7 @@ class Backups:
         self.seen: set[Path] = set()
 
     def once(self, path: Path) -> None:
+        """Copy the file to <path>.<timestamp>.bak unless this run already did, or it does not exist."""
         if path in self.seen:
             return
         if path.exists():
@@ -86,6 +93,7 @@ def read_json_object(path: Path) -> dict | None:
 
 
 def configure_statusline(path: Path, command: str, dry_run: bool, backups: Backups) -> None:
+    """Point a tool's JSON statusLine setting at the command."""
     desired = {"type": "command", "command": command}
     settings = read_json_object(path)
     if settings is None:
@@ -205,26 +213,56 @@ class Hermes:
     def config_path(self) -> Path:
         return self.home / "config.yaml"
 
+    def run(self, *args: str) -> subprocess.CompletedProcess:
+        """Run `hermes config ARGS...` and return the finished process."""
+        env = dict(os.environ, HERMES_HOME=str(self.home.resolve()))
+        try:
+            return subprocess.run(
+                [self.command, "config", *args],
+                env=env,
+                capture_output=True,
+                text=True,
+                timeout=60,
+                check=False,
+            )
+        except subprocess.TimeoutExpired as error:
+            raise RuntimeError(f"Hermes config {args[0]} timed out after 60 seconds") from error
+        except OSError as error:
+            raise RuntimeError(f"cannot run {self.command}: {error.strerror}") from error
+
     def cli(self, *args: str) -> str:
         """Run `hermes config ARGS...` and return its trimmed output."""
-        env = dict(os.environ, HERMES_HOME=str(self.home.resolve()))
-        result = subprocess.run(
-            [self.command, "config", *args],
-            env=env,
-            capture_output=True,
-            text=True,
-            timeout=60,
-            check=False,
-        )
+        return self.output(self.run(*args), args[0])
+
+    def output(self, result: subprocess.CompletedProcess, verb: str) -> str:
+        """Return the trimmed output of a finished `hermes config VERB`, or raise when it failed."""
         if result.returncode:
+            reason = result.stderr.strip().splitlines() or result.stdout.strip().splitlines() or [""]
             raise RuntimeError(
-                f"Hermes config {args[0]} failed (exit {result.returncode}); check {self.config_path}"
+                f"Hermes config {verb} failed (exit {result.returncode}): {reason[0]}; check {self.config_path}"
             )
         return result.stdout.strip()
 
     def get(self, key: str) -> object:
         """Return a config value, or None when it is unset."""
-        return json.loads(self.cli("get", key, "--json") or "null")
+        result = self.run("get", key, "--json")
+        # Hermes fails with this message when neither the config nor its defaults set the key.
+        if result.returncode == 1 and f"Config key not set: {key}" in result.stderr.splitlines():
+            return None
+        text = self.output(result, "get") or "null"
+        try:
+            return json.loads(text)
+        except json.JSONDecodeError as error:
+            raise RuntimeError(f"Hermes config get {key} returned invalid JSON: {error}") from error
+
+    def mapping(self, key: str) -> dict:
+        """Return a config value that must be a mapping, or {} when it is unset."""
+        value = self.get(key)
+        if value is None:
+            return {}
+        if not isinstance(value, dict):
+            raise ValueError(f"Hermes {key} must be a mapping")
+        return value
 
     def check_config_path(self) -> None:
         """Refuse to write when the CLI would edit a different config file."""
@@ -241,7 +279,7 @@ def configure_hermes_skills(hermes: Hermes, skills_dir: str, dry_run: bool, back
         say(f"would append {skills_path} to Hermes skills.external_dirs in {path} if absent")
         return
     hermes.check_config_path()
-    current = json.loads(hermes.cli("get", "skills.external_dirs", "--json"))
+    current = hermes.get("skills.external_dirs")
     if current is None:
         current = []
     if not isinstance(current, list) or not all(isinstance(p, str) for p in current):
@@ -262,7 +300,7 @@ def configure_hermes_skills(hermes: Hermes, skills_dir: str, dry_run: bool, back
     desired = current + [skills_path]
     backups.once(path)
     hermes.cli("set", "skills.external_dirs", json.dumps(desired))
-    if json.loads(hermes.cli("get", "skills.external_dirs", "--json")) != desired:
+    if hermes.get("skills.external_dirs") != desired:
         raise RuntimeError("Hermes skills.external_dirs did not take effect; backup retained")
     say(f"configured: Hermes skills.external_dirs in {path}")
 
@@ -380,18 +418,35 @@ class PersonalityOwnership:
         self.changed = False
 
     def record(self, name: str, digest: str | None) -> None:
+        """Mark the personality as set by this installer, with its digest."""
         if self.owned.get(name) != digest:
             self.owned[name] = digest
             self.changed = True
 
     def forget(self, name: str) -> None:
+        """Drop the record of a personality that is no longer in the config."""
         del self.owned[name]
         self.changed = True
 
     def save(self) -> None:
+        """Write the state file when a record changed."""
         if self.changed:
             self.by_config[self.key] = self.owned
             save_state(self.state)
+
+
+def write_action(name: str, value: object, existing: object, top_level: dict, *, recorded_digest: str | None,
+                 force: bool) -> str | None:
+    """Decide how to write a personality judged by EXISTING; return the verb to report, or None to skip it.
+
+    TOP_LEVEL holds the top-level entries when EXISTING came from agent.personalities. A different top-level value
+    gets the same ownership check, so a user's own entry is kept without --force.
+    """
+    action = "moved" if existing == value else personality_action(name, existing, recorded_digest, force)
+    if action is None or top_level.get(name, value) == value:
+        return action
+    top_action = personality_action(name, top_level[name], recorded_digest, force)
+    return action if top_action == "updated" else top_action
 
 
 def configure_hermes_personalities(hermes: Hermes, options: argparse.Namespace, backups: Backups) -> None:
@@ -410,40 +465,50 @@ def configure_hermes_personalities(hermes: Hermes, options: argparse.Namespace, 
     desired = {item.stem: read_personality_file(item) for item in files}
     if options.dry_run:
         for name in desired:
-            say(f"would set agent.personalities.{name} in {path} if absent or owned by this installer")
+            say(f"would set personalities.{name} in {path} if absent or owned by this installer")
         return
 
     hermes.check_config_path()
-    current = hermes.get("agent.personalities")
-    if current is None:
-        current = {}
-    if not isinstance(current, dict):
-        raise ValueError("Hermes agent.personalities must be a mapping")
+    current = hermes.mapping("personalities")
+    # Hermes still reads agent.personalities, where earlier installs wrote, and an
+    # entry there wins over the top level, so it is the value Hermes uses.
+    legacy = hermes.mapping("agent.personalities")
 
     ownership = PersonalityOwnership(path)
+    written: dict[str, str] = {}
     for name, value in desired.items():
-        existing = current.get(name)
+        existing = legacy.get(name, current.get(name))
         digest = personality_digest(value)
-        if existing == value:
+        if existing == value and name not in legacy:
             say(f"ok: personality {name} is current")
             # Record ownership of a matching value too, so a later update works.
             ownership.record(name, digest)
             continue
 
-        action = personality_action(name, existing, ownership.owned.get(name), options.force)
+        action = write_action(name, value, existing, current if name in legacy else {},
+                              recorded_digest=ownership.owned.get(name), force=options.force)
         if action is None:
             continue
         backups.once(path)
-        hermes.cli("set", "agent.personalities." + name, json.dumps(value))
-        if hermes.get("agent.personalities." + name) != value:
-            raise RuntimeError(f"Hermes agent.personalities.{name} did not take effect; backup retained")
-        ownership.record(name, digest)
+        hermes.cli("set", "personalities." + name, json.dumps(value))
+        if name in legacy:
+            hermes.cli("unset", "agent.personalities." + name)
+        written[name] = action
+
+    # Each Hermes call takes seconds, so the writes are read back together.
+    if written:
+        current = hermes.mapping("personalities")
+        legacy = hermes.mapping("agent.personalities")
+    for name, action in written.items():
+        if current.get(name) != desired[name] or name in legacy:
+            raise RuntimeError(f"Hermes personalities.{name} did not take effect; backup retained")
+        ownership.record(name, personality_digest(desired[name]))
         say(f"{action}: personality {name}")
 
     # A personality recorded as ours whose agent was removed is reported, not
     # deleted; once the user removes it, its record is dropped too.
     for name in sorted(set(ownership.owned) - set(desired)):
-        if name in current:
+        if name in current or name in legacy:
             say(
                 f"note: personality {name} was set by this installer, but its role no longer exists; "
                 "left in place for you to remove"
@@ -475,7 +540,16 @@ def parse_args(argv: list[str] | None) -> argparse.Namespace:
 
 
 def main(argv: list[str] | None = None) -> int:
-    options = parse_args(argv)
+    """Apply the settings changes the options ask for; return the exit status."""
+    try:
+        return apply_settings(parse_args(argv))
+    except (RuntimeError, ValueError, OSError) as error:
+        print(f"error: {error}", file=sys.stderr)
+        return 1
+
+
+def apply_settings(options: argparse.Namespace) -> int:
+    """Apply each settings step in order; raise on the first failure."""
     home = Path.home()
     backups = Backups()
     hermes = Hermes(options.hermes_home, options.hermes_command)

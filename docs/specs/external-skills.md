@@ -6,7 +6,9 @@ Implemented for `path:` sources.
 `url:` sources are proposed in [External Skills: Git Sources](../draft_specs/external-skills-git-sources.md) and not built, so the installer rejects a `url:` entry as an error until they are.
 The requirements are in [External Skills Requirements](external-skills-requirements.md).
 
-Traces To: R-EXTSKILL-001, R-EXTSKILL-018 This specification describes how a user adds skills from other repositories to an install of `dotagents`, through an untracked configuration file.
+Traces To: R-EXTSKILL-001, R-EXTSKILL-018
+
+This specification describes how a user adds skills from other repositories to an install of `dotagents`, through an untracked configuration file.
 The tracked [`skills/`](../../skills/README.md) packages are unchanged; external skills are installed beside them and never committed.
 
 `path:` entries name a local folder the user manages.

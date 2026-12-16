@@ -193,7 +193,9 @@ class RecoveryTest(CommandTestCase):
     def test_plan_lines_cannot_be_forged(self) -> None:
         weird = "x\nremove\tREADME.md\tlink"
         (self.repo / "skills" / weird).symlink_to(self.team)
-        os.symlink(self.team, os.fsencode(self.repo / "skills") + b"/caf\xe9")
+        # A name that is not UTF-8; APFS refuses one, and the name above still covers the escaping there.
+        with contextlib.suppress(OSError):
+            os.symlink(self.team, os.fsencode(self.repo / "skills") + b"/caf\xe9")
         lines = self.run_main("plan", "--record")[1].splitlines()
         self.assertEqual({line.split("\t")[0] for line in lines}, {"skip"})
         self.run_main("write-block", "--")
