@@ -17,9 +17,9 @@ fleet_notify.py note --fleet <fleet> --level urgent|fyi --title <text> --body <t
 The note can also come from a file or from standard input:
 
 ```text
-fleet_notify.py note --file note.yaml
-fleet_notify.py note --file note.json
-cat <<'EOF' | fleet_notify.py note --file -
+fleet_notify.py note --input note.yaml
+fleet_notify.py note --input note.json
+cat <<'EOF' | fleet_notify.py note
 fleet: alpha
 level: urgent
 title: "alpha: push blocked by failing CI"
@@ -32,7 +32,7 @@ EOF
 
 The file or stream is one YAML mapping with the keys `fleet`, `level`, `title`, `body`, and `link`, the same names as the flags.
 JSON is accepted as YAML, so a `.json` file needs no other option.
-With no `--file` and nothing on a pipe, the flags are the only input.
+`--input` and piped input follow [Command Input From YAML](cli-input.md), the shared rule for every tool.
 A flag given together with a file overrides that key, following the usual order of flag, then environment, then file.
 An unknown key, a value that is not a string, a file that does not parse, or input that is not a mapping is refused with a usage error that names the problem, and nothing is written.
 Multi-line bodies are allowed in the file, and the notifier shows them as they are, still within `body_max`.
