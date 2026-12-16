@@ -42,12 +42,17 @@ def hung(ctx: Context, name: str) -> bool:
     return since is not None and ctx.now - since >= window(ctx.policy)
 
 
+def _not_written(ctx: Context, name: str, error: FleetError) -> list[Entry]:
+    """Return the error entry for a ladder line the event log refused."""
+    return [Entry(time=ctx.time, decision="error", lead=name, skip_reason=f"no-idle line not written: {error}")]
+
+
 def event(ctx: Context, name: str, text: str) -> list[Entry]:
     """Write one ladder line; a log that cannot be written is an error entry, never a stop."""
     try:
         ctx.event(text)
     except FleetError as error:
-        return [Entry(time=ctx.time, decision="error", lead=name, skip_reason=f"no-idle line not written: {error}")]
+        return _not_written(ctx, name, error)
     return []
 
 
@@ -60,7 +65,7 @@ def ladder_event(ctx: Context, name: str, decide: Callable[[list[str]], str | No
     try:
         line = eventlog.decide_append(ctx.event_log, decide, ctx.now, eventlog.limits(ctx.policy), history=True)
     except FleetError as error:
-        return "", [Entry(time=ctx.time, decision="error", lead=name, skip_reason=f"no-idle line not written: {error}")]
+        return "", _not_written(ctx, name, error)
     return line, []
 
 

@@ -1,12 +1,12 @@
-"""Task-board reads: open, actionable, blocked, and unstarted pool tasks (spec: Fleet Monitor Daemon, R2)."""
+"""Task-board reads: open, actionable, blocked, and unstarted pool tasks (spec: Fleet Monitor Daemon)."""
 
 from __future__ import annotations
 
 from collections.abc import Iterable
 from pathlib import Path
 
-from .errors import FleetError
 from . import yaml_lite
+from .errors import FleetError
 from .yamlio import load_mapping, plain
 
 CLOSED = frozenset({"done", "cancelled"})
@@ -98,12 +98,12 @@ def malformed_tag_warnings(tasks: Iterable[dict]) -> list[str]:
 
 
 def is_unstarted_pool(task: dict) -> bool:
-    """Return whether the task is an open pool unit with no assignee (Q10)."""
+    """Return whether the task is an open pool unit with no assignee."""
     return is_open(task) and POOL_TAG in tags_of(task)[0] and not assignee(task)
 
 
 def actionable(tasks: Iterable[dict], statuses: list[str], assignee_kinds: list[str]) -> list[dict]:
-    """Return tasks with an actionable status and assignee kind; blocked never counts (R2 A)."""
+    """Return tasks with an actionable status and assignee kind; blocked never counts."""
     return [task for task in tasks
             if status(task) in statuses and status(task) != "blocked"
             and assignee(task).get("kind") in assignee_kinds]

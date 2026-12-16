@@ -53,6 +53,7 @@ def registry_schema() -> dict:
 
 
 def _backend_errors(index: int, backend: dict) -> list[str]:
+    """Return the backend rules the schema cannot state."""
     where = f"$.backends[{index}]"
     errors = [] if backend["models"] else [f"{where}.models: at least one model is required"]
     errors.extend(f"{where}.endpoint: {problem}" for problem in endpoint_problems(backend["endpoint"]))
@@ -129,7 +130,15 @@ def unknown_backends(policy: dict, backends: Iterable[dict]) -> list[str]:
     return sorted({entry["backend"] for entry in local_entries(policy)} - known)
 
 
+def require_known_backends(policy: dict, registry: Iterable[dict], path: Path) -> None:
+    """Raise FleetError naming the seats.local backend names the registry read from path does not hold."""
+    unknown = unknown_backends(policy, registry)
+    if unknown:
+        raise FleetError(f"seats.local names backends not in {path}: {', '.join(unknown)}")
+
+
 def _matches(entry: dict, seat: SeatView) -> bool:
+    """Return whether a seats.local entry matches the seat: by name pattern, or by kind and a known model."""
     if "name_pattern" in entry:
         return fnmatch.fnmatchcase(seat.name, entry["name_pattern"])
     return seat.model is not None and entry["kind"] == seat.kind and entry["model"] == seat.model
@@ -140,15 +149,15 @@ def seat_backend(entries: list[dict], seat: SeatView) -> str | None:
     return next((entry["backend"] for entry in entries if _matches(entry, seat)), None)
 
 
-def _read_body(response: http.client.HTTPResponse, sock_owner: http.client.HTTPConnection, deadline: float) -> bytes:
+def _read_body(response: http.client.HTTPResponse, connection: http.client.HTTPConnection, deadline: float) -> bytes:
     """Read at most MAX_BODY_BYTES before the deadline; a larger or slower body raises OSError."""
     body = b""
     while True:
         remaining = deadline - time.monotonic()
         if remaining <= 0:
             raise TimeoutError("load read passed its deadline")
-        if sock_owner.sock is not None:
-            sock_owner.sock.settimeout(remaining)
+        if connection.sock is not None:
+            connection.sock.settimeout(remaining)
         chunk = response.read(CHUNK_BYTES)
         if not chunk:
             return body
@@ -229,6 +238,7 @@ def lane_limit(backend: dict, holders: list[str]) -> int | None:
 
 
 def _number(value: float) -> str:
+    """Return a load as an integer when it is whole, else in its shortest form."""
     return str(int(value)) if value == int(value) else f"{value:g}"
 
 

@@ -75,6 +75,15 @@ class DegradedStatesTests(unittest.TestCase):
             with self.assertRaisesRegex(lib("errors").FleetError, "Permission denied"):
                 degraded.active_states(self.path)
 
+    def test_record_change_returns_why_the_event_log_did_not_take_a_change(self) -> None:
+        self.assertEqual(degraded.record_change(self.states().enter, "tool", "thing down", "why"), "")
+        self.assertEqual(event_texts(self.path), ["DEGRADED tool: thing down; why"])
+
+        def broken(*_args: str) -> None:
+            raise lib("errors").FleetError("disk full")
+        self.assertEqual(degraded.record_change(broken, "tool", "thing down"),
+                         "degraded state not recorded in the event log: disk full")
+
 
 class DaemonDegradedTests(DaemonCase):
     def events(self) -> list[str]:

@@ -119,6 +119,14 @@ class SeatMatchTests(unittest.TestCase):
     def test_unmarked_seat_is_cloud(self) -> None:
         self.assertIsNone(backends.seat_backend([], SeatView("coder", "pi", "idle", "m1")))
 
+    def test_require_known_backends_names_each_unknown_backend_and_the_registry(self) -> None:
+        path = Path("/cfg/backends.yaml")
+        held = registry()["backends"]
+        backends.require_known_backends({"seats": {"local": self.ENTRIES[:1]}}, held, path)
+        with self.assertRaises(errors.FleetError) as caught:
+            backends.require_known_backends({"seats": {"local": self.ENTRIES}}, held, path)
+        self.assertEqual(str(caught.exception), "seats.local names backends not in /cfg/backends.yaml: gpu-b")
+
 
 class LoadParsingTests(unittest.TestCase):
     def test_prometheus_reads_the_named_sample(self) -> None:

@@ -5,12 +5,23 @@ from __future__ import annotations
 import re
 from datetime import time
 
+from . import wallclock
 from .errors import FleetError
-from .names import is_safe_name
+from .names import NAME_PATTERN, is_safe_name
 
 CLOCK = re.compile(r"([01]\d|2[0-3]):[0-5]\d")
 ALLOWANCE_DEFAULTS = {"reserve_percent": 15, "reset_eve_hours": 0, "burn_check_minutes": 15}
 DEFAULT_OVER_PACE = 5
+
+
+def is_clock(value: object) -> bool:
+    """Return whether value is an HH:MM wall-clock time."""
+    return bool(CLOCK.fullmatch(str(value)))
+
+
+def quiet_hours_errors(where: str, quiet: dict | None) -> list[str]:
+    """Return one error per quiet-hours key whose value is not an HH:MM wall-clock time."""
+    return [f"{where}.{key}: {value!r} must be HH:MM" for key, value in (quiet or {}).items() if not is_clock(value)]
 
 
 def pools(policy: dict) -> list[dict]:
@@ -38,6 +49,7 @@ def meter_settings(pool: dict) -> tuple[list[str], int, int]:
 
 
 def _model_key(entry: dict) -> tuple[str, str | None]:
+    """Return what identifies a cheap_models entry: its model and its effort, if it names one."""
     return entry["model"], entry.get("effort")
 
 
@@ -55,6 +67,7 @@ def _raises(allowance: dict, override: dict) -> list[str]:
 
 
 def _allowance_errors(where: str, allowance: dict) -> list[str]:
+    """Return the allowance or override rules the schema cannot state."""
     errors = []
     if allowance.get("reserve_percent", 0) > 100:
         errors.append(f"{where}.reserve_percent: must be 0 to 100")
@@ -64,10 +77,11 @@ def _allowance_errors(where: str, allowance: dict) -> list[str]:
 
 
 def _pool_errors(index: int, pool: dict) -> list[str]:
+    """Return the pool rules the schema cannot state, including that an override only lowers the allowance."""
     where = f"$.budget.pools[{index}]"
     errors = []
     if not is_safe_name(pool["name"]):
-        errors.append(f"{where}.name: {pool['name']!r} must match [a-z][a-z0-9_-]{{0,31}}")
+        errors.append(f"{where}.name: {pool['name']!r} must match {NAME_PATTERN.pattern}")
     if not pool["meter"]["command"]:
         errors.append(f"{where}.meter.command: must not be empty")
     override = pool.get("fleet_override")
@@ -87,8 +101,7 @@ def _pool_errors(index: int, pool: dict) -> list[str]:
 def budget_errors(policy: dict) -> list[str]:
     """Return the budget rules the JSON Schema subset cannot state."""
     budget = policy.get("budget") or {}
-    errors = [f"$.budget.quiet_hours.{key}: {value!r} must be HH:MM"
-              for key, value in (budget.get("quiet_hours") or {}).items() if not CLOCK.fullmatch(str(value))]
+    errors = quiet_hours_errors("$.budget.quiet_hours", budget.get("quiet_hours"))
     names = [pool["name"] for pool in pools(policy)]
     if len(set(names)) != len(names):
         errors.append("$.budget.pools: pool names must be unique")
@@ -115,17 +128,6 @@ def effective_allowance(pool: dict) -> dict | None:
     return result
 
 
-def _clock(text: str) -> time:
-    hours, minutes = text.split(":")
-    return time(int(hours), int(minutes))
-
-
 def in_quiet_hours(policy: dict, local: time) -> bool:
     """Return whether the local wall-clock time falls in budget.quiet_hours; a window may cross midnight."""
-    quiet = (policy.get("budget") or {}).get("quiet_hours")
-    if not quiet:
-        return False
-    start, end = _clock(quiet["start"]), _clock(quiet["end"])
-    if start <= end:
-        return start <= local < end
-    return local >= start or local < end
+    return wallclock.in_quiet_hours((policy.get("budget") or {}).get("quiet_hours"), local.hour * 60 + local.minute)

@@ -121,7 +121,7 @@ class SendFailureTests(DaemonCase):
         self.assertEqual(self.last()["decision"], "wake")
         self.assertEqual(len(self.world.prompts()), 2)
 
-    def test_skip_codes(self) -> None:
+    def test_refusal_exits_are_logged_as_skips(self) -> None:
         for code in (11, 12, 20):
             self.refuse(code, {"kept": False})
             self.assertEqual(self.last()["decision"], "skip", code)

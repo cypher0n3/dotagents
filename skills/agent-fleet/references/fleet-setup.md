@@ -173,12 +173,12 @@ python3 ~/.agents/skills/task-management/scripts/todos.py init --title "Project 
 Add initial tasks:
 
 ```bash
-python3 ~/.agents/skills/task-management/scripts/todos.py add "Set up development environment" --file todos.yaml --assignee-kind agent --assignee-name lead --agent-type pi --priority medium
-python3 ~/.agents/skills/task-management/scripts/todos.py add "Create project structure" --file todos.yaml --assignee-kind agent --assignee-name implementer --agent-type pi --priority high
+python3 ~/.agents/skills/task-management/scripts/todos.py add "Set up development environment" --file todos.yaml --assignee-kind agent --agent-type lead --repos app --priority medium
+python3 ~/.agents/skills/task-management/scripts/todos.py add "Create project structure" --file todos.yaml --assignee-kind agent --agent-type implementer --repos app meta --lands-together --priority high
 ```
 
-Every task names the repositories it touches, and a task touching several repositories carries a lands-together marker and lands under one gate.
-Task-management gains the `repos: [names]` and `lands_together: bool` fields as separate work, and the daemon and kickoff phases depend on them.
+An agent assignee names the fleet agent in `--agent-type`, not its kind such as `pi`, because kickoff matches a task to an agent by that field.
+Every task names the repositories it touches with `--repos`, and a task touching several repositories carries `--lands-together` and lands under one gate.
 
 Verify board structure:
 
@@ -285,8 +285,8 @@ tail -20 ~/.local/state/fleet-monitor/<fleet>/wake_log.yaml
 
 ## Step 10: Create Evergreen Pool
 
-The evergreen pool is the set of board tasks tagged `pool`; there is no pool file (Q10).
-Add each unit as an unassigned task through the task-management CLI, tagged `pool` with the `tags` field that task-management gains as separate work (`tags: [pool]`).
+The evergreen pool is the set of board tasks tagged `pool`; there is no pool file.
+Add each unit as an unassigned task through the task-management CLI, tagged `pool` (`--tags pool`).
 These examples are pre-authorized, ungated pool tasks, and the daemon warns when fewer than `evergreen.min_units` (default 3) remain unstarted:
 
 - U001, Code Review Checklist Update: review and update the code review checklist in docs/ based on recent review findings.
@@ -297,13 +297,14 @@ These examples are pre-authorized, ungated pool tasks, and the daemon warns when
 
 The task board at `agent_files/_todos/todos.yaml` tracks work through these fields:
 
-- `status`: `pending`, `in_progress`, `done`, or `blocked`
-- `assignee.name`: agent name
+- `status`: `pending`, `in_progress`, `blocked`, `done`, or `cancelled`
+- `assignee.agent_type`: the fleet agent's name, for an agent assignee
 - `priority`: `low`, `medium`, `high`, `critical`
-- `description`: optional details including blocker reasons
-- `tags`: `tags: [pool]` marks evergreen pool tasks (task-management change, separate work)
-- `repos`: `repos: [names]`, the repositories the task touches (task-management change, separate work)
-- `lands_together`: `lands_together: true` on a multi-repo task that lands under one gate (task-management change, separate work)
+- `description`: optional details
+- `blocked_reason`: why a blocked task cannot proceed
+- `tags`: `tags: [pool]` marks evergreen pool tasks
+- `repos`: `repos: [names]`, the repositories the task touches
+- `lands_together`: `lands_together: true` on a multi-repo task that lands under one gate
 
 ### Status Workflow
 
@@ -347,7 +348,7 @@ The daemon evaluates wake reasons based on:
 
 ### Decision Log
 
-The operator decision queue is kept with the `decision-log` skill (Q5), not in a file under `lead/`.
+The operator decision queue is kept with the `decision-log` skill, not in a file under `lead/`.
 [`decision-log-card-reference.md`](./decision-log-card-reference.md) lists the card fields and examples, and the [Decision Log](../../../docs/specs/decision-log.md) specification defines the schema and commands.
 When an answer lands, the lead runs the staleness scan in that reference.
 

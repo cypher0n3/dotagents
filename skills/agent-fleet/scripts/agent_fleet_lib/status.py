@@ -9,7 +9,7 @@ from . import heartbeat, notify
 from .degraded import DegradedStates
 from .eventlog import EVENT_LOG
 from .errors import FleetError
-from .paths import config_dir, state_dir
+from .paths import STATE_FILE, config_dir, state_dir
 from .policy import PolicyStore
 from .yamlio import load_mapping, plain_mapping
 
@@ -39,7 +39,7 @@ def status(fleet: str, env: Mapping[str, str], home: Path, now: float, host: not
     """Return the status report and its exit code: 0 when the heartbeat is fresh, 3 when it is stale."""
     policy = PolicyStore(config_dir(env, home, fleet)).load_valid()
     directory = state_dir(env, home, fleet)
-    state = read_state(directory / "state.yaml")
+    state = read_state(directory / STATE_FILE)
     report = {"fleet": fleet, **heartbeat.report(state, now, policy["tick_seconds"]),
               "notify": notify_report(policy, host, directory / EVENT_LOG), "herdr_unit": herdr_unit,
               **({"daemon_check": daemon_check} if daemon_check else {})}

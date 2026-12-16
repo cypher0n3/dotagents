@@ -2,8 +2,8 @@
 
 from __future__ import annotations
 
-import platform
 import contextlib
+import platform
 import signal
 import sys
 from collections.abc import Callable, Iterator, Mapping
@@ -84,6 +84,7 @@ def serve(daemon: Daemon, max_ticks: int | None) -> None:
 
 
 def build_parser() -> cli_tolerance.TolerantParser:
+    """Return the fleet-monitor command-line parser."""
     parser = cli_tolerance.TolerantParser(prog="fleet_monitor.py", description="Wake the fleet's leads when they "
                                           "should act.", synonyms={**FLEET_SYNONYMS, "--agents-dir": "--agents-root"})
     parser.add_argument("command", nargs="?", choices=("status",),
@@ -107,7 +108,7 @@ def main(argv: list[str], io: Io, max_ticks: int | None = None) -> int:
         fleet = require_fleet(args.fleet, io.env)
     except FleetError as error:
         print(f"Error: {error}", file=io.err)
-        return 1 if args.command == "status" else fatal_exit
+        return EXIT_ERROR if args.command == "status" else fatal_exit
     if args.command == "status":
         return print_status(fleet, io)
     try:
@@ -117,7 +118,7 @@ def main(argv: list[str], io: Io, max_ticks: int | None = None) -> int:
         return fatal_exit if error.exit_code == ConfigFatal.exit_code else error.exit_code
     except OSError as error:
         print(f"Error: {error}", file=io.err)
-        return 1
+        return EXIT_ERROR
     return 0
 
 
@@ -130,6 +131,6 @@ def print_status(fleet: str, io: Io) -> int:
                                      daemon_check=units.daemon_check_note(io.system, daemon_unit))
     except FleetError as error:
         print(f"Error: {error}", file=io.err)
-        return 1
+        return EXIT_ERROR
     io.out.write(dump_yaml(report))
     return code

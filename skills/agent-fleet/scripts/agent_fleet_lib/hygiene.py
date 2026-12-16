@@ -7,20 +7,28 @@ import subprocess
 from collections.abc import Callable
 from pathlib import Path
 
+from .bounded import run_bounded
 from .errors import FleetError
 
 GitRunner = Callable[[list[str], Path], str]
+# A git call that runs this long is killed, so a hung repository cannot hold a hygiene run or kickoff forever.
+GIT_TIMEOUT_SECONDS = 60.0
 
 
 def git_runner(argv: list[str], repo: Path) -> str:
-    """Run `git -C <repo> <argv>` without a shell and return its stdout."""
+    """Run `git -C <repo> <argv>` without a shell and return its stdout; a hang past the timeout is an error."""
     git = shutil.which("git")
     if not git:
         raise FleetError("git not found in PATH")
-    result = subprocess.run([git, "-C", str(repo), *argv], capture_output=True, text=True, check=False)
-    if result.returncode:
-        raise FleetError(f"git {argv[0]} failed in {repo}: {result.stderr.strip()}")
-    return result.stdout
+    try:
+        code, stdout, stderr = run_bounded([git, "-C", str(repo), *argv], None, GIT_TIMEOUT_SECONDS)
+    except subprocess.TimeoutExpired as error:
+        raise FleetError(f"git {argv[0]} timed out after {GIT_TIMEOUT_SECONDS:g} s in {repo}") from error
+    except OSError as error:
+        raise FleetError(f"cannot run git in {repo}: {error}") from error
+    if code:
+        raise FleetError(f"git {argv[0]} failed in {repo}: {stderr.strip()}")
+    return stdout
 
 
 def declared_repos(work_root: Path) -> list[Path]:

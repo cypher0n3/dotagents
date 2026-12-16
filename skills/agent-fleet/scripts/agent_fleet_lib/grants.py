@@ -5,7 +5,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from datetime import datetime
 
-from .meter import event_text, number, parse_stamp
+from .meter import event_text, fmt, number, parse_stamp
 
 
 @dataclass(frozen=True)
@@ -32,10 +32,11 @@ def find_grant(policy: dict, pool: str, now: datetime) -> Grant | None:
 
 def grant_start_text(grant: Grant, read_at: datetime, used: float) -> str:
     """Return the GRANT-START event text written the first time a grant is used."""
-    return f"GRANT-START {grant.pool} {grant.id} {read_at.strftime('%Y-%m-%dT%H:%M:%SZ')} used={number(used)}"
+    return f"GRANT-START {grant.pool} {grant.id} {fmt(read_at)} used={number(used)}"
 
 
-def _word(text: str) -> bool:
+def is_word(text: str) -> bool:
+    """Return whether text is one word of printable characters, so an event line stays parseable."""
     return bool(text) and text.isprintable() and not any(char.isspace() for char in text)
 
 
@@ -44,9 +45,9 @@ def notional_start_text(pool: str, facts: tuple[str, str, str, str], read_at: da
 
     facts is (seat name, kind, model, effort); each must be one word, so the line stays parseable.
     """
-    if not all(_word(fact) for fact in facts):
+    if not all(is_word(fact) for fact in facts):
         raise ValueError("seat name, kind, model, and effort must each be one word of printable characters")
-    return f"NOTIONAL-START {pool} {' '.join(facts)} {read_at.strftime('%Y-%m-%dT%H:%M:%SZ')} used={number(used)}"
+    return f"NOTIONAL-START {pool} {' '.join(facts)} {fmt(read_at)} used={number(used)}"
 
 
 def baseline(entries: list[str], grant: Grant) -> float | None:

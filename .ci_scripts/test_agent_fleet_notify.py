@@ -15,6 +15,7 @@ from test_agent_fleet_daemon import DaemonCase
 from test_agent_fleet_lead_missing import LeadCase
 from test_agent_fleet_noidle import WINDOW, CoordinatorLadderTests, LeadLadderTests
 
+wallclock = lib("wallclock")
 notify = lib("notify")
 degraded = lib("degraded")
 eventlog = lib("eventlog")
@@ -51,7 +52,7 @@ class ResolveTests(unittest.TestCase):
     def resolve(self, fake: FakeNotifyHost):
         return notify.resolve(fake.host())
 
-    def test_platforms(self) -> None:
+    def test_each_platform_resolves_a_notifier_or_names_why_not(self) -> None:
         cases = [
             (FakeNotifyHost(commands=("notify-send",), bus=True), "notify-send", ""),
             (FakeNotifyHost(commands=("notify-send",)), None, "no session bus"),
@@ -166,7 +167,7 @@ class NotifierTests(NotifierCase):
         for quiet, minutes, inside in ((day, 9 * 60, True), (day, 17 * 60, False), (day, 8 * 60, False),
                                        (night, 23 * 60, True), (night, 6 * 60, True), (night, 7 * 60, False),
                                        (None, 0, False)):
-            self.assertEqual(notify.in_quiet_hours(quiet, minutes), inside, (quiet, minutes))
+            self.assertEqual(wallclock.in_quiet_hours(quiet, minutes), inside, (quiet, minutes))
 
     def test_unwritable_event_log_never_raises(self) -> None:
         def broken(_text: str) -> None:

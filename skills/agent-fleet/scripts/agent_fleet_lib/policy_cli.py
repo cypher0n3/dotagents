@@ -1,4 +1,4 @@
-"""fleet-monitor-policy: the one validating writer for the policy and the hang watch list (Q8, R-FLEET-034)."""
+"""fleet-monitor-policy: the one validating writer for the policy and the hang watch list (R-FLEET-034)."""
 
 from __future__ import annotations
 
@@ -14,8 +14,8 @@ from .errors import EXIT_ERROR, FleetError
 from .herdr import Herdr, Runner, subprocess_runner
 from .names import FLEET_SYNONYMS, default_fleet, require_fleet, require_name
 from .paths import config_dir, state_dir
-from .policy import (PolicyStore, add_local, backups_keep, get_key, parse_value, policy_errors, remove_local,
-                     render_wake_sample, set_key)
+from .policy import (PolicyStore, add_local, backups_keep, get_key, parse_value, remove_local, render_wake_sample,
+                     require_valid, set_key)
 from .watchlist import WatchEdit, edit_watch, load_watch, require_watch_entry
 from .yamlio import dump_yaml, plain
 
@@ -34,6 +34,7 @@ class Io:
 
 
 def build_parser() -> cli_tolerance.TolerantParser:
+    """Return the fleet-monitor-policy parser with every subcommand."""
     parser = cli_tolerance.TolerantParser(prog="fleet_monitor_policy.py", synonyms=FLEET_SYNONYMS,
                                           description="Read and change the fleet-monitor policy and hang watch list "
                                                       "for one fleet.")
@@ -83,17 +84,14 @@ def build_parser() -> cli_tolerance.TolerantParser:
 
 
 def _set(store: PolicyStore, args: argparse.Namespace, env: Mapping[str, str]) -> str:
+    """Set every KEY VALUE pair in one validated write, so a bad pair leaves the policy unchanged."""
     if args.file is not None:
         return _set_file(store, args.assignments[0], args.file, env)
     pairs = []
     for key, raw in zip(args.assignments[0::2], args.assignments[1::2], strict=True):
         _refuse_grant_key(key)
         pairs.append((key, parse_value(key, raw)))
-
-    def change(policy: dict) -> None:
-        _apply_pairs(policy, pairs, env)
-
-    store.edit(change)
+    store.edit(lambda policy: _apply_pairs(policy, pairs, env))
     return "".join(f"set {key} in {store.policy_path}\n" for key, _ in pairs)
 
 
@@ -109,6 +107,7 @@ def _set_file(store: PolicyStore, key: str, path: Path, env: Mapping[str, str]) 
 
 
 def _refuse_grant_key(key: str) -> None:
+    """Refuse a set of budget.grants, which only the guarded grant commands write."""
     if key == "budget.grants" or key.startswith("budget.grants."):
         raise FleetError("budget.grants is written only by: grant add and grant remove")
 
@@ -120,14 +119,14 @@ def _apply_pairs(policy: dict, pairs: list[tuple[str, object]], env: Mapping[str
 
 
 def _check(store: PolicyStore) -> str:
-    errors = policy_errors(store.load())
-    if errors:
-        raise FleetError(f"invalid policy {store.policy_path}: " + "; ".join(errors))
+    """Validate the policy and the hang watch list; any problem raises FleetError."""
+    require_valid(store.load(), str(store.policy_path))
     load_watch(store.hang_watch_path())
     return f"policy OK: {store.policy_path}\n"
 
 
 def _watch(store: PolicyStore, args: argparse.Namespace, now: datetime) -> str:
+    """Print the hang watch list, or add or remove one entry; an edit names only a lead the policy has."""
     path = store.hang_watch_path()
     if args.watch_command == "show":
         watch = load_watch(path)
@@ -141,24 +140,25 @@ def _watch(store: PolicyStore, args: argparse.Namespace, now: datetime) -> str:
 
 
 def _backends(store: PolicyStore, command: str) -> str:
+    """Print the backend registry, or check it and the seats.local backend names against it."""
     policy = store.load_valid()
     path = backends.registry_path(policy, store.directory)
     registry = backends.load_registry(path)
     if command == "show":
         return dump_yaml({"backends": registry})
-    unknown = backends.unknown_backends(policy, registry)
-    if unknown:
-        raise FleetError(f"seats.local names backends not in {path}: {', '.join(unknown)}")
+    backends.require_known_backends(policy, registry, path)
     return f"backend registry OK: {path}\n"
 
 
 def _local_entry(args: argparse.Namespace) -> dict:
+    """Return the seats.local entry local add describes."""
     if args.name_pattern is not None:
         return {"backend": args.backend, "name_pattern": args.name_pattern}
     return {"backend": args.backend, "kind": args.kind, "model": args.model}
 
 
 def _local(store: PolicyStore, args: argparse.Namespace) -> str:
+    """List, add, or remove whole seats.local entries."""
     if args.local_command == "list":
         entries = (store.load_valid().get("seats") or {}).get("local") or []
         return dump_yaml([{"index": index, **entry} for index, entry in enumerate(entries)]) if entries else "[]\n"

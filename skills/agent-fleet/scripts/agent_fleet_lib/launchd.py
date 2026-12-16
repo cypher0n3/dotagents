@@ -3,8 +3,8 @@
 from __future__ import annotations
 
 import re
-from collections.abc import Callable
 import subprocess
+from collections.abc import Callable
 
 from .bounded import Completed
 

@@ -197,7 +197,7 @@ class SeatWatchTests(unittest.TestCase):
         self.assertEqual(self.run_watch()[0], 0)
         self.assertNotEqual(self.fleet.events(), [])
 
-    def test_bad_lease(self) -> None:
+    def test_a_lease_under_one_minute_is_a_usage_error(self) -> None:
         with self.assertRaises(SystemExit), unittest.mock.patch("sys.stderr", io.StringIO()):
             seat_watch.main(["--lease-minutes", "0"], self.fleet.io())
 

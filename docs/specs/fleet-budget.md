@@ -20,7 +20,7 @@ The tool is `skills/agent-fleet/scripts/fleet_budget.py`, called `fleet-budget` 
 It is Python with the standard library only, and its logic lives in the `agent_fleet_lib` package.
 Pools are declared once, in the policy of the coordinator's own fleet, since a vendor pool is an account shared by the fleets one coordinator manages and a fleet is a scope and a set of seats, not a pool's owner.
 The tool reads the coordinator's policy and the pools in it, and one `watch` runs per coordinator.
-Every subcommand takes `--fleet <name>`, which names the coordinator's fleet and defaults to the default fleet, and every budget line goes to the coordinator's event log, so the budget history has one source.
+Every subcommand takes `--fleet <name>`, which names the coordinator's fleet and defaults to `$FLEET_MONITOR_FLEET`, and every budget line goes to the coordinator's event log, so the budget history has one source.
 That covers `METER`, `BURN`, `NOTIONAL-START`, `GRANT-START`, `BUDGET-ADD`, `BUDGET-END`, and every watch alert, including the lines a lead fleet's notional work gate produces, and the gate reads its grant baselines, burn-check starts, and readings from that log.
 Its subcommands are:
 
@@ -233,8 +233,8 @@ records:
     value: 100.5
     scope: {}
     until: null
-    source: "..."
-    set_by: coordinator
+    source: {text: "...", date: 2026-12-08}
+    set_by: {role: coordinator, name: coord, pane: "w9:p1"}
 pools:
   - pool: example
     status: ok

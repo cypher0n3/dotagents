@@ -16,6 +16,9 @@ from .wakefile import one_line
 if TYPE_CHECKING:
     from .lead_tick import Context
 
+ANCHOR_KEYS = ("pane_id", "terminal_id", "kind", "cwd")
+AMBIGUOUS_SHOWN = 3
+
 
 def tab_labels(ctx: Context) -> lead_lookup.TabLabels:
     """Return this tick's tab labels, read from herdr only when a lookup first needs them."""
@@ -34,9 +37,6 @@ class LeadLookup:
     seat: Seat | None
     warnings: list[str]
     anchor: dict | None = None
-
-
-ANCHOR_KEYS = ("pane_id", "terminal_id", "kind", "cwd")
 
 
 def lead_workspace(ctx: Context, lead: dict) -> tuple[str, list[str]]:
@@ -66,6 +66,7 @@ def current_instance(ctx: Context) -> Instance:
 
 
 def seat_anchor(seat: Seat) -> dict:
+    """Return the fields that identify a seat's pane across a lost agent name, keyed by ANCHOR_KEYS."""
     return dict(zip(ANCHOR_KEYS, (seat.pane, seat.terminal, seat.kind, seat.cwd)))
 
 
@@ -145,9 +146,6 @@ def find_lead(ctx: Context, lead: dict) -> LeadLookup:
     found = _fallback(ctx, lead, seats)
     unverified = anchored.warnings if anchored is not None else []
     return LeadLookup(found.seat, notes + unverified + found.warnings, found.anchor)
-
-
-AMBIGUOUS_SHOWN = 3
 
 
 def ambiguous_warning(found: lead_lookup.Match) -> str:

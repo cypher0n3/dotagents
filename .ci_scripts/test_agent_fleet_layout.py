@@ -8,7 +8,7 @@ import unittest
 from datetime import datetime
 from pathlib import Path
 
-from agent_fleet_test_support import NO_XDG_ENV, FakeHerdrRun, call_main, lib
+from agent_fleet_test_support import NEEDS_CASE_SENSITIVE, NO_XDG_ENV, FakeHerdrRun, call_main, lib
 from git_test_support import scrubbed_os_environ
 
 kickoff = lib("kickoff")
@@ -72,6 +72,7 @@ class KickoffLayoutTests(LayoutCase):
         self.assertEqual(code, 1)
         self.assertIn("error: the following arguments are required: --as\nExample: kickoff.py --as <AGENT>\n", err)
 
+    @NEEDS_CASE_SENSITIVE
     def test_case_collision_is_an_error(self) -> None:
         (self.root / "agents" / "Coder").mkdir()
         code, _, err = self.kick(["--as", "coder"], self.root)

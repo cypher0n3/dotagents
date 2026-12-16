@@ -17,7 +17,7 @@ REFERENCE = ROOT / 'skills/agent-fleet/references/migrate-leader-wake.md'
 
 
 class ManualReplacementTests(unittest.TestCase):
-    """The documented commands move history and reject a skipped mv -n without running a live unit."""
+    """The documented commands move history and stop on an existing destination without running a live unit."""
 
     def run_commands(self, collision: bool = False) -> tuple[subprocess.CompletedProcess, Path]:
         """Seed one old installation and execute the actual fenced commands in its temporary environment."""
@@ -72,10 +72,12 @@ class ManualReplacementTests(unittest.TestCase):
         self.assertIn('--user daemon-reload', calls)
         self.assertIn('--user start fleet-monitor@example.service', calls)
 
-    def test_skipped_move_stops_before_unit_replacement(self):
+    def test_existing_destination_stops_before_any_move(self):
         result, root = self.run_commands(collision=True)
         self.assertNotEqual(result.returncode, 0)
-        self.assertIn('Config move incomplete', result.stderr)
+        self.assertIn('a new one already exists', result.stderr)
         self.assertTrue((root / 'config/leader-wake/example/policy.yaml').is_file())
+        self.assertTrue((root / 'state/leader-wake/example/event_log.yaml').is_file())
+        self.assertFalse((root / 'config/fleet-monitor/example/example').exists())
         self.assertTrue((root / 'config/systemd/user/leader-wake@.service').is_file())
         self.assertNotIn('daemon-reload', (root / 'home/scheduler.log').read_text())

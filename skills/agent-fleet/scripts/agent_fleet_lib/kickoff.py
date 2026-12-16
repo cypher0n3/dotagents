@@ -1,4 +1,4 @@
-"""The kickoff ritual: live state as YAML, one top-level key per section (spec: Kickoff Ritual, Q11)."""
+"""The kickoff ritual: live state as YAML, one top-level key per section (spec: Kickoff Ritual)."""
 
 from __future__ import annotations
 
@@ -9,7 +9,7 @@ from datetime import datetime
 from pathlib import Path
 from typing import TextIO
 
-from . import board, cli_tolerance, fleet_config, hygiene
+from . import board, cli_tolerance, eventlog, fleet_config, hygiene
 from .audit import raw_herdr_hits
 from .errors import FleetError
 from .herdr import Herdr, seats
@@ -84,12 +84,14 @@ def _truncate(items: list, pointer: str) -> list:
 
 
 def identity_section(ctx: Context) -> dict:
+    """Return who is running kickoff, when, how the name was found, and where its AGENTS.md is."""
     return {"agent": ctx.agent, "when": ctx.now().strftime("%Y-%m-%d %H:%M"), "identity_from": ctx.identity_from,
             "work_root": str(ctx.work_root),
             "home_agents_md": _relative(ctx, ctx.config.agents_file_path(ctx.agent))}
 
 
 def liveness_section(ctx: Context) -> dict:
+    """Return the live herdr agent list, marking the caller; outside herdr it is skipped."""
     section: dict = {"source": "herdr agent list (authoritative, live)"}
     if ctx.env.get("HERDR_ENV") != "1":
         section["agents"] = "(not inside herdr - skipped)"
@@ -106,6 +108,7 @@ def liveness_section(ctx: Context) -> dict:
 
 
 def _task_item(task: dict) -> dict:
+    """Return the fields of one board task that kickoff shows."""
     item = {"status": board.status(task), "id": str(task.get("id", "")), "title": str(task.get("title", ""))}
     for key in ("repos", "lands_together"):
         if key in task:
@@ -114,6 +117,7 @@ def _task_item(task: dict) -> dict:
 
 
 def todos_section(ctx: Context, tasks: list[dict] | None) -> dict:
+    """Return the caller's open board tasks, with counts; tasks is None when the board could not be read."""
     section: dict = {"source": ctx.board}
     if tasks is None:
         section["error"] = "todo board unreadable; see the Error: line"
@@ -126,6 +130,7 @@ def todos_section(ctx: Context, tasks: list[dict] | None) -> dict:
 
 
 def inbox_section(ctx: Context) -> dict:
+    """Return the caller's inbox path, its drain convention, and the unread file names."""
     inbox = ctx.config.inbox_dir(ctx.agent)
     relative = _relative(ctx, inbox) + "/"
     section: dict = {"path": relative, "convention": f"move drained items to {relative}read/"}
@@ -140,6 +145,7 @@ def inbox_section(ctx: Context) -> dict:
 
 
 def rules_section(ctx: Context) -> dict:
+    """Return the standing rules, with the caller's board and AGENTS.md filled in."""
     ritual = ("THIS SCRIPT replaces memory. Re-read your own AGENTS.md if compaction dropped it:\n"
               f"{_relative(ctx, ctx.config.agents_file_path(ctx.agent))}\n")
     hygiene_rule = f"Update {ctx.board} with {TODOS_CLI} at pickup and at completion.\n"
@@ -155,6 +161,7 @@ def _collisions(repo: str, agent: str, tasks: list[dict]) -> list[str] | str:
 
 
 def _repo_entry(ctx: Context, repo: Path, tasks: list[dict]) -> dict:
+    """Return one repository's git status, branch and worktree counts, and other agents' work in it."""
     entry: dict = {"name": repo.name, "path": f"repos/{repo.name}"}
     try:
         lines = hygiene.status_lines(ctx.git, repo)
@@ -176,10 +183,12 @@ def _repo_entry(ctx: Context, repo: Path, tasks: list[dict]) -> dict:
 
 
 def repos_section(ctx: Context, tasks: list[dict] | None) -> list[dict]:
+    """Return one entry per repository the work root declares."""
     return [_repo_entry(ctx, repo, tasks or []) for repo in hygiene.declared_repos(ctx.work_root)]
 
 
 def evergreen_section(ctx: Context, tasks: list[dict] | None) -> dict:
+    """Return the lead's procedure, the pool command and count, and the raw-herdr audit; the lead only."""
     pool = [task for task in tasks or [] if board.is_unstarted_pool(task)]
     return {"procedure": LEAD_PROCEDURE, "pool": f"{TODOS_CLI} list unassigned --tag pool --file {ctx.board}",
             "pool_unstarted": len(pool), "audit": raw_herdr_hits(ctx.config, ctx.event_log)}
@@ -194,6 +203,7 @@ def decision_log_section(ctx: Context) -> dict | None:
 
 
 def _load_tasks(ctx: Context) -> list[dict] | None:
+    """Return the board's tasks, or None after recording why they could not be read."""
     try:
         return board.load_board(ctx.work_root / ctx.board)
     except FleetError as error:
@@ -219,6 +229,7 @@ def build(ctx: Context) -> dict:
 
 
 def build_parser() -> cli_tolerance.TolerantParser:
+    """Return the kickoff.py parser."""
     parser = cli_tolerance.TolerantParser(prog="kickoff.py", description="Print live fleet state as YAML.", synonyms={
         **FLEET_SYNONYMS, "--agent": "--as", "--name": "--as", "--fleet-config": "--config"})
     parser.add_argument("--as", dest="agent",
@@ -240,16 +251,23 @@ class FleetSettings:
 
 
 def fleet_settings(fleet: str | None, env: Mapping[str, str], work_root: Path) -> FleetSettings:
-    """Return the lead and board for work_root from the fleet policy, or the defaults when no fleet is named or
-    no lead of the fleet works there; an unusable policy raises FleetError."""
+    """Return the lead and board for work_root from the fleet policy, else the defaults.
+
+    The defaults apply when no fleet is named or no lead of the fleet works there; an unusable policy raises
+    FleetError.
+    """
     if not fleet and not env.get("FLEET_MONITOR_FLEET"):
         return FleetSettings()
-    home = Path(env.get("HOME") or Path.home())
-    policy = PolicyStore(config_dir(env, home, require_fleet(fleet, env))).load_valid()
+    policy = PolicyStore(config_dir(env, _home(env), require_fleet(fleet, env))).load_valid()
     for lead in policy["leads"]:
         if Path(lead["work_area"]).resolve() == work_root.resolve():
             return FleetSettings(lead_name=lead["name"], board=policy["work"].get("todos", ""))
     return FleetSettings()
+
+
+def _home(env: Mapping[str, str]) -> Path:
+    """Return $HOME, else the user's home directory."""
+    return Path(env.get("HOME") or Path.home())
 
 
 @dataclass
@@ -308,11 +326,11 @@ def main(argv: list[str], io: Io) -> int:
     except FleetError as error:
         errors.append(f"fleet policy unusable, using the defaults: {error}")
         settings = FleetSettings()
+    event_log = state_dir(io.env, _home(io.env), args.fleet) / eventlog.EVENT_LOG if args.fleet else None
     ctx = Context(config=config, work_root=work_root, agent=agent, identity_from="--as" if args.agent else "cwd",
                   lead_name=args.lead_name or settings.lead_name, herdr=io.herdr, git=io.git, env=io.env,
                   now=io.now, kinds=kinds, board=settings.board or f"{config.root}/_todos/todos.yaml", errors=errors,
-                  event_log=state_dir(io.env, Path(io.env.get("HOME", "~")).expanduser(), args.fleet) /
-                  "event_log.yaml" if args.fleet else None)
+                  event_log=event_log)
     try:
         document = build(ctx)
     except fleet_config.FleetConfigError as error:
