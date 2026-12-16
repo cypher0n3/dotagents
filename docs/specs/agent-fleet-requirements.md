@@ -952,7 +952,7 @@ Rationale: These files often live in a git repository, where a stray copy would 
 
 ### R-FLEET-096: Ambiguous File Content is Never Guessed
 
-A tool SHALL NOT repair content that has two plausible meanings, such as duplicate keys with different values, an unknown field, or a reference to something that does not exist, and SHALL NOT drop it.
+A tool SHALL NOT repair content that has two plausible meanings, such as duplicate keys with different values, an unknown field, or a reference to something that does not exist other than the todos dependency that [R-TODOS-081](task-management-requirements.md#r-todos-081-dependencies-checked-on-load) covers, and SHALL NOT drop it.
 It SHALL fail with an error that names the file, the line, and the remedy, and SHALL leave the file unchanged.
 
 Rationale: A wrong guess silently changes state that other agents rely on, and an error costs one edit.

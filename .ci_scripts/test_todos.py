@@ -102,6 +102,9 @@ todos:
       agent_type: coder
     depends_on:
       - base-task
+  - id: other-task
+    title: Another dependency
+    status: pending
 """
 
 COMMENTS_YAML = """---
@@ -448,6 +451,13 @@ todos:
         path = self.write_file(duplicate)
         result = list_show.list_todos(path, "all")
         self.assertEqual(result, 1)
+
+    def test_tasks_that_are_not_mappings_are_rejected(self) -> None:
+        """A hand-edited list of strings, at the top or in subtasks, is an error, not a crash."""
+        for text in ("---\ntodos: [a, b]\n", "---\ntodos:\n  - id: t\n    title: T\n    subtasks: [x]\n",
+                     "---\ntodos: a\n"):
+            with self.subTest(text=text):
+                self.assertEqual(list_show.list_todos(self.write_file(text), "all"), 1)
 
     def test_schema_invalid_blocks_write(self) -> None:
         """Schema validation failure prevents writes."""

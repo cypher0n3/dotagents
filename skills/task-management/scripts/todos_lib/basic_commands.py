@@ -8,8 +8,9 @@ from pathlib import Path
 from typing import Any
 
 from . import cli_tolerance, yaml_lite
-from .io_ops import load_and_validate_file, write_data
-from .models import collect_all_ids, find_task_by_id, generate_id
+from .io_ops import check_data, write_data
+from .loading import load_and_validate_file
+from .models import collect_all_ids, find_task_by_id, generate_id, prune_dependencies
 from .mutations import apply_field_updates, now_iso, touch_meta
 
 
@@ -68,6 +69,8 @@ def add_todo(file_path: Path, args: argparse.Namespace, dry_run: bool = False) -
     touch_meta(data)
 
     if dry_run:
+        if check_data(data):
+            return 1
         print(f"Dry run: would add task '{task_id}' {location}")
         return 0
 
@@ -88,7 +91,7 @@ def _open_task_with_title(data: dict[str, Any], parent: str | None, title: str) 
 
 
 def remove_todo(file_path: Path, task_id: str, recursive: bool = False, dry_run: bool = False) -> int:
-    """Remove a task, and with recursive its subtasks, then drop dependencies on it."""
+    """Remove a task, and with recursive its subtasks, then drop dependencies on every removed task."""
     data = load_and_validate_file(file_path)
     if isinstance(data, int):
         return data
@@ -105,26 +108,17 @@ def remove_todo(file_path: Path, task_id: str, recursive: bool = False, dry_run:
         return 1
     subtask_note = f" and {subtask_count} subtask(s)" if subtask_count else ""
 
+    parent_list.remove(task)
+    prune_dependencies(data["todos"], collect_all_ids([task]))
+    touch_meta(data)
+
     if dry_run:
+        if check_data(data):
+            return 1
         print(f"Dry run: would remove task '{task_id}'{subtask_note}")
         return 0
-
-    parent_list.remove(task)
-    _prune_deps(data["todos"], task_id)
-    touch_meta(data)
 
     result_code = write_data(data, file_path)
     if not result_code:
         print(f"Removed task '{task_id}'{subtask_note}")
     return result_code
-
-
-def _prune_deps(tasks: list[dict[str, Any]], task_id: str) -> None:
-    """Remove task_id from every depends_on list, dropping lists left empty."""
-    for t in tasks:
-        if "depends_on" in t:
-            t["depends_on"] = [dep for dep in t["depends_on"] if dep != task_id]
-            if not t["depends_on"]:
-                del t["depends_on"]
-        if "subtasks" in t:
-            _prune_deps(t["subtasks"], task_id)

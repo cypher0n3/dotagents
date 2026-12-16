@@ -84,12 +84,13 @@ Drift is repairable only when exactly one meaning is plausible, and the helper r
 The helper never guesses and never drops content.
 It fails with exit code `1` and writes nothing, in the same all-or-nothing way as a refused state change.
 The error is one line on standard error: `Error: <file>:<line>: <what is wrong>; <remedy>`.
-The line is that of the offending key or item, found with `yaml_lite`'s own line numbers, and the remedy names the one edit that makes the file valid, such as `keep one of the two values of status and delete the other`.
+The line is that of the offending key or item, found with `yaml_lite`'s own line numbers, or, when the kind's check fails without naming a key, the line its `locate` function finds in the text, else line 1, and the remedy names the one edit that makes the file valid, such as `keep one of the two values of status and delete the other`.
 These are ambiguities:
 
 - duplicate keys in one mapping whose values differ, reported at the later line with both line numbers.
 - a key that the schema rejects, an unknown field.
 - a reference to something that does not exist, such as a card that `blocks`, `parent`, or `follows` names, a lead that the policy does not list, or a recommendation that names no option.
+  The todos file's dependency on a missing task is the one exception: the kind's check accepts it, and the tool drops it as [R-TODOS-081](task-management-requirements.md#r-todos-081-dependencies-checked-on-load) requires.
 - a file that does not parse, or a value that fails the kind's schema after normalisation.
 - a string that equals two enumerated values once case is ignored.
 

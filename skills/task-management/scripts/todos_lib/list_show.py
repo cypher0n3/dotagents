@@ -8,7 +8,7 @@ from pathlib import Path
 from typing import Any
 
 from .display import print_task_line, print_task_tree
-from .io_ops import load_and_validate_file
+from .loading import load_and_validate_file
 from .models import OPEN_STATUSES, TaskFilters, Todo, find_task_by_id, parse_todo, priority_sort_key
 
 
@@ -50,29 +50,19 @@ def list_todos(
     return 0
 
 
-def _list_or_empty(value: Any) -> list[Any]:
-    """Return value when it is a list, so a hand-edited string never matches by substring."""
-    return value if isinstance(value, list) else []
-
-
 def _collect_tasks(tasks: list[dict[str, Any]], filters: TaskFilters, todos: list[Todo]) -> None:
     """Append matching tasks to todos.
 
     Without a status filter, subtasks of closed tasks are skipped along with their parent.
     """
     for raw in tasks:
-        try:
-            todo = parse_todo(raw)
-        except KeyError as e:
-            print(f"Warning: Skipping todo missing required field {e}", file=sys.stderr)
-            continue
-
+        todo = parse_todo(raw)
         in_scope = todo.status == filters.status if filters.status else todo.status in OPEN_STATUSES
         matches = (
             in_scope
             and filters.kind in ("all", todo.assignee_kind)
             and (not filters.priority or todo.priority == filters.priority)
-            and (not filters.tag or filters.tag in _list_or_empty(raw.get("tags")))
+            and (not filters.tag or filters.tag in raw.get("tags", []))
             and (not filters.repo or filters.repo in raw.get("repos", []))
         )
         if matches:

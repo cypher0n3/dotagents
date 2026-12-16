@@ -9,6 +9,7 @@ from pathlib import Path
 from typing import Any
 
 from . import file_repair, schema_lite, yaml_lite
+from .models import check_dependency_graph
 
 SCHEMA_PATH = Path(__file__).resolve().parent.parent.parent / "assets" / "todos-schema.json"
 _SCHEMA = json.loads(SCHEMA_PATH.read_text(encoding="utf-8"))
@@ -38,41 +39,44 @@ def validate_schema(data: dict[str, Any], schema_path: Path) -> None:
         raise ValueError(f"Schema validation failed: {e}") from e
 
 
-def validate_todos_structure(data: dict[str, Any]) -> None:
-    """Raise ValueError if the todos list is missing or two tasks share an ID."""
+def validate_todos_structure(data: dict[str, Any], allow_missing: bool = False) -> None:
+    """Raise ValueError if the todos list is missing, a task or task list has the wrong shape, two tasks share an ID,
+    or the dependencies form a loop or, unless allow_missing, name a task that does not exist.
+
+    A hand-edited file can hold a string where a task belongs; catching it here gives an error instead of a crash
+    in a later command.
+    """
     if "todos" not in data:
         raise ValueError("Missing 'todos' array in YAML structure")
     ids_seen = set()
 
-    def check_task(task: dict[str, Any]) -> None:
-        if "id" in task:
-            task_id = task["id"]
-            if task_id in ids_seen:
-                raise ValueError(f"Duplicate todo ID: {task_id}")
-            ids_seen.add(task_id)
-        if "subtasks" in task:
-            for subtask in task["subtasks"]:
-                check_task(subtask)
+    def check_tasks(tasks: Any, where: str) -> None:
+        if not isinstance(tasks, list):
+            raise ValueError(f"'{where}' must be a list of tasks")
+        for task in tasks:
+            if not isinstance(task, dict):
+                raise ValueError(f"Every entry in '{where}' must be a task mapping, not {task!r}")
+            if "id" in task:
+                task_id = task["id"]
+                if task_id in ids_seen:
+                    raise ValueError(f"Duplicate todo ID: {task_id}")
+                ids_seen.add(task_id)
+            if "subtasks" in task:
+                check_tasks(task["subtasks"], f"{task.get('id', '?')}.subtasks")
 
-    for todo in data["todos"]:
-        check_task(todo)
+    check_tasks(data["todos"], "todos")
+    check_dependency_graph(data["todos"], allow_missing)
 
 
-def load_and_validate_file(file_path: Path) -> dict[str, Any] | int:
-    """Load and check the file; return its data, or print the error and return exit code 1."""
+def check_data(data: dict[str, Any]) -> int:
+    """Run the schema and structure checks of a write; return 0, or print the error and return 1."""
     try:
-        data = load_yaml(file_path)
+        validate_schema(data, SCHEMA_PATH)
         validate_todos_structure(data)
-        return data
-    except FileNotFoundError:
-        print(f"Error: File not found: {file_path}", file=sys.stderr)
-        return 1
     except ValueError as e:
-        print(f"Error: {e}", file=sys.stderr)
+        print(f"Error: Validation failed: {e}; changes not written to preserve file integrity", file=sys.stderr)
         return 1
-    except Exception as e:  # pylint: disable=broad-exception-caught
-        print(f"Error loading YAML: {e}", file=sys.stderr)
-        return 1
+    return 0
 
 
 def write_data(data: dict[str, Any], file_path: Path, validate_after: bool = True) -> int:
@@ -82,13 +86,8 @@ def write_data(data: dict[str, Any], file_path: Path, validate_after: bool = Tru
     the last good copy in the state directory, and renames it over the target, so a failed write never
     leaves a partial file (R-FLEET-066).
     """
-    if validate_after:
-        try:
-            validate_schema(data, SCHEMA_PATH)
-            validate_todos_structure(data)
-        except ValueError as e:
-            print(f"Error: Validation failed: {e}; changes not written to preserve file integrity", file=sys.stderr)
-            return 1
+    if validate_after and check_data(data):
+        return 1
 
     try:
         dump_yaml(data, file_path)

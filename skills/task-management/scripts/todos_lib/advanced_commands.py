@@ -7,8 +7,9 @@ import sys
 from pathlib import Path
 from typing import Any
 
-from .io_ops import load_and_validate_file, write_data
-from .models import find_task_by_id
+from .io_ops import check_data, write_data
+from .loading import load_and_validate_file
+from .models import collect_all_ids, find_task_by_id, prune_dependencies
 from .mutations import set_or_clear, touch_meta
 
 
@@ -31,31 +32,32 @@ def move_todo(
         if old_parent_list is data["todos"]:
             print(f"Task '{task_id}' is already at root level")
             return 0
-        if dry_run:
-            print(f"Dry run: would move task '{task_id}' to root level")
-            return 0
-        old_parent_list.remove(task)
-        data["todos"].append(task)
-        _cleanup_empty_subtasks(data["todos"])
-        location = "root level"
+        new_list = data["todos"]
+        location, preview = "root level", "root level"
     else:
         parent_result = find_task_by_id(data["todos"], parent_id)  # type: ignore
         if not parent_result:
             print(f"Error: Parent task '{parent_id}' not found", file=sys.stderr)
             return 1
         parent_task, _ = parent_result
+        if parent_id in collect_all_ids([task]):
+            print(f"Error: Cannot move task '{task_id}' under itself or its subtask '{parent_id}'", file=sys.stderr)
+            return 1
         if task in parent_task.get("subtasks", []):
             print(f"Task '{task_id}' is already a subtask of '{parent_id}'")
             return 0
-        if dry_run:
-            print(f"Dry run: would move task '{task_id}' to be subtask of '{parent_id}'")
-            return 0
-        old_parent_list.remove(task)
-        parent_task.setdefault("subtasks", []).append(task)
-        _cleanup_empty_subtasks(data["todos"])
-        location = f"subtask of {parent_id}"
+        new_list = parent_task.setdefault("subtasks", [])
+        location, preview = f"subtask of {parent_id}", f"be subtask of '{parent_id}'"
 
+    old_parent_list.remove(task)
+    new_list.append(task)
+    _cleanup_empty_subtasks(data["todos"])
     touch_meta(data)
+    if dry_run:
+        if check_data(data):
+            return 1
+        print(f"Dry run: would move task '{task_id}' to {preview}")
+        return 0
     result_code = write_data(data, file_path)
     if not result_code:
         print(f"Moved task '{task_id}' to {location}")
@@ -77,53 +79,58 @@ def clean_todos(file_path: Path, dry_run: bool) -> int:
     if isinstance(data, int):
         return data
 
-    done_ids: set[str] = set()
+    removed: list[dict[str, Any]] = []
     cleaned_tasks: list[dict[str, Any]] = []
 
     for task in data["todos"]:
-        cleaned = _process_task_for_clean(task, done_ids)
+        cleaned = _process_task_for_clean(task, removed)
         if cleaned:
             cleaned_tasks.append(cleaned)
 
-    if not done_ids:
+    if not removed:
         print("No completed todos to remove.")
         return 0
 
-    print(f"Found {len(done_ids)} completed todo(s) to remove:")
+    done_ids = {task["id"] for task in removed if "id" in task}
+    print(f"Found {len(removed)} completed todo(s) to remove:")
     for todo_id in sorted(done_ids):
         print(f"  - {todo_id}")
+    for task in removed:
+        if "id" not in task:
+            print(f"  - (no id) {task.get('title', '')}")
 
-    pruned_deps = _prune_dependencies(cleaned_tasks, done_ids)
+    pruned_deps = prune_dependencies(cleaned_tasks, done_ids)
     if pruned_deps:
         print(f"\nPruning {len(pruned_deps)} dependency reference(s):")
         for todo_id, removed_ids in pruned_deps:
             print(f"  {todo_id}: removed {', '.join(removed_ids)}")
 
-    if dry_run:
-        print(f"\nDry run: would remove {len(done_ids)} todo(s) (no changes written)")
-        return 0
-
     data["todos"] = cleaned_tasks
     touch_meta(data)
 
+    if dry_run:
+        if check_data(data):
+            return 1
+        print(f"\nDry run: would remove {len(removed)} todo(s) (no changes written)")
+        return 0
+
     result_code = write_data(data, file_path)
     if not result_code:
-        print(f"\nRemoved {len(done_ids)} completed todo(s), {len(cleaned_tasks)} remaining.")
+        print(f"\nRemoved {len(removed)} completed todo(s), {len(cleaned_tasks)} remaining.")
     return result_code
 
 
-def _process_task_for_clean(task: dict[str, Any], done_ids: set[str]) -> dict[str, Any] | None:
+def _process_task_for_clean(task: dict[str, Any], removed: list[dict[str, Any]]) -> dict[str, Any] | None:
     """Return task without its done subtasks, or None if it is done and nothing open remains under it.
 
-    Adds the ID of every removed task to done_ids.
+    Appends every removed task to removed, whether or not it has an ID.
     """
-    task_id = task.get("id", "")
     status = task.get("status", "pending")
 
     cleaned_subtasks = []
     if "subtasks" in task:
         for subtask in task["subtasks"]:
-            cleaned = _process_task_for_clean(subtask, done_ids)
+            cleaned = _process_task_for_clean(subtask, removed)
             if cleaned:
                 cleaned_subtasks.append(cleaned)
 
@@ -132,8 +139,7 @@ def _process_task_for_clean(task: dict[str, Any], done_ids: set[str]) -> dict[st
             task_copy = task.copy()
             task_copy["subtasks"] = cleaned_subtasks
             return task_copy
-        if task_id:
-            done_ids.add(task_id)
+        removed.append(task)
         return None
 
     if cleaned_subtasks:
@@ -141,31 +147,6 @@ def _process_task_for_clean(task: dict[str, Any], done_ids: set[str]) -> dict[st
     elif "subtasks" in task:
         del task["subtasks"]
     return task
-
-
-def _prune_dependencies(remaining: list[dict[str, Any]], done_ids: set[str]) -> list[tuple[str, list[str]]]:
-    """Drop removed task IDs from depends_on lists; return (task ID, removed IDs) for each change."""
-    pruned_deps = []
-
-    def prune_task(task: dict[str, Any]) -> None:
-        if "depends_on" in task:
-            original_deps = task["depends_on"]
-            new_deps = [dep for dep in original_deps if dep not in done_ids]
-            if len(new_deps) < len(original_deps):
-                removed = set(original_deps) - set(new_deps)
-                task_id = task.get("id", "unknown")
-                pruned_deps.append((task_id, sorted(removed)))
-                if new_deps:
-                    task["depends_on"] = new_deps
-                else:
-                    del task["depends_on"]
-        if "subtasks" in task:
-            for subtask in task["subtasks"]:
-                prune_task(subtask)
-
-    for task in remaining:
-        prune_task(task)
-    return pruned_deps
 
 
 def meta_command(file_path: Path, args: argparse.Namespace) -> int:
@@ -184,8 +165,11 @@ def meta_command(file_path: Path, args: argparse.Namespace) -> int:
         return 0
 
     meta = data.get("meta", {})
-    updates = [change for field in ("title", "created")
-               if (change := set_or_clear(meta, field, getattr(args, field, None)))]
+    updates = []
+    for field in ("title", "created"):
+        change = set_or_clear(meta, field, getattr(args, field, None))
+        if change:
+            updates.append(change)
 
     if updates:
         data["meta"] = meta

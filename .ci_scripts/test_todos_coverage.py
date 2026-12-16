@@ -184,12 +184,19 @@ class ListTest(CliTestCase):
         _, out, _ = self.cli("list", "human", "--priority", "low", "--tag", "zzz", "--status", "pending")
         self.assertIn("No todos found (assignee=human, status=pending, priority=low, tag=zzz)", out)
 
-    def test_skips_task_without_title(self) -> None:
+    def test_refuses_a_hand_edited_repos_string(self) -> None:
+        self.path.write_text("todos:\n  - id: a\n    title: A\n    repos: my-repo-x\n", encoding="utf-8")
+        code, out, err = self.cli("list", "--repo", "repo")
+        self.assertEqual(code, 1)
+        self.assertEqual(out, "")
+        self.assertIn("Error: Validation failed:", err)
+
+    def test_refuses_task_without_title(self) -> None:
         self.path.write_text("todos:\n  - id: untitled\n  - id: ok\n    title: OK\n", encoding="utf-8")
         code, out, err = self.cli("list")
-        self.assertEqual(code, 0)
-        self.assertIn("Skipping todo missing required field", err)
-        self.assertIn("ok", out)
+        self.assertEqual(code, 1)
+        self.assertEqual(out, "")
+        self.assertIn("'title' is a required property", err)
 
 
 class MoveTest(CliTestCase):
@@ -213,6 +220,13 @@ class MoveTest(CliTestCase):
                      ["move", "child", "--root", "--dry-run"], ["move", "keep", "--parent", "parent", "--dry-run"]):
             self.assertEqual(self.cli(*argv)[0], 0, argv)
         self.assertEqual(self.path.read_text(encoding="utf-8"), self.original)
+
+    def test_move_under_itself_or_its_subtask_is_refused(self) -> None:
+        for parent in ("parent", "child"):
+            with self.subTest(parent=parent):
+                code, _, err = self.cli("move", "parent", "--parent", parent)
+                self.assert_unchanged(code)
+                self.assertIn("under itself or its subtask", err)
 
     def test_move_into_parent_with_subtasks_and_back(self) -> None:
         self.assertEqual(self.cli("move", "keep", "--parent", "parent")[0], 0)
@@ -301,6 +315,11 @@ class AddRemoveTest(CliTestCase):
         code, out, _ = self.cli("remove", "parent", "--recursive")
         self.assertEqual(code, 0)
         self.assertIn("and 2 subtask(s)", out)
+        self.assertNotIn("depends_on", models.find_task_by_id(self.data()["todos"], "keep")[0])
+
+    def test_recursive_remove_prunes_dependencies_on_removed_subtasks(self) -> None:
+        self.assertEqual(self.cli("update", "keep", "--add-depends-on", "done-child")[0], 0)
+        self.assertEqual(self.cli("remove", "parent", "--recursive")[0], 0)
         self.assertNotIn("depends_on", models.find_task_by_id(self.data()["todos"], "keep")[0])
 
     def test_remove_prunes_nested_dependencies(self) -> None:
