@@ -87,12 +87,14 @@ def _read_mapping(path: Path) -> dict:
 
 
 def _mapping(path: Path, key: str, value: object) -> dict:
+    """Return value as a mapping, an absent value as an empty one; refuse any other type."""
     if not isinstance(value or {}, dict):
         raise FleetConfigError(f"{path}: {key} must be a mapping")
     return value or {}
 
 
 def _unknown(path: Path, prefix: str, data: dict, known: set[str]) -> None:
+    """Refuse the first key of data outside known, named with prefix as written in the file."""
     unknown = sorted(set(data) - known)
     if unknown:
         raise FleetConfigError(f"{path}: unknown key {prefix}{unknown[0]}")
@@ -114,6 +116,7 @@ def _layer(path: Path, legacy: bool) -> dict:
 
 
 def _first(directory: Path, name: str) -> Path | None:
+    """Return the file name in the first of PLACES under directory that holds it, or None."""
     return next((directory / place / name for place in PLACES if (directory / place / name).is_file()), None)
 
 
@@ -155,6 +158,7 @@ def _validate(settings: dict, sources: dict) -> None:
 
 
 def _named_file(flag: str | None, env: Mapping[str, str]) -> Path | None:
+    """Return the file --config or AGENT_FLEET_CONFIG names, or None; refuse one that does not exist."""
     named = flag or env.get("AGENT_FLEET_CONFIG")
     if not named:
         return None

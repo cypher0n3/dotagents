@@ -27,4 +27,4 @@ Every failure raises `EventStreamError`, so a caller can fall back to polling `h
 - the socket cannot be reached or the request cannot be sent;
 - herdr refuses the subscription or never acknowledges it;
 - the socket fails or herdr closes it while reading;
-- herdr sends a line that is not JSON or not a JSON object.
+- herdr sends a line that is not JSON, not a JSON object, or longer than 1 MiB.

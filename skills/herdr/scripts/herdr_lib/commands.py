@@ -52,7 +52,7 @@ RECHECK = "recheck"
 # Refusals that say the profile or detection does not fit the target, not that the target is busy.
 # Only these let --raw-fallback (tier 3) send; see references/safe-send.md.
 RAW_FALLBACK_REASONS = {"no_profile", "unrecognized_chrome", "target_missing"}
-# Kinds whose herdr agent prompt is verified to deliver a multi-line message as one bracketed paste.
+# An exact herdr pane ID, such as w1:p2, as opposed to an agent name.
 PANE_ID = re.compile(r"^w[0-9A-Za-z]+:p[0-9A-Za-z]+$")
 
 NEXT_STEPS = {
@@ -172,7 +172,7 @@ class Target:
         self.observed = {"input": "unchecked"}
         self.raw_reason = None
         # The screen the passing check read, so the steer step can tell a new queued row from an old one.
-        self.screen_before: list[str] = []
+        self.screen_before = []
         if self.undetected:
             self._check_raw(self.undetected)
             return
@@ -286,6 +286,7 @@ def _own_pane(args: Namespace) -> str | None:
 
 
 def _resolve(runner: HerdrRunner, args: Namespace) -> Target:
+    """Resolve args.target; with --raw-fallback, keep a target whose detection or profile refused for tier 3."""
     raw = bool(getattr(args, "raw_fallback", False))
     try:
         pane_id, _, agent_kind = resolve_target(runner, args.target, args.expect_kind, _own_pane(args))

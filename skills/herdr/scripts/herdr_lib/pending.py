@@ -111,6 +111,7 @@ class PaneStore:
     """Saved messages for one target pane on one herdr server."""
 
     def __init__(self, pane_id: str, root: Path | None = None):
+        """Open the store of pane_id, given as a herdr pane ID (w1:p2) or as its directory name (w1-p2)."""
         self.pane_id = pane_id_from_dir(pane_id)
         self.dir = (root or state_root()) / server_key() / dir_name(self.pane_id)
 
@@ -257,6 +258,4 @@ def all_pane_stores(root: Path | None = None) -> list[PaneStore]:
     base = (root or state_root()) / server_key()
     if not base.is_dir():
         return []
-    # The directory name is the pane ID with ':' as '-'; a directory with no readable record
-    # used to be reported by that raw name (w2-pJ) while others showed the record's w2:pJ.
-    return [PaneStore(pane_id_from_dir(p.name), root) for p in sorted(p for p in base.iterdir() if p.is_dir())]
+    return [PaneStore(p.name, root) for p in sorted(p for p in base.iterdir() if p.is_dir())]

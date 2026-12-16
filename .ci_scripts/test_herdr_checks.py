@@ -7,11 +7,10 @@ import os
 import unittest
 from unittest import mock
 
-from herdr_test_support import FakeRunner
+from herdr_test_support import FakeRunner, check_screen
 
 from herdr_lib.checks import (
     check_herdr_env,
-    check_input_empty,
     check_not_blocked,
     check_state_allowed,
     find_input_frame,
@@ -396,32 +395,28 @@ class FindInputFrameTest(unittest.TestCase):
         self.assertEqual(ctx.exception.exit_code, EXIT_BUSY)
 
 
-class CheckInputEmptyTest(unittest.TestCase):
-    """Test check_input_empty."""
+class CheckScreenEmptyTest(unittest.TestCase):
+    """Test the claude profile's empty-input check on whole screens."""
 
     def test_passes_when_input_empty(self) -> None:
-        runner = FakeRunner()
-        runner.add_response("──────────────────────\n> \n──────────────────────\n")
-        check_input_empty(runner, "w1:p1", "claude", None)
+        screen = "──────────────────────\n> \n──────────────────────\n"
+        check_screen(screen, "claude")
 
     def test_passes_with_known_chrome(self) -> None:
-        runner = FakeRunner()
-        runner.add_response("──────────────────────\n> \n❯ \nModel: claude-4\n──────────────────────\n")
-        check_input_empty(runner, "w1:p1", "claude", None)
+        screen = "──────────────────────\n> \n❯ \nModel: claude-4\n──────────────────────\n"
+        check_screen(screen, "claude")
 
     def test_fails_when_input_has_text(self) -> None:
-        runner = FakeRunner()
-        runner.add_response("──────────────────────\n> \n/goal-dire\n──────────────────────\n")
+        screen = "──────────────────────\n> \n/goal-dire\n──────────────────────\n"
         with self.assertRaises(SendError) as ctx:
-            check_input_empty(runner, "w1:p1", "claude", None)
+            check_screen(screen, "claude")
         self.assertEqual(ctx.exception.exit_code, EXIT_BUSY)
         self.assertIn("unsubmitted text", ctx.exception.message)
 
     def test_fails_on_half_typed_slash_command(self) -> None:
-        runner = FakeRunner()
-        runner.add_response("──────────────────────\n> \n/comp\n──────────────────────\n")
+        screen = "──────────────────────\n> \n/comp\n──────────────────────\n"
         with self.assertRaises(SendError) as ctx:
-            check_input_empty(runner, "w1:p1", "claude", None)
+            check_screen(screen, "claude")
         self.assertEqual(ctx.exception.exit_code, EXIT_BUSY)
 
 

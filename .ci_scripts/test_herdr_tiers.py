@@ -6,11 +6,11 @@ from __future__ import annotations
 import unittest
 from pathlib import Path
 
-from herdr_test_support import EMPTY_SCREEN, TYPED_SCREEN, FakeHerdr, FakeRunner
+from herdr_test_support import EMPTY_SCREEN, TYPED_SCREEN, FakeHerdr, check_screen
 from test_herdr_queue import HerdrSendTestCase, headed
 
 from herdr_lib import pending
-from herdr_lib.checks import check_input_empty, check_raw_screen
+from herdr_lib.checks import check_raw_screen
 from herdr_lib.errors import SendError
 from herdr_lib.exit_codes import EXIT_BUSY, EXIT_SUCCESS, EXIT_TARGET_ERROR, EXIT_WORKING_REFUSED
 
@@ -27,43 +27,36 @@ CODEX_CONTINUATION = ["history", "› ", "  rm -rf build please", "", "gpt-5 hig
                       "← for agents · ? for shortcuts"]
 
 
-def check(screen: str, kind: str) -> None:
-    """Run check_input_empty on one screen."""
-    runner = FakeRunner()
-    runner.add_response(screen)
-    check_input_empty(runner, "w1:p1", kind, None)
-
-
 class LiveSampleProfileTest(unittest.TestCase):
     """The Q3 status-bar samples read as empty; the profiles still refuse typed text."""
 
     def test_cursor_status_bar_without_api_part_is_empty(self) -> None:
-        check(CURSOR_SCREEN, "cursor")
+        check_screen(CURSOR_SCREEN, "cursor")
 
     def test_cursor_status_bar_with_api_part_is_still_empty(self) -> None:
-        check(CURSOR_SCREEN.replace("10% used", "10% used | api 95% used"), "cursor")
+        check_screen(CURSOR_SCREEN.replace("10% used", "10% used | api 95% used"), "cursor")
 
     def test_cursor_typed_text_is_still_typed_text(self) -> None:
         with self.assertRaises(SendError) as ctx:
-            check(CURSOR_SCREEN.replace("Add a follow-up", "half typed"), "cursor")
+            check_screen(CURSOR_SCREEN.replace("Add a follow-up", "half typed"), "cursor")
         self.assertEqual(ctx.exception.reason, "typed_text")
 
     def test_codex_sample_is_empty(self) -> None:
-        check(CODEX_SCREEN, "codex")
+        check_screen(CODEX_SCREEN, "codex")
 
     def test_unknown_line_below_an_empty_prompt_row_is_unrecognized_chrome(self) -> None:
         with self.assertRaises(SendError) as ctx:
-            check(CURSOR_ODD_BAR, "cursor")
+            check_screen(CURSOR_ODD_BAR, "cursor")
         self.assertEqual((ctx.exception.exit_code, ctx.exception.reason), (EXIT_BUSY, "unrecognized_chrome"))
 
     def test_continuation_line_below_an_empty_prompt_row_is_typed_text(self) -> None:
         with self.assertRaises(SendError) as ctx:
-            check("\n".join(CODEX_CONTINUATION), "codex")
+            check_screen("\n".join(CODEX_CONTINUATION), "codex")
         self.assertEqual((ctx.exception.exit_code, ctx.exception.reason), (EXIT_BUSY, "typed_text"))
 
     def test_framed_profile_never_reports_unrecognized_chrome(self) -> None:
         with self.assertRaises(SendError) as ctx:
-            check(TYPED_SCREEN, "claude")
+            check_screen(TYPED_SCREEN, "claude")
         self.assertEqual(ctx.exception.reason, "typed_text")
 
 

@@ -166,9 +166,5 @@ The profile is the one place for this data because `herdr_send.py` reads the pro
   - evidence: Docs: queues by default; Alt+M sends one message the opposite way
   - status: Unverified
 
-Grok uses the `grok` profile for both tiers, with queued-input refusal and unverified steering; see [Safe Sends: Grok](#grok) for supported frame labels and delivery limits.
-
-For `enter_then_enter`, the wrapper sends the text and its Enter as before, then presses the second Enter with `herdr pane send-keys <pane> enter` only when the target was working at the check and a fresh screen read shows an empty input box with the queued message visible just above the prompt row, or inside Cursor's framed follow-ups box when one ends above the prompt row and starts within 15 rows of it.
-It matches the header plus the body's opening only where it begins at a row start, across wrapped rows, with a short body matching only a whole row block, and presses nothing when the match is ambiguous: more than one match, a match already on the screen read before the send, or a steering mark ahead of it.
-It never presses a third Enter, never presses the second Enter on a row already marked as steering or under Cursor's `enter interrupt and send` hint, and never resends the text.
-The report's `steer` block names the method and its result, and a send whose second step failed or was not confirmed reads `sent_not_steered`.
+Grok uses the `grok` profile for both tiers, with queued-input refusal and unverified steering; see [Grok](#grok).
+[Steering](#steering) describes how the wrapper applies each method and what the report's `steer` block says.

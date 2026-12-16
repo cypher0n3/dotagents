@@ -1,6 +1,6 @@
 ---
 name: herdr
-description: Control Herdr panes, tabs, workspaces, and other agents. Use only when the user mentions Herdr.
+description: Control Herdr panes, tabs, workspaces, and other agents. Use this skill when the user mentions Herdr, and only then.
 user-invocable: true
 disable-model-invocation: false
 ---
@@ -33,8 +33,7 @@ Follow [Safe-Send Integration](../../docs/specs/agent-fleet.md#safe-send-integra
 Run `herdr_send.py prompt TARGET --text "MESSAGE" --from-role ROLE` to send, adding `--reply` when you expect an answer; tier 1 accepts short multi-line text for claude, pi, and codex, and every other kind and tier folds line breaks into ` / `, and a line after the first that starts with `[agent` or `[operator` is refused.
 Record an open question or review finding you send in the decision log first, as the `decision-log` skill's "When to Record" section requires.
 The wrapper prefixes the line with `[agent <role>@<pane>, not operator]`, adding `, reply wanted` before the `]` with `--reply`; `--from-role operator` and any `operator*` role are refused.
-Send a slash command with `--no-header`, as in `--text "/name builder" --no-header` for a pi agent, so it starts the line.
-`--no-header` accepts only a one-line slash command and refuses other text as a usage error (`2`).
+Send a slash command with `--no-header`, as in `--text "/name builder" --no-header` for a pi agent, so it starts the line; any other text is a usage error (`2`).
 Its arguments arrive unlabelled, and the target cannot tell them from operator input, so keep them free of instructions.
 It never types over unsubmitted text: it saves the message, retries until the input box reads empty, then sends, delivering older saved messages to that target first.
 Send to a `working` target as to an idle one: each agent queues or steers a message it receives while working, and the wrapper steers through the kind's own method where one is verified (see [Safe Sends](references/safe-send.md#steering)), so rely on that built-in handling and never add `--disable-working` routinely or build your own queuing on top.
@@ -49,7 +48,7 @@ Callers outside herdr, such as services, add `--external-caller`.
 If `prompt` refuses for `no_profile`, `unrecognized_chrome`, or `target_missing`, retry with `--tui KIND`, then with `--raw-fallback` as well; follow Safe-Send Integration for the documented last resort.
 See [Safe Sends](references/safe-send.md) for retries, saved messages, and exit codes, and [Command Examples](references/command-examples.md) for usage.
 
-Use the `grok` profile for Grok Build, with `--tui grok` for tier 2; it folds line breaks and sends no extra Enter, and its verified frame shapes and steering limits are in [Safe Sends](references/safe-send.md#grok).
+Use the `grok` profile for Grok Build, with `--tui grok` for tier 2; it sends no extra Enter, and its frame shapes and steering limits are in [Safe Sends](references/safe-send.md#grok).
 
 Herdr has no `xorc` kind, so `herdr agent prompt` and `herdr agent start` refuse Xorc, though `agent list`, `get`, `wait`, and `read` work; send with `herdr_send.py prompt TARGET --tui xorc`.
 Before you dispatch, unblock, or close an agy agent, read [Antigravity (agy) Agents in Herdr](references/agy-agents.md); never pick a persist or always-allow option in an agy dialog.
@@ -70,4 +69,4 @@ Never run `herdr server stop` unless the user means to stop every pane, never ki
 Check `herdr status` before relying on newer features; a missing method is not permission to stop or upgrade the server.
 Change machine profiles only when asked.
 
-This tool's switches follow the tolerant CLI rules (switches before or after the command, a few synonyms, case-insensitive enumerated values, a corrected example on a usage error) in `docs/specs/cli-tolerance.md`.
+`herdr_send.py` accepts switches in any position, a few synonyms, and enumerated values in any case, and shows a corrected example on a usage error (`docs/specs/cli-tolerance.md`).

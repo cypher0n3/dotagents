@@ -1,0 +1,4 @@
+interface:
+  display_name: "Herdr"
+  short_description: "Control Herdr panes, tabs, workspaces, and agents, and send to agents safely"
+  default_prompt: "Use $herdr to inspect Herdr panes and agents and send a message to another agent with herdr_send.py."

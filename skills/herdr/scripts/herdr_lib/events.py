@@ -14,6 +14,8 @@ from pathlib import Path
 SEAT_EVENTS = ("pane.created", "pane.closed", "pane.exited", "pane.agent_detected", "workspace.closed")
 REQUEST_ID = "seat-watch"
 ACK_TIMEOUT = 5.0
+# The longest event line read; a longer one is a broken stream, never an event to buffer without end.
+MAX_EVENT_BYTES = 1 << 20
 
 
 class EventStreamError(Exception):
@@ -40,6 +42,8 @@ class EventStream:
             if not chunk:
                 raise EventStreamError("herdr closed the event stream")
             self._buffer += chunk
+            if b"\n" not in self._buffer and len(self._buffer) > MAX_EVENT_BYTES:
+                raise EventStreamError(f"herdr sent an event line longer than {MAX_EVENT_BYTES} bytes")
         line, self._buffer = self._buffer.split(b"\n", 1)
         try:
             event = json.loads(line)

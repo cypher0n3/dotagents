@@ -11,6 +11,7 @@ from .exit_codes import EXIT_INVALID_INPUT, EXIT_USAGE_ERROR
 
 # The fleet-monitor daemon's reserved role and WAKE prefix identify its pings (spec: Fleet Monitor Daemon).
 FLEET_MONITOR_ROLE = "fleet-monitor"
+# Kinds whose herdr agent prompt is verified to deliver a multi-line message as one bracketed paste.
 MULTI_LINE_KINDS = frozenset({"claude", "pi", "codex"})
 # A later line that could pose as a sender's header (spec: Safe-Send Integration).
 HEADER_LOOKALIKE = re.compile(r"\s*\[(agent|operator)", re.IGNORECASE)
@@ -23,13 +24,12 @@ class MessageError(SendError):
 
 
 def validate_message(text: str) -> str:
-    """Validate message text."""
+    """Return text stripped of surrounding whitespace; refuse empty text and non-printable characters."""
     stripped = text.strip()
 
     if not stripped:
-        if text and not stripped:
-            raise MessageError(EXIT_INVALID_INPUT, "Message is only newlines")
-        raise MessageError(EXIT_INVALID_INPUT, "Message text is empty")
+        reason = "Message is only whitespace" if text else "Message text is empty"
+        raise MessageError(EXIT_INVALID_INPUT, reason)
 
     for c in text:
         if not c.isprintable() and c not in " \t\n\r":

@@ -1,4 +1,7 @@
-"""A hand-written validator for the JSON Schema keywords our schemas use."""
+"""A hand-written validator for the JSON Schema keywords our schemas use.
+
+docs/specs/yaml-lite.md, Schema Subset, lists the keywords and their rules.
+"""
 
 from __future__ import annotations
 
@@ -36,6 +39,7 @@ def iter_errors(instance: object, schema: dict) -> list[SchemaValidationError]:
 
 
 def _type_matches(name: str, value: object) -> bool:
+    """Return whether value is of the JSON Schema type name; a bool is never a number."""
     is_number = isinstance(value, (int, float)) and not isinstance(value, bool)
     checks: dict[str, Callable[[], bool]] = {
         "object": lambda: isinstance(value, dict),
@@ -67,10 +71,13 @@ def _canonical(value: object) -> str:
 
 
 def _describe(value: object) -> str:
+    """Return value as JSON for an error message."""
     return json.dumps(value, default=str)
 
 
 class _Validator:
+    """Check values against one root schema; each keyword method yields the errors it finds."""
+
     def __init__(self, root: dict) -> None:
         self.root = root
         self.keywords: dict[str, Callable[[object, object, dict, str], Iterator[SchemaValidationError]]] = {
@@ -82,6 +89,7 @@ class _Validator:
         }
 
     def check(self, value: object, schema: object, path: str) -> Iterator[SchemaValidationError]:
+        """Yield every error of value against schema; raise SchemaError for a keyword this validator lacks."""
         if schema is True:
             return
         if schema is False:
@@ -199,6 +207,6 @@ class _Validator:
     def _one_of(self, value: object, options: object, _schema: dict, path: str) -> Iterator[SchemaValidationError]:
         if not isinstance(options, list):
             raise SchemaError("oneOf must be a list of schemas")
-        matches = sum(1 for option in options if not any(True for _ in self.check(value, option, path)))
+        matches = sum(1 for option in options if next(self.check(value, option, path), None) is None)
         if matches != 1:
             yield SchemaValidationError(path, f"{_describe(value)} matches {matches} of the oneOf schemas, not one")

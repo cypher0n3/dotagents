@@ -8,6 +8,7 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
+from agent_fleet_test_support import NEEDS_CASE_SENSITIVE
 from yaml_lite_test_support import import_lib
 
 fleet_config = import_lib("fleet_config")
@@ -124,6 +125,10 @@ class SchemaTests(ReaderCase):
                 self.write(self.work / "fleet-config.yaml", text)
                 self.assert_error(fragment)
 
+    def test_a_file_that_is_not_utf8_is_a_configuration_error(self) -> None:
+        (self.work / "fleet-config.yaml").write_bytes(b"root: caf\xe9\n")
+        self.assert_error("fleet-config.yaml: not UTF-8 text")
+
     def test_empty_file_is_all_defaults(self) -> None:
         self.write(self.work / "agent_files" / "fleet-config.yaml", "")
         config = self.load()
@@ -139,6 +144,7 @@ class CaseTests(ReaderCase):
         self.assertEqual(config.canonical_name("fleetlead"), "FleetLead")
         self.assertEqual(config.canonical_name("newbie"), "newbie")
 
+    @NEEDS_CASE_SENSITIVE
     def test_two_folders_differing_only_in_case_is_an_error_naming_both(self) -> None:
         (self.work / "agent_files" / "coder").mkdir(parents=True)
         (self.work / "agent_files" / "Coder").mkdir()
@@ -180,6 +186,7 @@ class InferenceTests(ReaderCase):
         self.assertEqual([name for name, _ in self.config.agents()], ["Lead", "coder"])
         self.assertEqual(dict(self.config.agents())["coder"], self.work / "agents" / "coder")
 
+    @NEEDS_CASE_SENSITIVE
     def test_underscore_names_differing_in_case_are_skipped_not_an_error(self) -> None:
         (self.work / "agents" / "_X").mkdir()
         (self.work / "agents" / "_x").mkdir()

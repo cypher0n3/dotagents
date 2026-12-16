@@ -35,7 +35,10 @@ def check_inside(key: str, relative: str) -> None:
         raise FleetConfigError(f"{key}: {relative!r} must be relative to the work root")
     depth = 0
     for part in relative.replace("\\", "/").split("/"):
-        depth += -1 if part == ".." else int(part not in ("", "."))
+        if part == "..":
+            depth -= 1
+        elif part not in ("", "."):
+            depth += 1
         if depth < 0:
             raise FleetConfigError(f"{key}: {relative!r} escapes the work root")
 
@@ -53,10 +56,13 @@ def _entries(directory: Path, part: str | None = None) -> list[Path]:
 
     Two results that differ only in case are the hard error of Resolving Paths.
     """
+    def wanted(entry: Path) -> bool:
+        if part is None:
+            return entry.is_dir() and not entry.name.startswith("_")
+        return entry.name.casefold() == part.casefold()
+
     try:
-        found = sorted(entry for entry in directory.iterdir()
-                       if (entry.is_dir() and not entry.name.startswith("_") if part is None
-                           else entry.name.casefold() == part.casefold()))
+        found = sorted(entry for entry in directory.iterdir() if wanted(entry))
     except OSError:
         return []
     seen: dict[str, Path] = {}

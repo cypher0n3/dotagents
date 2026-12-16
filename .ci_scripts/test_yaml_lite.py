@@ -130,6 +130,13 @@ class RoundTripTest(unittest.TestCase):
             yaml_lite.dump({"k": "v"}, path)
             self.assertEqual(yaml_lite.load(path), {"k": "v"})
 
+    def test_loading_a_file_that_is_not_utf8_raises_yaml_lite_error(self) -> None:
+        with tempfile.TemporaryDirectory() as temp:
+            path = Path(temp) / "x.yaml"
+            path.write_bytes(b"a: \xff\n")
+            with self.assertRaisesRegex(yaml_lite.YamlLiteError, "not UTF-8"):
+                yaml_lite.load(path)
+
     def test_root_sequence_and_block_scalar_before_blank_lines(self) -> None:
         text = "- a\n- k: |\n    body\n\n\n  n: 1\n"
         self.assertEqual(round_trip(text), text)

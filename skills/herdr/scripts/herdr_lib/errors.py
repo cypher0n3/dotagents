@@ -2,14 +2,24 @@
 
 from __future__ import annotations
 
+from .exit_codes import (
+    EXIT_BLOCKED,
+    EXIT_BUSY,
+    EXIT_HERDR_ERROR,
+    EXIT_INVALID_INPUT,
+    EXIT_NOT_IN_HERDR,
+    EXIT_TARGET_ERROR,
+    EXIT_WORKING_REFUSED,
+)
+
 _DEFAULT_REASONS = {
-    10: "busy",
-    11: "blocked",
-    12: "not_ready",
-    13: "target_error",
-    14: "not_in_herdr",
-    20: "herdr_error",
-    21: "invalid_input",
+    EXIT_BUSY: "busy",
+    EXIT_BLOCKED: "blocked",
+    EXIT_WORKING_REFUSED: "not_ready",
+    EXIT_TARGET_ERROR: "target_error",
+    EXIT_NOT_IN_HERDR: "not_in_herdr",
+    EXIT_HERDR_ERROR: "herdr_error",
+    EXIT_INVALID_INPUT: "invalid_input",
 }
 
 

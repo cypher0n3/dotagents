@@ -91,6 +91,13 @@ class HerdrEventsTests(unittest.TestCase):
                 with self.assertRaisesRegex(herdr_events.EventStreamError, message):
                     stream.next(2)
 
+    def test_an_endless_line_raises_instead_of_buffering_without_bound(self) -> None:
+        self.serve([ACK, b"x" * (herdr_events.MAX_EVENT_BYTES + 1)], hold=True)
+        stream = herdr_events.subscribe(self.path)
+        self.addCleanup(stream.close)
+        with self.assertRaisesRegex(herdr_events.EventStreamError, "longer than"):
+            stream.next(2)
+
     def test_refused_subscription_raises(self) -> None:
         self.serve([b'{"id":"seat-watch","error":{"code":"bad"}}\n'])
         with self.assertRaisesRegex(herdr_events.EventStreamError, "refused"):

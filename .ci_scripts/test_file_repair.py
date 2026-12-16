@@ -74,7 +74,7 @@ class DriftTests(HelperCase):
                  "read created 2026-12-11 10:00 as 2026-12-11T10:00:00Z"),
                 ("tags: [a, b]\n", {"tags": ["a", "b"]}, "rewrote the inline collection at line 1 in block style"),
                 ("n: 1\nstatus: open\nn: 1\n", {"n": 1, "status": "open"}, "dropped the repeated key n at line 3"),
-                ("﻿n: 1\n", {"n": 1}, "dropped the byte order mark"),
+                ("\ufeffn: 1\n", {"n": 1}, "dropped the byte order mark"),
                 ("n: 1\r\nstatus: open\r\n", {"n": 1, "status": "open"}, "read CRLF line ends as LF")):
             with self.subTest(what=what):
                 data, err = self.repair(text)
@@ -82,7 +82,7 @@ class DriftTests(HelperCase):
                 self.assertEqual(yaml_lite.load(self.path), expected)
                 self.assertIn(f"Note: repaired {self.path}: {what}\n", err)
                 self.assertNotIn("\r", self.path.read_text(encoding="utf-8", newline=""))
-                self.assertNotIn("﻿", self.path.read_text(encoding="utf-8"))
+                self.assertNotIn("\ufeff", self.path.read_text(encoding="utf-8"))
 
     def test_a_clean_file_is_left_alone_with_no_copy_and_no_output(self) -> None:
         before = "status: open\ncreated: '2026-12-11T10:00:00Z'\n"
@@ -134,6 +134,15 @@ class AmbiguityTests(HelperCase):
         self.assert_refused("tags: [a\n", "file.yaml:1: multi-line flow collections are not supported")
         self.assert_refused("status: Open\n", "file.yaml:1: missing reference; edit that line",
                             kind(check=lambda _data: "missing reference"))
+
+    def test_a_file_that_is_not_utf8_names_the_line_and_is_left_unchanged(self) -> None:
+        original = b"status: open\nnote: caf\xe9\n"
+        with self.assertRaises(file_repair.RepairError) as caught:
+            self.repair(original)
+        self.assertEqual(str(caught.exception),
+                         f"{self.path}:2: the file is not UTF-8 text; rewrite that line in UTF-8")
+        self.assertEqual(self.path.read_bytes(), original)
+        self.assertEqual(self.copies(), [])
 
     def test_an_identical_line_in_a_sibling_mapping_does_not_mask_a_conflicting_duplicate(self) -> None:
         text = "tasks:\n- id: a\n  title: x\n- id: b\n  title: y\n  title: x\n"
