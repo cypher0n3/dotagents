@@ -234,7 +234,7 @@ step 0 'pane_id": "w1:p2"' pending list
 step 0 '"dropped"' pending drop --target coder --all
 
 step 21 'empty' prompt coder - <<<""
-step 21 'only newlines' prompt coder --text $'\n\n'
+step 21 'only whitespace' prompt coder --text $'\n\n'
 step 21 'empty' prompt coder --text "" <<<"ignored"
 
 step 21 'Failed to read file' prompt coder --file /nonexistent

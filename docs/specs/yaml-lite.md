@@ -27,7 +27,7 @@ A root written as the flow `{}` or `[]`, the form an empty root is dumped in, lo
 
 ### Encoding and Line Ends
 
-A document is UTF-8 text.
+A document is UTF-8 text; `load` raises `YamlLiteError` for a file that is not.
 
 - A leading byte order mark is dropped on read and never written back, so a file loaded with one is written without it.
 - CRLF line ends are read as LF, and the root remembers them in `yaml_newline`, so a file read with CRLF is written with CRLF; any other document is written with LF.

@@ -6,7 +6,8 @@ import json
 import re
 from typing import Any
 
-_PLAIN = re.compile(r"^[A-Za-z_][A-Za-z0-9_.:/-]*$")
+# A plain scalar may hold ':' inside, as in a pane ID, but not at its end, where YAML reads a mapping key.
+_PLAIN = re.compile(r"^[A-Za-z_][A-Za-z0-9_.:/-]*(?<!:)$")
 _RESERVED = {"true", "false", "null", "yes", "no", "on", "off", "~"}
 
 

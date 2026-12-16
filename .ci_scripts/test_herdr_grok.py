@@ -5,8 +5,8 @@ from __future__ import annotations
 
 import unittest
 
-from herdr_test_support import FakeHerdr
-from test_herdr_profiles import check, fixture
+from herdr_test_support import FakeHerdr, check_screen
+from test_herdr_profiles import fixture
 from test_herdr_queue import HerdrSendTestCase
 
 from herdr_lib.checks import check_raw_screen
@@ -26,15 +26,15 @@ class GrokProfileTests(unittest.TestCase):
     def test_captured_empty_boxes_pass(self) -> None:
         for state in EMPTY:
             with self.subTest(state=state):
-                check(fixture(f"grok_{state}"), "grok")
+                check_screen(fixture(f"grok_{state}"), "grok")
 
     def test_captured_modes_and_efforts_accept_empty_and_refuse_drafts(self) -> None:
         for group, names in (("mode", MODES), ("effort", EFFORTS)):
             for name in names:
                 with self.subTest(group=group, name=name):
-                    check(fixture(f"grok_{group}_{name}_empty"), "grok")
+                    check_screen(fixture(f"grok_{group}_{name}_empty"), "grok")
                     with self.assertRaises(SendError) as caught:
-                        check(fixture(f"grok_{group}_{name}_draft"), "grok")
+                        check_screen(fixture(f"grok_{group}_{name}_draft"), "grok")
                     self.assertEqual(caught.exception.reason, "typed_text")
 
     def test_all_supported_mode_effort_combinations_are_safe_only_when_empty(self) -> None:
@@ -44,16 +44,16 @@ class GrokProfileTests(unittest.TestCase):
                     for state in ("empty", "draft"):
                         screen = fixture(f"grok_mode_{mode}_{state}").replace("(high)", f"({effort})")
                         if state == "empty":
-                            check(screen, "grok")
+                            check_screen(screen, "grok")
                         else:
                             with self.assertRaises(SendError) as caught:
-                                check(screen, "grok")
+                                check_screen(screen, "grok")
                             self.assertEqual(caught.exception.reason, "typed_text")
 
     def test_undocumented_efforts_remain_unrecognized(self) -> None:
         for effort in ("none", "minimal", "max", "ultra"):
             with self.subTest(effort=effort), self.assertRaises(SendError) as caught:
-                check(fixture("grok_idle").replace("(high)", f"({effort})"), "grok")
+                check_screen(fixture("grok_idle").replace("(high)", f"({effort})"), "grok")
             self.assertEqual(caught.exception.reason, "no_input_frame")
 
     def test_queued_input_and_send_now_hint_refuse(self) -> None:
@@ -62,7 +62,7 @@ class GrokProfileTests(unittest.TestCase):
             cropped = "\n".join(line for line in screen.splitlines() if marker is None or marker not in line)
             with self.subTest(marker=marker):
                 with self.assertRaises(SendError) as caught:
-                    check(cropped, "grok")
+                    check_screen(cropped, "grok")
                 self.assertEqual((caught.exception.exit_code, caught.exception.reason), (EXIT_BUSY, "unsafe_submit"))
 
     def test_raw_screen_check_also_refuses_the_queued_capture(self) -> None:
@@ -73,14 +73,14 @@ class GrokProfileTests(unittest.TestCase):
     def test_captured_drafts_refuse_as_typed_text(self) -> None:
         for state in DRAFTS:
             with self.subTest(state=state), self.assertRaises(SendError) as caught:
-                check(fixture(f"grok_{state}"), "grok")
+                check_screen(fixture(f"grok_{state}"), "grok")
             self.assertEqual((caught.exception.exit_code, caught.exception.reason), (EXIT_BUSY, "typed_text"))
 
     def test_dialog_and_unknown_frame_refuse(self) -> None:
         screens = [fixture("grok_dialog"), fixture("grok_idle").replace("auto-review", "unknown-mode")]
         for screen in screens:
             with self.subTest(screen=screen), self.assertRaises(SendError) as caught:
-                check(screen, "grok")
+                check_screen(screen, "grok")
             self.assertEqual(caught.exception.exit_code, EXIT_BUSY)
 
     def test_unknown_placeholder_and_blank_first_line_with_continuation_refuse(self) -> None:
@@ -88,7 +88,7 @@ class GrokProfileTests(unittest.TestCase):
         row = next(line for line in screen.splitlines() if "│ ❯" in line)
         for replacement in (row.replace("❯", "❯ unknown placeholder"), row + "\n  │ continuation draft │"):
             with self.subTest(replacement=replacement), self.assertRaises(SendError) as caught:
-                check(screen.replace(row, replacement), "grok")
+                check_screen(screen.replace(row, replacement), "grok")
             self.assertEqual(caught.exception.reason, "typed_text")
 
 

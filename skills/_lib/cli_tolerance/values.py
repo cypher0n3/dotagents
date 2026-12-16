@@ -66,6 +66,7 @@ def _iso_timestamp(text: str) -> datetime | None:
 
 
 def _offset(match: re.Match[str]) -> timedelta:
+    """Return the UTC offset the timestamp match names; no zone is UTC."""
     if match["plus_hours"]:
         return timedelta(hours=int(match["plus_hours"]))
     if not match["sign"]:
@@ -102,5 +103,6 @@ def read_escaped_breaks(switch: str, value: str, stream: TextIO) -> str:
 def fold_breaks(value: str) -> str:
     """Return value with each run of line breaks, and the spaces and tabs beside it, replaced by ` / `."""
     def separator(match: re.Match[str]) -> str:
+        # A run at either end of the value is dropped rather than turned into a separator.
         return "" if not match.start() or match.end() == len(value) else " / "
     return _BREAK_RUN.sub(separator, value)

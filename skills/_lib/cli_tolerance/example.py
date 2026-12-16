@@ -41,6 +41,7 @@ def build_example(path: list[TolerantParser], message: str) -> str:
 
 
 def _drop_unrecognised(words: list[str], unrecognised: set[str]) -> list[str]:
+    """Return words without each unrecognised switch and the one value word after it."""
     kept, index = [], 0
     while index < len(words):
         word = words[index]
@@ -54,6 +55,7 @@ def _drop_unrecognised(words: list[str], unrecognised: set[str]) -> list[str]:
 
 
 def _placeholder(action: argparse.Action) -> _Placeholder:
+    """Return `<a|b|c>` for an action with choices, else `<NAME>`."""
     if action.choices:
         return _Placeholder("<" + "|".join(str(choice) for choice in action.choices) + ">")
     return metavar_placeholder(action)
@@ -65,6 +67,7 @@ def metavar_placeholder(action: argparse.Action) -> str:
 
 
 def _name(action: argparse.Action) -> str:
+    """Return the upper-cased metavar or destination of action."""
     return str(action.metavar if isinstance(action.metavar, str) else action.dest).upper()
 
 
@@ -74,6 +77,7 @@ def _action(path: list[TolerantParser], name: str) -> argparse.Action | None:
 
 
 def _replace_rejected(path: list[TolerantParser], message: str, words: list[str]) -> None:
+    """Replace, in place, the last value message says was rejected with its placeholder."""
     match = _REJECTED.match(message)
     action = _action(path, match["name"]) if match else None
     if match is None or action is None:
@@ -81,8 +85,10 @@ def _replace_rejected(path: list[TolerantParser], message: str, words: list[str]
     placeholder = _placeholder(action)
     if not action.option_strings:
         quoted = _QUOTED.search(message, match.end())
+        if quoted is None:
+            return
         for index in reversed(range(len(words))):
-            if quoted and words[index] == quoted.group(1):
+            if words[index] == quoted.group(1):
                 words[index] = placeholder
                 return
         return
@@ -98,6 +104,7 @@ def _replace_rejected(path: list[TolerantParser], message: str, words: list[str]
 
 
 def _missing(path: list[TolerantParser], names: list[str]) -> list[str]:
+    """Return the words that add each missing required argument with a placeholder value."""
     words: list[str] = []
     for name in names:
         action = _action(path, name)

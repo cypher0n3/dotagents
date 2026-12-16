@@ -57,6 +57,7 @@ def locked(path: Path, timeout: float = 30.0, stale_after: float = 60.0) -> Iter
 
 @contextlib.contextmanager
 def _flock(sidecar: Path, timeout: float) -> Iterator[None]:
+    """Hold flock on sidecar, polling until timeout; the system drops it when this process ends."""
     fd = os.open(sidecar, os.O_CREAT | os.O_RDWR, 0o666)
     try:
         deadline = time.monotonic() + timeout
@@ -75,6 +76,7 @@ def _flock(sidecar: Path, timeout: float) -> Iterator[None]:
 
 @contextlib.contextmanager
 def _exclusive_file(sidecar: Path, timeout: float, stale_after: float) -> Iterator[None]:
+    """Hold the lock as a sidecar created exclusively with this writer's token, for systems without flock."""
     deadline = time.monotonic() + timeout
     token = f"{os.getpid()} {uuid.uuid4().hex}\n"
     while True:
@@ -107,6 +109,7 @@ def _release(sidecar: Path, token: str) -> None:
 
 
 def _is_stale(path: Path, stale_after: float) -> bool:
+    """Return whether path was last changed more than stale_after seconds ago."""
     return time.time() - path.stat().st_mtime > stale_after
 
 
@@ -140,10 +143,12 @@ def _remove_if_stale(sidecar: Path, stale_after: float) -> None:
 
 
 def _temp_prefix(real: Path) -> str:
+    """Return the name prefix of write_text_atomic's temporary files for real."""
     return f".{real.name}."
 
 
 def _sweep_temp_files(real: Path) -> None:
+    """Remove temporary files a dead writer left beside real; the caller holds the lock."""
     for leftover in real.parent.glob(_temp_prefix(real) + "*.tmp"):
         leftover.unlink(missing_ok=True)
 
@@ -151,12 +156,12 @@ def _sweep_temp_files(real: Path) -> None:
 def write_text_atomic(path: Path, text: str, check: Callable[[Path], None] | None = None) -> None:
     """Replace the file path resolves to with text in one rename, synced to disk.
 
-    check, when given, is called with the synced temporary file before the rename; an exception it raises
-    leaves the target unchanged and removes the temporary file.
-
     The text goes to a temporary file beside the target with the target's permissions,
     or the umask's for a new file; the temporary file and then the directory are synced
     so the rename survives a crash. On failure the target is unchanged.
+
+    check, when given, is called with the synced temporary file before the rename; an exception it raises
+    leaves the target unchanged and removes the temporary file.
     """
     real = Path(path).resolve()
     with tempfile.NamedTemporaryFile(mode="w", dir=real.parent, prefix=_temp_prefix(real), suffix=".tmp",
@@ -181,6 +186,7 @@ def write_text_atomic(path: Path, text: str, check: Callable[[Path], None] | Non
 
 
 def _fsync_directory(directory: Path) -> None:
+    """Sync directory so a rename inside it survives a crash."""
     flags = getattr(os, "O_DIRECTORY", None)
     if flags is None:  # Windows cannot open a directory; NTFS journals the rename itself.
         return
@@ -192,6 +198,7 @@ def _fsync_directory(directory: Path) -> None:
 
 
 def _new_file_mode() -> int:
+    """Return the mode a new file gets under the current umask."""
     umask = os.umask(0)
     os.umask(umask)
     return 0o666 & ~umask

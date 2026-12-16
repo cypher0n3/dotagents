@@ -33,7 +33,7 @@ class CliInvocationTest(unittest.TestCase):
                 code = herdr_send.main()
         return code, out.getvalue(), err.getvalue()
 
-    def test_help(self) -> None:
+    def test_help_prints_usage_and_exits_zero(self) -> None:
         out, err = io.StringIO(), io.StringIO()
         with mock.patch.object(sys, "argv", ["herdr_send.py", "--help"]):
             with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):

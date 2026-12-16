@@ -20,7 +20,7 @@ LEGACY_GOOD_SUFFIX = ".good"
 
 def loads(text: str) -> object:
     """Parse YAML text the way the package-level loads does, CRLF included."""
-    return Parser(text.removeprefix("﻿").replace("\r\n", "\n")).parse()
+    return Parser(text.removeprefix("\ufeff").replace("\r\n", "\n")).parse()
 
 
 def good_path(path: Path | str) -> Path:

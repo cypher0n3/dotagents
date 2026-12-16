@@ -1,4 +1,4 @@
-"""Exit codes for herdr_send.py."""
+"""Exit codes for herdr_send.py; references/safe-send.md, Exit Codes, says what each one means."""
 
 from __future__ import annotations
 

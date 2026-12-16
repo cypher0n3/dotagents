@@ -28,11 +28,13 @@ class _Token:
     given: str = ""
 
     def words(self) -> list[str]:
+        """Return the words this token puts in the vector."""
         if self.inline is not None:
             return [f"{self.text}={self.inline}"]
         return [self.text, *self.values]
 
     def value(self) -> str:
+        """Return the switch's value as one string, for comparing repeated occurrences."""
         return self.inline if self.inline is not None else " ".join(self.values)
 
 
@@ -87,6 +89,7 @@ def scan(root: TolerantParser, levels: list[TolerantParser],
 
 
 def _command(level: TolerantParser, word: str) -> str | None:
+    """Return the command of level that word names, ignoring case, or None when it names none or two."""
     names = level.subcommands()
     if word in names:
         return word
@@ -95,11 +98,13 @@ def _command(level: TolerantParser, word: str) -> str | None:
 
 
 def _arities(levels: list[TolerantParser], names: set[str]) -> set[tuple[int, int]]:
+    """Return every distinct arity that the levels declare for the switches in names."""
     return {level.arity(name) for level in levels for name in names if level.declares(name)}
 
 
 def _scan_arity(root: TolerantParser, levels: list[TolerantParser], current: TolerantParser,
                 name: str) -> tuple[int, int]:
+    """Return the arity used while scanning name, a switch or a synonym; (0, 0) when the declarations disagree."""
     names = {name} if any(level.declares(name) for level in levels) else {
         level.synonyms[name] for level in [root, *levels] if name in level.synonyms}
     arities = _arities(levels, names)
@@ -110,6 +115,7 @@ def _scan_arity(root: TolerantParser, levels: list[TolerantParser], current: Tol
 
 
 def _target(path: list[TolerantParser], levels: list[TolerantParser], name: str) -> int | None:
+    """Return the one path level a switch moves to, or None when it stays where it was given."""
     declared = [index for index, level in enumerate(path) if level.declares(name)]
     arities = _arities(levels, {name})
     if len(declared) != 1 or len(arities) != 1:
@@ -119,6 +125,7 @@ def _target(path: list[TolerantParser], levels: list[TolerantParser], name: str)
 
 
 def _relocate(path: list[TolerantParser], levels: list[TolerantParser], tokens: list[_Token]) -> None:
+    """Mark each switch to move to its level, collapsing equal repeats; different values are a usage error."""
     groups: dict[str, list[_Token]] = {}
     for token in tokens:
         if token.switch:
@@ -151,6 +158,7 @@ def _show_conflict(root: TolerantParser, level: TolerantParser, tokens: list[_To
 
 
 def _join(tokens: list[_Token]) -> list[str]:
+    """Return the vector: each moved switch right after its level's command token, the rest in given order."""
     def moved(segment: int) -> list[str]:
         return [word for token in tokens if token.moved_to == segment and not token.dropped for word in token.words()]
 

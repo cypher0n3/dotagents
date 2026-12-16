@@ -33,8 +33,12 @@ def dumps(data: object) -> str:
 
 
 def load(path: Path | str) -> object:
-    """Parse the YAML file at path."""
-    return loads(Path(path).read_text(encoding="utf-8-sig", newline=""))
+    """Parse the YAML file at path; a file that is not UTF-8 raises YamlLiteError, like any other unreadable YAML."""
+    try:
+        text = Path(path).read_text(encoding="utf-8-sig", newline="")
+    except UnicodeDecodeError as error:
+        raise YamlLiteError(f"not UTF-8 text (byte {error.start})") from error
+    return loads(text)
 
 
 def dump(data: object, path: Path | str) -> None:

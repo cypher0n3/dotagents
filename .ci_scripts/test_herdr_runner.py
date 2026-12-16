@@ -74,6 +74,7 @@ class HerdrRunnerTest(unittest.TestCase):
             with mock.patch("subprocess.run") as run_mock:
                 run_mock.return_value = mock.Mock(returncode=0, stdout="", stderr="")
                 runner.send(["agent", "prompt", "w1:p1", "test"])
+        self.assertEqual(run_mock.call_args.args[0], ["/usr/bin/herdr", "agent", "prompt", "w1:p1", "test"])
 
     def test_send_fails_on_nonzero_exit(self) -> None:
         runner = HerdrRunner()

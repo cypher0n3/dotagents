@@ -26,11 +26,14 @@ def emit_document(data: object) -> str:
 
 
 def _indent_of(container: object) -> int:
+    """Return the loaded indentation of container, or the default for a plain or new one."""
     indent = getattr(container, "yaml_indent", None)
     return DEFAULT_INDENT if indent is None else indent
 
 
 class _Emitter:
+    """Collect the output lines of one document."""
+
     def __init__(self) -> None:
         self.out: list[str] = []
         # A sequence written without layout metadata copies the indentation of the
@@ -38,6 +41,7 @@ class _Emitter:
         self.sequence_indent = DEFAULT_INDENT
 
     def comments(self, before: list[Comment], column: int) -> None:
+        """Write the comments and blank lines kept before an entry at column."""
         for offset, text in before:
             self.out.append(" " * max(0, column + offset) + text if text else "")
 

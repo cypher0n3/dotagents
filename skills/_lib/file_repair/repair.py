@@ -17,7 +17,9 @@ yaml_lite = importlib.import_module("yaml_lite")
 schema_lite = importlib.import_module("schema_lite")
 cli_tolerance = importlib.import_module("cli_tolerance")
 
+_BOM = "\ufeff"
 _DUPLICATE = re.compile(r"duplicate key '(?P<key>[^']*)'")
+# The last property name of a schema_lite error path, such as status in $.cards[2].status.
 _SCHEMA_PATH = re.compile(r"(\w+)(?:\[\d+\])*\W*$")
 
 
@@ -34,6 +36,7 @@ class _Ambiguous(Exception):
 
 
 def _no_extra(_data: Any, _text: str) -> list[str]:
+    """The default Kind.normalise: a kind with no repairs of its own."""
     return []
 
 
@@ -79,14 +82,19 @@ def load_repaired(path: Path, kind: Kind, tool: str, stream: TextIO, dry_run: bo
 
 
 def _normalised(path: Path, kind: Kind) -> tuple[Any, list[str], bytes]:
+    """Read, parse, and normalise the file in memory; return the data, the repairs made, and the original bytes."""
     original = path.read_bytes()
-    text = original.decode("utf-8")
+    try:
+        text = original.decode("utf-8")
+    except UnicodeDecodeError as error:
+        line = original[:error.start].count(b"\n") + 1
+        raise RepairError(f"{path}:{line}: the file is not UTF-8 text; rewrite that line in UTF-8") from error
     repairs: list[str] = []
-    if text.startswith("﻿"):
+    if text.startswith(_BOM):
         repairs.append("dropped the byte order mark")
     if "\r\n" in text:
         repairs.append("read CRLF line ends as LF")
-    text = text.removeprefix("﻿").replace("\r\n", "\n")
+    text = text.removeprefix(_BOM).replace("\r\n", "\n")
     data, text = _parse(path, text, repairs)
     if data is None:
         return data, repairs, original
@@ -132,6 +140,7 @@ def _key_column(line: str) -> int:
 
 
 def _significant(line: str) -> bool:
+    """Return whether line holds content, not only whitespace or a comment."""
     return bool(line.strip()) and not line.lstrip().startswith("#")
 
 
@@ -176,16 +185,19 @@ def _key_value(lines: list[str], start: int) -> Any:
 
 
 def _bare(error: Exception) -> str:
+    """Return the error message without yaml_lite's `line N: ` prefix, which the caller states itself."""
     return re.sub(r"^line \d+: ", "", str(error))
 
 
 def _remedy(key: str | None) -> str:
+    """Return the one edit that resolves a parse failure, or a duplicate of key when key is given."""
     if key is not None:
         return f"keep one of the two values of {key} and delete the other"
     return "fix that line so the file is valid YAML"
 
 
 def _resolve(schema: dict, root: dict) -> dict:
+    """Follow local $ref pointers from schema until it names no other schema."""
     while "$ref" in schema:
         node: Any = root
         for part in schema["$ref"].removeprefix("#/").split("/"):
@@ -195,6 +207,7 @@ def _resolve(schema: dict, root: dict) -> dict:
 
 
 def _walk(value: Any, schema: dict, root: dict, where: str, *, kind: Kind, repairs: list[str]) -> Any:
+    """Repair key order, enum case, and timestamp form below value in place; return the repaired value."""
     schema = _resolve(schema, root)
     if isinstance(value, dict):
         _schema_order(value, schema, where, repairs)
@@ -244,6 +257,7 @@ def _schema_order(value: dict, schema: dict, where: str, repairs: list[str]) -> 
 
 
 def _enum(value: str, schema: dict, where: str, repairs: list[str]) -> str:
+    """Return the one enum or const value equal to value ignoring case, else value; two such values are ambiguous."""
     choices = [*(schema.get("enum") or []), *([schema["const"]] if "const" in schema else [])]
     if value in choices:
         return value
@@ -259,6 +273,7 @@ def _enum(value: str, schema: dict, where: str, repairs: list[str]) -> str:
 
 
 def _timestamp(value: str, where: str, kind: Kind, repairs: list[str]) -> str:
+    """Return value in the kind's timestamp form when it is an accepted timestamp the tool does not write."""
     if kind.timestamp_written(value):
         return value
     moment = cli_tolerance.parse_timestamp(value)
@@ -270,18 +285,24 @@ def _timestamp(value: str, where: str, kind: Kind, repairs: list[str]) -> str:
 
 
 def _validate(path: Path, kind: Kind, data: Any, text: str) -> None:
+    """Raise RepairError at the offending key's line when the schema or the tool's own check rejects data."""
     errors = [str(error) for error in schema_lite.iter_errors(_plain(data), kind.schema)] if kind.schema else []
     message = errors[0] if errors else kind.check(data)
     if message is None:
         return
     quoted = re.search(r"property '([^']+)'", message)
     found = _SCHEMA_PATH.search(message.split(":", 1)[0]) if errors else None
-    key = quoted.group(1) if quoted else found.group(1) if found else None
+    key = None
+    if quoted:
+        key = quoted.group(1)
+    elif found:
+        key = found.group(1)
     raise RepairError(f"{path}:{_line_of(text, key)}: {message}; "
                       "edit that line so the file is valid, or restore it from the tool's last write")
 
 
 def _line_of(text: str, key: str | None) -> int:
+    """Return the first line number holding `key:`, or 1 when key is None or not found."""
     if key:
         for number, line in enumerate(text.split("\n"), start=1):
             if line.strip().lstrip("- ").startswith(f"{key}:"):
@@ -290,6 +311,7 @@ def _line_of(text: str, key: str | None) -> int:
 
 
 def _plain(data: Any) -> Any:
+    """Return data as plain dicts and lists with string keys, the form schema_lite validates."""
     if isinstance(data, dict):
         return {str(key): _plain(value) for key, value in data.items()}
     if isinstance(data, list):

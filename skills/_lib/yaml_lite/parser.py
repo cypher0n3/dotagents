@@ -6,7 +6,7 @@ from dataclasses import dataclass, field
 
 from .flow import parse_flow
 from .nodes import Comment, CommentedMap, CommentedSeq, Entry, RawScalar, YamlLiteError
-from .scalars import parse_inline, parse_key
+from .scalars import closing_quote, parse_inline, parse_key
 
 _BLOCK_HEADERS = ("|", "|-", "|+", ">", ">-", ">+")
 
@@ -23,6 +23,7 @@ class Line:
 
     @property
     def is_item(self) -> bool:
+        """Whether the line is a sequence item, `-` alone or `- ` and its content."""
         return self.text == "-" or self.text.startswith("- ")
 
 
@@ -40,7 +41,7 @@ def split_comment(text: str) -> tuple[str, str]:
             content = text[:index].rstrip()
             return content, text[len(content):]
         if at_token_start and char in "'\"":
-            close = _quote_end(text, index)
+            close = closing_quote(text, index)
             if close < 0:
                 return text, ""  # the scalar parser reports the unclosed quote
             index, at_token_start = close + 1, False
@@ -58,22 +59,6 @@ def split_comment(text: str) -> tuple[str, str]:
         at_token_start = (flow_depth > 0 and char in "[{,") or (at_token_start and char == " ")
         index += 1
     return text, ""
-
-
-def _quote_end(text: str, start: int) -> int:
-    """Return the index of the quote closing the quoted scalar opened at start, or -1."""
-    quote = text[start]
-    index = start + 1
-    while index < len(text):
-        if quote == '"' and text[index] == "\\":
-            index += 2
-        elif text[index] == quote and quote == "'" and text.startswith("'", index + 1):
-            index += 2
-        elif text[index] == quote:
-            return index
-        else:
-            index += 1
-    return -1
 
 
 class Parser:
@@ -154,6 +139,7 @@ class Parser:
 
     @staticmethod
     def _reject_document_markers(stripped: str, number: int) -> None:
+        """Refuse a `---` or `...` marker after the document has started."""
         if stripped.rstrip() in ("---", "...") or stripped.startswith(("--- ", "... ")):
             raise YamlLiteError("multiple documents and document markers are not supported", number)
 
@@ -232,6 +218,7 @@ class Parser:
         return item
 
     def _check_end(self, indent: int, message: str | None) -> None:
+        """Refuse a deeper line after a block, and a same-indent line with message when one is given."""
         line = self.peek()
         if line is not None and line.indent > indent:
             raise YamlLiteError("unexpected indentation", line.number)

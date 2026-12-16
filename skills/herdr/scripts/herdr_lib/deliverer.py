@@ -2,6 +2,7 @@
 
 It runs every check the caller runs on every attempt (references/safe-send.md, Background Delivery), and it
 works only through the pane's saved-message store: claim, mark_sent, kill, and sweep; it keeps no queue.
+It reads the clock through commands.time, so a test that patches that one module's clock drives both.
 """
 
 from __future__ import annotations

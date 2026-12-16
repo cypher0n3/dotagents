@@ -94,7 +94,7 @@ class HerdrSendTestCase(unittest.TestCase):
 class CheckTest(HerdrSendTestCase):
     """check: every check, optional waiting, never sends or touches saved messages."""
 
-    def test_ready(self) -> None:
+    def test_ready_target_reports_empty_input_and_idle(self) -> None:
         herdr = FakeHerdr()
         result, code = self.run_cmd(herdr, "check", "coder")
         self.assertEqual(code, EXIT_SUCCESS)
@@ -664,7 +664,7 @@ class RunTest(HerdrSendTestCase):
         self.assertEqual(code, EXIT_TARGET_ERROR)
         self.assertIn("owned by an agent", result["last_refusal"]["detail"])
 
-    def test_dry_run(self) -> None:
+    def test_dry_run_sends_nothing(self) -> None:
         herdr = FakeHerdr()
         result, _ = self.run_cmd(herdr, "run", "w1:p4", "--text", "x", "--dry-run")
         self.assertEqual(result["result"], "dry_run")
@@ -690,7 +690,7 @@ class OutputTest(HerdrSendTestCase):
         self.assertEqual(json.loads(out)["result"], "ready")
         self.assertEqual(err, "")
 
-    def test_yaml(self) -> None:
+    def test_yaml_flag_prints_block_yaml(self) -> None:
         _, out, _ = self.main(FakeHerdr(), "check", "coder", "--yaml")
         self.assertIn("result: ready\n", out)
         self.assertIn("target:\n  requested: coder\n", out)
@@ -725,8 +725,9 @@ class FormatTest(unittest.TestCase):
         self.assertEqual([next(gen) for _ in range(3)], [0.0, 0.0, 0.0])
 
     def test_yaml_quotes_ambiguous_strings(self) -> None:
-        text = report.to_yaml({"a": "true", "b": "x: y", "c": None, "d": [], "e": [{"k": 1}], "f": {}})
-        self.assertEqual(text, 'a: "true"\nb: "x: y"\nc: null\nd: []\ne:\n  - k: 1\nf: {}')
+        text = report.to_yaml({"a": "true", "b": "x: y", "c": None, "d": [], "e": [{"k": 1}], "f": {}, "g": "w1:p1",
+                               "h": "note:"})
+        self.assertEqual(text, 'a: "true"\nb: "x: y"\nc: null\nd: []\ne:\n  - k: 1\nf: {}\ng: w1:p1\nh: "note:"')
 
 
 if __name__ == "__main__":

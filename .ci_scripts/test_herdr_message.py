@@ -34,12 +34,13 @@ class ValidateMessageTest(unittest.TestCase):
         with self.assertRaises(MessageError) as ctx:
             validate_message("   ")
         self.assertEqual(ctx.exception.exit_code, EXIT_INVALID_INPUT)
+        self.assertIn("only whitespace", ctx.exception.message)
 
     def test_fails_when_only_newlines(self) -> None:
         with self.assertRaises(MessageError) as ctx:
             validate_message("\n\n")
         self.assertEqual(ctx.exception.exit_code, EXIT_INVALID_INPUT)
-        self.assertIn("only newlines", ctx.exception.message)
+        self.assertIn("only whitespace", ctx.exception.message)
 
     def test_fails_when_contains_control_bytes(self) -> None:
         with self.assertRaises(MessageError) as ctx:

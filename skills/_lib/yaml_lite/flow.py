@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from .nodes import CommentedMap, CommentedSeq, YamlLiteError
-from .scalars import check_plain, parse_double_quoted, parse_single_quoted, resolve_plain
+from .scalars import check_plain, closing_quote, parse_double_quoted, parse_single_quoted, resolve_plain
 
 # Characters that end a plain scalar inside a flow collection.
 _PLAIN_ENDS = ",[]{}"
@@ -20,6 +20,8 @@ def parse_flow(text: str, line: int) -> CommentedMap | CommentedSeq:
 
 
 class _FlowParser:
+    """A recursive-descent reader over one line of flow syntax; index is the next character to read."""
+
     def __init__(self, text: str, line: int) -> None:
         self.text = text
         self.line = line
@@ -96,6 +98,7 @@ class _FlowParser:
             raise self.error(f"expected ',' or '{closer}' in a flow collection")
 
     def scalar(self) -> object:
+        """Read a quoted scalar, or a plain one up to the next flow indicator or `: `."""
         start = self.index
         if self.peek() in "'\"":
             return self._quoted(start)
@@ -112,19 +115,10 @@ class _FlowParser:
         return resolve_plain(plain)
 
     def _quoted(self, start: int) -> str:
-        quote = self.text[start]
-        index = start + 1
-        while index < len(self.text):
-            char = self.text[index]
-            if quote == '"' and char == "\\":
-                index += 2
-                continue
-            if char == quote and quote == "'" and self.text.startswith("'", index + 1):
-                index += 2
-                continue
-            if char == quote:
-                self.index = index + 1
-                raw = self.text[start:index + 1]
-                return parse_double_quoted(raw, self.line) if quote == '"' else parse_single_quoted(raw, self.line)
-            index += 1
-        raise self.error("multi-line flow collections are not supported; close it on the same line")
+        """Read the quoted scalar opened at start and move past its closing quote."""
+        close = closing_quote(self.text, start)
+        if close < 0:
+            raise self.error("multi-line flow collections are not supported; close it on the same line")
+        self.index = close + 1
+        raw = self.text[start:close + 1]
+        return parse_double_quoted(raw, self.line) if raw[0] == '"' else parse_single_quoted(raw, self.line)

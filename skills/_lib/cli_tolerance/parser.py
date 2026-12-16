@@ -75,10 +75,12 @@ class TolerantParser(argparse.ArgumentParser):
 
 
 def _compose(original: Any, fold: Any) -> Any:
+    """Return a type callable that folds the case first, then applies the action's own type."""
     return lambda value: original(fold(value))
 
 
 def _action_name(action: argparse.Action) -> str:
+    """Return the name argparse gives action in its error messages."""
     if action.option_strings:
         return "/".join(action.option_strings)
     if action.metavar not in (None, argparse.SUPPRESS):

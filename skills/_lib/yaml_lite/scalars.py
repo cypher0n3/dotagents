@@ -138,7 +138,7 @@ def _escape(text: str, index: int, line: int) -> tuple[str, int]:
 def parse_key(text: str, line: int) -> tuple[str, str, str] | None:
     """Split `key: rest` into (key, key source text, rest), or return None if text is not a key line."""
     if text.startswith(("'", '"')):
-        close = _closing_quote(text)
+        close = closing_quote(text)
         if close < 0 or not text[close + 1:].startswith(":"):
             return None
         key_text, after = text[:close + 1], text[close + 2:]
@@ -159,10 +159,13 @@ def parse_key(text: str, line: int) -> tuple[str, str, str] | None:
     return key, key_text, after.strip()  # type: ignore[return-value]
 
 
-def _closing_quote(text: str) -> int:
-    """Return the index of the quote that closes the quoted scalar at the start of text, or -1."""
-    quote = text[0]
-    index = 1
+def closing_quote(text: str, start: int = 0) -> int:
+    """Return the index of the quote that closes the quoted scalar opened at start, or -1 when it does not close.
+
+    A backslash escapes the next character inside double quotes, and '' is one quote inside single quotes.
+    """
+    quote = text[start]
+    index = start + 1
     while index < len(text):
         char = text[index]
         if quote == '"' and char == "\\":
