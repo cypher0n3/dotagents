@@ -89,6 +89,7 @@ def cache_path(repo: Path, name: str) -> Path:
 
 
 def front_matter_present(text: str) -> bool:
+    """Return whether the text opens with a front matter fence."""
     return text.split("\n", 1)[0].strip() == "---"
 
 

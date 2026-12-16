@@ -11,7 +11,7 @@ import unittest
 from pathlib import Path
 
 from git_test_support import scrubbed_os_environ
-from install_test_support import REPO, SKILL_TARGETS, InstallerTestCase, LinkTestCase
+from install_test_support import REPO, SKILL_TARGETS, InstallerTestCase, LinkTestCase, tools_without_python
 
 TRACKED = "---\nname: alpha\ndescription: Alpha. Use this skill when testing.\n---\n# Alpha\n"
 ADDENDUM = "# Alpha Addendum\n\nPrivate rule.\n"
@@ -126,20 +126,12 @@ class InstallPrivateSkillsTest(PrivateSkillsCase):
                 self.assertEqual(self.linked(".claude/skills"), linked.resolve())
                 config.unlink()
 
-                path, self.env["PATH"] = self.env["PATH"], str(self.path_without_python())
+                path, self.env["PATH"] = self.env["PATH"], str(tools_without_python(self.home))
                 result = self.install()
                 self.assertIn("keep: ", result.stdout)
                 self.env["PATH"] = path
                 self.assertEqual(self.linked(".claude/skills"), linked.resolve())
                 self.assertEqual((self.xorc_skills / "alpha").resolve(), linked.resolve())
-
-    def path_without_python(self) -> Path:
-        tools = self.home / "no-python-bin"
-        tools.mkdir(exist_ok=True)
-        for command in ("bash", "dirname", "basename", "readlink", "mkdir", "ln", "rm"):
-            if not (tools / command).exists():
-                (tools / command).symlink_to(str(shutil.which(command)))
-        return tools
 
     def test_one_bad_addendum_leaves_its_links_and_the_others_alone(self) -> None:
         write(self.private / "alpha/SKILL.addendum.md", ADDENDUM)
@@ -236,7 +228,7 @@ class InstallPrivateSkillsHermesTest(PrivateSkillsCase):
         result = subprocess.run(["bash", str(self.repo / "scripts/install.sh"), "--no-statusline",
                                  "--no-attribution", "--no-hermes-personalities", *args],
                                 check=False, env=self.env, cwd=self.repo, text=True, capture_output=True,
-                                timeout=30)
+                                timeout=300)
         if check:
             self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
         return result

@@ -10,7 +10,7 @@ import unittest
 from pathlib import Path
 
 from git_test_support import STRAY_NAMES, scrubbed_os_environ, write_strays
-from install_test_support import SKILL_TARGETS, LinkTestCase, make_temp_dir
+from install_test_support import SKILL_TARGETS, LinkTestCase, make_temp_dir, tools_without_python
 
 START = "# >>> dotagents external skills (managed by the installer; do not edit)"
 END = "# <<< dotagents external skills"
@@ -201,13 +201,7 @@ class InstallExternalTest(LinkTestCase):
 
     def test_without_python_external_skills_are_skipped(self) -> None:
         self.configure(self.team_source())
-        tools = self.home / "no-python-bin"
-        tools.mkdir()
-        for command in ("bash", "dirname", "basename", "readlink", "mkdir", "ln", "rm", "find", "sort", "sed"):
-            executable = shutil.which(command)
-            if executable:
-                (tools / command).symlink_to(executable)
-        self.env["PATH"] = str(tools)
+        self.env["PATH"] = str(tools_without_python(self.home))
         result = self.install()
         self.assertIn("skip: python3 not found; install Python 3 to install external skills", result.stdout)
         self.assertFalse(Path(self.skills / "review").exists())

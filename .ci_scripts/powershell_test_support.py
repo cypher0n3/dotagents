@@ -10,6 +10,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
+import hermes_test_support
 from repo_copy import USER_LOCATIONS, repo_copy
 
 # A copy: the installer changes the checkout it runs from.
@@ -24,59 +25,6 @@ def make_temp_dir(test: unittest.TestCase, prefix: str | None = None) -> Path:
     path = Path(tempfile.mkdtemp(prefix=prefix)).resolve()
     test.addCleanup(shutil.rmtree, path, ignore_errors=True)
     return path
-
-
-# A PowerShell function shadows any installed Hermes executable. JSON fixtures
-# are valid YAML; only this offline CLI double writes them, never the installer.
-FAKE_HERMES = r'''
-function hermes {
-    $call = @{ args = @($args); home = $env:HERMES_HOME } | ConvertTo-Json -Compress
-    [IO.File]::AppendAllText((Join-Path $HOME 'hermes-calls.jsonl'), $call + "`n")
-    $global:LASTEXITCODE = 0
-    $config = Join-Path $env:HERMES_HOME 'config.yaml'
-    if ($args.Count -eq 2 -and $args[0] -eq 'config' -and $args[1] -eq 'path') {
-        if ($env:FAKE_HERMES_PATH) { return $env:FAKE_HERMES_PATH }
-        return $config
-    }
-    if ($args.Count -eq 4 -and $args[0] -eq 'config' -and
-        $args[1] -eq 'get' -and $args[2] -eq 'skills.external_dirs' -and $args[3] -eq '--json') {
-        if ($env:FAKE_HERMES_MODE -eq 'read-failure') { $global:LASTEXITCODE = 17; return '[]' }
-        if ($env:FAKE_HERMES_JSON) { return $env:FAKE_HERMES_JSON }
-        $data = Get-Content -LiteralPath $config -Raw | ConvertFrom-Json
-        return ConvertTo-Json -InputObject $data.skills.external_dirs -Depth 100 -Compress
-    }
-    if ($args.Count -eq 4 -and $args[0] -eq 'config' -and
-        $args[1] -eq 'set' -and $args[2] -eq 'skills.external_dirs') {
-        if ($env:FAKE_HERMES_MODE -eq 'set-failure') { $global:LASTEXITCODE = 19; return }
-        if ($env:FAKE_HERMES_MODE -eq 'no-write') { return }
-        $data = Get-Content -LiteralPath $config -Raw | ConvertFrom-Json
-        $data.skills.external_dirs = ConvertFrom-Json -InputObject $args[3] -NoEnumerate
-        [IO.File]::WriteAllText($config, (ConvertTo-Json -InputObject $data -Depth 100))
-        return
-    }
-    if ($args.Count -eq 4 -and $args[0] -eq 'config' -and $args[1] -eq 'get' -and
-        $args[2] -like 'agent.personalities*' -and $args[3] -eq '--json') {
-        $data = Get-Content -LiteralPath $config -Raw | ConvertFrom-Json -AsHashtable
-        $all = if ($data.Contains('agent')) { $data.agent.personalities } else { $null }
-        if ($args[2] -eq 'agent.personalities') { return ConvertTo-Json -InputObject $all -Depth 100 -Compress }
-        $name = $args[2].Substring('agent.personalities.'.Length)
-        $one = if ($null -ne $all -and $all.Contains($name)) { $all[$name] } else { $null }
-        return ConvertTo-Json -InputObject $one -Depth 100 -Compress
-    }
-    if ($args.Count -eq 4 -and $args[0] -eq 'config' -and $args[1] -eq 'set' -and
-        $args[2] -like 'agent.personalities.*') {
-        if ($env:FAKE_HERMES_MODE -eq 'no-write') { return }
-        $data = Get-Content -LiteralPath $config -Raw | ConvertFrom-Json -AsHashtable
-        if (-not $data.Contains('agent')) { $data.agent = @{} }
-        if (-not $data.agent.Contains('personalities')) { $data.agent.personalities = @{} }
-        $data.agent.personalities[$args[2].Substring('agent.personalities.'.Length)] =
-            ConvertFrom-Json -InputObject $args[3] -AsHashtable
-        [IO.File]::WriteAllText($config, (ConvertTo-Json -InputObject $data -Depth 100))
-        return
-    }
-    throw "Unexpected Hermes invocation: $args"
-}
-'''
 
 
 @unittest.skipUnless(PWSH, "PowerShell 7 (pwsh) is not installed")
@@ -95,6 +43,8 @@ class PowerShellTestCase(unittest.TestCase):
             for skill in (REPO / "skills").iterdir():
                 if (skill / "SKILL.md").is_file():
                     (self.home / tool / "skills" / skill.name).mkdir(parents=True)
+        self.hermes = None
+        self.hermes_bin = None
         self.paths = [self.home / ".claude/settings.json",
                       self.home / ".cursor/cli-config.json",
                       self.home / ".codex/config.toml"]
@@ -113,6 +63,8 @@ class PowerShellTestCase(unittest.TestCase):
                    DOTAGENTS_TEST_HOME=str(self.home),
                    DOTAGENTS_TEST_INSTALLER=str(INSTALLER),
                    POWERSHELL_TELEMETRY_OPTOUT="1")
+        if self.hermes_bin:
+            env["PATH"] = str(self.hermes_bin) + os.pathsep + env["PATH"]
         if extra_env:
             env.update(extra_env)
         # PowerShell's automatic HOME does not necessarily follow env:HOME.
@@ -125,7 +77,8 @@ class PowerShellTestCase(unittest.TestCase):
         )
         result = subprocess.run(
             [str(PWSH), "-NoLogo", "-NoProfile", "-NonInteractive", "-Command", command],
-            cwd=self.home, env=env, text=True, capture_output=True, timeout=60, check=False,
+            # Each real Hermes call takes seconds, and setting personalities makes about twenty.
+            cwd=self.home, env=env, text=True, capture_output=True, timeout=900, check=False,
         )
         if check:
             self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
@@ -142,21 +95,36 @@ class PowerShellTestCase(unittest.TestCase):
     def backups(self, path):
         return sorted(path.parent.glob(path.name + "*.bak"))
 
-    def seed_hermes(self, directories, home=None):
+    def use_hermes(self, offline=False):
+        """Put the real Hermes, or with OFFLINE its double, on the installer's PATH, or skip the test."""
+        self.hermes = hermes_test_support.require(self, offline)
+        self.hermes_bin = hermes_test_support.write_launcher(self.hermes, self.home / "hermes-bin")
+
+    def seed_hermes(self, directories, home=None, offline=False):
+        """Write a Hermes config, JSON that is also YAML, and put the real Hermes, or its double, on PATH."""
+        self.use_hermes(offline)
         path = (home or self.home / ".hermes") / "config.yaml"
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_bytes(b'\xef\xbb\xbf' + json.dumps({
             "skills": {"external_dirs": directories, "keep": "skills option"},
-            "keep": {"model": "untouched"},
+            "keep": {"model": "untouched"}, **hermes_test_support.NO_PLUGIN_INSTALLS,
         }, indent=2).replace("\n", "\r\n").encode() + b"\r\n")
         return path
 
     def hermes_calls(self):
-        path = self.home / "hermes-calls.jsonl"
+        path = self.home / hermes_test_support.CALLS
         return [json.loads(line) for line in path.read_text().splitlines()] if path.exists() else []
 
+    def hermes_value(self, path, key):
+        """Return KEY as the real Hermes reads it from the config at PATH."""
+        return self.hermes.get(path.parent, key)
+
     def personalities(self, path):
-        return json.loads(path.read_text(encoding="utf-8-sig")).get("agent", {}).get("personalities", {})
+        return self.hermes_value(path, "personalities") or {}
+
+    def legacy_personalities(self, path):
+        """Return agent.personalities, where installs before the move to the top level wrote."""
+        return self.hermes_value(path, "agent.personalities") or {}
 
     def generated_personality(self, name):
         text = (REPO / "generated/hermes/personalities" / (name + ".yaml")).read_text(encoding="utf-8")

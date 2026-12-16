@@ -7,8 +7,8 @@
 
 .DESCRIPTION
     The Unix installer (scripts/install.sh) uses symbolic links. On Windows a
-    symbolic link needs administrator rights or Developer Mode, so this script
-    avoids them and picks a link type that does not:
+    symbolic link needs administrator rights or Developer Mode, so where it
+    cannot make one this script picks a link type that does not:
 
       - Directory targets use a junction (mklink /J equivalent). Junctions need
         no elevation and can point across local volumes, so editing a file in
@@ -20,16 +20,14 @@
         directory. A skills/ entry without a SKILL.md is never linked; it is
         reported, since it is usually content a tool wrote through that older
         link. A _-prefixed entry such as _lib is a shared library, neither
-        linked nor reported. A link to a skill that no longer exists is reported and left in
-        place.
-      - Single-file targets use a hard link on the same volume, which also needs
-        no elevation. When the clone and the home directory are on different
-        volumes (a hard link is impossible there) the file is copied instead.
-
-    Single files use a symbolic link, as the Unix installer does, whenever
-    Windows allows one (Developer Mode or an elevated shell); the installer
-    tests this once and reports which link type it used. Otherwise they fall
-    back to a hard link, then a copy, as described above.
+        linked nor reported. A link to a skill that no longer exists is
+        reported and left in place.
+      - Single-file targets use a symbolic link, as the Unix installer does,
+        whenever Windows allows one (Developer Mode or an elevated shell); the
+        installer tests this once and reports which link type it used.
+        Otherwise they use a hard link on the same volume, which needs no
+        elevation, and a copy when the clone and the home directory are on
+        different volumes, where a hard link is impossible.
 
     Copies can drift, and so can hard links: regenerating agents, or a git
     checkout that updates a file, replaces the file in this clone rather than
@@ -43,7 +41,7 @@
 
     Before any agent step, the installer runs .ci_scripts/generate_agents.py,
     the same Python code `just ci` runs, to build generated/ from
-    agent_sources/. Without Python it skips only the agent steps. The generated
+    agent_sources/. Without Python it skips the agent steps. The generated
     Claude Code, Codex, and Cursor agents are installed one file at a time into
     ~/.claude/agents, ~/.codex/agents, and ~/.cursor/agents. Each generated
     Hermes personality is set in Hermes config through its CLI; one this
@@ -77,7 +75,7 @@
     points somewhere other than this clone.
 
 .PARAMETER Copy
-    Copy files instead of hard-linking them, even when a hard link is possible.
+    Copy files instead of linking them, even when a link is possible.
     Directory targets always use junctions regardless of this switch.
 
 .PARAMETER NoStatusline
@@ -99,7 +97,8 @@
 .PARAMETER NoHermesPersonalities
     Skip setting the generated Hermes personalities.
 
-Skip exposing a clone outside ~/.agents to Xorc.
+.PARAMETER NoXorc
+    Skip exposing a clone outside ~/.agents to Xorc.
 
 .PARAMETER NoPi
     Skip installing links for Pi (pi.dev).
@@ -622,6 +621,20 @@ function Invoke-HermesConfig {
     return ($output -join "`n")
 }
 
+# Return the JSON Hermes prints for a config key, or 'null' when neither the
+# config nor its defaults set the key, which Hermes reports as a failure.
+function Get-HermesConfigJson {
+    param([Parameter(Mandatory)][string]$Key)
+    $global:LASTEXITCODE = 0
+    $lines = @(& hermes config get $Key --json 2>&1)
+    $errors = @($lines | Where-Object { $_ -is [Management.Automation.ErrorRecord] } | ForEach-Object { "$_" })
+    if ($LASTEXITCODE -eq 1 -and $errors -ccontains "Config key not set: $Key") { return 'null' }
+    if ($LASTEXITCODE -ne 0) {
+        throw "Hermes config command failed: config get $Key --json (exit $LASTEXITCODE)"
+    }
+    return (@($lines | Where-Object { $_ -isnot [Management.Automation.ErrorRecord] }) -join "`n")
+}
+
 # Normalize only for comparison; preserve every existing list entry verbatim.
 function Get-HermesComparisonPath {
     param([AllowEmptyString()][string]$Path, [string]$BasePath)
@@ -714,7 +727,7 @@ function Install-HermesSkills {
         $env:HERMES_HOME = $hermesHome
         $comparer = if ($IsWindows) { [StringComparer]::OrdinalIgnoreCase } else { [StringComparer]::Ordinal }
         Assert-HermesConfigPath $config
-        $raw = Invoke-HermesConfig @('config', 'get', 'skills.external_dirs', '--json')
+        $raw = Get-HermesConfigJson 'skills.external_dirs'
         $directories = ConvertFrom-HermesDirectories $raw
         $comparisonPath = Get-HermesComparisonPath $repoSkills $hermesHome
         foreach ($directory in $directories) {
@@ -728,7 +741,7 @@ function Install-HermesSkills {
         $json = ConvertTo-Json -InputObject $desired -Compress
         Backup-SettingsOnce $config
         $null = Invoke-HermesConfig @('config', 'set', 'skills.external_dirs', $json)
-        $actual = Invoke-HermesConfig @('config', 'get', 'skills.external_dirs', '--json')
+        $actual = Get-HermesConfigJson 'skills.external_dirs'
         $verified = ConvertFrom-HermesDirectories $actual
         if ((ConvertTo-Json -InputObject $verified -Compress) -cne $json) {
             throw 'Hermes skills.external_dirs verification failed after config set'
@@ -776,6 +789,17 @@ function Test-PersonalityEqual {
     return $null -ne $digest -and $digest -ceq (Get-PersonalityDigest $Desired)
 }
 
+# Return a Hermes config value that must be a mapping, or an empty one when it is unset.
+function Get-HermesConfigMapping {
+    param([Parameter(Mandatory)][string]$Key)
+    $raw = Get-HermesConfigJson $Key
+    $value = if ([string]::IsNullOrWhiteSpace($raw) -or $raw.Trim() -ceq 'null') { @{} } else {
+        ConvertFrom-Json -InputObject $raw -AsHashtable -NoEnumerate
+    }
+    if ($value -isnot [System.Collections.IDictionary]) { throw "Hermes $Key must be a mapping" }
+    return , $value
+}
+
 function Install-HermesPersonalities {
     $files = @(if (Test-Path -LiteralPath $hermesPersonalitiesDir) {
         Get-ChildItem -LiteralPath $hermesPersonalitiesDir -Filter '*.yaml' | Sort-Object Name
@@ -791,7 +815,7 @@ function Install-HermesPersonalities {
     foreach ($file in $files) { $desired[$file.BaseName] = Read-PersonalityFile $file.FullName }
     if ($DryRun) {
         foreach ($name in $desired.Keys) {
-            Write-Detail "would set agent.personalities.$name in $config if absent or owned by this installer"
+            Write-Detail "would set personalities.$name in $config if absent or owned by this installer"
         }
         return
     }
@@ -799,28 +823,29 @@ function Install-HermesPersonalities {
     try {
         $env:HERMES_HOME = $hermesHome
         Assert-HermesConfigPath $config
-        $raw = Invoke-HermesConfig @('config', 'get', 'agent.personalities', '--json')
-        $current = if ([string]::IsNullOrWhiteSpace($raw) -or $raw.Trim() -ceq 'null') { @{} } else {
-            ConvertFrom-Json -InputObject $raw -AsHashtable -NoEnumerate
-        }
-        if ($current -isnot [System.Collections.IDictionary]) {
-            throw 'Hermes agent.personalities must be a mapping'
-        }
+        $current = Get-HermesConfigMapping 'personalities'
+        # Hermes still reads agent.personalities, where earlier installs wrote, and an
+        # entry there wins over the top level, so it is the value Hermes uses.
+        $legacy = Get-HermesConfigMapping 'agent.personalities'
         $state = Get-InstallState
         $key = [IO.Path]::GetFullPath($config)
         if ($state['hermes_personalities'][$key] -isnot [hashtable]) { $state['hermes_personalities'][$key] = @{} }
         $owned = $state['hermes_personalities'][$key]
+        $written = [ordered]@{}
         foreach ($name in $desired.Keys) {
             $value = $desired[$name]
             $digest = Get-PersonalityDigest $value
-            $existing = if ($current.Contains($name)) { $current[$name] } else { $null }
-            if (Test-PersonalityEqual $existing $value) {
+            $existing = if ($legacy.Contains($name)) { $legacy[$name] } elseif ($current.Contains($name)) { $current[$name] } else { $null }
+            $isCurrent = Test-PersonalityEqual $existing $value
+            if ($isCurrent -and -not $legacy.Contains($name)) {
                 Write-Detail "ok: personality $name is current"
                 if ($owned[$name] -cne $digest) { $owned[$name] = $digest; $script:installStateChanged = $true }
                 continue
             }
             $recorded = $owned[$name]
-            if ($null -eq $existing) {
+            if ($isCurrent) {
+                $action = 'moved'
+            } elseif ($null -eq $existing) {
                 $action = 'added'
             } elseif ($recorded -and (Get-PersonalityDigest $existing) -ceq $recorded) {
                 $action = 'updated'
@@ -830,23 +855,40 @@ function Install-HermesPersonalities {
                 Write-Detail "skip: personality $name exists and was not set by this installer, or was changed since (use -Force to replace)"
                 continue
             }
+            # A different top-level value gets the same ownership check, so a user's own entry is kept without -Force.
+            if ($legacy.Contains($name) -and $current.Contains($name) -and -not (Test-PersonalityEqual $current[$name] $value) `
+                    -and -not ($recorded -and (Get-PersonalityDigest $current[$name]) -ceq $recorded)) {
+                if (-not $Force) {
+                    Write-Detail "skip: personality $name exists and was not set by this installer, or was changed since (use -Force to replace)"
+                    continue
+                }
+                $action = 'replaced (-Force; the previous value is in the config backup)'
+            }
             Backup-SettingsOnce $config
             $json = ConvertTo-Json -InputObject $value -Compress
-            $null = Invoke-HermesConfig @('config', 'set', "agent.personalities.$name", $json)
-            $actual = Invoke-HermesConfig @('config', 'get', "agent.personalities.$name", '--json')
-            $verified = if ([string]::IsNullOrWhiteSpace($actual)) { $null } else {
-                ConvertFrom-Json -InputObject $actual -AsHashtable -NoEnumerate
+            $null = Invoke-HermesConfig @('config', 'set', "personalities.$name", $json)
+            if ($legacy.Contains($name)) {
+                $null = Invoke-HermesConfig @('config', 'unset', "agent.personalities.$name")
             }
-            if (-not (Test-PersonalityEqual $verified $value)) {
-                throw "Hermes agent.personalities.$name verification failed after config set"
+            $written[$name] = $action
+        }
+        # Each Hermes call takes seconds, so the writes are read back together.
+        if ($written.Count -gt 0) {
+            $current = Get-HermesConfigMapping 'personalities'
+            $legacy = Get-HermesConfigMapping 'agent.personalities'
+        }
+        foreach ($name in $written.Keys) {
+            $verified = if ($current.Contains($name)) { $current[$name] } else { $null }
+            if (-not (Test-PersonalityEqual $verified $desired[$name]) -or $legacy.Contains($name)) {
+                throw "Hermes personalities.$name verification failed after config set"
             }
-            $owned[$name] = $digest
+            $owned[$name] = Get-PersonalityDigest $desired[$name]
             $script:installStateChanged = $true
-            Write-Detail "${action}: personality $name"
+            Write-Detail "$($written[$name]): personality $name"
         }
         foreach ($name in @($owned.Keys | Sort-Object)) {
             if ($desired.Contains($name)) { continue }
-            if ($current.Contains($name)) {
+            if ($current.Contains($name) -or $legacy.Contains($name)) {
                 Write-Detail "note: personality $name was set by this installer, but its role no longer exists; left in place for you to remove"
             } else {
                 $owned.Remove($name)

@@ -7,8 +7,9 @@ import shutil
 import subprocess
 import unittest
 import warnings
+from pathlib import Path
 
-from powershell_test_support import FAKE_HERMES, REPO, PowerShellTestCase
+from powershell_test_support import REPO, PowerShellTestCase
 
 
 class PowerShellLinksTest(PowerShellTestCase):
@@ -70,8 +71,15 @@ class PowerShellLinksTest(PowerShellTestCase):
 
     def test_without_python_agent_steps_are_skipped(self):
         path = self.seed_hermes([])
+        # PATH keeps the Hermes launcher and every other command, which the Hermes program may run, but no Python.
+        tools = self.home / "no-python-bin"
+        tools.mkdir()
+        for folder in os.environ["PATH"].split(os.pathsep):
+            for command in sorted(Path(folder).glob("*")) if os.path.isdir(folder) else []:
+                if not command.name.startswith("python") and not (tools / command.name).exists():
+                    (tools / command.name).symlink_to(command)
         result = self.run_installer("-NoStatusline", "-NoAttribution",
-                                    setup=FAKE_HERMES + "; $env:PATH = ''", personalities=True)
+                                    setup=f"$env:PATH = '{self.hermes_bin}{os.pathsep}{tools}'", personalities=True)
         self.assertIn("Python 3.9 or newer not found", result.stdout)
         self.assertFalse((self.home / ".claude/agents").exists())
         self.assertEqual(self.personalities(path), {})

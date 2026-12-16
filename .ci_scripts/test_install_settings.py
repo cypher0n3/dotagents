@@ -11,7 +11,7 @@ import unittest
 from datetime import datetime, timedelta
 from pathlib import Path
 
-from install_test_support import REPO, InstallerTestCase
+from install_test_support import REPO, InstallerTestCase, tools_without_python
 
 
 class InstallSettingsTest(InstallerTestCase):
@@ -220,7 +220,9 @@ class InstallSettingsTest(InstallerTestCase):
                     cwd=REPO, text=True, capture_output=True, timeout=30,
                 )
                 self.assertNotEqual(result.returncode, 0)
-                self.assertIn("FileExistsError", result.stderr)
+                self.assertIn("error: ", result.stderr)
+                self.assertIn("File exists", result.stderr)
+                self.assertNotIn("Traceback", result.stderr)
                 self.assertEqual(backup.read_bytes(), b"earlier backup")
                 self.assertEqual(self.paths[index].read_bytes(), self.originals[index])
 
@@ -240,6 +242,14 @@ class InstallSettingsTest(InstallerTestCase):
             cwd=REPO, text=True, capture_output=True, timeout=30,
         )
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+
+    def test_without_python_settings_are_skipped_and_the_install_succeeds(self) -> None:
+        result = self.install(extra_env={"PATH": str(tools_without_python(self.home))})
+        self.assertIn("skip: python3 not found; install Python 3 to change the status line", result.stdout)
+        self.assertTrue((self.home / ".claude/statusline-command.sh").is_symlink())
+        for path, original in zip(self.paths, self.originals):
+            self.assertEqual(path.read_bytes(), original)
+            self.assertEqual(self.backups(path), [])
 
     def test_skipping_both_settings_steps_creates_no_backups(self) -> None:
         self.install("--no-statusline", "--no-attribution")

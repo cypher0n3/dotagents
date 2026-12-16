@@ -4,14 +4,12 @@
 from __future__ import annotations
 
 import os
-import shutil
 import subprocess
 import unittest
-from pathlib import Path
 from unittest import mock
 
 from git_test_support import clean_git_env
-from install_test_support import LinkTestCase
+from install_test_support import LinkTestCase, tools_without_python
 from repo_copy import xorc_cases
 
 
@@ -45,7 +43,7 @@ class InstallXorcTest(LinkTestCase):
         self.assertNotIn("linked: ", result.stdout.replace("already linked", ""))
 
     def test_the_configuration_folder_is_found_as_xorc_finds_it(self) -> None:
-        without_python = {"PATH": str(self.tools_without_python())}
+        without_python = {"PATH": str(tools_without_python(self.home))}
         for environ, expected in xorc_cases(self.home):
             for extra in ({}, without_python):
                 with self.subTest(environ=environ, python=not extra):
@@ -73,14 +71,6 @@ class InstallXorcTest(LinkTestCase):
         """Run the installer with these variables added to the test's environment."""
         with mock.patch.object(self, "env", {**self.env, **environ}):
             return self.install()
-
-    def tools_without_python(self) -> Path:
-        """Return a folder with the commands the installer needs, and no python3."""
-        tools = self.home / "no-python-bin"
-        tools.mkdir()
-        for command in ("bash", "dirname", "basename", "readlink", "mkdir", "ln", "rm"):
-            (tools / command).symlink_to(str(shutil.which(command)))
-        return tools
 
     def test_without_xorc_nothing_is_created(self) -> None:
         result = self.install()

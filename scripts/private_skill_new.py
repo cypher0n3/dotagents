@@ -12,6 +12,7 @@ import argparse
 import importlib
 import sys
 from pathlib import Path
+from typing import TextIO
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 if str(REPO_ROOT / ".ci_scripts") not in sys.path:
@@ -55,8 +56,8 @@ def ensure_extra_root(repo: Path) -> bool:
     return True
 
 
-def create_skill(repo: Path, name: str, out=None) -> Path:
-    """Create the skill folder and its SKILL.md; raise ScaffoldError without creating anything."""
+def create_skill(repo: Path, name: str, out: TextIO | None = None) -> Path:
+    """Create the skill folder and its SKILL.md, reporting to out; raise ScaffoldError without creating anything."""
     out = out or sys.stdout
     if not tracked_skills.SKILL_NAME.fullmatch(name):
         raise ScaffoldError(f"'{name}' is not a valid skill name: use lowercase letters, digits, and single hyphens")
@@ -78,6 +79,7 @@ def create_skill(repo: Path, name: str, out=None) -> Path:
 
 
 def main(argv: list[str] | None = None) -> int:
+    """Create the named private skill; return 1 with a message when it is refused or fails."""
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("name", help="the new skill's folder name")
     parser.add_argument("--repo", type=Path, default=REPO_ROOT, help="repository root (default: this clone)")

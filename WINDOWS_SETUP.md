@@ -10,7 +10,7 @@ The installer uses symbolic links for files when Windows allows them, as the Uni
 
 - **PowerShell 7 or higher** (`pwsh` on `PATH`; install separately from Windows PowerShell)
 - **Git for Windows** (for cloning and git operations)
-- **Python 3.9 or newer** (to generate the agents and run the validation scripts; without it the installer skips only the agent steps)
+- **Python 3.9 or newer** (to generate the agents, install external and private skills, and run the validation scripts; without it the installer skips those steps)
 - **VS Code** or **Claude Code** or **Cursor**
 - **GitHub Copilot** extension in VS Code (for GitHub Copilot integration)
 
@@ -69,7 +69,7 @@ cd ~/.agents
 
 # Options:
 # -Force                 Replace an existing link, or a copied file that differs
-# -Copy                  Copy files instead of hard-linking them
+# -Copy                  Copy files instead of linking them
 # -NoStatusline          Skip statusline script installation and configuration
 # -NoAttribution         Skip disabling agent commit/PR attribution
 # -NoHermes              Skip both Hermes steps: skill registration and personalities
@@ -77,6 +77,7 @@ cd ~/.agents
 # -NoCursorAgents        Skip installing the generated Cursor agents
 # -NoHermesPersonalities Skip setting the generated Hermes personalities
 # -NoXorc                Skip exposing a clone outside ~/.agents to Xorc
+# -NoPi                  Skip installing links for Pi (pi.dev)
 # -DryRun                Show what would happen without making changes
 ```
 
@@ -96,12 +97,12 @@ Check that skills are linked:
 ```powershell
 # Verify Claude Code skills
 if (Test-Path ~/.claude/skills) {
-    Get-Item ~/.claude/skills
+    Get-ChildItem ~/.claude/skills
 }
 
 # Verify GitHub Copilot skills
 if (Test-Path ~/.copilot/skills) {
-    Get-Item ~/.copilot/skills
+    Get-ChildItem ~/.copilot/skills
 }
 
 # Verify agents
@@ -110,24 +111,17 @@ if (Test-Path ~/.claude/agents) {
 }
 ```
 
-Run validation scripts:
-
-```powershell
-# From the repository root
-python .ci_scripts/validate_skills.py skills
-python .ci_scripts/generate_agents.py
-python .ci_scripts/validate_agents.py generated/claude/agents skills --index agent_sources/README.md
-```
+To run the validation scripts, see [Running CI Locally](#running-ci-locally).
 
 ## Using GitHub Copilot in Visual Studio Code
 
 GitHub Copilot in VS Code discovers Agent Skills automatically from known locations; no settings override is required.
 It reads **personal skills** from `~/.copilot/skills/`, `~/.claude/skills/`, and `~/.agents/skills/`, and **project skills** from `.github/skills/`, `.claude/skills/`, and `.agents/skills/` in a workspace.
 
-`install.ps1` links this repository's `skills/` directly into `~/.copilot/skills` (the same junction pattern used for Claude Code, Cursor, and Gemini), so Copilot picks the skills up with no further configuration:
+`install.ps1` links each skill in this repository's `skills/` into `~/.copilot/skills`, one junction per skill as for Claude Code, Cursor, and Gemini, so Copilot picks the skills up with no further configuration:
 
 1. **Install the extension**: install "GitHub Copilot" in VS Code.
-2. **Run the installer**: `.\scripts\install.ps1` (see above), which creates the `~/.copilot/skills` junction Copilot reads.
+2. **Run the installer**: `.\scripts\install.ps1` (see above), which creates the skill junctions in `~/.copilot/skills` that Copilot reads.
 3. **Restart VS Code** so it rescans the skill locations.
 4. **Verify**: open Copilot Chat, type `/`, and confirm the skills appear in the list, or run `Chat: Configure Skills` from the Command Palette (`Ctrl+Shift+P`).
 
@@ -142,9 +136,6 @@ If you have `just` installed on Windows:
 ```powershell
 # List available recipes
 just
-
-# Run validation
-just ci
 
 # Lint markdown (requires markdownlint-cli2)
 just lint-md
@@ -182,10 +173,10 @@ If it does:
 
 ### Skills Not Appearing in GitHub Copilot
 
-1. Check the junction was created:
+1. Check that the skill junctions were created:
 
    ```powershell
-   Get-Item ~/.copilot/skills -Force | Select-Object LinkType, Target
+   Get-ChildItem ~/.copilot/skills -Force | Select-Object Name, LinkType, Target
    ```
 
 2. Verify file structure:
@@ -238,8 +229,8 @@ python .ci_scripts/validate_agents.py generated/claude/agents skills --index age
 # Validate documentation links
 python .ci_scripts/validate_doc_links.py .
 
-# Run Python tests
-python -m pytest .ci_scripts/
+# Run the Python tests
+python -m unittest discover --start-directory .ci_scripts --pattern 'test_*.py'
 ```
 
 With `just` (if installed):
@@ -258,7 +249,7 @@ After making changes:
 # Validate your changes
 python .ci_scripts/validate_skills.py skills/your-skill-name
 
-# Run full CI to check everything
+# Validate every skill
 python .ci_scripts/validate_skills.py skills
 ```
 

@@ -20,10 +20,11 @@
 # Claude agents: one symlink per file in generated/codex/agents and
 # generated/cursor/agents, into ~/.codex/agents and ~/.cursor/agents, whether or
 # not the tool is installed, like the skill links. Without python3 the agent
-# steps are skipped and everything else is still installed. Hermes has no
-# agent files, so each generated personality is set in its config through the
-# hermes CLI. A personality this installer did not set, or one changed since it
-# did, is replaced only with --force; ownership is recorded in
+# steps, external skills, and settings changes are skipped, and everything else
+# is still installed. Hermes has no agent files, so each generated personality
+# is set in its config through the hermes CLI. A personality this installer did
+# not set, or one changed since it did, is replaced only with --force;
+# ownership is recorded in
 # ${XDG_STATE_HOME:-~/.local/state}/dotagents/install-state.json.
 #
 # Xorc reads ~/.agents itself: AGENTS.md as global instructions, skills/, and
@@ -156,11 +157,11 @@ while [ "$#" -gt 0 ]; do
         --no-cursor-agents) no_cursor_agents=1 ;;
         --no-hermes-personalities) no_hermes_personalities=1 ;;
         --no-xorc) no_xorc=1 ;;
+        --no-pi) no_pi=1 ;;
         -h | --help)
             usage
             exit 0
             ;;
-        --no-pi) no_pi=1 ;;
         *)
             echo "error: unknown argument '$1'" >&2
             usage >&2
@@ -239,14 +240,14 @@ link_one() {
         case "$existing" in
             "$repo_root"/*)
                 echo "  relink: ${link_path} pointed at ${existing} in this repository"
-                run rm -f "$link_path"
-                existing=""
+                ;;
+            *)
+                if [ "$force" -eq 0 ]; then
+                    echo "  skip: ${link_path} points at ${existing} (use --force to replace)" >&2
+                    return 0
+                fi
                 ;;
         esac
-        if [ -n "$existing" ] && [ "$force" -eq 0 ]; then
-            echo "  skip: ${link_path} points at ${existing} (use --force to replace)" >&2
-            return 0
-        fi
         run rm -f "$link_path"
     fi
 
@@ -509,10 +510,12 @@ install_external_skills() {
         echo "  warning: ${unrecorded}" >&2
 }
 
+# Xorc's native skills root, from the plan's xorc-dir line.
+xorc_skills_dir=""
+
 # apply_private_action ACTION NAME VALUE
 # Carry out one private-skill line of the plan; see the header. A failed build
 # leaves every link of the skill as it is, and a failed link is a warning.
-xorc_skills_dir=""
 apply_private_action() {
     local helper="${repo_root}/scripts/external_skills.py" action="$1" name="$2" value="$3"
     case "$action" in
@@ -738,6 +741,9 @@ if [ "$no_statusline" -eq 1 ] && [ "$no_attribution" -eq 1 ] && [ "$hermes_enabl
     echo "Hermes personalities:"
     echo "  ${personalities_skip}"
     echo "Commit attribution: skipped (--no-attribution)."
+elif ! command -v python3 >/dev/null 2>&1; then
+    echo "Settings:"
+    echo "  skip: python3 not found; install Python 3 to change the status line, attribution, and Hermes settings"
 else
     # Keep all settings mutations in one process so each file is backed up once.
     settings_args=(

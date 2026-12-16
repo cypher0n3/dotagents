@@ -3,12 +3,11 @@
 
 from __future__ import annotations
 
-import shutil
 import subprocess
 import unittest
 
 from git_test_support import clean_git_env
-from install_test_support import SKILL_TARGETS, LinkTestCase, make_temp_dir
+from install_test_support import SKILL_TARGETS, LinkTestCase, make_temp_dir, tools_without_python
 
 
 class ExternalSkillLinksTest(LinkTestCase):
@@ -43,11 +42,7 @@ class ExternalSkillLinksTest(LinkTestCase):
 
     def test_without_python_every_link_is_skipped(self) -> None:
         self.external_skill("omarchy-tool")
-        tools = self.home / "no-python-bin"
-        tools.mkdir()
-        for command in ("bash", "dirname", "basename", "readlink", "mkdir", "ln", "rm", "git"):
-            (tools / command).symlink_to(str(shutil.which(command)))
-        self.env["PATH"] = str(tools)
+        self.env["PATH"] = str(tools_without_python(self.home, "git"))
         result = self.install()
         self.assertEqual(result.stderr.count("skipping skills/omarchy-tool"), 1)
         self.assertFalse((self.home / ".claude/skills/omarchy-tool").exists())

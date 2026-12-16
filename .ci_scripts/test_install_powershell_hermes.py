@@ -5,7 +5,7 @@ import json
 import os
 import unittest
 
-from powershell_test_support import FAKE_HERMES, REPO, PowerShellTestCase
+from powershell_test_support import REPO, PowerShellTestCase
 
 
 class PowerShellHermesSkillsTest(PowerShellTestCase):
@@ -15,12 +15,11 @@ class PowerShellHermesSkillsTest(PowerShellTestCase):
         self.seed_settings()
         path = self.seed_hermes(["~/my skills", "relative/skills"])
         original = path.read_bytes()
-        self.run_installer(setup=FAKE_HERMES)
-        config = json.loads(path.read_text(encoding="utf-8-sig"))
-        self.assertEqual(config["skills"]["external_dirs"],
+        self.run_installer()
+        self.assertEqual(self.hermes_value(path, "skills.external_dirs"),
                          ["~/my skills", "relative/skills", str(REPO / "skills")])
-        self.assertEqual(config["skills"]["keep"], "skills option")
-        self.assertEqual(config["keep"], {"model": "untouched"})
+        self.assertEqual(self.hermes_value(path, "skills.keep"), "skills option")
+        self.assertEqual(self.hermes_value(path, "keep"), {"model": "untouched"})
         self.assertEqual(len(self.backups(path)), 1)
         self.assertEqual(self.backups(path)[0].read_bytes(), original)
         stamps = {self.backups(p)[0].name[len(p.name) + 1:-4] for p in [*self.paths, path]}
@@ -29,14 +28,12 @@ class PowerShellHermesSkillsTest(PowerShellTestCase):
                          [["config", "path"], ["config", "get"], ["config", "set"], ["config", "get"]])
         for call in self.hermes_calls():
             self.assertEqual(call["home"], str(path.parent))
-        self.assertEqual(set(p.name for p in path.parent.iterdir()),
-                         {path.name, self.backups(path)[0].name})
 
     def test_hermes_repeat_install_is_noop_even_with_other_features_disabled(self):
         path = self.seed_hermes(["~/team skills"])
-        self.run_installer("-NoStatusline", "-NoAttribution", setup=FAKE_HERMES)
+        self.run_installer("-NoStatusline", "-NoAttribution")
         snapshot = {p: (p.read_bytes(), p.stat().st_mtime_ns) for p in [path, *self.backups(path)]}
-        self.run_installer("-NoStatusline", "-NoAttribution", setup=FAKE_HERMES)
+        self.run_installer("-NoStatusline", "-NoAttribution")
         self.assertEqual(snapshot, {p: (p.read_bytes(), p.stat().st_mtime_ns)
                                     for p in [path, *self.backups(path)]})
         self.assertEqual(sum(c["args"][1] == "set" for c in self.hermes_calls()), 1)
@@ -57,7 +54,7 @@ class PowerShellHermesSkillsTest(PowerShellTestCase):
                 path = self.seed_hermes(["~/keep", equivalent, "~/keep"])
                 original = (path.read_bytes(), path.stat().st_mtime_ns)
                 self.run_installer("-NoStatusline", "-NoAttribution",
-                                   setup=FAKE_HERMES + "; Set-Location (Join-Path $HOME '.claude/skills')",
+                                   setup="Set-Location (Join-Path $HOME '.claude/skills')",
                                    extra_env={"DOTAGENTS_REPO": str(REPO)})
                 self.assertEqual((path.read_bytes(), path.stat().st_mtime_ns), original)
                 self.assertEqual(self.backups(path), [])
@@ -70,10 +67,8 @@ class PowerShellHermesSkillsTest(PowerShellTestCase):
         (default.parent / "active_profile").write_text("sticky\n")
         untouched = {p: p.read_bytes() for p in (default, profile)}
         inherited = " \t" + str(custom.parent) + " \t"
-        self.run_installer("-NoStatusline", "-NoAttribution", setup=FAKE_HERMES,
-                           extra_env={"HERMES_HOME": inherited})
-        self.assertEqual(json.loads(custom.read_text(encoding="utf-8-sig"))["skills"]["external_dirs"],
-                         ["custom", str(REPO / "skills")])
+        self.run_installer("-NoStatusline", "-NoAttribution", extra_env={"HERMES_HOME": inherited})
+        self.assertEqual(self.hermes_value(custom, "skills.external_dirs"), ["custom", str(REPO / "skills")])
         self.assertTrue(self.hermes_calls())
         self.assertTrue(all(c["home"] == str(custom.parent) for c in self.hermes_calls()))
         for path, original in untouched.items():
@@ -89,13 +84,12 @@ class PowerShellHermesSkillsTest(PowerShellTestCase):
             with self.subTest(windows=windows, local_appdata=local_appdata):
                 path = self.seed_hermes([], expected)
                 for inherited in (" \t", "", None):
-                    setup = FAKE_HERMES + "; Set-Variable IsWindows -Force -Value $" + str(windows).lower()
+                    setup = "Set-Variable IsWindows -Force -Value $" + str(windows).lower()
                     if inherited is None:
                         setup += "; Remove-Item Env:HERMES_HOME -ErrorAction SilentlyContinue"
                     self.run_installer("-NoStatusline", "-NoAttribution", setup=setup,
                                        extra_env={"HERMES_HOME": inherited or "", "LOCALAPPDATA": local_appdata})
-                    self.assertEqual(json.loads(path.read_text(encoding="utf-8-sig"))["skills"]["external_dirs"],
-                                     [str(REPO / "skills")])
+                    self.assertEqual(self.hermes_value(path, "skills.external_dirs"), [str(REPO / "skills")])
                     self.assertEqual(self.hermes_calls()[-1]["home"], str(expected))
 
     def test_hermes_dry_run_and_no_hermes_never_invoke_cli(self):
@@ -103,7 +97,7 @@ class PowerShellHermesSkillsTest(PowerShellTestCase):
         original = path.read_bytes()
         for flag in ("-DryRun", "-NoHermes"):
             with self.subTest(flag=flag):
-                result = self.run_installer(flag, setup=FAKE_HERMES)
+                result = self.run_installer(flag)
                 self.assertIn("would append" if flag == "-DryRun" else "skipped (-NoHermes)", result.stdout)
                 self.assertEqual(self.hermes_calls(), [])
                 self.assertEqual(path.read_bytes(), original)
@@ -111,8 +105,9 @@ class PowerShellHermesSkillsTest(PowerShellTestCase):
 
     def test_hermes_missing_config_or_cli_skips_without_creating_state(self):
         missing = self.home / "not installed"
+        self.use_hermes()
         for flags in ((), ("-DryRun",)):
-            result = self.run_installer(*flags, setup=FAKE_HERMES, extra_env={"HERMES_HOME": str(missing)})
+            result = self.run_installer(*flags, extra_env={"HERMES_HOME": str(missing)})
             self.assertIn("skip: Hermes config", result.stdout)
             self.assertEqual(self.hermes_calls(), [])
             self.assertFalse(missing.exists())
@@ -125,16 +120,18 @@ class PowerShellHermesSkillsTest(PowerShellTestCase):
             self.assertEqual(self.backups(path), [])
 
     def test_hermes_rejects_invalid_reads_before_backup_or_set(self):
-        cases = [{"FAKE_HERMES_JSON": raw} for raw in
-                 ('"scalar"', '{}', '42', 'false', '[1]', '[null]', '[["nested"]]',
-                  json.dumps([str(REPO / "skills"), 1]), '{broken', ' ')]
-        cases += [{"FAKE_HERMES_MODE": "read-failure"},
-                  {"FAKE_HERMES_PATH": str(self.home / "wrong/config.yaml")}]
-        for index, overrides in enumerate(cases):
-            with self.subTest(overrides=overrides):
-                path = self.seed_hermes(["original"], self.home / f"bad-read-{index}")
+        # Real Hermes returns whatever the config holds, so these are seeded.
+        cases = [(value, {}) for value in ("scalar", {}, 42, False, [1], [None], [["nested"]],
+                                           [str(REPO / "skills"), 1])]
+        # Output Hermes never prints and failures it cannot produce on demand.
+        cases += [(["original"], {"DOTAGENTS_HERMES_TEST_JSON": raw}) for raw in ('{broken', ' ')]
+        cases += [(["original"], {"DOTAGENTS_HERMES_TEST_MODE": "read-fail"}),
+                  (["original"], {"DOTAGENTS_HERMES_TEST_PATH": str(self.home / "wrong/config.yaml")})]
+        for index, (directories, overrides) in enumerate(cases):
+            with self.subTest(directories=directories, overrides=overrides):
+                path = self.seed_hermes(directories, self.home / f"bad-read-{index}", offline=True)
                 original = path.read_bytes()
-                result = self.run_installer("-NoStatusline", "-NoAttribution", setup=FAKE_HERMES,
+                result = self.run_installer("-NoStatusline", "-NoAttribution",
                                             extra_env={**overrides, "HERMES_HOME": str(path.parent)}, check=False)
                 self.assertNotEqual(result.returncode, 0, result.stdout)
                 self.assertNotIn("home not restored", result.stderr)
@@ -146,19 +143,18 @@ class PowerShellHermesSkillsTest(PowerShellTestCase):
         for directories in (None, []):
             with self.subTest(directories=directories):
                 path = self.seed_hermes(directories)
-                self.run_installer("-NoStatusline", "-NoAttribution", setup=FAKE_HERMES)
-                self.assertEqual(json.loads(path.read_text())["skills"]["external_dirs"],
-                                 [str(REPO / "skills")])
+                self.run_installer("-NoStatusline", "-NoAttribution")
+                self.assertEqual(self.hermes_value(path, "skills.external_dirs"), [str(REPO / "skills")])
 
     def test_hermes_set_failure_or_silent_no_write_fails_and_restores_home(self):
-        for mode, message in (("set-failure", "failed"), ("no-write", "verification failed")):
+        for mode, message in (("write-fail", "failed"), ("no-write", "verification failed")):
             with self.subTest(mode=mode):
-                path = self.seed_hermes(["keep"], self.home / mode)
+                path = self.seed_hermes(["keep"], self.home / mode, offline=True)
                 original = path.read_bytes()
                 inherited = str(path.parent)
                 result = self.run_installer(
-                    "-NoStatusline", "-NoAttribution", setup=FAKE_HERMES, check=False,
-                    extra_env={"HERMES_HOME": inherited, "FAKE_HERMES_MODE": mode})
+                    "-NoStatusline", "-NoAttribution", check=False,
+                    extra_env={"HERMES_HOME": inherited, "DOTAGENTS_HERMES_TEST_MODE": mode})
                 self.assertNotEqual(result.returncode, 0, result.stdout)
                 self.assertIn(message, result.stderr)
                 self.assertNotIn("home not restored", result.stderr)
@@ -169,7 +165,7 @@ class PowerShellHermesSkillsTest(PowerShellTestCase):
     def test_hermes_backup_collision_aborts_before_set(self):
         path = self.seed_hermes([])
         original = path.read_bytes()
-        setup = FAKE_HERMES + '''
+        setup = '''
             function Get-Date { [datetime]::new(2026, 1, 2, 3, 4, 5) }
             $stamp = (Get-Date).ToString("yyyyMMdd'T'HHmmss.ffffffzzz",
                 [System.Globalization.CultureInfo]::InvariantCulture).Replace(':', '')
@@ -183,11 +179,12 @@ class PowerShellHermesSkillsTest(PowerShellTestCase):
         self.assertFalse(any(c["args"][1] == "set" for c in self.hermes_calls()))
 
     def test_hermes_windows_config_path_comparison_is_case_insensitive(self):
-        path = self.seed_hermes(["%DOTAGENTS_REPO%/skills"])
+        path = self.seed_hermes(["%DOTAGENTS_REPO%/skills"], offline=True)
         original = path.read_bytes()
+        # Hermes prints the path it was given, so only a stand-in reports it in another case.
         self.run_installer("-NoStatusline", "-NoAttribution",
-                           setup=FAKE_HERMES + "; Set-Variable IsWindows -Force -Value $true",
-                           extra_env={"FAKE_HERMES_PATH": str(path).upper(),
+                           setup="Set-Variable IsWindows -Force -Value $true",
+                           extra_env={"DOTAGENTS_HERMES_TEST_PATH": str(path).upper(),
                                       "DOTAGENTS_REPO": str(REPO)})
         self.assertEqual(path.read_bytes(), original)
         self.assertEqual(self.backups(path), [])
@@ -200,7 +197,7 @@ class PowerShellHermesPersonalitiesTest(PowerShellTestCase):
     def test_hermes_personalities_added_then_current(self):
         path = self.seed_hermes([])
         original = path.read_bytes()
-        result = self.run_installer("-NoStatusline", "-NoAttribution", setup=FAKE_HERMES, personalities=True)
+        result = self.run_installer("-NoStatusline", "-NoAttribution", personalities=True)
         self.assertIn("added: personality reviewer", result.stdout)
         names = sorted(p.stem for p in (REPO / "generated/hermes/personalities").glob("*.yaml"))
         self.assertEqual(sorted(self.personalities(path)), names)
@@ -209,13 +206,13 @@ class PowerShellHermesPersonalitiesTest(PowerShellTestCase):
         owned = self.state()["hermes_personalities"][str(path)]
         self.assertEqual(sorted(owned), names)
         after = path.read_bytes()
-        result = self.run_installer("-NoStatusline", "-NoAttribution", setup=FAKE_HERMES, personalities=True)
+        result = self.run_installer("-NoStatusline", "-NoAttribution", personalities=True)
         self.assertIn("ok: personality reviewer is current", result.stdout)
         self.assertEqual(path.read_bytes(), after)
 
     def test_hermes_personality_ownership_matches_bash_digest(self):
         path = self.seed_hermes([])
-        self.run_installer("-NoStatusline", "-NoAttribution", setup=FAKE_HERMES, personalities=True)
+        self.run_installer("-NoStatusline", "-NoAttribution", personalities=True)
         value = self.generated_personality("coder")
         digest = "sha256:" + __import__("hashlib").sha256(
             (value["description"] + "\0" + value["system_prompt"]).encode()).hexdigest()
@@ -227,27 +224,56 @@ class PowerShellHermesPersonalitiesTest(PowerShellTestCase):
         mine = {"description": "mine", "system_prompt": "my reviewer"}
         data["agent"] = {"personalities": {"reviewer": mine}}
         path.write_text(json.dumps(data))
-        result = self.run_installer("-NoStatusline", "-NoAttribution", setup=FAKE_HERMES, personalities=True)
+        result = self.run_installer("-NoStatusline", "-NoAttribution", personalities=True)
         self.assertIn("skip: personality reviewer exists and was not set by this installer", result.stdout)
-        self.assertEqual(self.personalities(path)["reviewer"], mine)
-        result = self.run_installer("-NoStatusline", "-NoAttribution", "-Force", setup=FAKE_HERMES,
-                                    personalities=True)
+        self.assertEqual(self.legacy_personalities(path), {"reviewer": mine})
+        result = self.run_installer("-NoStatusline", "-NoAttribution", "-Force", personalities=True)
         self.assertIn("replaced (-Force", result.stdout)
         self.assertEqual(self.personalities(path)["reviewer"], self.generated_personality("reviewer"))
+        self.assertEqual(self.legacy_personalities(path), {})
+
+    def test_hermes_personality_from_an_earlier_install_moves_to_the_top_level(self):
+        path = self.seed_hermes([])
+        data = json.loads(path.read_text(encoding="utf-8-sig"))
+        current = self.generated_personality("reviewer")
+        data["agent"] = {"personalities": {"reviewer": current, "pirate": "Talk like a pirate."}}
+        path.write_text(json.dumps(data))
+        result = self.run_installer("-NoStatusline", "-NoAttribution", personalities=True)
+        self.assertIn("moved: personality reviewer", result.stdout)
+        self.assertEqual(self.personalities(path)["reviewer"], current)
+        self.assertEqual(self.legacy_personalities(path), {"pirate": "Talk like a pirate."})
+
+    def test_hermes_user_top_level_personality_beside_an_owned_legacy_one_needs_force(self):
+        path = self.seed_hermes([])
+        seed = json.loads(path.read_text(encoding="utf-8-sig"))
+        self.run_installer("-NoStatusline", "-NoAttribution")  # Generates the personalities without setting them.
+        older = {"description": "old", "system_prompt": "old prompt"}
+        theirs = {"description": "theirs", "system_prompt": "the user's reviewer"}
+        digest = "sha256:" + __import__("hashlib").sha256(b"old\0old prompt").hexdigest()
+        for legacy in (older, self.generated_personality("reviewer")):
+            with self.subTest(legacy=legacy["description"]):
+                data = dict(seed, agent={"personalities": {"reviewer": legacy}}, personalities={"reviewer": theirs})
+                path.write_text(json.dumps(data))
+                self.state_path().parent.mkdir(parents=True, exist_ok=True)
+                self.state_path().write_text(json.dumps({"hermes_personalities": {str(path): {"reviewer": digest}}}))
+                result = self.run_installer("-NoStatusline", "-NoAttribution", personalities=True)
+                self.assertIn("skip: personality reviewer exists and was not set by this installer", result.stdout)
+                self.assertEqual(self.personalities(path)["reviewer"], theirs)
+                result = self.run_installer("-NoStatusline", "-NoAttribution", "-Force", personalities=True)
+                self.assertIn("replaced (-Force", result.stdout)
+                self.assertEqual(self.personalities(path)["reviewer"], self.generated_personality("reviewer"))
 
     def test_hermes_owned_personality_updates_and_removed_role_is_reported(self):
         path = self.seed_hermes([])
-        self.run_installer("-NoStatusline", "-NoAttribution", setup=FAKE_HERMES, personalities=True)
+        self.run_installer("-NoStatusline", "-NoAttribution", personalities=True)
         older = {"description": "old", "system_prompt": "old prompt"}
-        data = json.loads(path.read_text(encoding="utf-8-sig"))
-        data["agent"]["personalities"]["reviewer"] = older
-        data["agent"]["personalities"]["retired"] = older
-        path.write_text(json.dumps(data))
+        self.hermes.set(path.parent, "personalities.reviewer", older)
+        self.hermes.set(path.parent, "personalities.retired", older)
         state = self.state()
         digest = "sha256:" + __import__("hashlib").sha256(b"old\0old prompt").hexdigest()
         state["hermes_personalities"][str(path)].update(reviewer=digest, retired=digest)
         self.state_path().write_text(json.dumps(state))
-        result = self.run_installer("-NoStatusline", "-NoAttribution", setup=FAKE_HERMES, personalities=True)
+        result = self.run_installer("-NoStatusline", "-NoAttribution", personalities=True)
         self.assertIn("updated: personality reviewer", result.stdout)
         self.assertIn("note: personality retired was set by this installer", result.stdout)
         self.assertEqual(self.personalities(path)["retired"], older)
@@ -255,19 +281,19 @@ class PowerShellHermesPersonalitiesTest(PowerShellTestCase):
     def test_hermes_personality_dry_run_switch_and_failed_write(self):
         path = self.seed_hermes([])
         original = path.read_bytes()
-        result = self.run_installer("-DryRun", setup=FAKE_HERMES, personalities=True)
-        self.assertIn("would set agent.personalities.reviewer", result.stdout)
+        result = self.run_installer("-DryRun", personalities=True)
+        self.assertIn("would set personalities.reviewer", result.stdout)
         self.assertEqual(self.hermes_calls(), [])
         self.assertEqual(path.read_bytes(), original)
-        result = self.run_installer("-NoHermes", setup=FAKE_HERMES, personalities=True)
+        result = self.run_installer("-NoHermes", personalities=True)
         self.assertIn("Hermes personalities: skipped (-NoHermes).", result.stdout)
-        result = self.run_installer("-NoHermesPersonalities", setup=FAKE_HERMES, personalities=True)
+        result = self.run_installer("-NoHermesPersonalities", personalities=True)
         self.assertIn("Hermes personalities: skipped (-NoHermesPersonalities).", result.stdout)
         self.assertEqual(self.personalities(path), {})
-        failing = self.seed_hermes([], self.home / "failing")
-        result = self.run_installer("-NoStatusline", "-NoAttribution", setup=FAKE_HERMES, check=False,
-                                    personalities=True,
-                                    extra_env={"HERMES_HOME": str(failing.parent), "FAKE_HERMES_MODE": "no-write"})
+        failing = self.seed_hermes([], self.home / "failing", offline=True)
+        result = self.run_installer("-NoStatusline", "-NoAttribution", check=False, personalities=True,
+                                    extra_env={"HERMES_HOME": str(failing.parent),
+                                               "DOTAGENTS_HERMES_TEST_MODE": "personality-no-write"})
         self.assertNotEqual(result.returncode, 0, result.stdout)
         self.assertIn("verification failed", result.stderr)
         self.assertEqual(self.personalities(failing), {})

@@ -24,12 +24,12 @@ class ConfigDiscoveryTest(TempTestCase):
         path.write_text("schema: 1\nsources: []\n", encoding="utf-8")
         return path
 
-    def test_neither_file(self) -> None:
+    def test_without_either_file_there_is_no_configuration(self) -> None:
         warnings: list[str] = []
         self.assertIsNone(external_skills.find_config(self.repo, warnings))
         self.assertEqual(warnings, [])
 
-    def test_repository_root_file(self) -> None:
+    def test_repository_root_file_is_used_alone(self) -> None:
         local = self.write(self.repo / "external-skills.yaml")
         self.assertEqual(external_skills.find_config(self.repo, []), local)
 

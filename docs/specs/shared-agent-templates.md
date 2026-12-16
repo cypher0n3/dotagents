@@ -158,7 +158,7 @@ A key outside a tool's list fails generation with the list of supported keys.
 
 ### Hermes Personalities
 
-Hermes has no agent file format, so each agent becomes a personality under `agent.personalities.<name>`, holding `description` and a `system_prompt` that opens with an explainer paragraph and continues with the body.
+Hermes has no agent file format, so each agent becomes a personality under the top-level `personalities.<name>`, holding `description` and a `system_prompt` that opens with an explainer paragraph and continues with the body.
 The generated file is a header comment followed by two lines, `description:` and `system_prompt:`, each holding a JSON string, which is also valid YAML, so the installers read it without a YAML parser.
 
 ## Xorc
@@ -217,8 +217,11 @@ The record is JSON because both installers must read and write it without a YAML
 - A personality whose value still matches the recorded digest was set by the installer and is updated without `--force`.
 - Any other personality of the same name, including one the user edited after installation, is skipped unless `--force` is passed.
 - A personality with keys other than `description` and `system_prompt` is never treated as the installer's.
+- Hermes also reads `agent.personalities`, where earlier installs wrote, and an entry there wins over the top level, so the installer judges a name by that entry when it exists.
+  A top-level entry of that name with a different value is judged by the same rules before it is written over, so a user's own top-level entry is skipped unless `--force` is passed.
+  When it writes the top-level entry, it removes that name from `agent.personalities` with `hermes config unset`, and reports a value that was already current as moved.
 - Before its first change to `config.yaml` in a run, the installer takes one timestamped backup under the existing [backup contract](../../README.md#settings-backups).
-- Each write is read back through the CLI, and a value that did not take effect fails the run with the backup kept.
+- Each write is read back through the CLI, and a value that did not take effect, or a name still under `agent.personalities`, fails the run with the backup kept.
 - A recorded personality whose agent no longer exists is reported and left in place, and the installer never selects a personality.
 
 ## Adding a Target
@@ -242,5 +245,5 @@ Each target's contract rests on these sources, which fix the design baseline rat
 - Codex: the [subagent documentation](https://developers.openai.com/codex/subagents) and [configuration reference](https://developers.openai.com/codex/config-reference), checked against `codex-cli 0.155.1`, which loads a symlinked agent file.
   Whether web search stays available to a read-only custom agent is not yet verified.
 - Cursor: the [subagent documentation](https://cursor.com/docs/subagents), as retrieved on 2026-09-25.
-- Hermes: Hermes Agent v0.21.0 and its [personality](https://hermes-agent.nousresearch.com/docs/user-guide/features/personality/) and [delegation](https://hermes-agent.nousresearch.com/docs/user-guide/features/delegation) documentation.
+- Hermes: the current Hermes Agent release (image tag `latest`, not pinned), run by the installer tests, and its [personality](https://hermes-agent.nousresearch.com/docs/user-guide/features/personality/) and [delegation](https://hermes-agent.nousresearch.com/docs/user-guide/features/delegation) documentation.
 - Xorc: the `main` branch of the Xorc repository at `c05631f4ce8dcdd534b221b7da82e75a402d732c`, in `docs/tech_specs/personas.md`, `docs/tech_specs/inference/model_selection.md`, and `internal/personas/` for personas and models, and `internal/config/agent_instructions.go`, `internal/config/config_paths.go`, and `internal/skills/discover.go` for what it reads from `~/.agents` and where its configuration lives.

@@ -159,6 +159,7 @@ def expand_path(raw: str, config_path: Path) -> Path:
 
 
 def is_string_list(value: object) -> bool:
+    """Return whether value is a list of nonempty strings."""
     return isinstance(value, list) and all(isinstance(item, str) and item for item in value)
 
 
@@ -262,8 +263,13 @@ def read_managed(repo: Path, exclude_path: Path | None, warnings: list[str],
     section = block.sections.get(checkout, exclude_block.Section())
     moved = {} if checkout in block.sections else exclude_block.vanished_targets(block)
     skills_dir = repo / "skills"
-    managed = [name for name, target in section.installed.items() if not UNSAFE.search(name)
-               and (not is_link(skills_dir / name) or link_target(skills_dir / name) in target.split("\n"))]
+    managed = []
+    for name, targets in section.installed.items():
+        path = skills_dir / name
+        if UNSAFE.search(name):
+            continue
+        if not is_link(path) or link_target(path) in targets.split("\n"):
+            managed.append(name)
     for entry in list_entries(skills_dir) if skills_dir.is_dir() else ():
         name = entry.name
         if name in managed or name in tracked or UNSAFE.search(name):
@@ -323,6 +329,7 @@ class Planner:
         self.desired[renamed] = ("copy", skill)
 
     def add_source(self, source: Source, skip: frozenset[str] = frozenset()) -> None:
+        """Claim a name for each skill in the source, except excluded names and those in skip."""
         if not source.path.is_dir():
             self.warnings.append(f"source {source.name}: {source.path} is not a folder; skipped")
             return
@@ -581,6 +588,7 @@ def write_block(repo: Path, names: list[str], dry_run: bool = False) -> int:
 
 
 def main(argv: list[str] | None = None) -> int:
+    """Run one command; see the module docstring for each command's output and exit status."""
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--repo", type=Path, default=REPO_ROOT, help="repository root (default: this clone)")
     commands = parser.add_subparsers(dest="command", required=True)
