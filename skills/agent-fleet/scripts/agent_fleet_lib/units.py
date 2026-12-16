@@ -6,7 +6,6 @@ Nothing here starts, stops, enables, or signals a unit; it only asks systemctl o
 from __future__ import annotations
 
 import os
-
 from collections.abc import Callable
 from dataclasses import dataclass
 
@@ -36,6 +35,7 @@ class UnitState:
 
 
 def daemon_unit(fleet: str) -> str:
+    """Return the daemon's systemd unit name for fleet."""
     return f"fleet-monitor@{fleet}.service"
 
 

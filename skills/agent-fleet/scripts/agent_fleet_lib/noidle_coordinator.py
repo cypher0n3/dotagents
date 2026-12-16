@@ -9,6 +9,7 @@ from pathlib import Path
 
 from . import alerts, lead_tick, noidle, noidle_log
 from .errors import FleetError
+from .lead_cards import notify_alert
 from .wakefile import SUFFIX, WakeBody
 from .wakelog import Entry
 
@@ -51,7 +52,7 @@ def decide(ctx: lead_tick.Context) -> list[Entry]:
     if not open_check:
         return _hung_unwoken(ctx, coordinator)
     if ctx.now < float(open_check["due"]):
-        return []
+        return _retry_hung_alert(ctx, coordinator, open_check)
     is_hung = noidle.hung(ctx, name)
     ladder = {"count": 0, "rung": ""}
 
@@ -76,13 +77,16 @@ def decide(ctx: lead_tick.Context) -> list[Entry]:
         entry = _alert_operator(ctx, coordinator, (open_check["ids"] or [""])[-1], count)
         open_check["alerted"] = entry.decision != "error"
         entries.append(entry)
+    if open_check.pop("owed_miss", None) and not open_check.get("alerted"):
+        open_check["owed_miss"] = count
     return entries
 
 
 def _hung_unwoken(ctx: lead_tick.Context, coordinator: dict) -> list[Entry]:
     """Alert the operator for a coordinator hung one window before any delivered duty wake, once per episode.
 
-    The check opened here holds the episode: a later duty wake joins it, and its OUTCOME line ends it.
+    The check opened here holds the episode: a later duty wake joins it, and its OUTCOME line ends it. A failed
+    alert leaves owed_miss, the count of the newest MISS line, for _retry_hung_alert.
     """
     name = coordinator["name"]
     if not noidle.hung(ctx, name):
@@ -91,8 +95,21 @@ def _hung_unwoken(ctx: lead_tick.Context, coordinator: dict) -> list[Entry]:
     if entries or not count:
         return entries
     entry = _alert_operator(ctx, coordinator, "", count)
-    ctx.outcome_checks[name] = {**noidle.new_check(ctx, DUTY), "ids": [], "flagged": False,
-                                "alerted": entry.decision != "error"}
+    open_check = {**noidle.new_check(ctx, DUTY), "ids": [], "flagged": False, "alerted": entry.decision != "error"}
+    if not open_check["alerted"]:
+        open_check["owed_miss"] = count
+    ctx.outcome_checks[name] = open_check
+    return [entry]
+
+
+def _retry_hung_alert(ctx: lead_tick.Context, coordinator: dict, open_check: dict) -> list[Entry]:
+    """Retry a failed hung-before-any-wake alert on every tick until it is written, writing no further MISS line."""
+    if open_check.get("alerted") or "owed_miss" not in open_check:
+        return []
+    entry = _alert_operator(ctx, coordinator, (open_check["ids"] or [""])[-1], open_check["owed_miss"])
+    if entry.decision != "error":
+        open_check["alerted"] = True
+        del open_check["owed_miss"]
     return [entry]
 
 
@@ -109,7 +126,7 @@ def _alert_operator(ctx: lead_tick.Context, coordinator: dict, last_id: str, cou
     except (OSError, FleetError) as error:
         return Entry(time=ctx.time, decision="error", lead=name,
                      skip_reason=f"no-idle operator alert not written to {inbox}: {error}")
-    lead_tick.notify_alert(ctx, key, name, f"coordinator missed {count} outcome windows", str(path))
+    notify_alert(ctx, key, name, f"coordinator missed {count} outcome windows", str(path))
     return Entry(time=ctx.time, decision="skip", lead=name, skip_reason=f"no-idle-operator: {path}")
 
 

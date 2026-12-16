@@ -1,4 +1,7 @@
-"""The fleet-monitor policy: defaults, the one shared validation, and dotted-key reads and writes (Q8)."""
+"""The fleet-monitor policy: defaults, the one shared validation, and dotted-key reads and writes.
+
+Spec: Fleet Monitor Daemon; the schema is references/policy-schema.yaml.
+"""
 
 from __future__ import annotations
 
@@ -6,14 +9,13 @@ import copy
 import itertools
 import json
 import os
-import re
 from collections.abc import Callable, Iterator, Mapping
 from pathlib import Path
 
 from . import backends, budget, file_repair, fleet_config, schema_lite, yaml_lite
 from .errors import FleetError
 from .lockfile import locked
-from .names import is_safe_name
+from .names import NAME_PATTERN, is_safe_name
 from .paths import REFERENCES
 from .wakefile import WakeBody, render
 from .workroot import config_for
@@ -22,7 +24,6 @@ from .yamlio import atomic_write, dump_yaml, load_mapping, plain_mapping
 POLICY_SCHEMA_SOURCE = REFERENCES / "policy-schema.yaml"
 POLICY_FILE = "policy.yaml"
 SCHEMA_FILE = "policy.schema.json"
-CLOCK = re.compile(r"([01]\d|2[0-3]):[0-5]\d")
 
 # Values from the policy schema's example; the leads list starts empty until a lead's work_area is set.
 DEFAULT_POLICY: dict = {
@@ -59,46 +60,48 @@ def policy_schema() -> dict:
     return plain_mapping(load_mapping(POLICY_SCHEMA_SOURCE))
 
 
+def _name_error(where: str, name: str) -> list[str]:
+    """Return the error for a name that breaks the fleet name rule, else nothing."""
+    return [] if is_safe_name(name) else [f"{where}: {name!r} must match {NAME_PATTERN.pattern}"]
+
+
 def _lead_errors(leads: list[dict]) -> list[str]:
+    """Return the lead rules the schema cannot state: unique names and workspaces, safe names, absolute paths."""
     errors = [] if leads else ["$.leads: at least one lead is required"]
     for key, label in (("name", "lead names"), ("worker_workspace_id", "worker_workspace_id values")):
         values = [lead[key] for lead in leads]
         if len(set(values)) != len(values):
             errors.append(f"$.leads: {label} must be unique")
     for index, lead in enumerate(leads):
-        if not is_safe_name(lead["name"]):
-            errors.append(f"$.leads[{index}].name: {lead['name']!r} must match [a-z][a-z0-9_-]{{0,31}}")
+        errors.extend(_name_error(f"$.leads[{index}].name", lead["name"]))
         errors.extend(f"$.leads[{index}].{key}: {lead[key]!r} must be an absolute path"
                       for key in ("work_area", "inbox") if not os.path.isabs(lead[key]))
         if ("coordinator" in lead) != ("coordinator_inbox" in lead):
             command = f"set leads.{index}.coordinator NAME leads.{index}.coordinator_inbox PATH"
             errors.append(f"$.leads[{index}]: coordinator and coordinator_inbox must be set together: {command}")
-        if "coordinator" in lead and not is_safe_name(lead["coordinator"]):
-            errors.append(f"$.leads[{index}].coordinator: {lead['coordinator']!r} must match [a-z][a-z0-9_-]{{0,31}}")
+        if "coordinator" in lead:
+            errors.extend(_name_error(f"$.leads[{index}].coordinator", lead["coordinator"]))
         if "coordinator_inbox" in lead and not os.path.isabs(lead["coordinator_inbox"]):
             errors.append(f"$.leads[{index}].coordinator_inbox: {lead['coordinator_inbox']!r} must be an absolute path")
     return errors
 
 
 def _coordinator_errors(coordinator: dict) -> list[str]:
-    errors = []
-    if not is_safe_name(coordinator["name"]):
-        errors.append(f"$.coordinator.name: {coordinator['name']!r} must match [a-z][a-z0-9_-]{{0,31}}")
+    """Return the coordinator rules the schema cannot state: a safe name and absolute inbox paths."""
+    errors = _name_error("$.coordinator.name", coordinator["name"])
     errors.extend(f"$.coordinator.{key}: {coordinator[key]!r} must be an absolute path"
                   for key in ("inbox", "operator_inbox") if not os.path.isabs(coordinator[key]))
     return errors
 
 
 def _schedule_errors(schedule: dict) -> list[str]:
-    errors = []
-    quiet = schedule.get("quiet_hours") or {}
-    errors.extend(f"$.schedule.quiet_hours.{key}: {value!r} must be HH:MM"
-                  for key, value in quiet.items() if not CLOCK.fullmatch(str(value)))
+    """Return the schedule rules the schema cannot state: HH:MM clock times and one timing per duty."""
+    errors = budget.quiet_hours_errors("$.schedule.quiet_hours", schedule.get("quiet_hours"))
     for index, duty in enumerate(schedule.get("duties") or []):
         if ("every_minutes" in duty) == ("at" in duty):
             errors.append(f"$.schedule.duties[{index}]: give exactly one of every_minutes and at")
         errors.extend(f"$.schedule.duties[{index}].at: {value!r} must be HH:MM"
-                      for value in duty.get("at") or [] if not CLOCK.fullmatch(value))
+                      for value in duty.get("at") or [] if not budget.is_clock(value))
     return errors
 
 
@@ -115,9 +118,7 @@ def _semantic_errors(policy: dict) -> list[str]:
     inbox = policy.get("operator_inbox")
     if inbox is not None and not os.path.isabs(inbox):
         errors.append(f"$.operator_inbox: {inbox!r} must be an absolute path")
-    quiet = (policy.get("notify") or {}).get("quiet_hours") or {}
-    errors.extend(f"$.notify.quiet_hours.{key}: {value!r} must be HH:MM"
-                  for key, value in quiet.items() if not CLOCK.fullmatch(str(value)))
+    errors.extend(budget.quiet_hours_errors("$.notify.quiet_hours", (policy.get("notify") or {}).get("quiet_hours")))
     registry = (policy.get("backends") or {}).get("registry")
     if registry is not None and not (os.path.isabs(registry) or registry.startswith("~")):
         errors.append(f"$.backends.registry: {registry!r} must be an absolute or ~-relative path")
@@ -125,7 +126,7 @@ def _semantic_errors(policy: dict) -> list[str]:
 
 
 def policy_errors(policy: dict) -> list[str]:
-    """Return every way policy breaks the schema or its extra rules; the one shared validation (Q8)."""
+    """Return every way policy breaks the schema or its extra rules; the one validation every reader shares."""
     data = plain_mapping(policy)
     errors = [str(error) for error in schema_lite.iter_errors(data, policy_schema())]
     return errors or _semantic_errors(data)
@@ -148,6 +149,7 @@ class PolicyStore:
         self.schema_path = directory / SCHEMA_FILE
 
     def exists(self) -> bool:
+        """Return whether policy.yaml exists."""
         return self.policy_path.is_file()
 
     def load(self) -> dict:
@@ -183,9 +185,7 @@ class PolicyStore:
         if not backends.local_entries(policy):
             return
         path = backends.registry_path(policy, self.directory)
-        unknown = backends.unknown_backends(policy, backends.load_registry(path))
-        if unknown:
-            raise FleetError(f"seats.local names backends not in {path}: {', '.join(unknown)}")
+        backends.require_known_backends(policy, backends.load_registry(path), path)
 
     def hang_watch_path(self, policy: dict | None = None) -> Path:
         """Return the hang watch list path named by policy, else by policy.yaml as it stands, else the default.
@@ -213,6 +213,7 @@ def _walk_schema(schema: dict, key: str) -> dict:
 
 
 def _parse_scalar(text: str) -> object:
+    """Parse text as a one-line YAML scalar, so numbers and booleans get their types."""
     try:
         return yaml_lite.loads(f"v: {text}\n")["v"]
     except yaml_lite.YamlLiteError as error:
@@ -257,6 +258,7 @@ def board_path(policy: dict, config: fleet_config.FleetConfig) -> Path:
 
 
 def _first_unused(candidates: Iterator[str], used: set[str]) -> str:
+    """Return the first candidate not in used; candidates must be endless."""
     return next(candidate for candidate in candidates if candidate not in used)
 
 

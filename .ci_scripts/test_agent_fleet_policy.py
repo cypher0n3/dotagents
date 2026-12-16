@@ -18,6 +18,7 @@ watchlist = lib("watchlist")
 lockfile = lib("lockfile")
 errors = lib("errors")
 yamlio = lib("yamlio")
+repair_kinds = lib("repair_kinds")
 
 NOW = datetime(2026, 12, 11, 9, 30, 15, tzinfo=timezone.utc)
 
@@ -71,7 +72,8 @@ class PolicyCliTests(CliCase):
     def test_renaming_a_lead_moves_a_default_inbox_and_keeps_a_chosen_one(self) -> None:
         self.seed()
         self.assertEqual(self.cli("set", "leads.0.name", "boss")[0], 0)
-        self.assertEqual(self.cli("get", "leads.0.inbox")[1], f"{self.home}/agent_files/_inbox/boss\n")
+        # The work area resolves, so a symlinked temp directory, such as macOS /var, reads as its real path.
+        self.assertEqual(self.cli("get", "leads.0.inbox")[1], f"{self.home.resolve()}/agent_files/_inbox/boss\n")
         self.cli("set", "leads.0.inbox", "/srv/mail")
         self.cli("set", "leads.0.name", "chief")
         self.assertEqual(self.cli("get", "leads.0.inbox")[1], "/srv/mail\n")
@@ -399,6 +401,14 @@ class LockTests(unittest.TestCase):
             store.policy_path.write_text("", encoding="utf-8")
             with self.assertRaises(errors.FleetError):
                 store.load_valid()
+
+
+class RepairKindsTests(unittest.TestCase):
+    def test_event_repair_names_the_line_of_each_requoted_item_even_when_items_repeat(self) -> None:
+        text = '- "2026 a"\n- 2026 b\n- 2026 b\n'
+        repairs = repair_kinds.EVENTS.normalise(["2026 a", "2026 b", "2026 b"], text)
+        self.assertEqual(repairs, ["re-quoted the item at line 2 with double quotes",
+                                   "re-quoted the item at line 3 with double quotes"])
 
 
 class EntryPointTests(unittest.TestCase):

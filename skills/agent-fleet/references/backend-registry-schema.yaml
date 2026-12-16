@@ -7,7 +7,7 @@
 # the public repository carries only this schema and backend-registry-example.yaml.
 # The validator also checks what this subset cannot state:
 #   each backend name is unique and models is not empty;
-#   each endpoint has a host and a valid numeric port;
+#   each endpoint is an http or https URL with a host and, when given, a valid port;
 #   a prometheus load reading names its metric;
 #   lane_limits holders are unique within a backend.
 # The sum of the lane limits need not equal lanes, because limits are visibility only.

@@ -5,11 +5,11 @@
 Run the kickoff script at the start of every task and after any compaction, instead of trusting memory.
 It prints the agent's current state from live authoritative sources.
 
-Location: `skills/agent-fleet/scripts/kickoff.py`, a thin entry point with its logic in the `agent_fleet_lib/` package (Q4), matching the herdr skill's `herdr_send.py` and `herdr_lib/` layout.
+Location: `skills/agent-fleet/scripts/kickoff.py`, a thin entry point with its logic in the `agent_fleet_lib/` package, matching the herdr skill's `herdr_send.py` and `herdr_lib/` layout.
 There is one installed copy, no per-project copy, and no `PYTHONPATH` setup.
 
 The script uses only the Python standard library.
-It prints YAML (Q11), produced with `skills/_lib/yaml_lite/` (Q7a), with one top-level key per section.
+It prints YAML, produced with `skills/_lib/yaml_lite/`, with one top-level key per section.
 
 ## Invocation
 
@@ -26,7 +26,7 @@ python3 ~/.agents/skills/agent-fleet/scripts/kickoff.py --as <agent-name>
 ```
 
 The script infers identity from the launch cwd by matching the directory of the configured agents file (by default `agent_files/<name>/`) in reverse, case-insensitively, or uses `--as`, which accepts any case.
-It resolves the work root in this order (Q14): `AGENT_WORK_ROOT` when set, else the first directory found by walking up from cwd that holds `fleet-config.yaml` or `agent_files/fleet-config.yaml`, else the nearest `agent_files/`, else an error naming both.
+It resolves the work root in this order: `AGENT_WORK_ROOT` when set, else the first directory found by walking up from cwd that holds `fleet-config.yaml` or `agent_files/fleet-config.yaml`, else the nearest `agent_files/`, else an error naming both.
 The walk-up works from agent homes and from inside `repos/<name>/` checkouts; nested work roots are not supported.
 `--config <path>` or `AGENT_FLEET_CONFIG` names the project configuration file, and the user-wide `${XDG_CONFIG_HOME:-~/.config}/agent-fleet/fleet-config.yaml` is the base layer under it.
 When the work root holds the legacy `agent-kinds.yaml` instead, kickoff reads it and prints a deprecation warning under a `warnings` key; with both files it exits with an error.
@@ -37,12 +37,12 @@ The same fleet policy also gives the board path, its `work.todos`, in place of t
 
 ## Output Sections
 
-The script prints 7 top-level keys (lead agents get an 8th, and a missing fleet decision log adds a `decision_log` key).
+The script prints 7 top-level keys; the lead also gets `evergreen`, configuration warnings add `warnings`, and a missing fleet decision log adds `decision_log`.
 Rules are block scalars, and "read the file" pointers are path values.
 
 ### Section 1: Identity
 
-The agent's name, the date and time, and how identity was inferred (launch cwd or `--as`).
+The agent's name, the date and time, how identity was inferred (launch cwd or `--as`), the work root, and the agent's own `AGENTS.md`.
 
 Example output:
 
@@ -52,6 +52,7 @@ kickoff:
   when: 2026-11-26 09:30
   identity_from: cwd
   work_root: /path/to/project
+  home_agents_md: agent_files/implementer/AGENTS.md
 ```
 
 ### Section 2: Fleet Liveness
@@ -67,10 +68,8 @@ The `rules` key (section 5) also carries a reminder of where each concern lives:
 - Liveness / who-is-running: `herdr agent list` (liveness key above)
 - Work: mine, queued, blocked: todo board (todos key) including pool tasks marked as evergreen units
 - Standing rules: work-area AGENTS.md and your home AGENTS.md
-- Dispatch mechanics: `agent_files/lead/dispatch-protocol.md`
-
-No fleet.yaml status or queue mirrors exist.
-A second copy of state is a stale copy.
+- Dispatch mechanics: `lead/dispatch-protocol.md` under the agent root
+- No `fleet.yaml` or other status mirror exists: a second copy of state is a stale copy.
 
 ### Section 3: Todo Items
 
@@ -87,20 +86,16 @@ Unread briefs in `agent_files/_inbox/<name>/`; move drained items to its `read/`
 
 ### Section 5: Standing Rules
 
-Summary of rules that burned the fleet:
+The `rules` key holds one block scalar per rule that burned the fleet:
 
-- SUBMITTED ONLY: Every message lands submitted, through the wrapper's submitting send for the target kind.
-- SAFE-SEND GATE: follow [Safe-Send Integration](../../../docs/specs/agent-fleet.md#safe-send-integration).
-- TODO HYGIENE: update `agent_files/_todos/todos.yaml` via the todos.py CLI at pickup AND completion.
-  Stale board causes missed wakes and false alarms.
-- PERSISTENCE: `/tmp` is RAM scratch.
-  Durable artifacts land in their final location incrementally.
-  The file is the source of truth, not context.
-- COMMIT STYLE: imperative one-sentence subject, explicit pathspec (never `git add -A`), no trailers.
-- GATES: narrowest gate covering touched file types before every commit.
-  Full CI only at workstream end.
-- TASK-START RITUAL: THIS SCRIPT replaces memory.
-  Re-read your own AGENTS.md if compaction dropped it: `agent_files/<name>/AGENTS.md`.
+- `sources_of_truth`: where each concern lives, as listed above.
+- `submitted_only`: every message lands submitted, through the wrapper's submitting send for the target kind.
+- `safe_send_gate`: follow [Safe-Send Integration](../../../docs/specs/agent-fleet.md#safe-send-integration).
+- `persistence`: durable artifacts land in their final location incrementally, never staged in scratch.
+- `commit_style`: imperative one-sentence subject, explicit pathspec (never `git add -A`), no trailers.
+- `gates`: run the narrowest gate covering the touched file types before every commit.
+- `todo_hygiene`: update the board with the todos.py CLI at pickup and at completion.
+- `task_start_ritual`: this script replaces memory; re-read your own `AGENTS.md` if compaction dropped it.
 
 ### Section 6: Repo In-Flight
 
@@ -111,14 +106,16 @@ For each repository the script reports a git status summary, collision checks, a
 
 For the lead agent only, the mechanical wake procedure:
 
-1. Mine the todo board, markers, and evergreen pool tasks FIRST.
-2. Dispatch ungated work this wake; fewer than `gates.min_other_agents_working` (default 3) agents running plus zero dispatch = alarm.
-3. Ledger each item's specific existing blocker (an operator letter that exists in the decision log, or a named artifact); unnamable blocker = dispatch, not blocked.
+1. Mine the board, blocked items and pool tasks included, FIRST.
+2. Dispatch ungated work this wake; give the top pool unit to any eligible idle agent.
+3. Ledger each remaining item with a specific existing blocker (a decision-log letter, or a named artifact); an unnamable blocker means dispatch now.
    Check a letter with `decision-log check --fleet <letter>`: exit 0 is open, 3 resolved, 4 missing, and 1 an error, and only 3 and 4 mark a blocker stale.
-4. Caps (model concurrency) lead to explicit GO-pings, never silent holds.
-5. Every owner answer landing leads to re-scan for items whose only blocker was that answer; blockers go stale.
+4. Too few agents running (fewer than `gates.min_other_agents_working`, default 3) plus zero dispatch this wake: write `ALARM: under-dispatch` in the ledger.
+5. Resource caps, such as model concurrency, get explicit GO-pings, never silent holds.
+6. Every operator answer landing triggers a scan for blockers it made stale.
+7. No idleness: the [No-Idle Protocol](../../../docs/specs/agent-fleet.md#no-idle-protocol) rule.
 
-The pool is the set of board tasks tagged `pool`, not a file (Q10); keep at least `evergreen.min_units` unstarted (default 3).
+The pool is the set of board tasks tagged `pool`, not a file; keep at least `evergreen.min_units` unstarted (default 3).
 The block carries a pointer to those tasks, for example the task-management listing filtered by the `pool` tag.
 It also carries the raw-herdr audit: greps across agent homes for `herdr agent prompt`, `send-text`, and `herdr pane run` outside the wrapper and the documented launch commands, classified under `audit.unexplained` and `audit.documented_exceptions`, with each hit retaining its `path:line` and reason.
 
@@ -154,13 +151,13 @@ Never trust memory for standing rules or current state; the script replaces it w
 
 The script fails with `Error: <message>` lines, not tracebacks:
 
-- `Error: cannot infer agent name from cwd; pass --as <name>`: not in an agent home and no `--as` flag.
+- `kickoff.py: error: the following arguments are required: --as`: not in an agent home and no `--as` flag; this usage error exits 1.
 - `Error: no work root: AGENT_WORK_ROOT is not set and no fleet-config.yaml or agent_files/ found above <cwd>`: neither resolution step succeeded; the root directory named is the configured one.
-- `Error: todo board unreadable: <reason>`: todos.yaml missing or invalid.
-- `Error: herdr agent list failed`: herdr not available or command error.
+- `Error: todo board unreadable: <path> does not exist` or `Error: todo board unparsable: <reason>`: the board is missing or invalid.
+- `Error: herdr agent list failed: <reason>`: herdr not available or command error.
 - `Error: fleet policy unusable, using the defaults: <reason>`: a fleet is named but its policy is missing or invalid; the lead name and board path fall back to their defaults.
 
-Errors are informational; the script prints what it can and skips what it cannot.
+A section that cannot be read shows an `error` key; the script prints every other section, then the `Error:` lines, and exits 1.
 
 ## Integration With Agent Workflow
 
@@ -206,6 +203,9 @@ Tests can parse this output and check that every section key is present.
 kickoff:
   agent: implementer
   when: 2026-11-26 09:30
+  identity_from: cwd
+  work_root: /path/to/project
+  home_agents_md: agent_files/implementer/AGENTS.md
 liveness:
   source: herdr agent list (authoritative, live)
   agents:
@@ -229,49 +229,43 @@ todos:
       title: Fix login validation bug
 inbox:
   path: agent_files/_inbox/implementer/
-  unread:
-    - none
-  convention: move drained items to _inbox/implementer/read/
+  convention: move drained items to agent_files/_inbox/implementer/read/
+  unread: []
 rules:
   sources_of_truth: |
-    liveness / who-is-running ... `herdr agent list` (liveness key above)
-    work: mine, queued, blocked . todo board (todos key) incl. pool tasks
-    standing rules ............. work-area AGENTS.md + your home AGENTS.md
-    dispatch mechanics ......... agent_files/lead/dispatch-protocol.md
-    (fleet.yaml status/queue mirrors are RETIRED: a second copy of state is a
-     stale copy - herdr answers live state, the board answers work, nothing else.)
+    Liveness: herdr agent list (liveness key). Work: the todo board (todos key), pool tasks included.
+    Standing rules: the work-area AGENTS.md and your home AGENTS.md.
+    Dispatch mechanics: lead/dispatch-protocol.md under the agent root.
+    No fleet.yaml or other status mirror exists: a second copy of state is a stale copy.
   submitted_only: |
     Every message lands submitted, through the wrapper's submitting send for the target kind.
   safe_send_gate: |
-    Follow ~/.agents/docs/specs/agent-fleet.md#safe-send-integration.
-  todo_hygiene: |
-    Update agent_files/_todos/todos.yaml via the todos.py CLI at pickup AND
-    completion (stale board = missed wakes / false alarms).
+    Follow ~/.agents/docs/specs/agent-fleet.md#safe-send-integration for routing, content placement, headers, delivery outcomes, and documented exceptions.
   persistence: |
-    /tmp is RAM scratch. Durable artifacts land in their final location
-    incrementally; the file is the source of truth, not your context.
+    Durable artifacts land in their final location incrementally; never stage them in scratch.
   commit_style: |
     Imperative one-sentence subject, explicit pathspec (never git add -A), no trailers.
   gates: |
-    Narrowest gate covering touched file types before every commit;
-    full CI only at workstream end.
+    Run the narrowest gate covering the touched file types before every commit.
+  todo_hygiene: |
+    Update agent_files/_todos/todos.yaml with python3 ~/.agents/skills/task-management/scripts/todos.py at pickup and at completion.
   task_start_ritual: |
-    THIS SCRIPT replaces memory. Re-read your own AGENTS.md if compaction
-    dropped it: agent_files/implementer/AGENTS.md
+    THIS SCRIPT replaces memory. Re-read your own AGENTS.md if compaction dropped it:
+    agent_files/implementer/AGENTS.md
 repos:
   - name: app
     path: repos/app
+    branches: 4
+    worktrees: 2
     status:
       - " M src/auth/login.py"
       - " M tests/test_login.py"
     collisions: none
-    branches: 4
-    worktrees: 2
   - name: meta
     path: repos/meta
-    status: clean
-    collisions: none
     branches: 2
     worktrees: 1
+    status: clean
+    collisions: none
 done: work the highest-priority open item; update the board at pickup.
 ```

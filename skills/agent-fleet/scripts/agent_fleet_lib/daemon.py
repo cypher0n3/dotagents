@@ -8,12 +8,14 @@ from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field, replace
 from pathlib import Path
 
-from . import backends, coordinator_tick, eventlog, heartbeat, lead_find, lead_tick, noidle_lead, notify, sender
+from . import (backends, coordinator_tick, degraded, eventlog, heartbeat, lead_find, lead_tick, noidle_lead, notify,
+               sender)
 from .degraded import DegradedStates
 from .errors import ConfigFatal, FleetError
 from .herdr import Herdr, HerdrUnavailable, seats
 from .kinds import load_kinds
 from .lockfile import locked
+from .paths import STATE_FILE
 from .policy import PolicyStore, board_path, require_valid
 from .wakefile import tidy_inbox, utc_iso
 from .wakelog import Entry, WakeLog
@@ -21,11 +23,12 @@ from .watchlist import load_watch
 from .workroot import config_for
 from .yamlio import load_mapping, plain_mapping, write_checked
 
-STATE_FILE = "state.yaml"
 COMPONENT = "fleet-monitor"
 HERDR_DOWN = "herdr unreachable, backing off"
 MAX_BACKOFF = heartbeat.MAX_SLEEP_SECONDS
 STOP_POLL_SECONDS = 0.5
+# The wake log's rotation size until start() reads log.max_entries from the policy.
+INITIAL_LOG_ENTRIES = 2000
 
 
 class StopFlag:
@@ -73,7 +76,7 @@ class Daemon:
         self.deps = deps
         self.policy: dict = {}
         self.state: dict = {}
-        self.log = WakeLog(state_dir, 2000)
+        self.log = WakeLog(state_dir, INITIAL_LOG_ENTRIES)
         self.event_log = state_dir / eventlog.EVENT_LOG
         self.degraded = DegradedStates(self.event_log, self._event)
         self.backoff = 0.0
@@ -89,7 +92,7 @@ class Daemon:
         self.heartbeat_warning = ""
 
     def start(self) -> None:
-        """Validate the policy and load state; any failure is configuration-fatal (Q8)."""
+        """Validate the policy and load state; any failure is configuration-fatal."""
         try:
             self.policy = self.store.load_valid()
             self.state = plain_mapping(load_mapping(self.state_path)) if self.state_path.is_file() else {}
@@ -108,10 +111,8 @@ class Daemon:
 
     def _record_state(self, change: Callable[..., None], *args: str) -> None:
         """Apply a degraded-state change; an event log that cannot be written is an error entry, never a stop."""
-        try:
-            change(*args)
-        except FleetError as error:
-            self.log.append(self._entry("error", f"degraded state not recorded in the event log: {error}"))
+        if problem := degraded.record_change(change, *args):
+            self.log.append(self._entry("error", problem))
 
     def _entry(self, decision: str, reason: str, lead: str = "") -> Entry:
         return Entry(time=utc_iso(self.deps.now()), decision=decision, lead=lead, skip_reason=reason)
@@ -324,7 +325,6 @@ def load_profiles(herdr_send: Path) -> dict:
     """Return the herdr skill's TUI profiles from assets/tui-profiles.json beside its scripts directory."""
     path = herdr_send.parent.parent / "assets" / "tui-profiles.json"
     try:
-        profiles = json.loads(path.read_text(encoding="utf-8"))
+        return json.loads(path.read_text(encoding="utf-8"))
     except (OSError, json.JSONDecodeError) as error:
         raise ConfigFatal(f"cannot read herdr TUI profiles {path}: {error}") from error
-    return profiles

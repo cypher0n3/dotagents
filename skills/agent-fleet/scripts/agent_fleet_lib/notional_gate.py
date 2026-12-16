@@ -7,6 +7,7 @@ from dataclasses import dataclass
 from datetime import datetime, time
 
 from . import board, budget, grants, meter
+from .noidle_outcome import NOTIONAL_TAG
 from .backends import SeatView, local_entries, seat_backend
 from .errors import FleetError
 
@@ -59,6 +60,7 @@ def grant_request(pool: str) -> str:
 
 
 def _is_local(policy: dict, name: str, kind: str = "", model: str | None = None) -> bool:
+    """Return whether a seats.local entry matches the seat, so it runs on a local backend and spends no pool."""
     return seat_backend(local_entries(policy), SeatView(name=name, kind=kind, state="", model=model)) is not None
 
 
@@ -135,7 +137,7 @@ def _running(io: GateIo, pool: str) -> list[str]:
     seats = []
     for task in io.tasks():
         tags, malformed = board.tags_of(task)
-        if board.status(task) != "in_progress" or not (malformed or "notional" in tags):
+        if board.status(task) != "in_progress" or not (malformed or NOTIONAL_TAG in tags):
             continue
         seat = board.assignee_name(task)
         if f"budget:{pool}" in tags:
@@ -190,6 +192,7 @@ def _burn(io: GateIo, pool: str, allowance: dict | None, reading: meter.Reading,
 
 
 def _decide(io: GateIo, facts: Facts) -> str:
+    """Apply the rules in order and return why the seat is allowed; a denial raises Denied."""
     if _is_local(io.policy, facts.seat, facts.kind, facts.model):
         return "local seat"
     pool = _pool(io.policy, facts)

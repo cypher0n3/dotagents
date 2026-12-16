@@ -27,9 +27,14 @@ if pgrep -af '[l]eader_wake.py|[l]eader_wake_watchdog.py'; then
   echo "Inspect the listed processes; stop this fleet's old processes before continuing." >&2
   exit 1
 fi
+test -d "$fleet_config/leader-wake/$fleet" && test ! -e "$fleet_config/fleet-monitor/$fleet" &&
+  test -d "$fleet_state/leader-wake/$fleet" && test ! -e "$fleet_state/fleet-monitor/$fleet" || {
+  echo "An old folder is missing or a new one already exists; inspect both paths before continuing." >&2
+  exit 1
+}
 mkdir -p "$fleet_config/fleet-monitor" "$fleet_state/fleet-monitor"
-mv -nT "$fleet_config/leader-wake/$fleet" "$fleet_config/fleet-monitor/$fleet"
-mv -nT "$fleet_state/leader-wake/$fleet" "$fleet_state/fleet-monitor/$fleet"
+mv -n "$fleet_config/leader-wake/$fleet" "$fleet_config/fleet-monitor/$fleet"
+mv -n "$fleet_state/leader-wake/$fleet" "$fleet_state/fleet-monitor/$fleet"
 test ! -e "$fleet_config/leader-wake/$fleet" && test -d "$fleet_config/fleet-monitor/$fleet" || {
   echo "Config move incomplete; inspect both paths before continuing." >&2
   exit 1

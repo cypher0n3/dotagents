@@ -325,7 +325,7 @@ class BoardTests(unittest.TestCase):
 
 
 class HerdrReaderTests(unittest.TestCase):
-    def test_reads(self) -> None:
+    def test_reader_parses_agent_list_get_and_pane_reads(self) -> None:
         run = FakeHerdrRun({
             ("agent", "list"): agent_list_json(agent("w2:p1", "a", kind="claude", agent_session={"value": "u1"}),
                                                {"name": "nopane"}),

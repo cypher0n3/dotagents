@@ -63,7 +63,7 @@ class ShippedDataTests(unittest.TestCase):
                     checked += 1
         self.assertEqual(checked, 16)
 
-    def test_q3_corrections_are_recorded(self) -> None:
+    def test_built_in_kinds_carry_their_task_relaunch_interrupt_and_trust_commands(self) -> None:
         loaded = kinds.load_kinds(None)
         self.assertEqual(loaded["xorc"]["task_commands"], {"new_precise": "/goal {brief}", "new_draft": "{brief}",
                                                            "redirect_running": "{guidance}",
@@ -273,7 +273,7 @@ class PathAndNameTests(unittest.TestCase):
         self.assertEqual(paths.config_dir(env, home, "f"), Path("/c/fleet-monitor/f"))
         self.assertEqual(paths.state_dir(env, home, "f"), Path("/s/fleet-monitor/f"))
 
-    def test_names(self) -> None:
+    def test_safe_names_follow_the_fleet_name_rule(self) -> None:
         for good in ("lead", "a", "coder-1", "x_y"):
             self.assertTrue(names.is_safe_name(good))
         for bad in ("", "Lead", "1a", "a b", "a;rm", "a" * 33):

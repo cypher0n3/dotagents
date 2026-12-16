@@ -18,12 +18,12 @@ The event log is an append-only YAML list, with one quoted line per event carryi
 Its writers are `python3 ~/.agents/skills/agent-fleet/scripts/event_log.py append [--fleet <fleet>] "text"` and `seat_watch.py`, both under the shared lock.
 A writer reads the clock before stamping, writes a temporary file and renames it into place, re-reads the file to validate it, and restores the previous content when validation fails; the locking and rename come from the locked-file helper in `skills/_lib/`.
 The file is `$XDG_STATE_HOME/fleet-monitor/<fleet>/event_log.yaml` (default `~/.local/state`), in the coordinator's own state directory.
-When the log reaches `coordinator.event_log.max_entries` (default 2000), the writer renames it to `event_log.yaml.bak-<timestamp>-rotate` and starts a new one, and it keeps the last `backups.keep` backups (default 10).
+When the log reaches `coordinator.event_log.max_entries` (default 2000), the writer renames it to `event_log.yaml.bak-<UTC timestamp>-<sequence>-rotate` and starts a new one, and it keeps the last `backups.keep` backups (default 10).
 Follow [Safe-Send Integration](../../../docs/specs/agent-fleet.md#safe-send-integration) for native-message events and documented last-resort exception records.
 
 ```yaml
-- "2026-12-11T09:30Z seat opened: lead-a implementer-1 (w1:p4); added to hang watch, backup taken"
-- "2026-12-11T10:05Z landing: lead-a unit-7 to integration branch, 3 commits, gate passed; released heavy-run lane"
+- "2026-12-11T09:30:00Z seat opened: lead-a implementer-1 (w1:p4); added to hang watch, backup taken"
+- "2026-12-11T10:05:00Z landing: lead-a unit-7 to integration branch, 3 commits, gate passed; released heavy-run lane"
 ```
 
 ### Hang Watch List
@@ -36,7 +36,7 @@ A lead's dispatch registers a name with `fleet_monitor_policy.py watch add <lead
 A seat herdr shows without a name is entered by its pane ID as `pane:<pane id>`, for example `fleet_monitor_policy.py watch add lead-a pane:wJ:p6`, and the daemon matches it against the live pane.
 Every seat in the lead's `worker_workspace_id` is also tracked implicitly, listed or not, so the list is what brings in seats from other workspaces.
 Its writers are `fleet_monitor_policy.py watch add` and `watch remove` (`watch show` reads).
-Each change takes the shared lock, writes a temporary file, copies the old file to `hang_watch.yaml.bak-<UTC timestamp>Z-<tag>`, validates the result, renames it into place, and keeps only the last `backups.keep` backups (default 10).
+Each change takes the shared lock, writes a temporary file, copies the old file to `hang_watch.yaml.bak-<UTC timestamp>-<tag>`, validates the result, renames it into place, and keeps only the last `backups.keep` backups (default 10).
 A watch entry is a seat, not a unit: remove it only when the seat closes, never when its work lands; a reused name stays, and a cwd or worktree change needs no edit.
 `watch remove` of an absent name changes nothing, takes no backup, and exits 0, so a close report that arrives after `seat_watch.py` logged the seat GONE is a logged no-op.
 
@@ -81,7 +81,7 @@ After the change, the coordinator validates the changed file, by parsing it or b
 ## Timed Tools and Results
 
 The hygiene count and seat watch run from systemd user timers, using the templates in `skills/agent-fleet/references/systemd/` that the operator copies to `$XDG_CONFIG_HOME/systemd/user/`; the coordinator only reads their results.
-The pace check and the early-reset check follow the same pattern but are not built here.
+The pace check and the early-reset check are not built yet: [Fleet Budget](../../../docs/specs/fleet-budget.md) specifies `fleet-budget check-in` and its five-minute watch to replace them.
 Each tool logs its start and finish and writes its result file under `$XDG_STATE_HOME` (for example `fleet-monitor/<fleet>/hygiene.yaml` for the hygiene count).
 A coordinator wake instance of the fleet-monitor daemon holds the duty schedule in policy (`schedule.duties`, with `every_minutes` or fixed `at` times, a `result_file`, and a `max_age_minutes`), including the three daily status-note times and the overnight `schedule.quiet_hours`.
 A result older than `max_age_minutes` is a missed run, logged as missed and named in the next wake body.

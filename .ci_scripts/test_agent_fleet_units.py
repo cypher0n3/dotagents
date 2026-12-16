@@ -1,10 +1,11 @@
 #!/usr/bin/env python3
-"""Tests for the shipped systemd user unit templates: they parse, and every ExecStart names a shipped script."""
+"""Tests for the shipped systemd user unit templates and the time-bounded child processes the fleet tools run."""
 
 from __future__ import annotations
 
 import configparser
 import re
+import subprocess
 import unittest
 from pathlib import Path
 from unittest import mock
@@ -12,6 +13,8 @@ from unittest import mock
 from agent_fleet_test_support import lib
 
 bounded = lib("bounded")
+errors = lib("errors")
+hygiene = lib("hygiene")
 
 SKILL = Path(__file__).resolve().parent.parent / "skills" / "agent-fleet"
 UNITS = SKILL / "references" / "systemd"
@@ -69,6 +72,21 @@ class KillGroupTests(unittest.TestCase):
             bounded._kill_group(proc)
         killpg.assert_called_once()
         proc.kill.assert_not_called()
+
+
+class GitRunnerTests(unittest.TestCase):
+    def test_a_hung_git_call_is_killed_and_reported(self) -> None:
+        hung = subprocess.TimeoutExpired(["git"], hygiene.GIT_TIMEOUT_SECONDS)
+        with mock.patch.object(hygiene, "run_bounded", side_effect=hung) as run:
+            with self.assertRaisesRegex(errors.FleetError, r"git status timed out after 60 s in /repo"):
+                hygiene.git_runner(["status"], Path("/repo"))
+        self.assertEqual(run.call_args.args[2], hygiene.GIT_TIMEOUT_SECONDS)
+
+    def test_a_failed_git_call_names_the_repository(self) -> None:
+        failed = (128, "", "fatal: not a git repository\n")
+        with mock.patch.object(hygiene, "run_bounded", return_value=failed):
+            with self.assertRaisesRegex(errors.FleetError, r"^git status failed in /repo: fatal: not a git repo"):
+                hygiene.git_runner(["status"], Path("/repo"))
 
 
 class NoIdleSingleHomeTest(unittest.TestCase):

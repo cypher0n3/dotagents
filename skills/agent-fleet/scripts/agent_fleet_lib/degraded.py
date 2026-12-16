@@ -36,6 +36,15 @@ def active_states(log_path: Path) -> dict[str, str]:
     return states
 
 
+def record_change(change: Callable[..., None], *args: str) -> str:
+    """Apply a degraded-state change; return why the event log did not take it, or "" when it did."""
+    try:
+        change(*args)
+    except FleetError as error:
+        return f"degraded state not recorded in the event log: {error}"
+    return ""
+
+
 class DegradedStates:
     """One tool's view of the degraded states: it writes its own starts and recoveries and reads every tool's."""
 

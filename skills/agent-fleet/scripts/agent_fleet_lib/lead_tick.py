@@ -1,4 +1,7 @@
-"""One lead's tick: track its agents, evaluate reasons, check preconditions, and maybe deliver one wake."""
+"""One lead's tick: track its agents, evaluate reasons, check preconditions, and maybe deliver one wake.
+
+Spec: Fleet Monitor Daemon and Escalation Ladder. The operator cards a tick raises live in lead_cards.
+"""
 
 from __future__ import annotations
 
@@ -8,21 +11,37 @@ from dataclasses import dataclass, field, replace
 from datetime import datetime
 from pathlib import Path
 
-from . import backends, board, lead_lookup, noidle, notify, sender, wake_delivery
-from .lead_find import find_lead, tab_labels
-from .degraded import DegradedStates
+from . import backends, board, lead_cards, lead_lookup, noidle, notify, sender, wake_delivery
+from .degraded import DegradedStates, record_change
 from .errors import ConfigFatal, FleetError
 from .herdr import Herdr, HerdrUnavailable, Seat
-from .server_instance import Instance
 from .kinds import ignore_patterns
+from .lead_cards import read_board, stuck_input
+from .lead_find import find_lead, tab_labels
+from .policy import backups_keep, miss_ticks
 from .reasons import HANG_REASONS, READY, WORKING, Found, Snapshot, evaluate, hang_window_open, stamp_cadence
-from .screen import InputBox, draft_hash, is_compacting, read_input_box
+from .screen import InputBox, is_compacting, read_input_box
+from .server_instance import Instance
 from .tracking import Tracked, label, stall_check, track
 from .wakefile import WakeBody, one_line
 from .wakelog import Entry
 from .watchlist import WatchEdit, edit_watch
 
+# The card helpers moved to lead_cards stay importable from here for existing callers.
+BOARD_DEGRADED = lead_cards.BOARD_DEGRADED
+BOARD_SKIP = lead_cards.BOARD_SKIP
+BOARD_RECOVERED = lead_cards.BOARD_RECOVERED
+board_card_key = lead_cards.board_card_key
+ensure_fleet_log = lead_cards.ensure_fleet_log
+notify_alert = lead_cards.notify_alert
+notify_card = lead_cards.notify_card
+
 HOUR = 3600
+# A working lead is woken too: every supported agent queues or steers a message it gets while working.
+WAKEABLE = READY | {WORKING}
+# A lookup miss and a delivery miss back off apart: finding the lead clears only the lookup backoff.
+LOOKUP_BACKOFF = ("missing_delay", "missing_until")
+SEND_BACKOFF = ("send_missing_delay", "send_missing_until")
 
 
 @dataclass
@@ -63,6 +82,16 @@ class Context:
     pending_wakes: dict[str, dict] = field(default_factory=dict)
     board: Path | None = None
     unresolved_wakes: list[str] = field(default_factory=list)
+
+
+@dataclass
+class Wake:
+    """One wake about to be delivered."""
+
+    found: Found
+    body: WakeBody
+    running: int
+    retry_id: str = ""
 
 
 def pane_entry(seat: Seat) -> str:
@@ -112,10 +141,8 @@ def backend_section(ctx: Context, found: Found, warnings: list[str]) -> list[str
 def _degraded(change: Callable[..., None], detail: str, warnings: list[str]) -> None:
     """Record the registry's degraded state; an event log that cannot be written becomes a warning."""
     args = (backends.COMPONENT, backends.UNREADABLE, detail) if detail else (backends.COMPONENT, backends.UNREADABLE)
-    try:
-        change(*args)
-    except FleetError as error:
-        warnings.append(f"degraded state not recorded in the event log: {error}")
+    if failure := record_change(change, *args):
+        warnings.append(failure)
 
 
 def watch_misses(ctx: Context, lead: dict, record: dict) -> list[str]:
@@ -123,7 +150,7 @@ def watch_misses(ctx: Context, lead: dict, record: dict) -> list[str]:
     live = {seat.name for seat in ctx.seats} | {pane_entry(seat) for seat in ctx.seats}
     misses = record.setdefault("misses", {})
     warnings = []
-    limit = int(ctx.policy["hang_watch"].get("miss_ticks", 3))
+    limit = miss_ticks(ctx.policy)
     for name in ctx.watch.get(lead["name"], []):
         if name in live:
             misses.pop(name, None)
@@ -132,10 +159,9 @@ def watch_misses(ctx: Context, lead: dict, record: dict) -> list[str]:
         warnings.append(f"watch-miss: {name} ({misses[name]}/{limit})")
         warnings.append(rename_fix(ctx, name))
         if misses[name] >= limit:
-            keep = int((ctx.policy.get("backups") or {}).get("keep", 10))
+            drop = WatchEdit("remove", lead["name"], name, datetime.fromtimestamp(ctx.now), backups_keep(ctx.policy))
             try:
-                edit_watch(ctx.watch_path, WatchEdit("remove", lead["name"], name, datetime.fromtimestamp(ctx.now),
-                                                     keep))
+                edit_watch(ctx.watch_path, drop)
             except FleetError as error:
                 warnings.append(f"watch-drop-failed: {name}: {error}")
                 continue
@@ -211,99 +237,6 @@ def input_box(ctx: Context, seat: Seat) -> InputBox:
     return read_input_box(ctx.herdr.visible(seat.pane), profile)
 
 
-def stuck_input(ctx: Context, lead: dict, record: dict, box: InputBox) -> list[Entry]:
-    """Track a draft held for stuck_input_ticks ticks: open one decision-log card per draft, close it when empty."""
-    stuck = record.setdefault("stuck", {})
-    entries: list[Entry] = []
-    if box.empty and stuck.get("key"):
-        _close_stuck(ctx, lead, stuck, entries, sender.BOX_EMPTY)
-    if not box.draft:
-        stuck.pop("hash", None)
-        stuck.pop("ticks", None)
-        return entries
-    digest = draft_hash(box.draft)
-    stuck["ticks"] = stuck.get("ticks", 0) + 1 if stuck.get("hash") == digest else 1
-    stuck["hash"] = digest
-    key = _card_key(ctx, lead, digest)
-    if stuck["ticks"] >= ctx.policy["prompting"]["stuck_input_ticks"] and stuck.get("key") != key:
-        if stuck.get("key") and not _close_stuck(ctx, lead, stuck, entries, sender.DRAFT_CHANGED):
-            return entries
-        entries += ensure_fleet_log(ctx, lead)
-        code, _, err = ctx.decisions.open_card(lead["work_area"], key, lead["name"])
-        if not code:
-            stuck["key"] = key
-            notify_card(ctx, key, lead, "the input box holds a stuck draft")
-        entries.append(_card_entry(ctx, lead, "stuck-input", code, err))
-    return entries
-
-
-def _close_stuck(ctx: Context, lead: dict, stuck: dict, entries: list[Entry], reason: str) -> bool:
-    """Close the recorded stuck-input card; forget its key only when the close succeeds, so a failure retries."""
-    code, _, err = ctx.decisions.close_card(lead["work_area"], stuck["key"], reason)
-    entries.append(_card_entry(ctx, lead, "stuck-input-cleared", code, err))
-    if code:
-        return False
-    del stuck["key"]
-    return True
-
-
-def _record_state(ctx: Context, lead: dict, change: Callable[..., None], *args: str) -> list[Entry]:
-    """Apply a degraded-state change; an event log that cannot be read or written is an error entry, never a stop."""
-    try:
-        change(*args)
-    except FleetError as error:
-        return [Entry(time=ctx.time, decision="error", lead=lead["name"],
-                      skip_reason=f"degraded state not recorded in the event log: {error}")]
-    return []
-
-
-def notify_card(ctx: Context, key: str, lead: dict, reason: str, *, recovered: bool = False) -> None:
-    """Send the one notification for a card just raised in the lead's fleet log, or for its episode's end."""
-    where = str(ctx.decisions.fleet_log(lead["work_area"]))
-    notify_alert(ctx, key, lead["name"], reason, where, recovered=recovered)
-
-
-def notify_alert(ctx: Context, key: str, name: str, reason: str, where: str, *, recovered: bool = False) -> None:
-    """Send the one notification for a card or alert file; best effort, after the card is written."""
-    if ctx.notifier is None:
-        return
-    title, body = notify.message(ctx.fleet, name, reason, where, key, recovered=recovered)
-    ctx.notifier.notify(key, title, body, ctx.now)
-
-
-def ensure_fleet_log(ctx: Context, lead: dict) -> list[Entry]:
-    """Create the work area's fleet decision log with init --fleet when it is missing, and log the outcome."""
-    path = ctx.decisions.fleet_log(lead["work_area"])
-    what = f"fleet decision log init failed for lead {lead['name']}"
-    if path.is_file():
-        return _record_state(ctx, lead, ctx.degraded.leave, "fleet-monitor", what)
-    code, _, err = ctx.decisions.init_log(lead["work_area"])
-    if code:
-        detail = f"exit {code}: {err.strip()}" if err.strip() else f"exit {code}"
-        return [Entry(time=ctx.time, decision="error", lead=lead["name"], reasons=["stuck-input"],
-                      skip_reason=f"decision-log init --fleet exited {code}: {err.strip()}; create {path} with "
-                                  f"AGENT_WORK_ROOT={lead['work_area']} decision_log.py init --fleet"),
-                *_record_state(ctx, lead, ctx.degraded.enter, "fleet-monitor", what, detail)]
-    return [*_record_state(ctx, lead, ctx.degraded.leave, "fleet-monitor", what),
-            Entry(time=ctx.time, decision="skip", lead=lead["name"], reasons=["stuck-input"],
-                  skip_reason=f"decision-log-init: created the fleet decision log {path}")]
-
-
-def _card_key(ctx: Context, lead: dict, digest: str) -> str:
-    return f"fleet-monitor:{ctx.fleet}:{lead['name']}:stuck-input:{digest}"
-
-
-def _card_entry(ctx: Context, lead: dict, reason: str, code: int, err: str) -> Entry:
-    if not code:
-        return Entry(time=ctx.time, decision="skip", lead=lead["name"], reasons=["stuck-input"], skip_reason=reason)
-    return Entry(time=ctx.time, decision="error", lead=lead["name"], reasons=["stuck-input"],
-                 skip_reason=f"decision-log exited {code}: {err.strip()}")
-
-
-# A working lead is woken too: every supported agent queues or steers a message it gets while working.
-WAKEABLE = READY | {WORKING}
-
-
 def precondition_skip(ctx: Context, seat: Seat, box: InputBox, found: Found, *, record: dict,
                       warnings: list[str]) -> str:
     """Return why the lead may not be woken now, or an empty string when every precondition holds."""
@@ -336,16 +269,6 @@ def _pacing_skip(ctx: Context, record: dict, found: Found) -> str:
     return ""
 
 
-@dataclass
-class Wake:
-    """One wake about to be delivered."""
-
-    found: Found
-    body: WakeBody
-    running: int
-    retry_id: str = ""
-
-
 def deliver(ctx: Context, lead: dict, record: dict, seat: Seat, wake: Wake) -> Entry:
     """Deliver one wake, recording cooldown and backoff only from its classified outcome."""
     entry, result = wake_delivery.deliver(ctx, lead, record, seat, wake)
@@ -360,16 +283,12 @@ def deliver(ctx: Context, lead: dict, record: dict, seat: Seat, wake: Wake) -> E
 
 
 def _record_delivery(record: dict, wake: Wake, now: float) -> None:
+    """Record a delivered wake: end the send backoff, start the cooldown, count it, and stamp its cadences."""
     _clear_backoff(record, SEND_BACKOFF)
     record["last_wake"] = now
     record["wakes"] = [*(record.get("wakes") or []), now]
     stamp_cadence(record.setdefault("clock", {}), wake.found, now)
     record["pending_running"] = wake.running if "work-pending" in wake.found.reasons else None
-
-
-# A lookup miss and a delivery miss back off apart: finding the lead clears only the lookup backoff.
-LOOKUP_BACKOFF = ("missing_delay", "missing_until")
-SEND_BACKOFF = ("send_missing_delay", "send_missing_until")
 
 
 def _back_off(record: dict, ctx: Context, keys: tuple[str, str]) -> None:
@@ -379,10 +298,12 @@ def _back_off(record: dict, ctx: Context, keys: tuple[str, str]) -> None:
 
 
 def _backing_off(record: dict, ctx: Context, keys: tuple[str, str]) -> bool:
+    """Return whether the backoff named by keys still runs."""
     return ctx.now < float(record.get(keys[1], 0))
 
 
 def _clear_backoff(record: dict, keys: tuple[str, str]) -> None:
+    """End the backoff named by keys."""
     for key in keys:
         record.pop(key, None)
 
@@ -437,6 +358,7 @@ def run_lead(ctx: Context, lead: dict, record: dict) -> list[Entry]:
     _clear_backoff(record, LOOKUP_BACKOFF)
     if _backing_off(record, ctx, SEND_BACKOFF):
         return [Entry(time=ctx.time, decision="skip", lead=lead["name"], skip_reason="send-lead-missing (backoff)")]
+    # Finding the lead ends a lookup-miss episode; a send-miss episode waits for a delivered wake (note_missing).
     if not (ctx.lead_missing.get(lead["name"]) or {}).get("send", True):
         ctx.lead_missing[lead["name"]]["found"] = True
     warnings = lookup.warnings + watch_misses(ctx, lead, record)
@@ -485,64 +407,3 @@ def _assess_and_wake(ctx: Context, lead: dict, record: dict, seat: Seat, warning
         entries += noidle.record_lead_wake(ctx, lead["name"], found.reasons, entry.wake_id, snap.tasks,
                                            retry_id=wake.retry_id)
     return [*entries, entry]
-
-
-# Spec: Board and State Writes (R-FLEET-066): the unparsable-board episode.
-BOARD_DEGRADED = "degraded: board unparsable, using last good copy"
-BOARD_SKIP = "board-unparsable"
-BOARD_RECOVERED = "The board parses again."
-
-
-def board_card_key(lead: dict) -> str:
-    """Return the key of the lead's unparsable-board operator card."""
-    return f"board-unparsable:{lead['name']}"
-
-
-def read_board(ctx: Context, lead: dict, record: dict,
-               warnings: list[str]) -> tuple[list[dict] | None, list[Entry]]:
-    """Return the lead's tasks, from the last good copy while the board does not parse, and this tick's entries.
-
-    Tasks are None when neither the board nor its good copy parses; the tick is then a board-unparsable skip.
-    A missing board is still a FleetError for the caller.
-    """
-    path = ctx.board
-    try:
-        tasks, why = board.load_board_or_good(path)
-    except board.BoardUnparsable as error:
-        entries = _open_board_card(ctx, lead, record, str(error))
-        return None, [*entries, Entry(time=ctx.time, decision="skip", lead=lead["name"], skip_reason=BOARD_SKIP,
-                                      warnings=warnings)]
-    if why:
-        warnings.append(BOARD_DEGRADED)
-        return tasks, _open_board_card(ctx, lead, record, why)
-    return tasks, _close_board_card(ctx, lead, record)
-
-
-def _open_board_card(ctx: Context, lead: dict, record: dict, detail: str) -> list[Entry]:
-    """Open the one card of the episode; a failed open leaves no mark, so the next tick tries again."""
-    if record.get("board_card"):
-        return []
-    entries = ensure_fleet_log(ctx, lead)
-    code, _, err = ctx.decisions.open_board_card(lead["work_area"], board_card_key(lead), lead["name"], detail)
-    if not code:
-        record["board_card"] = True
-        notify_card(ctx, board_card_key(lead), lead, f"the board does not parse: {detail}")
-    return [*entries, _board_entry(ctx, lead, "board-unparsable-card", code, err)]
-
-
-def _close_board_card(ctx: Context, lead: dict, record: dict) -> list[Entry]:
-    """End the episode: close the card and send the recovery note; a failed close retries next tick."""
-    if not record.get("board_card"):
-        return []
-    code, _, err = ctx.decisions.close_card(lead["work_area"], board_card_key(lead), BOARD_RECOVERED)
-    if not code:
-        del record["board_card"]
-        notify_card(ctx, board_card_key(lead), lead, "the board parses again", recovered=True)
-    return [_board_entry(ctx, lead, "board-unparsable-cleared", code, err)]
-
-
-def _board_entry(ctx: Context, lead: dict, reason: str, code: int, err: str) -> Entry:
-    if not code:
-        return Entry(time=ctx.time, decision="skip", lead=lead["name"], skip_reason=reason)
-    return Entry(time=ctx.time, decision="error", lead=lead["name"],
-                 skip_reason=f"decision-log exited {code}: {err.strip()}")

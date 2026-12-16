@@ -527,13 +527,16 @@ A lead SHALL have one ladder across both review wake reasons and the violation w
 A rotation of the event log SHALL NOT restart a ladder below its last recorded rung, and each rotation SHALL carry each ladder's newest miss or outcome-check line forward into the new log, marked as carried and otherwise unchanged.
 The daemon SHALL NOT answer an approval dialog, which is a blocked state carded to the operator.
 A lead or coordinator pane SHALL count as hung or unreadable when herdr reports it blocked or unknown, or a read fails, continuously for one outcome window.
-A lead that stays missing, not found by name in its workspace, for one full outcome window SHALL raise one operator alert per episode whether or not an outcome check is open, naming the cause and the remedy, and finding the lead SHALL end the episode.
+A lead pane that is hung or unreadable for one outcome window before any delivered wake, so with no outcome check open, SHALL raise the same operator alert, once per episode, unless the lead is missing, which has its own alert.
+A coordinator pane that is hung or unreadable for one outcome window before any delivered duty wake SHALL likewise raise the coordinator's operator alert, once per episode.
+Each such alert SHALL write its operator-rung miss line before it acts, counted in the ladder like any miss.
+For a lead or coordinator hung before any delivered wake, a card or alert that fails SHALL be logged and retried on a later tick, and the episode SHALL stay open until it succeeds.
+A lead that stays missing, not found by name in its workspace, for one full outcome window SHALL raise an operator alert at that first full window, whether or not an outcome check is open and regardless of backoff, naming the cause and the remedy.
+While the missing-lead episode stays open, the daemon SHALL re-fire that alert every four hours by default.
+Finding the lead SHALL end the episode.
 Before a lead counts as missing, the daemon SHALL fall back to matching the lead's name against the seat's tab label and terminal title, SHALL accept exactly one matching seat with a visible warning, and SHALL treat more than one match as missing and never guess.
 A wake that finds a lead or a watched seat only by fallback or missing by name SHALL carry the herdr rename fix for the lead to run, and the fix SHALL end once the names are fixed.
-Amended: a missing-lead operator card SHALL fire at the first full outcome window regardless of backoff and SHALL re-fire every four hours by default while the episode stays open, and the card and wake SHALL give the rename remedy only when the installed herdr has `herdr agent rename`, and otherwise say to restart the agent under the name.
-Amended: a lead pane that is hung or unreadable for one outcome window before any delivered wake, so with no outcome check open, SHALL raise the same operator alert, one per episode, unless the lead is missing, which has its own alert.
-Amended: a coordinator pane that is hung or unreadable for one outcome window before any delivered duty wake SHALL likewise raise the coordinator's operator alert, one per episode, and each such alert SHALL write its operator-rung miss line before it acts, counted in the ladder like any miss.
-Amended: for a lead or coordinator hung before any delivered wake, a card or alert that fails SHALL be logged and retried on a later tick, and the episode SHALL stay open until it succeeds.
+The missing-lead alert and the wake SHALL give the rename remedy only when the installed herdr has `herdr agent rename`, and otherwise SHALL say to restart the agent under the name.
 A visible outcome SHALL reset the ladder, and every rung SHALL be written to the fleet event log.
 The miss count SHALL be read back from the fleet event log, where the daemon records each review wake and its outcome.
 
@@ -654,19 +657,20 @@ These requirements define how a silent daemon is detected and how malformed boar
 ### R-FLEET-060: Daemon Heartbeat
 
 The fleet-monitor daemon SHALL record a heartbeat in an existing record at the end of every completed tick, including a tick that completes with a skip, so that a heartbeat means the daemon is alive and ticking.
-A heartbeat older than two tick intervals SHALL be flagged by a status command and in every wake the daemon writes.
-Amended: the daemon SHALL record its planned next wake with the heartbeat, and a heartbeat SHALL count as stale once it is older than that planned sleep plus one tick interval, the sleep counted as at least one tick interval and at most one hour, so a herdr backoff never reads as a stalled daemon.
+The daemon SHALL record its planned next wake with the heartbeat.
+A heartbeat SHALL count as stale once it is older than that planned sleep plus one tick interval, the sleep counted as at least one tick interval and at most one hour, so a herdr backoff never reads as a stalled daemon.
+A stale heartbeat SHALL be flagged by a status command and in every wake the daemon writes.
 
 Rationale: A daemon that stays alive but fires no wakes silently disables every no-idle check.
 
 ### R-FLEET-061: Outside Watchdog
 
 A watchdog run by the platform scheduler, and not by the daemon, SHALL be installed alongside the daemon unit.
-The watchdog SHALL raise one operator alert per stale episode, as a keyed file in the operator inbox whose open file is the episode record, when the heartbeat is older than two tick intervals or when the daemon is not running while enabled, and SHALL note recovery.
-The watchdog SHALL NOT restart or kill the daemon.
-
-Amended: the watchdog SHALL also raise one card per episode when the daemon is running or enabled and the herdr server stays unreachable for one outcome window, SHALL NOT card on herdr's own service unit state, and SHALL NOT start or restart anything.
-Amended: a fresh heartbeat SHALL count as a live daemon for the herdr-unreachable alert, so a scheduler that cannot answer or does not manage the daemon SHALL NOT suppress that alert.
+The watchdog SHALL raise one operator alert per stale episode, as a keyed file in the operator inbox whose open file is the episode record, when the heartbeat is stale as R-FLEET-060 defines or when the daemon is not running while enabled, and SHALL note recovery.
+The watchdog SHALL also raise one operator alert per episode when the daemon is running or enabled and the herdr server stays unreachable for one outcome window.
+A fresh heartbeat SHALL count as a live daemon for the herdr-unreachable alert, so a scheduler that cannot answer or does not manage the daemon SHALL NOT suppress that alert.
+The watchdog SHALL NOT alert on herdr's own service unit state.
+The watchdog SHALL NOT start, restart, or kill anything.
 
 Every operator alert file SHALL carry a key in its name and content.
 
@@ -685,7 +689,8 @@ Every operator card or alert the fleet raises, such as for a missed outcome, a h
 The notification SHALL be sent without a shell, bounded by a timeout, with text sanitized to one line and length-capped, and SHALL name the fleet, the lead, the reason, and where the card is.
 Delivery SHALL work on freedesktop desktops, macOS, and Windows under WSL, and desktop notification SHALL be configurable as auto, on, or off, SHALL be best-effort, and SHALL never block or delay the card, with one degraded warning per episode when the notifier fails.
 
-Amended: the notifier's success or failure SHALL be recorded for each card, a failed notification SHALL NOT be treated as delivered, and quiet hours SHALL suppress notifications except those for daemon-down and herdr-unreachable cards.
+The notifier's success or failure SHALL be recorded for each card, and a failed notification SHALL NOT be treated as delivered.
+Quiet hours SHALL suppress notifications except those for daemon-down and herdr-unreachable cards.
 
 Rationale: Repeated failures that sit in a log go unseen, and the card stays the record of truth.
 

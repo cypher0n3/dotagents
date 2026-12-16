@@ -18,11 +18,13 @@ _DOUBLE_QUOTED_ITEM = re.compile(r'- "')
 
 
 def _policy_check(data: Any) -> str | None:
+    """Return why the repaired policy is still invalid, or None."""
     errors = policy_errors(data) if isinstance(data, dict) else ["the policy must be a mapping"]
     return "; ".join(errors) or None
 
 
 def _watch_check(data: Any) -> str | None:
+    """Return why the repaired hang watch list is still invalid, or None."""
     return "; ".join(watch_errors(plain(data))) or None
 
 
@@ -37,19 +39,23 @@ def _watch_extra(data: Any, _text: str) -> list[str]:
 
 
 def _event_check(data: Any) -> str | None:
+    """Return why the repaired event log is still invalid, or None."""
     if not isinstance(data, list) or not all(isinstance(item, str) for item in data):
         return "the event log must be a YAML list of quoted lines"
     return None
 
 
 def _event_extra(data: Any, text: str) -> list[str]:
-    """Re-quote each item written plain or single-quoted, since every event is a double-quoted line."""
-    items = [line for line in text.split("\n") if line.startswith("- ")]
-    return [f"re-quoted the item at line {text.split(chr(10)).index(line) + 1} with double quotes"
-            for line in items if not _DOUBLE_QUOTED_ITEM.match(line)] if isinstance(data, list) else []
+    """Report each item written plain or single-quoted; _write_events writes every event double-quoted."""
+    if not isinstance(data, list):
+        return []
+    return [f"re-quoted the item at line {number} with double quotes"
+            for number, line in enumerate(text.split("\n"), start=1)
+            if line.startswith("- ") and not _DOUBLE_QUOTED_ITEM.match(line)]
 
 
 def _write_events(data: Any, path: Any) -> None:
+    """Write the event log back as one double-quoted line per event."""
     atomic_write(path, "".join(eventlog.quoted_line(item) for item in data))
 
 

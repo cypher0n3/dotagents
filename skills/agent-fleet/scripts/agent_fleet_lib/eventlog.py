@@ -9,11 +9,13 @@ from pathlib import Path
 
 from . import noidle_log, yaml_lite
 from .errors import FleetError
+from .heartbeat import ISO_FORMAT
 from .lockfile import locked, prune_backups
 from .yamlio import atomic_write
 
 EVENT_LOG = "event_log.yaml"
 DEFAULT_MAX_ENTRIES = 2000
+DEFAULT_KEEP = 10
 
 
 @dataclass(frozen=True)
@@ -21,7 +23,7 @@ class Limits:
     """Rotation limits from policy: coordinator.event_log.max_entries and backups.keep."""
 
     max_entries: int = DEFAULT_MAX_ENTRIES
-    keep: int = 10
+    keep: int = DEFAULT_KEEP
 
 
 def limits(policy: dict | None) -> Limits:
@@ -29,12 +31,12 @@ def limits(policy: dict | None) -> Limits:
     policy = policy or {}
     coordinator = policy.get("coordinator") or {}
     return Limits(max_entries=int((coordinator.get("event_log") or {}).get("max_entries", DEFAULT_MAX_ENTRIES)),
-                  keep=int((policy.get("backups") or {}).get("keep", 10)))
+                  keep=int((policy.get("backups") or {}).get("keep", DEFAULT_KEEP)))
 
 
 def stamp(now: float) -> str:
     """Return a UTC ISO 8601 timestamp to the second."""
-    return datetime.fromtimestamp(now, timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+    return datetime.fromtimestamp(now, timezone.utc).strftime(ISO_FORMAT)
 
 
 def entries(text: str) -> list[str]:
@@ -84,6 +86,7 @@ def backups(path: Path) -> list[Path]:
 
 
 def _read(path: Path) -> list[str]:
+    """Return the lines of one event log file, with a read failure as FleetError."""
     try:
         return entries(path.read_text(encoding="utf-8"))
     except OSError as error:

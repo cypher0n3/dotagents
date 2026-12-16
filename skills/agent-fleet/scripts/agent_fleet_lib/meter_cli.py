@@ -1,4 +1,7 @@
-"""meter-read and fleet-monitor-policy notional-gate: the process edges around the meter and the gate."""
+"""meter-read and fleet-monitor-policy notional-gate: the process edges around the meter and the gate.
+
+Spec: Meter Reader and Notional Work Gate.
+"""
 
 from __future__ import annotations
 
@@ -11,6 +14,7 @@ from typing import TextIO
 
 from . import board, budget, cli_tolerance, eventlog, meter
 from .errors import EXIT_ERROR, FleetError
+from .grants import is_word
 from .names import FLEET_SYNONYMS, default_fleet, require_fleet
 from .notional_gate import Facts, GateIo, decide
 from .paths import config_dir, state_dir
@@ -110,7 +114,7 @@ def gate_word_error(args: argparse.Namespace) -> str | None:
     """Return the usage error for a notional-gate value that is not one word of printable characters, or None."""
     for label, value in (("seat name", args.seat), ("--kind", args.kind), ("--model", args.model),
                          ("--effort", args.effort)):
-        if not value or not value.isprintable() or any(char.isspace() for char in value):
+        if not is_word(value or ""):
             return f"{label} must be one word of printable characters"
     return None
 

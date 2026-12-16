@@ -3,14 +3,13 @@
 ## Overview
 
 This specification defines the desktop notifications the fleet daemon and the outside watchdog send, the notifier module, the notify policy, and how a failed notification is recorded.
-It moved out of [Agent Fleet Coordination](agent-fleet.md#desktop-notifications) to keep that document within the line limit.
-The requirements stay in [Agent Fleet Coordination Requirements](agent-fleet-requirements.md).
+The requirements live in [Agent Fleet Coordination Requirements](agent-fleet-requirements.md).
 
 Traces To: R-FLEET-063
 
 ## Triggers
 
-Changed: the daemon and the outside watchdog send one desktop notification whenever they raise any operator card or alert, once per episode and never per tick, so a new type of card or alert is covered by default.
+The daemon and the outside watchdog send one desktop notification whenever they raise any operator card or alert, once per episode and never per tick, so a new type of card or alert is covered by default.
 The current types, as examples, are:
 
 - the escalation ladder's operator rung for a lead;
@@ -22,7 +21,7 @@ The current types, as examples, are:
 The end of a missing-lead episode and the end of a watchdog episode each send one `recovered` notification.
 The card stays the record of truth, and a notification only points to it.
 
-Changed: the notifier's result is recorded for each card or alert as an event-log line, where `<key>` is the key of the card or alert, `NOTIFY <key> sent`, `NOTIFY <key> failed: <detail>`, or `NOTIFY <key> skipped: <reason>`, because the decision log has no command to annotate an existing card.
+The notifier's result is recorded for each card or alert as an event-log line, where `<key>` is the key of the card or alert, `NOTIFY <key> sent`, `NOTIFY <key> failed: <detail>`, or `NOTIFY <key> skipped: <reason>`, because the decision log has no command to annotate an existing card.
 A failed notification is never treated as delivered, and a skipped one is not either.
 `notify.quiet_hours` (mapping, optional, with `start` and `end` as local `HH:MM` strings) suppresses notifications, recorded as `skipped: quiet-hours`, except those for the daemon-down and herdr-unreachable alerts.
 
@@ -42,7 +41,7 @@ Every value passes through the same `one_line` sanitizer as the wake and is capp
 
 ## Policy and Environment
 
-The policy gains `notify`, an optional mapping, with these keys:
+The policy key `notify` is an optional mapping with these keys:
 
 - `desktop`: string, one of `auto`, `on`, or `off`, default `auto`.
   `off` sends nothing.

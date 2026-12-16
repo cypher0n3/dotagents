@@ -45,7 +45,7 @@ class Io:
 
 @dataclass(frozen=True)
 class Timing:
-    """The lease and the intervals, in seconds except the lease."""
+    """The lease, in minutes, and the intervals, in seconds."""
 
     lease_minutes: int = 30
     poll_seconds: int = 10
@@ -55,8 +55,6 @@ class Timing:
 
 # The event stream signals its own error; HerdrUnavailable also covers a subscriber that wraps the herdr CLI.
 STREAM_DOWN = (HerdrUnavailable, herdr_events.EventStreamError)
-
-
 COMPONENT = "seat-watch"
 INSTANCE_LOCK = "seat-watch"
 LISTING_DOWN = "herdr listing unavailable"
@@ -166,6 +164,7 @@ class Watcher:
         return missing
 
     def _gone_where(self, reason: str, match: Callable[[Seat], bool]) -> None:
+        """Report every known seat that match selects as GONE for reason, and forget it."""
         if self.known is None:
             return
         for name in sorted(name for name, seat in self.known.items() if match(seat)):
@@ -186,7 +185,7 @@ class Watcher:
             return
         self.released.discard(pane)
         if kind in ("pane_closed", "pane_exited"):
-            self._gone_where(kind.removeprefix("pane_"), lambda seat: seat.pane == data.get("pane_id"))
+            self._gone_where(kind.removeprefix("pane_"), lambda seat: seat.pane == pane)
         elif kind == "workspace_closed":
             self._gone_where("closed", lambda seat: seat.workspace == data.get("workspace_id"))
         else:
@@ -212,6 +211,7 @@ class Watcher:
         return True
 
     def _poll(self, until: float, poll_seconds: int) -> None:
+        """Diff the listing every poll_seconds until the until time."""
         while self.io.now() < until:
             self.io.sleep(min(poll_seconds, until - self.io.now()))
             self.diff()
@@ -245,6 +245,7 @@ class Watcher:
 
 
 def _positive(text: str) -> int:
+    """Parse an interval or lease value, which must be 1 or more."""
     value = int(text)
     if value < 1:
         raise argparse.ArgumentTypeError("must be 1 or more")
@@ -258,18 +259,22 @@ def held(fleet: str) -> Callable[[str], InstanceHeld]:
 
 
 def main(argv: list[str], io: Io) -> int:
-    """Run one lease as the fleet's one watcher; a bad policy is exit 1, a running watcher is exit 3, and a
-    herdr outage is ridden out."""
+    """Run one lease as the fleet's one watcher.
+
+    A bad policy is exit 1 and a running watcher is exit 3; a herdr outage is ridden out.
+    """
+    defaults = Timing()
     parser = cli_tolerance.TolerantParser(prog="seat_watch.py", description="Follow herdr seat changes for a lease.",
                                           synonyms=FLEET_SYNONYMS)
     parser.add_argument("--fleet", help="Fleet name (default: $FLEET_MONITOR_FLEET)")
-    parser.add_argument("--lease-minutes", type=_positive, default=30)
-    parser.add_argument("--poll-seconds", type=_positive, default=10,
-                        help="Listing interval while the event stream is down (default: 10)")
-    parser.add_argument("--reconcile-seconds", type=_positive, default=60,
-                        help="Full listing diff interval while subscribed (default: 60)")
-    parser.add_argument("--retry-max-seconds", type=_positive, default=300,
-                        help="Longest wait between subscription retries (default: 300)")
+    parser.add_argument("--lease-minutes", type=_positive, default=defaults.lease_minutes,
+                        help=f"How long this run watches (default: {defaults.lease_minutes})")
+    parser.add_argument("--poll-seconds", type=_positive, default=defaults.poll_seconds,
+                        help=f"Listing interval while the event stream is down (default: {defaults.poll_seconds})")
+    parser.add_argument("--reconcile-seconds", type=_positive, default=defaults.reconcile_seconds,
+                        help=f"Full listing diff interval while subscribed (default: {defaults.reconcile_seconds})")
+    parser.add_argument("--retry-max-seconds", type=_positive, default=defaults.retry_max_seconds,
+                        help=f"Longest wait between subscription retries (default: {defaults.retry_max_seconds})")
     args = cli_tolerance.parse(parser, argv)
     default_fleet(parser, args, io.env, io.err, EXIT_ERROR)
     timing = Timing(args.lease_minutes, args.poll_seconds, args.reconcile_seconds, args.retry_max_seconds)

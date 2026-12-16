@@ -1,11 +1,9 @@
 ---
 name: agent-fleet
-description: Run a fleet of agents in herdr panes with a lead, a task board, inbox file drops, and a fleet-monitor daemon.
+description: Run a fleet of agents in herdr panes with a lead, a task board, inbox file drops, and a fleet-monitor daemon. Use this skill when coordinating agents in herdr panes, running the fleet-monitor daemon, acting as the coordinator, or recovering fleet state after compaction.
 ---
 
 # Agent Fleet
-
-Use this skill when coordinating several agents in herdr panes through files, setting up a fleet work area, dispatching work, running the fleet-monitor daemon, acting as the coordinator, or recovering state after context compaction.
 
 Read the `herdr`, `task-management`, and `decision-log` skills first; this skill does not repeat them.
 The tools here import the shared `skills/_lib/` libraries, so they run only from a checkout or installed link that keeps `_lib` beside the skill.
@@ -74,8 +72,8 @@ A grant lives in the policy and only the coordinator or the operator runs `fleet
 ## Fleet Monitor Daemon
 
 Use [Replacing an Old Leader-Wake Install](references/migrate-leader-wake.md) when replacing an existing installation with fleet monitor.
-Install and start the daemon by hand as `fleet-monitor@<fleet>.service`, copying the templates in `references/systemd/` to `$XDG_CONFIG_HOME/systemd/user/` per `references/fleet-monitor-setup.md`; no tool installs or enables a unit.
-The daemon is `python3 ~/.agents/skills/agent-fleet/scripts/fleet_monitor.py --fleet <fleet>`, and it sends tier 1, or tier 2 when the lead's kind has delivery mode `run`, and never `--raw-fallback`.
+Install and start the daemon by hand from the templates in `references/systemd/` or, on macOS, `references/launchd/`, per `references/fleet-monitor-setup.md`; no tool installs or enables a job.
+The daemon is `python3 ~/.agents/skills/agent-fleet/scripts/fleet_monitor.py --fleet <fleet>`.
 The fleet name comes from `--fleet` or `FLEET_MONITOR_FLEET`; start a new lead with `fleet_monitor_policy.py set leads.0.work_area <absolute path>`, which derives the rest.
 Change the policy at `$XDG_CONFIG_HOME/fleet-monitor/<fleet>/policy.yaml` and the hang watch list `hang_watch.yaml` beside it only with `python3 ~/.agents/skills/agent-fleet/scripts/fleet_monitor_policy.py` (`show`, `get`, `set`, `prompt`, `check`, `watch add`, `watch remove`, `watch show`); never edit either file directly or with any other tool, such as an editor, `sed`, `yq`, or an ad-hoc script.
 Mark local-inference seats in the policy's `seats.local` with `fleet_monitor_policy.py local add --backend <name> --name-pattern <glob>` (also `local list` and `local remove <index>`).
@@ -122,4 +120,4 @@ Expect alt-screen or scrolled-back panes to read as busy; follow Safe-Send Integ
 Read the pane before calling a seat idle or finished, because capacity errors (codex `model at capacity`) and lane-queue waits read as done.
 The lead kickoff's raw-herdr audit checks for sends that bypass the wrapper; review both its `unexplained` and `documented_exceptions` lists.
 
-This tool's switches follow the tolerant CLI rules (switches before or after the command, a few synonyms, case-insensitive enumerated values, a corrected example on a usage error) in `docs/specs/cli-tolerance.md`.
+These tools' switches follow the tolerant CLI rules in `docs/specs/cli-tolerance.md`.

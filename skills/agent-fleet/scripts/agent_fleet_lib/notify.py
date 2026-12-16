@@ -17,6 +17,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from . import degraded as degraded_mod
+from . import wallclock
 from .bounded import Completed, run_bounded
 from .degraded import DegradedStates
 from .errors import FleetError
@@ -91,14 +92,17 @@ def session_bus(env: Mapping[str, str], exists: Callable[[str], bool]) -> bool:
 
 
 def is_wsl(host: Host) -> bool:
+    """Return whether the host is Linux under WSL."""
     return bool(host.env.get("WSL_DISTRO_NAME")) or "microsoft" in host.osrelease.lower()
 
 
 def notify_send_argv(urgency: str) -> Callable[[str, str], list[str]]:
+    """Return the notify-send argv builder, with --urgency when one is set."""
     return lambda title, body: ["notify-send", *(["--urgency", urgency] if urgency else []), "--", title, body]
 
 
 def osascript_argv(title: str, body: str) -> list[str]:
+    """Return the osascript argv; title and body are run arguments, never script text."""
     script = [part for line in APPLESCRIPT for part in ("-e", line)]
     return ["osascript", *script, title, body]
 
@@ -108,6 +112,7 @@ def _b64(text: str) -> str:
 
 
 def toast_argv(title: str, body: str) -> list[str]:
+    """Return the WSL PowerShell toast argv; title and body travel base64-encoded as arguments."""
     return ["powershell.exe", "-NoProfile", "-NonInteractive", "-Command", TOAST_SCRIPT, _b64(title), _b64(body)]
 
 
@@ -132,24 +137,9 @@ def resolve(host: Host, urgency: str = "") -> tuple[Backend | None, str]:
 
 def settings(policy: dict) -> dict:
     """Return the policy's notify mapping with its defaults."""
-    notify = policy.get("notify") or {}
-    return {"desktop": notify.get("desktop", "auto"), "urgency": notify.get("urgency", ""),
-            "quiet_hours": notify.get("quiet_hours")}
-
-
-def _minutes(clock: str) -> int:
-    hours, minutes = clock.split(":")
-    return int(hours) * 60 + int(minutes)
-
-
-def in_quiet_hours(quiet: dict | None, minutes: int) -> bool:
-    """Return whether local minutes-of-day fall in the quiet window, which may wrap past midnight."""
-    if not quiet:
-        return False
-    start, end = _minutes(quiet["start"]), _minutes(quiet["end"])
-    if start <= end:
-        return start <= minutes < end
-    return minutes >= start or minutes < end
+    section = policy.get("notify") or {}
+    return {"desktop": section.get("desktop", "auto"), "urgency": section.get("urgency", ""),
+            "quiet_hours": section.get("quiet_hours")}
 
 
 def message(fleet: str, lead: str, reason: str, where: str, key: str, *, recovered: bool = False) -> tuple[str, str]:
@@ -189,10 +179,11 @@ class Notifier:
         return outcome
 
     def _outcome(self, title: str, body: str, now: float, urgent: bool) -> str:
+        """Send unless off, in quiet hours, or without a notifier; record degraded or recovered state."""
         desktop = self.settings["desktop"]
         if desktop == "off":
             return "skipped: off"
-        if not urgent and in_quiet_hours(self.settings["quiet_hours"], self.host.local_minutes(now)):
+        if not urgent and wallclock.in_quiet_hours(self.settings["quiet_hours"], self.host.local_minutes(now)):
             return "skipped: quiet-hours"
         backend, reason = resolve(self.host, self.settings["urgency"])
         if backend is None:
@@ -220,12 +211,14 @@ class Notifier:
         return ""
 
     def _degrade(self, what: str, detail: str) -> None:
+        """Enter a notifier degraded state; an unwritable event log never stops a notification."""
         try:
             self.degraded.enter(COMPONENT, what, detail)
         except FleetError:
             pass
 
     def _recover(self, what: str) -> None:
+        """Leave the backend's and the unavailable degraded states; an unwritable event log is ignored."""
         try:
             for name in (what, UNAVAILABLE):
                 self.degraded.leave(COMPONENT, name)

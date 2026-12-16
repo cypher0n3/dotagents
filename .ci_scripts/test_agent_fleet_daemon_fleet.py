@@ -214,8 +214,10 @@ class WakeFileLifecycleTests(DaemonCase):
         self.assertTrue((self.inbox / "read" / fresh.name).is_file())
         self.assertEqual(self.wake_files(), [])
 
-    def test_tidy_without_read_dir(self) -> None:
-        lib("wakefile").tidy_inbox(Path(self.tmp.name) / "empty", self.world.clock, 60, 1, False)
+    def test_tidy_of_a_missing_inbox_creates_nothing(self) -> None:
+        missing = Path(self.tmp.name) / "empty"
+        lib("wakefile").tidy_inbox(missing, self.world.clock, 60, 1, False)
+        self.assertFalse(missing.exists())
 
     def test_tidy_skips_files_that_vanish_under_it(self) -> None:
         wakefile = lib("wakefile")
@@ -287,6 +289,15 @@ class CoordinatorTests(DaemonCase):
                                                      self.world.clock)
         self.assertTrue(missed)
         self.assertIn("minutes old", line)
+
+    def test_a_result_removed_during_the_check_is_missed(self) -> None:
+        # is_file() sees the file, then it is gone before stat() runs.
+        with mock.patch.object(Path, "is_file", return_value=True), \
+                mock.patch.object(Path, "stat", side_effect=FileNotFoundError("gone")):
+            line, missed = coordinator_tick.result_lines(self.policy["schedule"]["duties"][0], self.world.env,
+                                                         self.world.clock)
+        self.assertTrue(missed)
+        self.assertIn("missed (no result", line)
 
     def test_quiet_hours_send_only_problems(self) -> None:
         self.result.parent.mkdir(parents=True)

@@ -12,7 +12,7 @@ from .errors import FleetError
 from .hygiene import GitRunner, hygiene_report
 from .lockfile import locked
 from .names import FLEET_SYNONYMS, require_name
-from .paths import config_dir
+from .paths import config_dir, state_home
 from .policy import PolicyStore
 from .workroot import resolve_work_root
 from .yamlio import atomic_write, dump_yaml
@@ -23,6 +23,7 @@ OVER_CAP_EXIT = 3
 
 
 def _cap(text: str) -> int:
+    """Parse a --branch-cap or --worktree-cap value, which must be zero or more."""
     value = int(text)
     if value < 0:
         raise argparse.ArgumentTypeError("a cap must be zero or more")
@@ -30,6 +31,7 @@ def _cap(text: str) -> int:
 
 
 def parse_args(argv: list[str]) -> argparse.Namespace:
+    """Parse the repo-hygiene command line."""
     synonyms = {**FLEET_SYNONYMS, "--max-branches": "--branch-cap", "--max-worktrees": "--worktree-cap",
                 "--output": "--result"}
     parser = cli_tolerance.TolerantParser(prog="repo_hygiene.py", synonyms=synonyms,
@@ -43,11 +45,6 @@ def parse_args(argv: list[str]) -> argparse.Namespace:
     parser.add_argument("--fleet", help="Count every lead's work area from this fleet's policy")
     parser.add_argument("--result", help="Also write the YAML here; a relative path is under $XDG_STATE_HOME")
     return cli_tolerance.parse(parser, argv)
-
-
-def state_home(env: Mapping[str, str], home: Path) -> Path:
-    """Return $XDG_STATE_HOME, or ~/.local/state."""
-    return Path(env["XDG_STATE_HOME"]) if env.get("XDG_STATE_HOME") else home / ".local" / "state"
 
 
 def fleet_report(args: argparse.Namespace, env: Mapping[str, str], home: Path, git: GitRunner) -> dict:

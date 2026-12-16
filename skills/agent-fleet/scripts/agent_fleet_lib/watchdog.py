@@ -17,13 +17,12 @@ from .degraded import DegradedStates
 from .errors import EXIT_ERROR, FleetError
 from .names import FLEET_SYNONYMS, default_fleet, require_fleet
 from .noidle_outcome import fleet_cards
-from .paths import DECISION_LOG, agents_root, config_dir, resolve_tool, state_dir
+from .paths import DECISION_LOG, STATE_FILE, agents_root, config_dir, resolve_tool, state_dir
 from .policy import PolicyStore
-from .status import read_state
+from .status import STALE_EXIT, read_state
 from .wakelog import WakeLog
 from .yamlio import dump_yaml
 
-STALE_EXIT = 3
 HERDR_SKIP = "herdr-unreachable"
 RECOVERED_HEARTBEAT = "RECOVERED fleet-monitor: heartbeat"
 COMPONENT = "fleet-monitor-watchdog"
@@ -87,7 +86,7 @@ class Watchdog:
     def findings(self) -> tuple[list[Finding], dict]:
         """Return the daemon-stale and herdr-unreachable conditions and the facts behind them."""
         now = self.io.now()
-        state = read_state(self.state_dir / "state.yaml") or {}
+        state = read_state(self.state_dir / STATE_FILE) or {}
         age = heartbeat.age_seconds(state, now)
         unit = units.daemon_state(self.io.system, self.io.units, self.fleet)
         hb_stale = heartbeat.is_stale(state, now, self.policy["tick_seconds"])
@@ -124,6 +123,7 @@ class Watchdog:
         return CardTarget(sender.DecisionLog(tool, self.io.proc, self.io.env), self.policy["leads"][0]["work_area"])
 
     def notify(self, key: str, reason: str, where: str, *, urgent: bool, recovered: bool = False) -> None:
+        """Send the desktop notification for an opened or recovered alert; where names the alert file or log."""
         title, body = notify.message(self.fleet, "(fleet)", reason, where, key, recovered=recovered)
         self.notifier.notify(key, title, body, self.io.now(), urgent=urgent)
 
@@ -153,6 +153,7 @@ class InboxTarget:
         self.inbox = inbox
 
     def sync(self, dog: Watchdog, finding: Finding) -> str:
+        """Open a file for a new episode or close the open one on recovery; return the action taken, or ''."""
         current = alerts.open_alert(self.inbox, finding.key)
         if finding.active and current is None:
             text = (f"Episode: {finding.episode}\n{finding.reason}.\n"
@@ -182,10 +183,12 @@ class CardTarget:
         self.work_area = work_area
 
     def is_open(self, key: str) -> bool:
+        """Return whether the fleet decision log holds an open card with this key."""
         cards = fleet_cards(self.decisions.fleet_log(self.work_area))
         return any(card.get("key") == key and card.get("status", "open") == "open" for card in cards)
 
     def sync(self, dog: Watchdog, finding: Finding) -> str:
+        """Open a card for a new episode or close the open one on recovery; return the action taken, or ''."""
         current = self.is_open(finding.key)
         where = str(self.decisions.fleet_log(self.work_area))
         if finding.active and not current:
@@ -215,6 +218,6 @@ def main(argv: list[str], io: Io) -> int:
         report, code = Watchdog(fleet, policy, io).run()
     except (FleetError, OSError) as error:
         print(f"Error: {error}", file=io.err)
-        return 1
+        return EXIT_ERROR
     io.out.write(dump_yaml(report))
     return code

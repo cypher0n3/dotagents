@@ -1,4 +1,7 @@
-"""The coordinator wake instance: wake the coordinator on its duty schedule with the timed tools' results."""
+"""The coordinator wake instance: wake the coordinator on its duty schedule with the timed tools' results.
+
+Spec: Coordinator Role, Routine Duties; the duty wake's no-idle check lives in noidle_coordinator.
+"""
 
 from __future__ import annotations
 
@@ -6,7 +9,7 @@ from collections.abc import Mapping
 from datetime import datetime, timedelta
 from pathlib import Path
 
-from . import duty_flags, lead_tick, noidle_coordinator
+from . import duty_flags, lead_tick, noidle_coordinator, paths, wallclock
 from .errors import FleetError
 from .names import is_safe_name
 from .reasons import Found
@@ -16,13 +19,7 @@ from .wakelog import Entry
 
 def state_home(env: Mapping[str, str]) -> Path:
     """Return $XDG_STATE_HOME, or ~/.local/state."""
-    return Path(env["XDG_STATE_HOME"]) if env.get("XDG_STATE_HOME") else Path(env.get("HOME", "~")).expanduser() / \
-        ".local" / "state"
-
-
-def _minutes(clock: str) -> int:
-    hours, minutes = clock.split(":")
-    return int(hours) * 60 + int(minutes)
+    return paths.state_home(env, Path(env.get("HOME", "~")).expanduser())
 
 
 def latest_occurrence(clock: str, now: float) -> float:
@@ -32,7 +29,7 @@ def latest_occurrence(clock: str, now: float) -> float:
     maps just past the gap, and a time the autumn change repeats is its first pass.
     """
     local = datetime.fromtimestamp(now)
-    hours, minutes = divmod(_minutes(clock), 60)
+    hours, minutes = (int(part) for part in clock.split(":"))
     occurrence = local.replace(hour=hours, minute=minutes, second=0, microsecond=0, fold=0)
     if occurrence > local:
         occurrence -= timedelta(days=1)
@@ -51,11 +48,8 @@ def is_due(duty: dict, last: float, now: float) -> bool:
 
 def in_quiet_hours(now: float, quiet: dict | None) -> bool:
     """Return whether the local time is inside quiet hours, which may wrap past midnight."""
-    if not quiet:
-        return False
     local = datetime.fromtimestamp(now)
-    minute, start, end = local.hour * 60 + local.minute, _minutes(quiet["start"]), _minutes(quiet["end"])
-    return start <= minute < end if start <= end else (minute >= start or minute < end)
+    return wallclock.in_quiet_hours(quiet, local.hour * 60 + local.minute)
 
 
 def result_path(duty: dict, env: Mapping[str, str]) -> Path:
@@ -67,9 +61,13 @@ def result_path(duty: dict, env: Mapping[str, str]) -> Path:
 def result_lines(duty: dict, env: Mapping[str, str], now: float) -> tuple[str, bool]:
     """Return a line describing the duty's result file and whether the run was missed (absent or too old)."""
     path = result_path(duty, env)
-    if not path.is_file():
+    try:
+        modified = path.stat().st_mtime if path.is_file() else None
+    except OSError:  # removed or replaced between the check and the stat
+        modified = None
+    if modified is None:
         return f"- {duty['name']}: missed (no result at {path})", True
-    age = (now - path.stat().st_mtime) / 60
+    age = (now - modified) / 60
     if age > duty["max_age_minutes"]:
         return f"- {duty['name']}: missed (result {age:.0f} minutes old at {path})", True
     return f"- {duty['name']}: read {path} ({age:.0f} minutes old)", False
@@ -141,5 +139,6 @@ def _wake(ctx: lead_tick.Context, record: dict, due: list[dict], lines: list[str
 
 
 def _stamp(stamps: dict, due: list[dict], now: float) -> None:
+    """Record now as each due duty's last wake."""
     for duty in due:
         stamps[duty["name"]] = now

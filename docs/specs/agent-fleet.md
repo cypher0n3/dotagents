@@ -38,7 +38,7 @@ Durable agent material lives in `agent_files/`, never in the repo and never in `
 Agents are launched with cwd set to their home directory so the runtime auto-loads that agent's AGENTS.md.
 Briefs carry only current state plus task; doctrine lives in AGENTS.md files and skill references.
 
-The system deliberately does NOT create or maintain `fleet.yaml`, `fleet.py`, roster files, or cached pane maps:
+The system does NOT create or maintain `fleet.yaml`, `fleet.py`, roster files, or cached pane maps:
 
 - Liveness comes from `herdr agent list` and `herdr agent get`, read live.
 - Work comes from the task board (default `{root}/_todos/todos.yaml`, so `agent_files/_todos/todos.yaml`), managed by `skills/task-management`.
@@ -48,14 +48,14 @@ The system deliberately does NOT create or maintain `fleet.yaml`, `fleet.py`, ro
 
 The `AGENT_WORK_ROOT` environment variable specifies the project work root.
 Tools resolve the work root in this order: `AGENT_WORK_ROOT` when set, since an explicit setting beats inference, otherwise the directory the fleet configuration discovery finds by walking up from cwd (which works from agent homes and from inside `repos/<name>/` checkouts), otherwise an error naming both.
-With no fleet configuration anywhere, discovery finds the nearest directory holding `agent_files/`, as before.
+With no fleet configuration anywhere, discovery finds the nearest directory holding `agent_files/`.
 Nested work roots are not supported; the sibling-worktree rule prevents them.
 
 ## Fleet Configuration and Agent File Layout
 
 Traces To: R-FLEET-003, R-FLEET-004, R-FLEET-006, R-FLEET-067, R-FLEET-068, R-FLEET-069, R-FLEET-070, R-FLEET-071, R-FLEET-072, R-FLEET-073, R-FLEET-076
 
-The [Fleet Configuration and Agent File Layout](fleet-config.md) specification defines `fleet-config.yaml`, its schema, path resolution, discovery, precedence, and the legacy kinds file, which this section used to hold.
+The [Fleet Configuration and Agent File Layout](fleet-config.md) specification defines `fleet-config.yaml`, its schema, path resolution, discovery, precedence, and the legacy kinds file.
 This document's other sections use the default layout in their examples, and each place that names an agent home, an inbox, or the work root resolves it through that specification.
 
 ## Skill Structure
@@ -572,7 +572,7 @@ The policy schema reference is at `skills/agent-fleet/references/policy-schema.y
 
 The daemon logs every tick (wake or skip, with reasons) to `wake_log.yaml` so "why didn't the lead move for two hours" is answerable.
 
-The decision log is a YAML list of entries, newest last, one per lead per tick, each with these keys, empty ones left out: `time`, `lead`, `decision` (`wake`, `skip`, or `error`), `reasons`, `skip_reason`, `send` (exit code, `kept`, and `tier`), `wake_id`, `delivery_form` (`inline` or `file`), `wake_file` (file delivery only), `warnings`, and `alarm`.
+The decision log is a YAML list of entries, newest last, one per lead per tick, each with these keys, empty ones left out: `time`, `lead`, `decision` (`wake`, `skip`, or `error`), `reasons`, `skip_reason`, `send` (exit code, `kept`, and `tier`), `wake_id`, `delivery_form` (`inline` or `file`), `wake_file` (file delivery only), `warnings`, `alarm`, and `focused` (see [Deferral and Inert Wakes](#deferral-and-inert-wakes)).
 When the log exceeds `log.max_entries`, the daemon renames it to `wake_log.1.yaml`, replacing any earlier rotation, and starts a new file.
 When the log does not parse, the daemon renames it to `wake_log.bad-<UTC timestamp>.yaml` and starts a new file whose first entry is an `error` naming that file, then keeps running.
 When a wake fires `work-pending` and the previous wake also did, with no increase in running workers between them, the entry carries `alarm: under-dispatch`; the lead's own ledger for that wake carries the line `ALARM: under-dispatch` (R-FLEET-009).
@@ -811,7 +811,7 @@ The daemon's default prompts carry a short form that points to the skill's rule:
 - the example `AGENTS.md` in the skill's references.
 
 A `prompt.*` policy key that is already set keeps its old text, and an upgrade note in the skill says that the old text stays until the key is cleared with `fleet-monitor-policy set prompt.<key> ''`.
-The policy schema gains one prompt key, `prompt.no_idle_violation` (string, default empty), which overrides the violation prompt's body the same way the other `prompt.*` keys do.
+The policy schema has one prompt key for it, `prompt.no_idle_violation` (string, default empty), which overrides the violation prompt's body the same way the other `prompt.*` keys do.
 
 A lead's valid outcomes on a `backlog-review` wake are the three in R-FLEET-044.
 Directed sources for a refill are operator decisions in the decision log, open issues, approved plans and specifications, and review findings on the lead's own work; a lead never invents directed work (R-FLEET-045).
@@ -881,7 +881,7 @@ The lead echoes the id with one mechanism: it appends `ACK <lead> wake=<wake id>
 An `ACK` is an acknowledgement for the audit trail and is never an outcome, because outcome checks are evidence-based, read live from the board, herdr, the decision log, and the inbox (Outcome Checks), and a lead's own claim never counts.
 
 A retry reuses the id.
-Changed: a retry is triggered only by an ambiguous send, which is a `herdr_send.py` timeout (exit 124) or any result the sender cannot classify as delivered or not delivered.
+A retry is triggered only by an ambiguous send, which is a `herdr_send.py` timeout (exit 124) or any result the sender cannot classify as delivered or not delivered.
 An ambiguous send keeps `pending_wake.<lead>` in `state.yaml` with the same wake id, the `ambiguous` flag, first-attempt time, delivery form, and file path when present; migrated three-field records infer their historical file form.
 The next attempt resends that id, retaining the same logical wake identity and, for file delivery, the same filename, and writes `REVIEW-RETRY <lead> <wake id>` in place of `REVIEW-WAKE`.
 A clean not-delivered result stays a first delivery: the daemon applies the file lifecycle when a file exists, the next attempt may write a new id, and `REVIEW-WAKE` is written only when the wake lands.
@@ -940,17 +940,18 @@ The lead ladder, by miss count `n`:
 A lead or coordinator pane is hung or unreadable when herdr reports it `blocked` or `unknown`, or a read of the pane fails, continuously for one outcome window.
 The daemon tracks this in its own memory only and writes no state file for it (R-FLEET-019), and it does not use the stall hash for leads.
 
-Changed: a lead pane hung or unreadable for one outcome window with no outcome check open, because no wake has been delivered yet (for example a lead stuck at a first folder-trust dialog), takes the operator rung too, unless the lead is missing, which has its own card below.
+A lead pane hung or unreadable for one outcome window with no outcome check open, because no wake has been delivered yet (for example a lead stuck at a first folder-trust dialog), takes the operator rung too, unless the lead is missing, which has its own card below.
 Before it acts, the daemon writes the rung's line `MISS <n> <lead> hung-unwoken: operator`, counted like any `MISS`, once per episode.
 It then opens the `no-idle:<lead>` card with a question saying the pane was blocked or unknown before any delivered wake, and opens an outcome check with the reason `hung-unwoken` that holds the episode, so the ladder above decides later windows, the card stays one per episode, and a visible outcome closes it.
-The check is stored as soon as the `MISS` line is written, whatever the card's result, so a failed card add is logged as an error and retried by the operator rung at the next window.
-While that card is owed, the next miss takes the operator rung even when the pane has since unblocked and the lead has a `coordinator_inbox`, and the retried card keeps the before-any-delivered-wake question.
+The check is stored as soon as the `MISS` line is written, whatever the card's result, so a failed card add is logged as an error and retried on each later tick until it opens, and the episode stays open meanwhile.
+A retry writes no further `MISS` line and does not climb the ladder, so the episode's one `MISS` is the line written before the first attempt; later windows still take their misses as the ladder above decides them.
+The retried card keeps the before-any-delivered-wake question, even when the pane has since unblocked.
 
 A lead that stays missing, meaning not found by name in its workspace, for one full outcome window raises one operator alert per episode, whether or not an outcome check is open, because no wake is delivered to a missing lead and so no check opens.
 The alert takes the same routing as a hung pane: the operator card below, keyed `lead-missing:<lead>`, with no coordinator step first.
-Changed: the card fires at the first full window regardless of backoff, because the daemon caps its retry interval for a missing lead at the outcome window, and it re-fires every `no_idle.missing_lead_refire_hours` (integer, minimum 1, default 4) while the episode stays open, as a new card keyed `lead-missing:<lead>:<k>` with `<k>` counting the re-fires, each with its own notification.
+The card fires at the first full window regardless of backoff, because the daemon caps its retry interval for a missing lead at the outcome window, and it re-fires every `no_idle.missing_lead_refire_hours` (integer, minimum 1, default 4) while the episode stays open, as a new card keyed `lead-missing:<lead>:<k>` with `<k>` counting the re-fires, each with its own notification.
 Its question and the `lead-missing` `wake_log.yaml` entry both name the cause and remedy: `herdr agent name <name> not found in workspace <id>` (for example, herdr relaunched and dropped agent names); run `herdr agent rename <pane> <name>` on the lead's pane, or update `leads[].name`.
-Changed: the daemon checks once at start, and caches in memory, that `herdr agent rename --help` exits 0; when it does not, the card and the wake say to restart the agent under that name instead of the `herdr agent rename` remedy.
+The daemon checks once at start, and caches in memory, that `herdr agent rename --help` exits 0; when it does not, the card and the wake say to restart the agent under that name instead of the `herdr agent rename` remedy.
 Backoff ticks count toward the window, finding the lead ends the episode and closes the card the way a visible outcome does, and the episode window is kept in the daemon's memory only (R-FLEET-019), so a daemon restart restarts it.
 
 The operator alert opens one decision-log card in the lead's fleet log, keyed `no-idle:<lead>`, with the lead's name, the wake reason, and the miss count in the question, a recommendation to inspect the lead, and the silent default that the daemon keeps checking and closes the card itself when a visible outcome appears.
@@ -961,13 +962,13 @@ The coordinator ladder, by miss count `n`:
 1. `n = 1`: deliver a duty wake with the reason `no-idle-violation` through [Safe-Send Integration](#safe-send-integration).
 2. `n = 2`, or at any miss when the coordinator's pane is hung or unreadable: alert the operator by writing an alert file to the coordinator policy's `operator_inbox`, the existing operator path, and by running `urgent_push` only where the policy already uses it for a real emergency.
    The alert names the coordinator, the duty wake id, and the miss count, and no decision-log card is opened for it.
-   Changed: every operator alert file carries a key, as `Key: <key>` on its first line and in its file name, which is the key with each `:` replaced by `_`, then `_<episode start stamp>.md` (a colon-free UTC stamp such as `20261212T1000Z`); the coordinator's key is `coordinator-alert:<coordinator name>:<episode start stamp>`, and its `NOTIFY` lines use that key.
+   Every operator alert file carries a key, as `Key: <key>` on its first line and in its file name, which is the key with each `:` replaced by `_`, then `_<episode start stamp>.md` (a colon-free UTC stamp such as `20261212T100000Z`); the coordinator's key is `coordinator-alert:<coordinator name>:<episode start stamp>`, and its `NOTIFY` lines use that key.
    The daemon writes one alert file per escalation episode, from the miss that reaches the operator until the next counted `OUTCOME` line, and not one per window.
 
-Changed: a coordinator pane hung or unreadable for one outcome window with no outcome check open, because no duty wake has been delivered yet, takes the operator rung too.
+A coordinator pane hung or unreadable for one outcome window with no outcome check open, because no duty wake has been delivered yet, takes the operator rung too.
 The daemon writes `MISS <n> <coordinator> hung-unwoken: operator` once per episode, writes the operator alert file, which says the pane hung before any delivered duty wake in place of a wake id, and opens a duty check that holds the episode.
 A later duty wake joins that check, and the coordinator's `OUTCOME` line for it ends the episode, as for any duty check.
-An alert file that cannot be written is logged as an error and leaves the check marked not alerted, so the operator rung retries it at the next window, and the retried alert keeps the hung-before-any-wake wording while the check has no duty wake.
+An alert file that cannot be written is logged as an error and leaves the check marked not alerted, and the daemon retries it on each later tick until it is written, writing no further `MISS` line for the retry; the retried alert keeps the hung-before-any-wake wording while the check has no duty wake.
 Each such alert names the miss count of the `MISS` line it follows, so the alert and the event log agree.
 
 A coordinator's misses end with the operator, and no rung follows.
@@ -976,11 +977,11 @@ Every rung writes its `MISS` line before it acts, and a visible outcome resets t
 
 #### Lead Lookup Order
 
-Changed: the lookup is now the ordered procedure below, and the fallback after it is its third step.
+The lookup is the ordered procedure below, and the fallback after it is its third step.
 The daemon finds a lead's seat in this order and stops at the first step that finds it:
 
 1. Herdr agent name in the lead's workspace.
-   The workspace is matched by its label: the policy gains `leads[].workspace_label` (string, optional), and the daemon resolves it to a workspace id with `herdr workspace list`, comparing the `label` field case-insensitively.
+   The workspace is matched by its label: the policy key `leads[].workspace_label` (string, optional) names it, and the daemon resolves it to a workspace id with `herdr workspace list`, comparing the `label` field case-insensitively.
    A workspace id is valid only within one herdr server lifetime, so `leads[].workspace_id` is used only when no `workspace_label` is set.
    A seat whose herdr agent name equals `leads[].name` is the lead.
 2. The remembered anchor.
@@ -1009,7 +1010,7 @@ The outcome is decided on the matches within the one source that matched:
 
 - Exactly one matching seat: it is the lead.
   A fallback match delivers the wake normally and adds one warning line to the wake naming how it matched and the remedy, for example `lead matched by tab label, not agent name; run herdr agent rename <pane> <name>`.
-- No matching seat: the lead is missing, as before.
+- No matching seat: the lead is missing.
 - More than one matching seat: the lead is treated as missing, the `wake_log.yaml` entry and the operator card carry the warning `ambiguous-lead: <n> matches`, and the daemon never guesses.
 
 The fallback applies only to lead lookup and not to watch lists, which stay keyed by herdr name or pane ID.
@@ -1029,13 +1030,13 @@ The wake asks the lead to repair names with herdr commands, under these rules:
 
 Traces To: R-FLEET-030, R-FLEET-031, R-FLEET-051
 
-A lead's policy entry gains `leads[].coordinator_inbox` (string, optional, no default): the absolute path of a coordinator's inbox, which the schema checks is absolute.
-It also gains `leads[].coordinator` (string, optional, no default): the coordinator's agent name, matching `[a-z][a-z0-9_-]{0,31}` like the other names.
+A lead's policy entry may set `leads[].coordinator_inbox` (string, optional, no default): the absolute path of a coordinator's inbox, which the schema checks is absolute.
+It may also set `leads[].coordinator` (string, optional, no default): the coordinator's agent name, matching `[a-z][a-z0-9_-]{0,31}` like the other names.
 The policy schema requires `coordinator` and `coordinator_inbox` together, or neither.
 The validation error names both keys and the command `set leads.<index>.coordinator NAME leads.<index>.coordinator_inbox PATH`.
 Setting either key alone is refused and the file is left unchanged.
 The inbox is not filled in from the layout.
-An inbox alone no longer supports silent escalation.
+An inbox alone does not support silent escalation.
 A lead entry without it has no coordinator, as on a single-fleet host, and nothing is inferred from which fleets or agents happen to be running.
 
 A lead with no coordinator takes these on for its own fleet:
@@ -1050,7 +1051,7 @@ The outcome checks in this section stay in the daemon, and on the lead ladder th
 
 Traces To: R-FLEET-052
 
-The policy gains `seats.local`, a list (default empty) of entries, each a mapping with:
+The policy key `seats.local` is a list (default empty) of entries, each a mapping with:
 
 - `backend`: string, required; the `name` of a backend in the registry, which `fleet-monitor-policy set` refuses when the registry has no such backend;
 - `kind`: string; an agent kind from the agent-kinds data;
@@ -1132,7 +1133,7 @@ A backend registry that cannot be read is a degraded state under R-FLEET-041's r
 
 Traces To: R-FLEET-056, R-FLEET-057, R-FLEET-058, R-FLEET-059, R-FLEET-098, R-FLEET-099
 
-The policy gains `budget`, an optional mapping, holding the shared budget settings and the pools.
+The policy key `budget` is an optional mapping holding the shared budget settings and the pools.
 Its keys are:
 
 - `over_pace_percent`: integer, minimum 0, default 5; the points above the mark at which a pool counts as flagged over pace for the gate, the same value the pace check uses.
@@ -1316,7 +1317,7 @@ The last good copy is never written beside the file, because these files often l
 It is `$XDG_STATE_HOME/agent-tool-good/<path hash>-<name>`, `~/.local/state` when the variable is unset or empty, where `<path hash>` is the first 12 hex digits of the SHA-256 of the file's resolved path and `<name>` is the file name, so the todos tool, the fleet code, and the daemon find the same copy from the path alone.
 Upgrade: older tools kept the last good copy beside the file as `<name>.good`.
 A read that finds no copy in the state directory falls back to that legacy `<name>.good`, and the next good write writes the copy in the state directory and deletes the legacy one, so an upgrade loses no good copy and leaves no stray file behind.
-Changed: the todos tool is the board's writer and is bound by the same rule, so every board write, from the todos tool or from fleet code, goes through the one shared writer with these steps: temporary file, parse back, rename, and keep the last good copy.
+The todos tool is the board's writer and is bound by the same rule, so every board write, from the todos tool or from fleet code, goes through the one shared writer with these steps: temporary file, parse back, rename, and keep the last good copy.
 The daemon's state writes go through the daemon's writer with the same steps.
 No fleet code writes either file any other way.
 
@@ -1331,11 +1332,11 @@ Traces To: R-FLEET-060, R-FLEET-061
 ### Heartbeat
 
 The daemon records `heartbeat` (UTC timestamp) in its existing `state.yaml` at the end of every completed tick, with the other cadence timestamps and no new file (R-FLEET-019).
-Changed: beside it the daemon records `next_tick_due` (UTC timestamp), the heartbeat plus the sleep it is about to take, which is `tick_seconds` or the current herdr backoff.
+Beside it the daemon records `next_tick_due` (UTC timestamp), the heartbeat plus the sleep it is about to take, which is `tick_seconds` or the current herdr backoff.
 The heartbeat's stale threshold is that planned sleep plus one `tick_seconds` of margin, with the sleep counted as at least `tick_seconds` and at most 3600 seconds, the backoff's own cap, so a hung daemon cannot hide behind a far `next_tick_due`.
-Without `next_tick_due` the threshold is two tick intervals, as before.
+Without `next_tick_due` the threshold is two tick intervals.
 Every check below that calls a heartbeat stale uses this threshold, so a daemon sleeping through a herdr backoff raises `herdr-unreachable` and never `daemon-stale` beside it.
-Changed: the heartbeat means the daemon is alive and ticking, so a tick that completes with a skip, such as herdr unreachable or a deferral, still writes it, and only a tick that stops mid-run or crashes does not.
+The heartbeat means the daemon is alive and ticking, so a tick that completes with a skip, such as herdr unreachable or a deferral, still writes it, and only a tick that stops mid-run or crashes does not.
 Otherwise an unreachable herdr would open a `daemon-stale` alert beside the `herdr-unreachable` one.
 
 `fleet-monitor status --fleet <name>` reads `state.yaml` and the policy's `tick_seconds` and prints YAML with `heartbeat`, `age_seconds`, `tick_seconds`, and `stale` (boolean).
@@ -1349,11 +1350,13 @@ The watchdog is `skills/agent-fleet/scripts/fleet_monitor_watchdog.py` (called `
 
 - Linux: a systemd user template service and timer, `fleet-monitor-watchdog@<fleet>.service` and `.timer`, running every 5 minutes.
 - macOS: operator-installed launchd user agents for the daemon, watchdog (300 seconds), coordinator hygiene (hourly), and seat watch (every 30 minutes), as required by R-FLEET-122.
-- Windows, where the fleet is supported: a Task Scheduler task repeating every 5 minutes.
+- Windows: a Task Scheduler task repeating every 5 minutes.
+  Not built: no Task Scheduler template ships, and on Windows the watchdog is heartbeat-only and says so.
 
 The fleet setup installs the job beside the daemon's unit and, like that unit, does not start or enable it without the operator's choice.
 
-Each run reads `state.yaml` and `tick_seconds` read-only and asks the platform whether the daemon is enabled or active (`systemctl --user is-enabled` and `is-active` on Linux, `schtasks` on Windows).
+Each run reads `state.yaml` and `tick_seconds` read-only and asks the platform whether the daemon is enabled or active (`systemctl --user is-enabled` and `is-active` on Linux; `schtasks` on Windows, not built).
+On a system with no supported query, the watchdog checks the heartbeat only and notes that the daemon-down check is skipped.
 On macOS, `launchctl print gui/<uid>/fleet-monitor.<fleet>` is a bounded read-only query: a recognized running job is loaded and running, a recognized waiting/stopped job is loaded and down, a missing job is heartbeat-only with an explicit note, and an unreadable or unfamiliar answer is unknown and never down (R-FLEET-123).
 The launchd daemon template uses `--launchd`, `KeepAlive.SuccessfulExit=false`, and `ThrottleInterval=30`: only errors that normally exit 78 become exit 0 in this mode, after logging the cause; status codes, other failures, instance locking, and signal handling stay unchanged.
 Templates invoke Python directly through `/usr/bin/env`, declare PATH including both Homebrew locations, and put stdout/stderr under the fleet state directory; distinct placeholders are rendered from shell HOME, fleet, and XDG values and checked with `plutil -lint` before loading, never expanded by launchd.
@@ -1364,15 +1367,15 @@ A fleet counts as stale when either holds:
 - the heartbeat is older than the stale threshold, absent, or unreadable;
 - the daemon is enabled but not running.
 
-Changed: the watchdog raises an alert file and not a decision-log card, in the form of a coordinator alert, in the fleet's operator inbox, the policy key `operator_inbox` (string, optional, an absolute path; a coordinator instance's `coordinator.operator_inbox` serves when the top-level key is absent).
+The watchdog raises an alert file and not a decision-log card, in the form of a coordinator alert, in the fleet's operator inbox, the policy key `operator_inbox` (string, optional, an absolute path; a coordinator instance's `coordinator.operator_inbox` serves when the top-level key is absent).
 When the policy has neither, the fallback is the first lead's decision log in policy order, as a card keyed as below, run the way the daemon runs the decision-log CLI for `stuck-input`.
 
 On the first stale run of an episode, the watchdog writes one alert file keyed `daemon-stale:<fleet>`, whose body names the fleet, the heartbeat age, and the platform state, with a recommendation to inspect and restart the daemon.
 The open alert file is the episode record, so there is no extra state file: the watchdog opens an alert only when no open file for that key exists, and an open file is one whose name starts with the key and does not end in `.closed`.
 When a later run finds the heartbeat fresh and the daemon running, the episode ends: the watchdog appends the line `RECOVERED <stamp>` to the alert file, renames it to end in `.closed`, writes `RECOVERED fleet-monitor: heartbeat` to the event log, and sends one recovered notification.
 In the fallback case the same happens to the card, closed with the card's `close` command.
-Changed: the watchdog also raises an alert when the fleet's daemon is running or enabled and the herdr server is unreachable for one outcome window, shown by the daemon's own herdr calls failing, with the `herdr-unreachable` skip in its `wake_log.yaml` entries.
-Changed: a fresh heartbeat also counts as a running daemon here, so a daemon run outside systemd, or a scheduler query that cannot answer, such as one with no user bus, never suppresses this alert.
+The watchdog also raises an alert when the fleet's daemon is running or enabled and the herdr server is unreachable for one outcome window, shown by the daemon's own herdr calls failing, with the `herdr-unreachable` skip in its `wake_log.yaml` entries.
+A fresh heartbeat also counts as a running daemon here, so a daemon run outside systemd, or a scheduler query that cannot answer, such as one with no user bus, never suppresses this alert.
 The alert is keyed `herdr-unreachable:<fleet>`, one per episode, in the same form and place as the stale-heartbeat alert, and the watchdog appends the recovery line and closes it the same way when the daemon's herdr calls succeed again.
 Herdr running outside its service unit, or with a unit that is stopped, failed, or not enabled, is a valid setup and is never carded; the unit's state is shown as information in `fleet-monitor status` only.
 The watchdog never restarts, stops, starts, or signals the daemon or herdr.
@@ -1399,7 +1402,7 @@ The task-management tool refuses to write a `tags` value that is not a list of s
 
 Traces To: R-FLEET-063
 
-The [Desktop Notifications](fleet-notifications.md) specification defines the triggers, the notifier module, the policy and environment, and failure handling, which this section used to hold.
+The [Desktop Notifications](fleet-notifications.md) specification defines the triggers, the notifier module, the policy and environment, and failure handling.
 
 ## Failure Modes and Mechanisms
 

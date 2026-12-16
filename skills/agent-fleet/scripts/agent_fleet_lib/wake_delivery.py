@@ -8,7 +8,7 @@ from typing import TYPE_CHECKING
 
 from . import content, sender
 from .errors import ConfigFatal, FleetError
-from .wakefile import acknowledged, new_id, render, tidy_inbox, write_wake
+from .wakefile import SUFFIX, acknowledged, new_id, render, tidy_inbox, write_wake
 from .wakelog import Entry
 
 if TYPE_CHECKING:
@@ -55,6 +55,7 @@ def deliver(ctx: Context, lead: dict, record: dict, seat: Seat, wake: Wake) -> t
 
 
 def _tidy(ctx: Context, lead: dict) -> None:
+    """Release acknowledged wakes, then move this lead's older wake files to read/, keeping unresolved ones."""
     acked = acknowledged(ctx.event_log)
     ctx.unresolved_wakes[:] = [item for item in ctx.unresolved_wakes if item not in acked]
     prompting = ctx.policy["prompting"]
@@ -63,11 +64,12 @@ def _tidy(ctx: Context, lead: dict) -> None:
 
 
 def _payload(lead: dict, wake_id: str, reasons: list[str], text: str, kind: dict) -> tuple[str, Path | None]:
+    """Return the line to send and the wake file path: the body inline when it fits, else a pointer to a new file."""
     line = content.inline(text, kind)
     if line is not None:
         return line, None
     inbox = Path(lead["inbox"])
-    path = (inbox / f"{wake_id}-wake.md").resolve()
+    path = (inbox / f"{wake_id}{SUFFIX}").resolve()
     line = content.pointer(sender.wake_ping(ping_path(path, lead.get("work_area")), reasons) +
                            f"; wake={wake_id}", kind)
     write_wake(inbox, wake_id, text)
@@ -75,6 +77,7 @@ def _payload(lead: dict, wake_id: str, reasons: list[str], text: str, kind: dict
 
 
 def _not_delivered(ctx: Context, lead: dict, record: dict, entry: Entry, result: sender.SendResult) -> None:
+    """Turn the entry into a skip or error, keeping the wake pending when it may yet land; a fatal exit raises."""
     if result.kept:
         try:
             ctx.gate.drop(result.message_id)
@@ -101,7 +104,7 @@ def pending_wake(ctx: Context, lead: dict, record: dict, reasons: list[str]) -> 
     if pending and record.get("pending_reasons") == list(reasons):
         pending.setdefault("delivery_form", "file")
         if pending["delivery_form"] == "file":
-            pending.setdefault("wake_file", str(Path(lead["inbox"]) / f"{pending['id']}-wake.md"))
+            pending.setdefault("wake_file", str(Path(lead["inbox"]) / f"{pending['id']}{SUFFIX}"))
         return pending
     _drop_pending(ctx, lead, record)
     return None

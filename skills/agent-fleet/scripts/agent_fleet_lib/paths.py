@@ -15,6 +15,8 @@ HERDR_SEND = ("herdr", "herdr_send.py")
 DECISION_LOG = ("decision-log", "decision_log.py")
 FLEET_MONITOR_POLICY = ("agent-fleet", "fleet_monitor_policy.py")
 
+# The daemon's state file in the per-fleet state directory; only the daemon writes it.
+STATE_FILE = "state.yaml"
 
 # The checkout this skill runs from, so a worktree finds its own sibling skills. It is found through the
 # real _lib, because a private copy of this skill is outside skills/, beside a link to _lib.
@@ -55,7 +57,11 @@ def config_dir(env: Mapping[str, str], home: Path, fleet: str) -> Path:
     return base / "fleet-monitor" / fleet
 
 
+def state_home(env: Mapping[str, str], home: Path) -> Path:
+    """Return $XDG_STATE_HOME, or ~/.local/state."""
+    return Path(env["XDG_STATE_HOME"]) if env.get("XDG_STATE_HOME") else home / ".local" / "state"
+
+
 def state_dir(env: Mapping[str, str], home: Path, fleet: str) -> Path:
     """Return the per-fleet state directory, ~/.local/state/fleet-monitor/<fleet>/ by default."""
-    base = Path(env["XDG_STATE_HOME"]) if env.get("XDG_STATE_HOME") else home / ".local" / "state"
-    return base / "fleet-monitor" / fleet
+    return state_home(env, home) / "fleet-monitor" / fleet

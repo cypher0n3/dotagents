@@ -1,4 +1,4 @@
-"""Work-root and fleet-configuration resolution shared by every fleet tool (spec: fleet-config.md, Q14)."""
+"""Work-root and fleet-configuration resolution shared by every fleet tool (spec: fleet-config.md)."""
 
 from __future__ import annotations
 

@@ -8,6 +8,7 @@ from __future__ import annotations
 from pathlib import Path
 
 from . import board, content, lead_tick, noidle, noidle_log, sender
+from .lead_cards import card_entry, ensure_fleet_log, notify_card
 from .errors import FleetError
 from .noidle_outcome import board_digest, fleet_cards, lead_outcome
 from .reasons import WORKING
@@ -41,7 +42,7 @@ def check_lead(ctx: lead_tick.Context, lead: dict) -> list[Entry]:
     if not check:
         return _check_hung_unwoken(ctx, lead)
     if ctx.now < float(check["due"]):
-        return []
+        return _retry_hung_card(ctx, lead, check)
     try:
         tasks = board.load_board_or_good(ctx.board)[0]
         cards = fleet_cards(ctx.decisions.fleet_log(lead["work_area"]))
@@ -73,16 +74,29 @@ def _check_hung_unwoken(ctx: lead_tick.Context, lead: dict) -> list[Entry]:
         return [Entry(time=ctx.time, decision="skip", lead=name, skip_reason="no-idle-miss already written")]
     check = {**noidle.new_check(ctx, noidle.HUNG_UNWOKEN, board_digest(tasks)), "card": False}
     ctx.outcome_checks[name] = check
-    entries = lead_tick.ensure_fleet_log(ctx, lead)
-    code, _, err = ctx.decisions.open_hung_lead_card(lead["work_area"], card_key(lead), name)
+    return _open_hung_card(ctx, lead, check)
+
+
+def _retry_hung_card(ctx: lead_tick.Context, lead: dict, check: dict) -> list[Entry]:
+    """Retry a failed hung-before-any-wake card on every tick until it opens, writing no further MISS line."""
+    if check["reason"] != noidle.HUNG_UNWOKEN or check.get("card"):
+        return []
+    return _open_hung_card(ctx, lead, check)
+
+
+def _open_hung_card(ctx: lead_tick.Context, lead: dict, check: dict) -> list[Entry]:
+    """Open the no-idle card saying the pane hung before any delivered wake; a failure is an error entry."""
+    entries = ensure_fleet_log(ctx, lead)
+    code, _, err = ctx.decisions.open_hung_lead_card(lead["work_area"], card_key(lead), lead["name"])
     if not code:
         check["card"] = True
-        lead_tick.notify_card(ctx, card_key(lead), lead, HUNG_UNWOKEN_NOTICE)
-    entries.append(_card_entry(ctx, name, "no-idle-operator", code, err))
+        notify_card(ctx, card_key(lead), lead, HUNG_UNWOKEN_NOTICE)
+    entries.append(card_entry(ctx, lead["name"], "no-idle-operator", code, err))
     return entries
 
 
 def _reset(ctx: lead_tick.Context, lead: dict, check: dict, outcome: str) -> list[Entry]:
+    """Write CHECKED, which resets the ladder, end the check, and close its operator card if one is open."""
     name = lead["name"]
     entries = noidle.event(ctx, name, noidle_log.checked(name, check["reason"], outcome))
     if entries:
@@ -90,7 +104,7 @@ def _reset(ctx: lead_tick.Context, lead: dict, check: dict, outcome: str) -> lis
     del ctx.outcome_checks[name]
     if check.get("card"):
         code, _, err = ctx.decisions.close_card(lead["work_area"], card_key(lead), CLOSED_BY_OUTCOME)
-        entries.append(_card_entry(ctx, name, "no-idle-cleared", code, err))
+        entries.append(card_entry(ctx, name, "no-idle-cleared", code, err))
     return entries
 
 
@@ -102,14 +116,13 @@ def _miss(ctx: lead_tick.Context, lead: dict, check: dict, digest: str) -> list[
     """
     name = lead["name"]
     is_hung = noidle.hung(ctx, name)
-    card_owed = check["reason"] == noidle.HUNG_UNWOKEN and not check.get("card")
     ladder = {"count": 0, "rung": ""}
 
     def choose(lines: list[str]) -> str | None:
         if noidle_log.decided_since(lines, name, check["due"]):
             return None
         ladder["count"] = noidle_log.miss_count(lines, name) + 1
-        ladder["rung"] = pick_rung(ladder["count"], is_hung or card_owed, bool(lead.get("coordinator_inbox")))
+        ladder["rung"] = pick_rung(ladder["count"], is_hung, bool(lead.get("coordinator_inbox")))
         return noidle_log.miss(ladder["count"], name, check["reason"], ladder["rung"])
 
     line, entries = noidle.ladder_event(ctx, name, choose)
@@ -158,19 +171,17 @@ def _alert_operator(ctx: lead_tick.Context, lead: dict, check: dict, count: int)
     """Open the one no-idle card in the lead's fleet log; the daemon closes it when an outcome appears."""
     if check.get("card"):
         return [Entry(time=ctx.time, decision="skip", lead=lead["name"], skip_reason="no-idle-operator (card open)")]
-    entries = lead_tick.ensure_fleet_log(ctx, lead)
     if check["reason"] == noidle.HUNG_UNWOKEN:
-        code, _, err = ctx.decisions.open_hung_lead_card(lead["work_area"], card_key(lead), lead["name"])
-        text = HUNG_UNWOKEN_NOTICE
-    else:
-        code, _, err = ctx.decisions.open_no_idle_card(lead["work_area"], card_key(lead), lead["name"],
-                                                       check["reason"], count)
-        text = (f"missed {count} no-idle outcome windows after a {check['reason']} wake"
-                + (" and its pane is hung" if noidle.hung(ctx, lead["name"]) else ""))
+        return _open_hung_card(ctx, lead, check)
+    entries = ensure_fleet_log(ctx, lead)
+    code, _, err = ctx.decisions.open_no_idle_card(lead["work_area"], card_key(lead), lead["name"],
+                                                   check["reason"], count)
+    text = (f"missed {count} no-idle outcome windows after a {check['reason']} wake"
+            + (" and its pane is hung" if noidle.hung(ctx, lead["name"]) else ""))
     if not code:
         check["card"] = True
-        lead_tick.notify_card(ctx, card_key(lead), lead, text)
-    entries.append(_card_entry(ctx, lead["name"], "no-idle-operator", code, err))
+        notify_card(ctx, card_key(lead), lead, text)
+    entries.append(card_entry(ctx, lead["name"], "no-idle-operator", code, err))
     return entries
 
 
@@ -199,15 +210,15 @@ def check_missing_lead(ctx: lead_tick.Context, lead: dict) -> list[Entry]:
         float(episode["card_at"]) + refire_seconds(ctx.policy)
     if ctx.now < due:
         return []
-    entries = lead_tick.ensure_fleet_log(ctx, lead)
+    entries = ensure_fleet_log(ctx, lead)
     detail = "; ".join([lead_tick.missing_reason(ctx, lead).removeprefix("lead-missing: "), *episode["warnings"]])
     key = missing_card_key(lead, len(cards))
     code, _, err = ctx.decisions.open_lead_missing_card(lead["work_area"], key, lead["name"], detail)
     if not code:
         cards.append(key)
         episode["card_at"] = ctx.now
-        lead_tick.notify_card(ctx, key, lead, f"lead missing: {detail}")
-    entries.append(_card_entry(ctx, lead["name"], "lead-missing-operator", code, err))
+        notify_card(ctx, key, lead, f"lead missing: {detail}")
+    entries.append(card_entry(ctx, lead["name"], "lead-missing-operator", code, err))
     return entries
 
 
@@ -218,15 +229,9 @@ def _close_missing(ctx: lead_tick.Context, lead: dict, episode: dict) -> list[En
         code, _, err = ctx.decisions.close_card(lead["work_area"], key, CLOSED_BY_FOUND)
         if not code:
             episode["cards"].remove(key)
-        entries.append(_card_entry(ctx, lead["name"], "lead-missing-cleared", code, err))
+        entries.append(card_entry(ctx, lead["name"], "lead-missing-cleared", code, err))
     if not episode.get("cards"):
         del ctx.lead_missing[lead["name"]]
         if entries:
-            lead_tick.notify_card(ctx, missing_card_key(lead), lead, "the daemon found the lead again", recovered=True)
+            notify_card(ctx, missing_card_key(lead), lead, "the daemon found the lead again", recovered=True)
     return entries
-
-
-def _card_entry(ctx: lead_tick.Context, name: str, reason: str, code: int, err: str) -> Entry:
-    if not code:
-        return Entry(time=ctx.time, decision="skip", lead=name, skip_reason=reason)
-    return Entry(time=ctx.time, decision="error", lead=name, skip_reason=f"decision-log exited {code}: {err.strip()}")

@@ -10,8 +10,8 @@ from pathlib import Path
 from typing import cast
 
 from .errors import FleetError
-from .names import is_safe_name
 from .lockfile import locked, prune_backups
+from .names import NAME_PATTERN, is_safe_name
 from .yamlio import atomic_write, dump_yaml, load_mapping, plain
 
 
@@ -29,7 +29,7 @@ class WatchEdit:
 
 # A seat herdr shows without a name is watched by its pane ID, such as pane:wJ:p6.
 PANE_ENTRY = re.compile(r"pane:[A-Za-z0-9_-]+(:[A-Za-z0-9_-]+)*")
-ENTRY_RULE = "a name matching [a-z][a-z0-9_-]{0,31} or pane:<pane id>"
+ENTRY_RULE = f"a name matching {NAME_PATTERN.pattern} or pane:<pane id>"
 
 
 def is_watch_entry(entry: str) -> bool:
@@ -51,7 +51,7 @@ def watch_errors(document: object) -> list[str]:
     errors = []
     for lead, names in document.items():
         if not is_safe_name(str(lead)):
-            errors.append(f"lead {lead!r} must match [a-z][a-z0-9_-]{{0,31}}")
+            errors.append(f"lead {lead!r} must match {NAME_PATTERN.pattern}")
         if not isinstance(names, list) or not all(isinstance(name, str) and is_watch_entry(name) for name in names):
             errors.append(f"{lead}: agents must be a list of entries, each {ENTRY_RULE}")
         elif len(set(names)) != len(names):

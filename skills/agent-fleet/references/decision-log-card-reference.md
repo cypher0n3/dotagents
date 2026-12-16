@@ -2,7 +2,7 @@
 
 ## Overview
 
-The operator decision queue is the standalone `decision-log` skill (Q5): a CLI over YAML storage, in the same pattern as task-management, with one file holding open and answered sections.
+The operator decision queue is the standalone `decision-log` skill: a CLI over YAML storage, in the same pattern as task-management, with one file holding open and answered sections.
 Any project or agent can use it, not only fleets.
 
 The [Decision Log](../../../docs/specs/decision-log.md) specification is the authority for the card schema, status values, and command options.
@@ -10,7 +10,7 @@ This document is fleet usage guidance only: it shows the card fields the fleet r
 
 A fleet keeps its decision log at `{root}/lead/decisions.yaml`, which is `agent_files/lead/decisions.yaml` unless `fleet-config.yaml` sets another `root`.
 The CLI finds that file on its own from anywhere under the work root, or from `AGENT_WORK_ROOT`; a caller outside the work root sets `AGENT_WORK_ROOT`, passes `--file`, or sets `DECISION_LOG_FILE`.
-The fleet-monitor daemon calls `decision_log.py add --fleet <fleet> --key fleet-monitor:<fleet>:<lead>:stuck-input:<hash>` and `close --fleet <fleet> --key ...` with `AGENT_WORK_ROOT` set to the lead's work area, so it never falls back to the per-user log.
+The fleet-monitor daemon opens its keyed cards, such as `decision_log.py add --fleet ... --key fleet-monitor:<fleet>:<lead>:stuck-input:<hash>`, and closes them with `close --fleet --key <key>`, with `AGENT_WORK_ROOT` set to the lead's work area, so it never falls back to the per-user log.
 Fleet agents and the fleet-monitor daemon run in strict mode (`--fleet` or `DECISION_LOG_FLEET=1`), so a missing work root is an error rather than a write to a per-user log.
 The fleet log's identifier defaults to the fleet name, and the lead cites a card as `<log-id>:<letter>` and a ruling as `<log-id>:<number>`.
 
@@ -18,7 +18,7 @@ The fleet log's identifier defaults to the fleet name, and the lead cites a card
 
 The `decision-log` skill documents every command; the fleet relies on these:
 
-- `add`, `list` (`--overdue` lists open cards whose silent default now applies), `show`, `answer`, `archive`, and `close`, where `close --key` lets the fleet-monitor daemon close its own `stuck-input` card.
+- `add`, `list` (`--overdue` lists open cards whose silent default now applies), `show`, `answer`, `archive`, and `close`, where `close --key` lets the fleet-monitor daemon close its own keyed cards.
 - `check --fleet <letter>`: exit 0 when the card exists and is open, 3 when it is resolved, and 4 when it does not exist, which is how the lead's blocker ledger confirms a named blocker; only 3 and 4 mark a blocker stale, and exit 1 is an error to report, never "no blocker".
 
 ## Card Fields
@@ -32,7 +32,7 @@ Each card holds:
 - Silent default: what happens if no answer arrives, with an optional deadline after which it applies, stating whether work continues, pauses, or redirects with a stated assumption.
 - Status: open, answered, withdrawn, or superseded.
 - Requester and blocks: who opened the card, and the board task IDs it blocks.
-- Key: set by an automated requester, such as the daemon's `stuck-input` card, so the card opens once and closes itself.
+- Key: set by an automated requester, such as the daemon's stuck-input card, so the card opens once and closes itself.
 - Answer: the recorded answer, once resolved, with its ruling number, the operator's words quoted verbatim with where and when they were given, who recorded it, its time, and an optional external record reference.
 
 ## Example Cards
@@ -61,18 +61,18 @@ These cards are shown as the CLI writes them.
     - batch-sync
   created: '2026-12-11T10:00:00Z'
 - letter: B
-  key: stuck-input:alpha:3f2a9c
-  question: "The lead's input box has held the same unsubmitted draft for 3 ticks. Clear it or submit it?"
+  key: fleet-monitor:alpha:lead:stuck-input:3f2a9c
+  question: The lead input box has held the same unsubmitted draft for several ticks. Clear or submit it?
   options:
     - id: A
-      text: Clear the draft.
+      text: Clear the draft
     - id: B
-      text: Submit the draft.
+      text: Submit the draft
   recommendation:
     option: A
-    reason: A stale draft blocks every wake delivery.
+    reason: A stale draft blocks every send to the lead, wakes included.
   silent_default:
-    text: The daemon keeps re-checking each tick and closes this card once the input box is empty.
+    text: fleet-monitor keeps re-checking each tick and closes this card once the box is empty.
   status: open
   requester: fleet-monitor
   created: '2026-12-11T11:00:00Z'
