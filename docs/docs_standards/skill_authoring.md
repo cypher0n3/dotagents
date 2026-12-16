@@ -29,11 +29,11 @@ Every `SKILL.md` opens with YAML frontmatter delimited by `---` lines.
   Set it to `true` for a skill the user calls deliberately by name, such as `/make-commit`.
 - `license`, `compatibility`, and `metadata` are specification fields.
   `compatibility` is capped at 500 characters and should appear only when the skill has real environment requirements; `metadata` is the specification's home for arbitrary extra keys.
-- `disable-model-invocation` prevents the model from invoking the skill on its own only in consumers that enforce it.
-  Hermes and Xorc do not currently enforce this field; see the [Hermes](../../README.md#hermes-agent) and [Xorc](../../README.md#xorc) integration boundaries.
-  Set it together with `user-invocable: true`, since a skill with neither route available cannot be reached at all.
-  Use the pair for any skill that should run only when the user asks for it by name, such as one that commits, rewrites history, or sets the terms of a whole conversation.
-- `allowed-tools`, `license`, `model`, and `version` are recognized when a target tool supports them.
+- `disable-model-invocation` must be `true` or `false`; skills in this repository set it to `false`.
+  Claude Code expands a skill named by a slash command only at the start of a message, and a skill with the flag set is hidden from the model and refused by its skill tool, so a mid-message reference to it cannot reach it at all.
+  Hermes and Xorc do not enforce this field anyway; see the [Hermes](../../README.md#hermes-agent) and [Xorc](../../README.md#xorc) integration boundaries.
+  For a skill that should run only when the user asks for it by name, such as one that commits, rewrites history, or sets the terms of a whole conversation, set `user-invocable: true` and say so in the description, as [Writing the Description](#writing-the-description) shows.
+- `allowed-tools`, a specification field, and `model`, a client field, are recognized when a target tool supports them.
 
 Any other key is reported as a warning rather than an error, because agent tools add frontmatter fields on their own schedules.
 Treat a warning as a prompt to check for a typo before assuming the key is a new upstream field.
@@ -54,7 +54,8 @@ A skill the model may invoke on its own adds exactly one more short sentence, in
 description: Applies modern Go semantics, type safety, and secure secret handling when writing or refactoring Go. Use this skill when writing or changing Go code.
 ```
 
-A skill that only the user invokes carries the label alone, because the routing sentence would have nothing to route.
+A skill that only the user invokes ends its description with `Invoke only when explicitly called by user.` instead, so the model can see the skill but leaves it alone until the user names it.
+A skill that must run on more than a literal name, such as `make-commit` for any request to commit, states that condition in the same place.
 
 ## No Comments in `SKILL.md`
 
