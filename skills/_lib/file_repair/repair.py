@@ -44,7 +44,8 @@ def _no_extra(_data: Any, _text: str) -> list[str]:
 class Kind:
     """What one file in scope is: its schema, the tool's own check, its lock and writer, and its drift rules.
 
-    check returns an error message or None. normalise repairs what only this kind has, such as a derivable field,
+    check returns an error message or None, and locate returns the line its message points at, or None.
+    normalise repairs what only this kind has, such as a derivable field,
     and returns a description of each repair it made; it also sees the file's text.
     """
 
@@ -52,6 +53,7 @@ class Kind:
     write: Callable[[Any, Path], None]
     schema: dict | None = None
     check: Callable[[Any], str | None] = lambda _data: None
+    locate: Callable[[str, str], int | None] = lambda _text, _message: None
     timestamp_keys: frozenset[str] = frozenset()
     timestamp_written: Callable[[str], bool] = lambda _value: True
     timestamp_form: str = "%Y-%m-%dT%H:%M:%SZ"
@@ -297,7 +299,8 @@ def _validate(path: Path, kind: Kind, data: Any, text: str) -> None:
         key = quoted.group(1)
     elif found:
         key = found.group(1)
-    raise RepairError(f"{path}:{_line_of(text, key)}: {message}; "
+    line = None if key else kind.locate(text, message)
+    raise RepairError(f"{path}:{line or _line_of(text, key)}: {message}; "
                       "edit that line so the file is valid, or restore it from the tool's last write")
 
 

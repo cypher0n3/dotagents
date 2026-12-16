@@ -90,7 +90,8 @@ class TagsTest(unittest.TestCase):
         cases = {"comma-joined string": "tags: 'notional,budget:pro'", "single string": "tags: pool",
                  "list with non-string": "tags: [pool, 7]"}
         for label, line in cases.items():
-            for flags in ({"add_tags": ["feature"]}, {"remove_tags": ["pool"]}):
+            for flags in ({"add_tags": ["feature"]}, {"remove_tags": ["pool"]},
+                          {"clear_tags": True, "add_tags": ["pool"]}):
                 with self.subTest(label=label, flags=flags):
                     path = self.root / "todos.yaml"
                     content = MINIMAL.replace("kind: human", f"kind: human\n    {line}")
@@ -99,15 +100,9 @@ class TagsTest(unittest.TestCase):
                     with contextlib.redirect_stderr(out):
                         result = update_command.update_todo(path, "task-1", argparse.Namespace(**flags), dry_run=False)
                     self.assertEqual(result, 1)
-                    self.assertIn("Error: tags must be a list of strings", out.getvalue())
+                    # A flow list is also repaired to block style, so its schema error comes from the repair.
+                    self.assertRegex(out.getvalue(), r"^Error: .*\btags\b.* is not of type")
                     self.assertEqual(path.read_text(encoding="utf-8"), content)
-
-    def test_clear_then_add_repairs_malformed_tags(self) -> None:
-        path = self.root / "todos.yaml"
-        path.write_text(MINIMAL.replace("kind: human", "kind: human\n    tags: pool"), encoding="utf-8")
-        args = argparse.Namespace(clear_tags=True, add_tags=["pool"])
-        self.assertEqual(update_command.update_todo(path, "task-1", args, dry_run=False), 0)
-        self.assertEqual(io_ops.load_yaml(path)["todos"][0]["tags"], ["pool"])
 
     def test_add_onto_null_tags_writes_a_list(self) -> None:
         path = self.root / "todos.yaml"
@@ -116,21 +111,24 @@ class TagsTest(unittest.TestCase):
         self.assertEqual(update_command.update_todo(path, "task-1", args, dry_run=False), 0)
         self.assertEqual(io_ops.load_yaml(path)["todos"][0]["tags"], ["pool"])
 
-    def test_show_renders_malformed_tags_as_is(self) -> None:
-        path = self.root / "todos.yaml"
-        path.write_text(MINIMAL.replace("kind: human", "kind: human\n    tags: 'a,b'"), encoding="utf-8")
-        out = io.StringIO()
-        with contextlib.redirect_stdout(out):
-            list_show.show_todo(path, "task-1")
-        self.assertIn("Tags: 'a,b'", out.getvalue())
-
-    def test_tag_filter_ignores_a_string_value(self) -> None:
+    def test_list_and_show_refuse_malformed_tags(self) -> None:
         path = self.root / "todos.yaml"
         path.write_text(MINIMAL.replace("kind: human", "kind: human\n    tags: pooled"), encoding="utf-8")
-        out = io.StringIO()
-        with contextlib.redirect_stdout(out):
-            list_show.list_todos(path, "all", tag_filter="pool")
-        self.assertNotIn("task-1", out.getvalue())
+        for name, command in (("show", lambda: list_show.show_todo(path, "task-1")),
+                              ("list", lambda: list_show.list_todos(path, "all", tag_filter="pool"))):
+            with self.subTest(command=name):
+                out, err = io.StringIO(), io.StringIO()
+                with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+                    self.assertEqual(command(), 1)
+                self.assertEqual(out.getvalue(), "")
+                self.assertIn("Error: Validation failed:", err.getvalue())
+
+    def test_null_tags_count_as_no_tags_on_any_write(self) -> None:
+        path = self.root / "todos.yaml"
+        path.write_text(MINIMAL.replace("kind: human", "kind: human\n    tags: null")
+                        + "  - id: task-2\n    title: Other\n", encoding="utf-8")
+        self.assertEqual(update_command.update_todo(path, "task-2", argparse.Namespace(priority="high")), 0)
+        self.assertNotIn("tags", io_ops.load_yaml(path)["todos"][0])
 
 
 class DependenciesTest(unittest.TestCase):
@@ -170,7 +168,7 @@ todos:
         path = self.root / "todos.yaml"
         content = MINIMAL.replace(
             "kind: human", "kind: human\n    depends_on:\n      - old\n      - keep"
-        )
+        ) + "  - id: old\n    title: Old\n  - id: keep\n    title: Keep\n"
         path.write_text(content, encoding="utf-8")
 
         args = argparse.Namespace(remove_depends_on=["old"])

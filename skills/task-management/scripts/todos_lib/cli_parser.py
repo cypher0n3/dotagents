@@ -1,4 +1,4 @@
-"""CLI argument parser."""
+"""The todos.py argument parser: every command and its flags."""
 
 import argparse
 import sys
@@ -26,7 +26,7 @@ def _free_text(switch: str) -> Callable[[str], str]:
 
 
 def setup_arg_parser() -> cli_tolerance.TolerantParser:
-    """Set up argument parser with all subcommands."""
+    """Return the parser for every todos.py command."""
     parser = cli_tolerance.TolerantParser(
         synonyms={"--path": "--file"},
         description="YAML todos management CLI",

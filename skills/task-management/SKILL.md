@@ -1,6 +1,6 @@
 ---
 name: task-management
-description: Manage structured task lists with human and agent assignees, priorities, dependencies. Use for standalone project planning, not execution plan updates.
+description: Manage structured task lists with human and agent assignees, priorities, and dependencies. Use this skill when planning or tracking standalone project tasks, not when updating an execution plan.
 ---
 
 # Task Management
@@ -20,9 +20,11 @@ A literal `\n` in a title or description is read as a line break.
 
 Run `python3 scripts/todos.py init --title "Title" --file PATH` to create the file.
 Run `python3 scripts/todos.py list [all|human|agent|unassigned] --file PATH` to list open tasks; filter with `--status`, `--priority`, `--tag`, or `--repo`.
-Run `python3 scripts/todos.py add "Task title" --file PATH` to add a task; it prints the task's `id`, and repeating the same add returns the existing task.
+Run `python3 scripts/todos.py add "Task title" --file PATH` to add a task; it prints the task's `id`, and repeating the same add returns the existing open task.
 Run `python3 scripts/todos.py update TASK_ID --file PATH` with field flags to change a task.
 Run `python3 scripts/todos.py done TASK_ID --file PATH` to mark a task done.
+Run `python3 scripts/todos.py start TASK_ID --file PATH` to mark a task in progress, `show TASK_ID` for every field and subtask, `move TASK_ID --parent ID` or `--root` to re-parent it, `remove TASK_ID [--recursive]` to delete it, and `clean` to drop done tasks.
+Add `--dry-run` to `add`, `update`, `done`, `start`, `remove`, `move`, or `clean` to preview the change without writing it.
 Run `python3 scripts/todos.py --help` for all commands and `COMMAND --help` for options.
 
 Mark evergreen pool tasks with the tag `pool`; `list unassigned --tag pool` shows the unstarted ones.
@@ -31,4 +33,7 @@ The CLI needs only Python 3 and the shared `skills/_lib` folder beside this skil
 
 See `assets/todos-example.yaml` for an example and `assets/todos-schema.json` for the JSON Schema specification.
 
-This tool's switches follow the tolerant CLI rules (switches before or after the command, a few synonyms, case-insensitive enumerated values, a corrected example on a usage error) in `docs/specs/cli-tolerance.md`.
+Switches work before or after the command name, a few synonyms are accepted (`--state` for `--status`, `--path` for `--file`), enumerated values are case-insensitive, and a usage error prints a corrected example.
+An argument error the parser catches exits with 2, and one the tool detects itself exits with 1.
+
+The behavior this tool guarantees is specified in [Task Management](../../docs/specs/task-management.md).

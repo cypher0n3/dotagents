@@ -6,7 +6,8 @@ import argparse
 import sys
 from pathlib import Path
 
-from .io_ops import load_and_validate_file, write_data
+from .io_ops import check_data, write_data
+from .loading import load_and_validate_file
 from .models import find_task_by_id
 from .mutations import apply_field_updates, touch_meta
 
@@ -37,6 +38,8 @@ def update_todo(file_path: Path, task_id: str, args: argparse.Namespace, dry_run
     touch_meta(data)
 
     if dry_run:
+        if check_data(data):
+            return 1
         print(f"Dry run: would update task '{task_id}': {', '.join(updates)}")
         return 0
 

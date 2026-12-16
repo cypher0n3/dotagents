@@ -21,7 +21,7 @@ todos:
     acceptance_criteria:
       - Schema validates all required fields
       - Supports both human and agent assignees
-      - Enforces conditional requirements like blocked_reason
+      - Requires agent_type for agent assignees
     tags:
       - schema
       - foundation

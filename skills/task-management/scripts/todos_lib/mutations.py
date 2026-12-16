@@ -7,7 +7,7 @@ import re
 from datetime import date, datetime, timezone
 from typing import Any
 
-from .models import FILE_OPS, collect_all_ids
+from .models import FILE_OPS, check_dependency_graph, collect_all_ids
 
 _DATE_RE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
 LIST_FIELDS = ("depends_on", "tags", "repos", "acceptance_criteria")
@@ -104,7 +104,7 @@ def set_or_clear(target: dict[str, Any], key: str, value: str | None) -> str | N
 
 
 def _update_status(task: dict[str, Any], status: str) -> list[str]:
-    """Set status and keep the completed timestamp in step with it."""
+    """Set status and keep the completed timestamp and the blocked reason in step with it."""
     updates = [f"status={status}"]
     old_status = task.get("status", "pending")
     task["status"] = status
@@ -114,6 +114,9 @@ def _update_status(task: dict[str, Any], status: str) -> list[str]:
     elif status != "done" and old_status == "done" and "completed" in task:
         del task["completed"]
         updates.append("completed timestamp removed")
+    if status != "blocked" and old_status == "blocked" and "blocked_reason" in task:
+        del task["blocked_reason"]
+        updates.append("blocked_reason removed")
     return updates
 
 
@@ -231,22 +234,12 @@ def _update_file_entries(task: dict[str, Any], args: argparse.Namespace) -> list
     return updates + _modify_file_entries(task, args)
 
 
-def check_tags(value: Any) -> None:
-    """Raise ValueError unless value is a list of strings (spec: Board Tag Handling)."""
-    if not isinstance(value, list) or not all(isinstance(tag, str) for tag in value):
-        raise ValueError(f"tags must be a list of strings, got {value!r}; fix the task's tags by hand")
-
-
 def _apply_list_update(task: dict[str, Any], field: str, args: argparse.Namespace) -> list[str]:
     """Apply the clear, remove, and add flags for a list field."""
     updates = []
     if _arg(args, f"clear_{field}") and field in task:
         del task[field]
         updates.append(f"{field} cleared")
-    if field == "tags" and task.get("tags", []) is None:
-        del task["tags"]
-    if field == "tags" and (_arg(args, "add_tags") or _arg(args, "remove_tags")):
-        check_tags(task.get("tags", []))
     remove_items = _arg(args, f"remove_{field}")
     if remove_items and field in task:
         task[field] = [item for item in task[field] if item not in remove_items]
@@ -274,7 +267,9 @@ def apply_field_updates(
     updates = []
 
     new_id = _arg(args, "new_id")
-    if new_id:
+    if new_id is not None:
+        if not new_id:
+            raise ValueError("--new-id must not be empty")
         if new_id != task_id and new_id in collect_all_ids(data["todos"]):
             raise ValueError(f"Task ID '{new_id}' already exists")
         task["id"] = new_id
@@ -292,6 +287,8 @@ def apply_field_updates(
     for field in LIST_FIELDS:
         updates.extend(_apply_list_update(task, field, args))
     updates.extend(_update_file_entries(task, args))
+    if add_deps:
+        check_dependency_graph(data["todos"])
     return task_id, updates
 
 

@@ -121,3 +121,75 @@ def find_task_by_id(tasks: list[dict[str, Any]], task_id: str) -> tuple[dict[str
             if result:
                 return result
     return None
+
+
+def prune_dependencies(tasks: list[dict[str, Any]], removed_ids: set[str]) -> list[tuple[str, list[str]]]:
+    """Drop removed_ids from every depends_on list at any depth, deleting lists left empty.
+
+    Return (task ID, the IDs dropped from it) for each task that changed.
+    """
+    pruned = []
+    for task in tasks:
+        if "depends_on" in task:
+            dropped = sorted(set(task["depends_on"]) & removed_ids)
+            if dropped:
+                pruned.append((task.get("id", "unknown"), dropped))
+                task["depends_on"] = [dep for dep in task["depends_on"] if dep not in removed_ids]
+                if not task["depends_on"]:
+                    del task["depends_on"]
+        if "subtasks" in task:
+            pruned.extend(prune_dependencies(task["subtasks"], removed_ids))
+    return pruned
+
+
+def drop_missing_dependencies(tasks: list[dict[str, Any]]) -> list[tuple[str, list[str]]]:
+    """Prune every dependency that names no task, at any depth; return what prune_dependencies returns."""
+    all_ids = collect_all_ids(tasks)
+    missing: set[str] = set()
+
+    def collect(level: list[dict[str, Any]]) -> None:
+        for task in level:
+            listed = task.get("depends_on")
+            if isinstance(listed, list):
+                missing.update(dep for dep in listed if isinstance(dep, str) and dep not in all_ids)
+            collect(task.get("subtasks") or [])
+
+    collect(tasks)
+    return prune_dependencies(tasks, missing) if missing else []
+
+
+def check_dependency_graph(tasks: list[dict[str, Any]], allow_missing: bool = False) -> None:
+    """Raise ValueError if the dependencies form a loop, or, unless allow_missing, a dependency names no task."""
+    graph: dict[str, list[str]] = {}
+    _collect_dependencies(tasks, None if allow_missing else collect_all_ids(tasks), graph)
+    done: set[str] = set()
+    for task_id in graph:
+        _check_loop(task_id, graph, [], done)
+
+
+def _collect_dependencies(tasks: list[dict[str, Any]], all_ids: set[str] | None,
+                          graph: dict[str, list[str]]) -> None:
+    """Map each task ID to its dependencies, top-down; with all_ids, raise ValueError for one that names no task."""
+    for task in tasks:
+        listed = task.get("depends_on")
+        deps = [dep for dep in listed if isinstance(dep, str)] if isinstance(listed, list) else []
+        for dep in deps:
+            if all_ids is not None and dep not in all_ids:
+                raise ValueError(f"Dependency '{dep}' of task '{task.get('id', '?')}' not found")
+        if "id" in task:
+            graph[task["id"]] = deps
+        _collect_dependencies(task.get("subtasks") or [], all_ids, graph)
+
+
+def _check_loop(task_id: str, graph: dict[str, list[str]], path: list[str], done: set[str]) -> None:
+    """Depth-first walk from task_id; raise ValueError naming the loop when the walk meets its own path."""
+    if task_id in done:
+        return
+    if task_id in path:
+        if path[-1] == task_id:
+            raise ValueError(f"Task '{task_id}' cannot depend on itself")
+        loop = path[path.index(task_id):] + [task_id]
+        raise ValueError(f"Dependency loop: {' -> '.join(loop)}")
+    for dep in graph.get(task_id, []):
+        _check_loop(dep, graph, path + [task_id], done)
+    done.add(task_id)
