@@ -57,8 +57,8 @@
 # skills, in private-skills/, are prepared before any skill is linked.
 # scripts/external_skills.py plans them, and this script carries out the
 # plan; without python3 the step is skipped. The rules, also for skills/ links
-# that other tools manage, are in docs/draft_specs/external-skills.md and
-# docs/draft_specs/private-forks.md.
+# that other tools manage, are in docs/specs/external-skills.md and
+# docs/specs/private-forks.md.
 #
 # Existing paths are never replaced unless --force is given, and a symlink that
 # already points at the right place is reported as already installed. A

@@ -63,8 +63,8 @@
     skills, in private-skills/, are prepared before any skill is linked.
     scripts/external_skills.py plans them, and this script carries out
     the plan; without Python the step is skipped. The rules, also for skills/
-    links that other tools manage, are in docs/draft_specs/external-skills.md
-    and docs/draft_specs/private-forks.md.
+    links that other tools manage, are in docs/specs/external-skills.md
+    and docs/specs/private-forks.md.
 
     An existing real file or directory that this repository did not create is
     never overwritten unless -Force is given.
@@ -966,7 +966,7 @@ foreach ($candidate in @(
 
 # External skills from an untracked external-skills.yaml go into skills/ before
 # anything is linked, so every tool sees them; see
-# docs/draft_specs/external-skills.md. scripts/external_skills.py plans them,
+# docs/specs/external-skills.md. scripts/external_skills.py plans them,
 # and this carries out the plan. Only entries the plan names are removed.
 function Invoke-ExternalHelper {
     $global:LASTEXITCODE = 0

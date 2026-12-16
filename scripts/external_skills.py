@@ -2,7 +2,7 @@
 """Plan and install the external skills an untracked configuration file adds.
 
 Both installers run this helper so the rules live in one place; see
-docs/draft_specs/external-skills.md. It is standard library only and reads the
+docs/specs/external-skills.md. It is standard library only and reads the
 configuration with the YAML subset parser in .ci_scripts/agent_front_matter.py.
 
 Commands:
@@ -43,7 +43,7 @@ Commands:
                 records the planned entries in the managed block, so that they
                 stay the installer's when it is interrupted. With --no-xorc the plan
                 has no xorc lines; without Xorc's configuration folder neither.
-                See docs/draft_specs/private-forks.md for private skills.
+                See docs/specs/private-forks.md for private skills.
   copy NAME SOURCE
                 Copy SOURCE to skills/NAME, set its SKILL.md name to NAME, and
                 mark the copy as installer-made. The copy is built under

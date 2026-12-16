@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Tell the skills this repository tracks apart from skills/ entries git does not track.
 
-External skills (docs/draft_specs/external-skills.md) are installed into skills/
+External skills (docs/specs/external-skills.md) are installed into skills/
 but never committed, so the repository's checks skip every skills/ entry that
 `git ls-files` does not list. Outside a git clone nothing can be told apart, and
 every entry counts as tracked.

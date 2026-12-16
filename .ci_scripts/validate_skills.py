@@ -279,7 +279,7 @@ def private_skill_dirs(skills_root: Path) -> tuple[list[Path], list[str]]:
 
     Every full skill under the sibling private-skills/ folder is validated in place, and each
     addendum is first built into its merged copy under .cache/private-skills/, which is then
-    validated like a tracked skill; see docs/draft_specs/private-forks.md.
+    validated like a tracked skill; see docs/specs/private-forks.md.
     """
     repo = skills_root.parent
     private_skills = load_private_skills()

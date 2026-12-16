@@ -2,7 +2,7 @@
 # every tool by scripts/install.sh and scripts/install.ps1.
 # Copy this file to ~/.config/dotagents/external-skills.yaml, or to
 # external-skills.yaml at the repository root, which git ignores, and edit it.
-# See docs/draft_specs/external-skills.md for the rules.
+# See docs/specs/external-skills.md for the rules.
 schema: 1
 sources:
   # A folder whose immediate subfolders are skills. ~ and environment variables

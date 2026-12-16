@@ -1,6 +1,6 @@
 """The renamed copies of external skills in skills/: building, recognizing, and deleting them.
 
-scripts/external_skills.py imports this module; see docs/draft_specs/external-skills.md,
+scripts/external_skills.py imports this module; see docs/specs/external-skills.md,
 "Stale External Skills". Standard library only.
 """
 

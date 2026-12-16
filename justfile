@@ -85,7 +85,7 @@ lint-md *PATHS:
         excludes+=("!skills/synced/**")
         # Generated agents are not committed; their sources in agent_sources/ are linted instead.
         excludes+=("!generated/**" "!.generated.*/**")
-        # Merged private-skill copies are built from linted sources; see docs/draft_specs/private-forks.md.
+        # Merged private-skill copies are built from linted sources; see docs/specs/private-forks.md.
         excludes+=("!.cache/**")
         markdownlint-cli2 "${fix[@]}" '**/*.md' "${excludes[@]}"
     else
@@ -334,11 +334,11 @@ install *ARGS:
 install-dry-run:
     @bash "{{ root_dir }}/scripts/install.sh" --dry-run
 
-# Create private-skills/<name>/SKILL.md from the shipped skeleton; see docs/draft_specs/private-forks.md.
+# Create private-skills/<name>/SKILL.md from the shipped skeleton; see docs/specs/private-forks.md.
 private-skill-new NAME:
     @python3 "{{ root_dir }}/scripts/private_skill_new.py" "{{ NAME }}"
 
-# Set up this clone as a private fork: `just private-fork-setup [options] <private-remote-url>`; see docs/draft_specs/private-forks.md.
+# Set up this clone as a private fork: `just private-fork-setup [options] <private-remote-url>`; see docs/specs/private-forks.md.
 private-fork-setup *ARGS:
     @bash "{{ root_dir }}/scripts/private_fork_setup.sh" {{ ARGS }}
 

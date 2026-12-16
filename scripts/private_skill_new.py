@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Create private-skills/<name>/SKILL.md from the shipped skeleton.
 
-`just private-skill-new <name>` runs this; see docs/draft_specs/private-forks.md.
+`just private-skill-new <name>` runs this; see docs/specs/private-forks.md.
 It writes only under private-skills/ and .ci_scripts/extra_python_roots, and
 never overwrites an existing skill. Standard library only.
 """

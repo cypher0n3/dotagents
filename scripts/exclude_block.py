@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """The managed block of .git/info/exclude that keeps untracked skills/ entries out of git status.
 
-scripts/external_skills.py imports this module; see docs/draft_specs/external-skills.md,
+scripts/external_skills.py imports this module; see docs/specs/external-skills.md,
 "Git Hygiene". Every worktree of a clone shares the file, so the one block has sections per
 checkout: the entries the installer made, and the links other tools manage. An installed link is
 recorded with its target, so a link another tool later puts at the same name is never taken for

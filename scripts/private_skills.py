@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Private skills: overrides, addenda, merged copies, and Xorc native-root links.
 
-scripts/external_skills.py imports this module; see docs/draft_specs/private-forks.md.
+scripts/external_skills.py imports this module; see docs/specs/private-forks.md.
 A folder under private-skills/ named like a tracked skill overrides it with a full
 SKILL.md, or extends it with a SKILL.addendum.md that is merged into a generated
 copy under .cache/private-skills/. Standard library only.

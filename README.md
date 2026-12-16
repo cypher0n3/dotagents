@@ -258,7 +258,7 @@ Both installers link each external skill into `skills/` before linking skills in
 - External skills need Python; without it the installers skip them with a notice.
 
 Only local `path:` sources are supported so far.
-[External Skills](docs/draft_specs/external-skills.md) specifies the rules, including the `url:` sources planned next.
+[External Skills](docs/specs/external-skills.md) specifies the rules, and [External Skills: Git Sources](docs/draft_specs/external-skills-git-sources.md) proposes the `url:` sources planned next.
 
 ### Private Forks
 
@@ -272,7 +272,7 @@ Add `--public-url <https-url>` when the public remote uses an ssh alias or anoth
   The installers link the private version into every tool and into Xorc's native skills root, and print a notice for Hermes, which reads `skills/` directly.
 - `just ci` validates private skills and merged copies with the same gates as tracked skills.
 
-[Private Forks](docs/draft_specs/private-forks.md) specifies the branch model, the sync, and the push guards.
+[Private Forks](docs/specs/private-forks.md) specifies the branch model, the sync, and the push guards.
 
 ### Cursor CLI Configuration Location
 
