@@ -42,6 +42,17 @@ class ParserTest(unittest.TestCase):
         }
         self.assertEqual(data, expected)
 
+    def test_backslash_escapes_in_double_quotes(self) -> None:
+        # An escaped quote does not close the string, and an escaped backslash
+        # before a quote does not escape that quote.
+        data = self.parse(
+            r"""
+            a: ["x\", y", z]
+            b: "ends with a backslash\\"  # comment
+            """
+        )
+        self.assertEqual(data, {"a": ['x", y', "z"], "b": "ends with a backslash\\"})
+
     def test_nested_model_block_at_any_indent(self) -> None:
         for step in ("  ", "    "):
             with self.subTest(indent=len(step)):

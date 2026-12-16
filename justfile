@@ -51,7 +51,8 @@ install-markdownlint:
         git clone --depth 1 "$REPO_URL" "$REPO_DIR"
     else
         git -C "$REPO_DIR" fetch origin main
-        git -C "$REPO_DIR" merge --ff-only origin/main || true
+        git -C "$REPO_DIR" merge --ff-only origin/main ||
+            echo "Warning: $REPO_DIR has diverged from origin/main; keeping its current rules." >&2
     fi
     ln -sfn "$REPO_DIR/markdownlint-rules" "$RULES_DIR"
     echo "Custom markdownlint rules installed in $RULES_DIR."
@@ -347,10 +348,10 @@ private-fork-setup *ARGS:
 private-fork-sync *ARGS:
     @bash "{{ root_dir }}/scripts/private_fork_sync.sh" --runner local {{ ARGS }}
 
-# Remove locally installed lint tooling and caches.
+# Remove locally installed lint tooling, caches, and the generated agents.
 clean:
     #!/usr/bin/env bash
     set -euo pipefail
     cd "{{ root_dir }}"
     rm -rf .markdownlint-repo .markdownlint-rules .ci_scripts/__pycache__ scripts/__pycache__ generated
-    echo "Removed local lint tooling and caches."
+    echo "Removed local lint tooling, caches, and generated agents."

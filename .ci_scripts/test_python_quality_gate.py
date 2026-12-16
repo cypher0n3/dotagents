@@ -65,6 +65,13 @@ class PythonQualityGateMainTest(unittest.TestCase):
         self.assertEqual(code, 1)
         self.assertIn("  extra/b.py", err)
 
+    def test_missing_git_fails_with_a_message(self) -> None:
+        err = io.StringIO()
+        with mock.patch.object(python_quality_gate.subprocess, "run", side_effect=FileNotFoundError("git")), \
+                contextlib.redirect_stderr(err):
+            self.assertEqual(python_quality_gate.main(), 1)
+        self.assertIn("cannot run git", err.getvalue())
+
     def test_a_missing_extra_root_fails_naming_it(self) -> None:
         (self.base / ".ci_scripts/extra_python_roots").write_text("gone\n", encoding="utf-8")
         code, _, err = self.run_main([])

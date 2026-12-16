@@ -7,6 +7,7 @@ import contextlib
 import io
 import json
 import os
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -110,6 +111,12 @@ class ValidateSkillsSpecTest(unittest.TestCase):
     def test_pass_with_unrecognized_output_is_an_error(self) -> None:
         path = self.skill("odd", 0, "All good\n")
         self.assertIn("unrecognized output", self.check(path)[0])
+
+    def test_hung_validator_is_an_error(self) -> None:
+        path = self.skill("hung", 0, "Valid skill: hung\n")
+        timeout = subprocess.TimeoutExpired(self.command, validate_skills_spec.VALIDATOR_TIMEOUT_SECONDS)
+        with mock.patch.object(validate_skills_spec.subprocess, "run", side_effect=timeout):
+            self.assertIn("did not finish", self.check(path)[0])
 
     def test_main_reports_every_skill_ok(self) -> None:
         self.skill("one", 0, "Valid skill: one\n")

@@ -3,7 +3,10 @@
 
 Every relative link target must exist on disk, and every in-document or
 cross-document anchor must match a heading slug or an explicit HTML anchor id.
-External links (http, https, mailto) are not fetched or checked.
+External links (http, https, mailto, tel, ftp) are not fetched or checked.
+Generated and cached directories, Claude Code's skills/synced/ cache, and
+skills/ entries git does not track are skipped. The convention is stated in
+docs/docs_standards/markdown_conventions.md, under Tables and Links.
 
 Exit status is 0 when every link resolves and 1 when any link is broken.
 """
@@ -40,14 +43,25 @@ EXTERNAL_SCHEMES = ("http://", "https://", "mailto:", "tel:", "ftp://")
 
 
 def slugify(heading_text: str) -> str:
-    """Convert heading text into the GitHub-style anchor slug it produces."""
-    text = re.sub(r"`([^`]*)`", r"\1", heading_text)
-    text = re.sub(r"\[([^\]]*)\]\([^)]*\)", r"\1", text)
-    text = re.sub(r"[*_~]", "", text)
+    """Convert heading text into the anchor slug GitHub gives it.
+
+    GitHub slugs the rendered text: link targets, HTML tags, emphasis markers, and code-span backticks are gone,
+    while an underscore inside a word or a code span stays. It then lowercases, drops punctuation other than
+    hyphens and underscores, and turns every space into a hyphen, so "A / B" becomes "a--b".
+    """
+    text = re.sub(r"\[([^\]]*)\]\([^)]*\)", r"\1", heading_text)
+    # re.split with a group puts each code span's content at an odd index; only the text between is markup.
+    parts = re.split(r"`([^`]*)`", text)
+    text = "".join(part if index % 2 else strip_inline_markup(part) for index, part in enumerate(parts))
+    text = re.sub(r"[^\w\s-]", "", text.strip().lower())
+    return text.replace(" ", "-")
+
+
+def strip_inline_markup(text: str) -> str:
+    """Remove HTML tags and emphasis markers, keeping underscores that sit inside a word."""
     text = re.sub(r"<[^>]*>", "", text)
-    text = text.strip().lower()
-    text = re.sub(r"[^\w\s-]", "", text)
-    return re.sub(r"\s+", "-", text)
+    text = re.sub(r"[*~]", "", text)
+    return re.sub(r"(?<![A-Za-z0-9])_+|_+(?![A-Za-z0-9])", "", text)
 
 
 def collect_anchors(path: Path) -> set[str]:
@@ -109,6 +123,15 @@ def discover_markdown(root: Path) -> list[Path]:
     return found
 
 
+def describe_target(target: Path, source: Path, root: Path) -> str:
+    """Name a link target in a message: relative to root, or absolute when it lies outside root."""
+    if target == source:
+        return "this document"
+    if target.is_relative_to(root):
+        return str(target.relative_to(root))
+    return str(target)
+
+
 def validate_link(source: Path, root: Path, target: str, anchor_cache: dict[Path, set[str]]) -> str | None:
     """Return an error message when the link does not resolve, otherwise None."""
     path_part, _, anchor = target.partition("#")
@@ -129,8 +152,7 @@ def validate_link(source: Path, root: Path, target: str, anchor_cache: dict[Path
     if resolved not in anchor_cache:
         anchor_cache[resolved] = collect_anchors(resolved)
     if anchor.lower() not in {value.lower() for value in anchor_cache[resolved]}:
-        location = "this document" if resolved == source else str(resolved.relative_to(root))
-        return f"anchor '#{anchor}' not found in {location}"
+        return f"anchor '#{anchor}' not found in {describe_target(resolved, source, root)}"
     return None
 
 

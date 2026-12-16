@@ -3,11 +3,11 @@
 
 from __future__ import annotations
 
-import shutil
 import tempfile
 import tomllib
 import unittest
 from pathlib import Path
+from unittest import mock
 
 import generate_agents as gen
 from agent_test_support import REPO, SOURCE, TreeTestCase, files_under
@@ -52,6 +52,25 @@ class OutputTest(TreeTestCase):
         self.assertEqual(code, 1)
         self.assertEqual(files_under(output), before)
 
+    def test_failed_swap_puts_previous_output_back(self) -> None:
+        self.write()
+        _, output = self.generate()
+        before = files_under(output)
+        real_rename = Path.rename
+
+        def refuse_staging(path: Path, target: Path) -> Path:
+            # Fail the move of the new tree into place, and only that move.
+            if Path(target) == output and ".old-" not in path.name:
+                raise OSError("simulated failure")
+            return real_rename(path, target)
+
+        self.replace("You are a sample agent.", "You are a changed agent.")
+        with mock.patch.object(Path, "rename", refuse_staging), self.assertRaises(OSError):
+            self.generate()
+        self.assertEqual(files_under(output), before)
+        leftovers = [path.name for path in self.root.iterdir() if path.name.startswith(".generated")]
+        self.assertEqual(leftovers, [])
+
     def test_output_that_is_a_symlink_is_refused(self) -> None:
         self.write()
         (self.root / "elsewhere").mkdir()
@@ -73,7 +92,6 @@ class RepositoryTest(unittest.TestCase):
             self.assertEqual(generated, sources)
             for path in (output / "codex/agents").glob("*.toml"):
                 tomllib.loads(path.read_text())
-            shutil.rmtree(output)
 
 
 if __name__ == "__main__":

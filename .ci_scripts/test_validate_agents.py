@@ -3,6 +3,7 @@
 
 from __future__ import annotations
 
+import os
 import tempfile
 import unittest
 from pathlib import Path
@@ -214,6 +215,15 @@ class ValidateAgentsTest(unittest.TestCase):
 
     def test_main_rejects_missing_roots(self) -> None:
         self.assertEqual(validate_agents.main([str(self.agents / "missing"), str(self.skills)]), 1)
+
+    def test_defaults_check_the_generated_agents_against_the_source_index(self) -> None:
+        """With no paths, it reads generate-agents' output and agent_sources/README.md from the repository root."""
+        repo = Path(__file__).resolve().parents[1]
+        if not (repo / "generated" / "claude" / "agents").is_dir():
+            self.skipTest("run just generate-agents first")
+        self.addCleanup(os.chdir, os.getcwd())
+        os.chdir(repo)
+        self.assertEqual(validate_agents.main([]), 0)
 
 
 if __name__ == "__main__":

@@ -3,6 +3,8 @@
 How each tool spells each field lives here, never in the sources: the model
 tier table, each tool's key names, and the fixed comments written where a tool
 cannot enforce something. Every renderer returns the file's full text.
+What each tool receives is specified in docs/specs/shared-agent-templates.md,
+under Target Semantics.
 """
 
 from __future__ import annotations
@@ -56,10 +58,12 @@ EFFORT_NOT_SUPPORTED = [
 # keeps the output byte-for-byte stable and lets fixed comments sit between
 # keys. Every rule here errs toward quoting.
 
-# A plain YAML scalar made only of these characters cannot be mistaken for
-# YAML syntax, provided the extra checks in yaml_scalar also pass.
+# A YAML scalar that starts with a letter or digit and holds only these
+# characters has no `:`, `#`, or other indicator, so it can be written plain.
 PLAIN_SCALAR = re.compile(r"^[A-Za-z0-9][A-Za-z0-9 .,;'()/_+=@\[\]-]*$")
-NUMBER_LIKE = re.compile(r"^[-+.0-9eE]+$")
+# Plain text a YAML reader would take for a number: decimal or float, or the
+# YAML 1.1 forms with underscores or a 0x, 0o, or 0b prefix.
+NUMBER_LIKE = re.compile(r"^[-+.0-9eE_]+$|^0[xXoObB][0-9A-Fa-f_]+$")
 
 
 def yaml_scalar(value: object) -> str:
@@ -70,10 +74,10 @@ def yaml_scalar(value: object) -> str:
         return str(value)
 
     text = str(value)
-    looks_plain = bool(PLAIN_SCALAR.match(text))
-    has_syntax = ": " in text or " #" in text or text.startswith(("[", "-"))
+    # A YAML reader drops the trailing spaces of a plain scalar.
+    safe_plain = bool(PLAIN_SCALAR.match(text)) and not text.endswith(" ")
     reads_as_other_type = text.lower() in AMBIGUOUS_WORDS or bool(NUMBER_LIKE.match(text))
-    if looks_plain and not has_syntax and not reads_as_other_type:
+    if safe_plain and not reads_as_other_type:
         return text
     # A JSON string is also a valid YAML double-quoted string.
     return json.dumps(text, ensure_ascii=False)

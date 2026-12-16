@@ -21,7 +21,8 @@ library only:
 - agent_source.py validates each source into an Agent.
 - agent_render.py writes an Agent in each tool's format.
 
-This script renders every agent and replaces generated/ with the result.
+See docs/specs/shared-agent-templates.md for the source format and each tool's
+output.
 
 Exit status is 0 when every agent was generated, and 1 when any source is
 invalid, in which case every problem is printed and generated/ is left as it
@@ -91,20 +92,30 @@ def write_outputs(output: Path, outputs: dict[str, str]) -> None:
             # newline="\n" keeps LF endings on Windows too.
             with path.open("w", encoding="utf-8", newline="\n") as handle:
                 handle.write(content)
-
-        retired = None
-        if output.exists():
-            retired = output.with_name(f".{output.name}.old-{os.getpid()}")
-            output.rename(retired)
-        staging.rename(output)
-        if retired is not None:
-            shutil.rmtree(retired)
+        _swap_in(staging, output)
     except BaseException:
         shutil.rmtree(staging, ignore_errors=True)
         raise
 
 
+def _swap_in(staging: Path, output: Path) -> None:
+    """Move staging to output, putting the previous output back if the move fails."""
+    retired = None
+    if output.exists():
+        retired = output.with_name(f".{output.name}.old-{os.getpid()}")
+        output.rename(retired)
+    try:
+        staging.rename(output)
+    except BaseException:
+        if retired is not None:
+            retired.rename(output)
+        raise
+    if retired is not None:
+        shutil.rmtree(retired)
+
+
 def main(argv: list[str] | None = None) -> int:
+    """Generate every agent under --root into --output and return the exit status."""
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument(
         "--root",

@@ -33,6 +33,7 @@ def isolated_environ(home: Path) -> mock._patch_dict:
 
 
 def _left_out(folder: str, names: list[str]) -> set[str]:
+    """Return the names copytree skips in folder: LEFT_OUT everywhere, and external skills in skills/."""
     skip = {name for name in names if name in LEFT_OUT}
     if Path(folder) == CHECKOUT / "skills":
         skip |= {name for name in names if os.path.islink(os.path.join(folder, name))

@@ -16,7 +16,8 @@ under CI (the CI environment variable is set), where a missing validator is an
 error so the check cannot silently stop running.
 
 Exit status is 0 when every skill passes or the check is skipped, and 1 when
-any error is reported.
+any error is reported. docs/docs_standards/skill_authoring.md, under
+Validation, describes where this check fits.
 """
 
 from __future__ import annotations
@@ -33,6 +34,8 @@ from validate_skills import CLIENT_KEYS, all_skill_dirs
 
 VALIDATOR_COMMANDS = ("agentskills", "skills-ref")
 PINNED_PACKAGE = "skills-ref==0.1.1"
+# One skill takes the validator well under a second; a run this long has hung.
+VALIDATOR_TIMEOUT_SECONDS = 60
 
 VALID_PREFIX = "Valid skill"
 FAILED_HEADER = re.compile(r"^Validation failed for .+:$")
@@ -56,12 +59,16 @@ def running_in_ci() -> bool:
 
 def check_skill(command: list[str], skill_dir: Path) -> list[str]:
     """Run the validator on one skill and return its errors, accepting client fields."""
-    result = subprocess.run(
-        [*command, "validate", str(skill_dir)],
-        capture_output=True,
-        text=True,
-        check=False,
-    )
+    try:
+        result = subprocess.run(
+            [*command, "validate", str(skill_dir)],
+            capture_output=True,
+            text=True,
+            check=False,
+            timeout=VALIDATOR_TIMEOUT_SECONDS,
+        )
+    except subprocess.TimeoutExpired:
+        return [f"{skill_dir}: validator did not finish within {VALIDATOR_TIMEOUT_SECONDS} seconds"]
     output = (result.stdout + result.stderr).strip()
     if not result.returncode:
         if output.startswith(VALID_PREFIX):

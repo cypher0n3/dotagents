@@ -3,14 +3,16 @@
 Agent sources use a small, predictable part of YAML: block mappings and block
 lists nested by indentation, block lists of mappings (`- key: value` with the
 rest of the mapping indented under the first key), inline lists such as [a, b],
-plain, single-quoted,
-and double-quoted strings, integers, true and false, and comments. Anything
-else (anchors, aliases, tags, block scalars, inline mappings) is rejected with
-an error rather than guessed at, which is what lets this parser stay small and
-dependency-free.
+plain, single-quoted, and double-quoted strings, integers, true and false, and
+comments. Anything else (anchors, aliases, tags, block scalars, inline
+mappings) is rejected with an error rather than guessed at, which is what lets
+this parser stay small and dependency-free.
 
 parse_yaml_document reads a whole file in the same subset, for configuration
 files that have no front matter delimiters, such as external-skills.yaml.
+
+The subset is specified in docs/specs/shared-agent-templates.md, under
+Front Matter Subset.
 """
 
 from __future__ import annotations
@@ -47,16 +49,28 @@ class FrontMatterLine:
         return self.text == "-" or self.text.startswith("- ")
 
 
+def closes_quote(char: str, quote: str, before: str) -> bool:
+    """Return whether char ends the string opened by quote, given the text before char.
+
+    In a double-quoted string, a quote preceded by an odd number of backslashes
+    is escaped; a single-quoted string has no backslash escapes.
+    """
+    if char != quote:
+        return False
+    if quote == "'":
+        return True
+    backslashes = len(before) - len(before.rstrip("\\"))
+    return not backslashes % 2
+
+
 def strip_comment(line: str) -> str:
     """Return a line without its trailing `# comment`, leaving `#` inside quotes alone."""
     quote = None
     for index, char in enumerate(line):
         previous = line[index - 1] if index else ""
         if quote:
-            # Inside a quoted string; only its closing quote matters. A double
-            # quote escaped with a backslash does not close the string.
-            escaped = quote == '"' and previous == "\\"
-            if char == quote and not escaped:
+            # Inside a quoted string; only its closing quote matters.
+            if closes_quote(char, quote, line[:index]):
                 quote = None
         elif char in "'\"" and previous in ("", " ", "[", ",", ":"):
             quote = char
@@ -203,9 +217,9 @@ class FrontMatterParser:
         quote = None
         for char in inner:
             if quote:
-                current += char
-                if char == quote:
+                if closes_quote(char, quote, current):
                     quote = None
+                current += char
             elif char in "'\"":
                 quote = char
                 current += char
