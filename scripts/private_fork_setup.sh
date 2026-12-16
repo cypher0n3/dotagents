@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Set up the current clone as a private fork of dotagents; see
-# docs/draft_specs/private-forks.md, "Setup Command".
+# docs/specs/private-forks.md, "Setup Command".
 #
 # Usage: private_fork_setup.sh [options] <private-remote-url>
 #   --remote <name>         private remote name (default priv)

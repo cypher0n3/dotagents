@@ -2,16 +2,19 @@
 
 ## Status and Scope
 
-Draft.
-The first step, `path:` sources, is implemented; the second step, `url:` sources, is not, and the installer rejects a `url:` entry as an error until it is.
-This specification describes how a user adds skills from other repositories to an install of `dotagents`, through an untracked configuration file.
+Implemented for `path:` sources.
+`url:` sources are proposed in [External Skills: Git Sources](../draft_specs/external-skills-git-sources.md) and not built, so the installer rejects a `url:` entry as an error until they are.
+The requirements are in [External Skills Requirements](external-skills-requirements.md).
+
+Traces To: R-EXTSKILL-001, R-EXTSKILL-018 This specification describes how a user adds skills from other repositories to an install of `dotagents`, through an untracked configuration file.
 The tracked [`skills/`](../../skills/README.md) packages are unchanged; external skills are installed beside them and never committed.
 
-It ships in two steps.
-The first step supports `path:` entries, which name a local folder the user manages.
-The second step adds `url:` entries, which the installer clones and updates.
+`path:` entries name a local folder the user manages.
+`url:` entries, which the installer would clone and update, are the proposed second step.
 
 ## Goals and Non-Goals
+
+Traces To: R-EXTSKILL-002 through R-EXTSKILL-006
 
 - Let a user pull in skills from any number of other repositories without forking this one or committing anything.
 - Make external skills visible to every tool this repository supports, Xorc included.
@@ -22,6 +25,8 @@ External skills are not linted, validated, or tested by this repository's checks
 The installer does not edit, build, or vet an external skill's content.
 
 ## Configuration File
+
+Traces To: R-EXTSKILL-007 through R-EXTSKILL-020
 
 The installer reads the first of these that exists:
 
@@ -63,6 +68,8 @@ The file uses the YAML subset that [`agent_front_matter.py`](../../.ci_scripts/a
 
 ## Name Clashes
 
+Traces To: R-EXTSKILL-021 through R-EXTSKILL-024
+
 Each tool installs skills by folder name, so two skills cannot share one.
 Names resolve in this order:
 
@@ -77,6 +84,8 @@ Only valid skill names are installed: lowercase letters, digits, and single hyph
 The check applies to the final name, prefix included, so a prefix cannot lead out of `skills/`; any other name is skipped with a warning.
 
 ## Installation
+
+Traces To: R-EXTSKILL-025 through R-EXTSKILL-035
 
 External skills are installed into `skills/`, so every tool that reads this repository's skills sees them, including Xorc, which reads only `~/.agents/skills/`.
 
@@ -96,6 +105,8 @@ The installer then links `skills/` entries into each tool exactly as it does tod
 `--dry-run` lists every external skill it would add, rename, skip, or remove, and changes nothing.
 
 ## Git Hygiene
+
+Traces To: R-EXTSKILL-036 through R-EXTSKILL-041
 
 The installer records each external entry it creates in `skills/` in one marked block of `.git/info/exclude`, together with the [links other tools manage](#links-other-tools-manage):
 
@@ -127,6 +138,8 @@ A block of that kind without its end marker loses only its start marker.
 
 ### Links Other Tools Manage
 
+Traces To: R-EXTSKILL-042 through R-EXTSKILL-048
+
 A `skills/` link that dangles, loops, or resolves outside the repository's real path, and that the installer did not create, belongs to another tool, such as the `omarchy-*` links Omarchy manages.
 
 - Both installers skip it with one warning naming its target, and link it into no tool.
@@ -151,6 +164,8 @@ The repository's checks examine only skills that git tracks: `validate-skills`, 
 
 ## Stale External Skills
 
+Traces To: R-EXTSKILL-049 through R-EXTSKILL-058
+
 On each install, the installer removes every entry in its marked block that the current configuration no longer produces, then rewrites the block.
 It never removes a `skills/` entry that is neither in the block nor one of the three kinds in [Links Other Tools Manage](#links-other-tools-manage), so tracked skills and anything the user placed there by hand are safe.
 A renamed copy holds a `.dotagents-external-copy` file with its source, its installed name, and a digest of its contents.
@@ -164,6 +179,8 @@ A block entry that git now tracks, for example a skill this repository later shi
 The helper removes copies itself, refusing any folder without the marker or with other contents, and deletes links inside a copy without following them; the installers remove links themselves.
 
 ## Stray Files
+
+Traces To: R-EXTSKILL-059 through R-EXTSKILL-064
 
 Systems and editors drop files into folders they show or edit in.
 Regular files with these names, in any letter case, are stray files: `.DS_Store`, `._*`, `.localized`, `.directory`, `.nfs*`, `.fuse_hidden*`, `Thumbs.db`, `ehthumbs.db`, `desktop.ini`, `*.tmp`, `*.bak`, `*.backup*`, `*~`, and `*.swp`.
@@ -181,22 +198,14 @@ The list is `STRAY_FILES` in `.ci_scripts/tracked_skills.py`, and `.gitignore` h
 
 ## Shared Logic
 
+Traces To: R-EXTSKILL-065 through R-EXTSKILL-068
+
 One standard-library Python helper, `scripts/external_skills.py`, reads the configuration, applies exclusions and clash rules, and prints the plan: each skill's source, installed name, and whether it is a link or a renamed copy, plus the links to skip and the stale entries to remove.
 Every line of the plan is escaped, so no name, path, or message can add a field or a line to it, and a path that would need escaping is skipped.
 Both installers run it and carry out the plan, so the rules live in one place.
 Without Python, the installers skip external skills and print a notice; everything else installs as before.
 The helper needs git to tell tracked skills apart.
 When git cannot list them, it plans nothing beyond skipping the links other tools manage: a configuration file or a non-empty managed block is then an error, and otherwise there is nothing to do.
-
-## Second Step: Git Sources
-
-`url:` sources add:
-
-- A clone into `.cache/external-skills/<name>`, which `.gitignore` already excludes, updated with a fast-forward fetch on each install.
-- `ref` checkout, and `subdir` as the skills folder inside the clone.
-- A failed clone or update is a warning; the previous clone, if any, stays in use.
-
-`--dry-run` never clones or fetches.
 
 ## Private Forks
 

@@ -2,7 +2,8 @@
 
 ## Status and Scope
 
-Draft; implemented, on top of the external-skill `path:` sources, which [External Skills](external-skills.md) specifies.
+Implemented, on top of the external-skill `path:` sources, which [External Skills](external-skills.md) specifies.
+The requirements are in [Private Forks Requirements](private-forks-requirements.md).
 
 This specification describes a supported way to keep a private copy of `dotagents`: a fork that follows public `main`, adds private skills, agents, and notes, and never publishes them.
 The repository ships generic templates and one setup command for it; it ships no private content, and it names no particular private project, host, or person.
@@ -13,6 +14,8 @@ External skills and private forks share one mechanism for installing skill folde
 This document refers to it and does not restate it.
 
 ## Goals and Non-Goals
+
+Traces To: R-PFORK-001 through R-PFORK-005, R-PFORK-009, R-PFORK-013
 
 - Let a user keep private content next to the public repository and install both with one `just install`.
 - Make following upstream conflict-free by construction, so a sync needs no human in the normal case.
@@ -25,6 +28,8 @@ The mirror branch follows upstream exactly, so the sync job may reset it to upst
 
 ## Terms
 
+Traces To: R-PFORK-109 through R-PFORK-115
+
 - Public remote: the remote for the public repository.
 - Private remote: the user's own repository for the private copy, on any host; `<private-remote>` names it in a clone.
 - Mirror branch: `<mirror-branch>` (default `main`) on the private remote, an exact copy of public `main`; it moves by fast-forward, or by a leased reset when upstream rewrites `main`.
@@ -34,7 +39,9 @@ The mirror branch follows upstream exactly, so the sync job may reset it to upst
 
 ## Branch Model
 
-- The mirror branch follows public `main` exactly; nobody commits to it or merges into it, and only the sync job's CI identity may force it.
+Traces To: R-PFORK-006 through R-PFORK-013
+
+- The mirror branch follows public `main` exactly; nobody commits to it or merges into it, and only the sync identity may force it: the CI job's identity, or the user who runs the [Local Runner](#local-runner).
 - The private branch follows the mirror by fast-forward when it can, and otherwise by a normal merge of the mirror into it.
 - Every update to the private branch is a plain push; its history is never rewritten.
   The mirror is the only branch the pattern ever force-pushes, and only through a lease.
@@ -45,11 +52,15 @@ The mirror branch follows upstream exactly, so the sync job may reset it to upst
 
 ## Conflict-Free by Construction
 
+Traces To: R-PFORK-014
+
 The private branch only adds files under private-only paths and never edits a shared file.
 A merge of public `main` into it then cannot conflict, because the two sides never change the same file.
 The sections that follow give the extension points that make this possible without editing shared files.
 
 ### Private Content Locations
+
+Traces To: R-PFORK-014 through R-PFORK-015
 
 - Private-only files: `PRIVATE.md`, `.private-fork/` (templates copied by setup), and the private CI file.
 - Private skills live in `private-skills/<name>/SKILL.md` and are installed by the implicit external-skills source; see [Private Skills](#private-skills).
@@ -57,6 +68,8 @@ The sections that follow give the extension points that make this possible witho
   The agent index and the repository checks that require an agent to be linked are shared files, so a private agent is not part of this pattern until an extension point exists for it; see [Scope and Follow-Ups](#scope-and-follow-ups).
 
 ### Extra Python Roots
+
+Traces To: R-PFORK-016
 
 An optional file, `.ci_scripts/extra_python_roots`, lists one repository-relative path per line.
 Blank lines and lines starting with `#` are ignored.
@@ -67,12 +80,16 @@ The file is a private-only path in a fork and absent upstream.
 
 ### Private CI Alongside Upstream CI
 
+Traces To: R-PFORK-017 through R-PFORK-019
+
 The private branch carries its own pipeline file that includes the upstream pipeline file unchanged and adds the private jobs.
 The provider setting that selects the pipeline file points at the private file, so the upstream file is never edited.
 The private file also keeps the upstream check jobs out of scheduled pipelines, so a scheduled run only syncs.
 An upstream job added later still works; it also runs on schedules until the private file lists it.
 
 ### Private Skills
+
+Traces To: R-PFORK-020 through R-PFORK-026
 
 `private-skills/` at the repository root is the first-class home for private skills.
 It is a private-only path: public `main` never contains it, so adding it never conflicts with a merge.
@@ -92,6 +109,8 @@ Without `private-skills/` the helper behaves exactly as before.
 Status: implemented, as the implicit source in `scripts/external_skills.py` that both installers inherit.
 
 ### Overriding a Tracked Skill
+
+Traces To: R-PFORK-027 through R-PFORK-038
 
 A folder in `private-skills/` with the same name as a tracked skill and a full `SKILL.md` overrides it: the private version is the one installed for every tool.
 The mode is chosen by the folder's contents; see [Extending a Tracked Skill](#extending-a-tracked-skill).
@@ -127,6 +146,8 @@ Status: implemented; the helper's plan carries `override` lines, and both instal
 It extends the helper's plan and the installers' tool-link step; the `path:` mechanism is unchanged.
 
 ### Extending a Tracked Skill
+
+Traces To: R-PFORK-039 through R-PFORK-070
 
 A private folder that carries an addendum instead of a full copy extends the tracked skill, so the tracked skill's upstream updates flow through on every install.
 It is one mechanism with an override: the same name match, the same override map, the same tool-link step, and the same notices; only the link target differs.
@@ -205,6 +226,8 @@ Status: implemented, in `scripts/private_skills.py`, through the same plan as ov
 
 ### Validation of Private Skills
 
+Traces To: R-PFORK-071 through R-PFORK-075
+
 Private skills pass the same gates as tracked skills.
 The gates must read the private folder directly, because the installed links in `skills/` are skipped by the tracked-skill filter.
 
@@ -217,6 +240,8 @@ The gates must read the private folder directly, because the installed links in 
 Status: implemented.
 
 ### Scaffold Command
+
+Traces To: R-PFORK-076 through R-PFORK-084
 
 `just private-skill-new <name>` creates `private-skills/<name>/SKILL.md` with valid front matter and a minimal body that follows [Skill Authoring Standards](../docs_standards/skill_authoring.md).
 Behavior, in order:
@@ -235,6 +260,8 @@ Status: implemented, as `scripts/private_skill_new.py`.
 
 ## Tool Support
 
+Traces To: R-PFORK-085 through R-PFORK-087
+
 The override and addendum modes reach a tool when the installer links that tool's skills from the plan, or places links in a root that the tool ranks above `skills/`.
 A tool that reads `skills/` directly and has no such root sees the tracked skill instead of the private version; that is an accepted limit, with no tracked-path edit as a workaround.
 
@@ -243,6 +270,8 @@ A tool that reads `skills/` directly and has no such root sees the tracked skill
   Its shape is not specified here.
 
 ### Xorc
+
+Traces To: R-PFORK-088 through R-PFORK-097
 
 Xorc has two global skill roots, and its native skills root under its configuration directory takes precedence over `~/.agents/skills/` when a name clashes.
 No change in Xorc is needed.
@@ -264,6 +293,8 @@ Status: implemented; the helper plans the links and both installers make them.
 
 ### Per-Tool Status
 
+Traces To: R-PFORK-087
+
 - Claude Code, Cursor, Codex, Gemini, Copilot, Grok, Pi: honored, because the installer links their skills from the plan.
 - Xorc: honored through its native skills root, as above.
 - Hermes: not honored; it registers the `skills/` directory directly, and no fix path is decided.
@@ -272,12 +303,14 @@ Status: implemented; the per-tool list is provisional.
 
 ## Shipped Templates
 
+Traces To: R-PFORK-098 through R-PFORK-106
+
 The repository ships generic, parameterized templates under `templates/private-fork/`.
 They carry placeholders instead of hosts, names, and URLs, and setup fills them in.
 
 - `PRIVATE.md.tmpl`: the guide a fork keeps, explaining the branch model, where private content goes, how the sync works, and what to do when it fails.
-- `gitlab/private-ci.yml.tmpl`: the private pipeline file for GitLab, the first provider.
-- `gitlab/sync-upstream.sh`: the sync script.
+- `gitlab/private-ci.yml.tmpl`: the private pipeline file for GitLab, the first provider; its sync job runs the shared sync script, `scripts/private_fork_sync.sh`.
+- `schedule/launchd.plist.tmpl`, `schedule/systemd.service.tmpl`, and `schedule/systemd.timer.tmpl`: the scheduler files that the [Local Runner](#local-runner) renders on install.
 - `guard-public-push.sh`: the CI push guard, provider-neutral.
 - `hooks/pre-push`: the local push hook.
 - `SKILL.md.tmpl`: the skeleton that `just private-skill-new` copies.
@@ -291,11 +324,12 @@ A test fails when a template contains a hard-coded host, a user name, or an emai
 
 ## File Layout
 
+Traces To: R-PFORK-107 through R-PFORK-108
+
 In a private fork, after setup and commit:
 
 - `PRIVATE.md`
-- `.private-fork/private-ci.yml` (GitLab pipeline file; the provider setting points here)
-- `.private-fork/sync-upstream.sh`
+- `.private-fork/private-ci.yml` (GitLab pipeline file; the provider setting points here; absent when only the local runner syncs)
 - `.private-fork/guard-public-push.sh`
 - `.ci_scripts/extra_python_roots` (optional)
 - `private-skills/<name>/SKILL.md` (optional; created by `just private-skill-new`), or `private-skills/<name>/SKILL.addendum.md` to extend a tracked skill
@@ -304,11 +338,14 @@ In the public repository:
 
 - `templates/private-fork/` (the templates above)
 - `scripts/private_fork_setup.sh` (the setup command's implementation)
+- `scripts/private_fork_sync.sh` (the shared sync script, run by both [Sync Runners](#sync-runners); a private branch carries it as a public file, so it is never copied)
 - `.ci_scripts/test_private_fork_*.py` (tests, see [Test Expectations](#test-expectations))
 - `scripts/private_skill_new.py` (the scaffold command's implementation)
-- `just private-fork-setup` and `just private-skill-new` recipes in the `justfile`
+- `just private-fork-setup`, `just private-fork-sync`, and `just private-skill-new` recipes in the `justfile`
 
 ## Configuration
+
+Traces To: R-PFORK-109 through R-PFORK-115
 
 Per-clone configuration is local git config, never tracked:
 
@@ -316,66 +353,170 @@ Per-clone configuration is local git config, never tracked:
 - `dotagents.privateFork.branch`: `<private-branch>`, default `priv`.
 - `dotagents.privateFork.publicUrl`: the public repository's HTTPS URL without credentials, recorded by setup; no default.
 - `dotagents.privateFork.privateUrl`: the private remote's push URL as git gives it to the hook, after every rewriting rule, recorded by setup; no default.
+- `dotagents.privateFork.mirror`: `<mirror-branch>`, default `main`, recorded by setup.
+- `dotagents.privateFork.provider`: `github`, `gitlab`, or `none`, the host kind the [Local Runner](#local-runner) opens a request on.
+  When the key is unset, setup records `github` for a private URL on `github.com`, `gitlab` for one on a host whose name contains `gitlab`, and otherwise `none`, with a note that the key can be set by hand; a value already set is kept.
 
-The pre-push hook reads these keys.
+The pre-push hook and the local runner read these keys.
 It also keeps the public `main` it fetched in the ref `refs/dotagents/public-main`, which setup drops when the public URL changes.
 Setup also sets `branch.<private-branch>.pushRemote` to `<private-remote>` and `branch.<private-branch>.rebase` to `false`, and leaves `pull.ff` unset so that `git pull --ff-only` is the documented command.
 
-CI configuration is provider variables:
+CI configuration is provider variables, read only by the CI runner:
 
 - `UPSTREAM_URL`: the public repository's HTTPS fetch URL; the sync job has no ssh key for its host.
 - `SYNC_MIRROR_BRANCH`: default `main`.
 - `SYNC_GIT_NAME` and `SYNC_GIT_EMAIL`: the committer of a sync merge commit; no default is shipped.
-- `SYNC_SIMULATE_CI_FAILURE`: `true` on a manual run makes the job treat `just ci` as failed, to test the failure path.
 
 ## Sync Algorithm
 
-The sync runs as a scheduled job on the private branch (GitLab first; other providers add a template).
+Traces To: R-PFORK-116 through R-PFORK-128
+
+One script, `scripts/private_fork_sync.sh`, implements the sync, and one of the [Sync Runners](#sync-runners) runs it on a schedule: a CI job on the private branch, or the user's own machine.
+The runners differ only where [Sync Runners](#sync-runners) says so: how pushes authenticate and how a request is opened.
 Each run, in order:
 
-1. Refuse to run when the pipeline's branch, which is the private branch, is the mirror branch.
+1. Refuse to run when the private branch is the mirror branch.
 2. Add the public repository as a fetch-only remote with its push URL disabled, and run the push guard.
-3. Fetch the public branch, the mirror branch, and the private branch, and record the fetched private-branch commit as the lease for the final push.
+3. Fetch the public branch, the mirror branch, and the private branch, and build the private-branch update on the fetched private-branch commit, so the plain push in step 6 is rejected when the remote branch moved.
 4. Update the mirror so that it equals public `main`: when it already does, do nothing; when it is an ancestor, fast-forward it with a plain push that skips CI; otherwise reset it to public `main` with a push that is leased on the fetched mirror commit.
-   The reset is the only force in the pattern, is allowed for the sync job's CI identity only, and covers a mirror that has commits of its own and an upstream `main` that was rewritten.
+   The reset is the only force in the pattern, is allowed for the sync identity only, and covers a mirror that has commits of its own and an upstream `main` that was rewritten.
    A rewritten upstream `main` gets no special handling beyond that: step 5 merges the new public commit into the private branch like any other.
 5. Update the private branch from the public commit:
    1. When the private branch already contains the public commit, nothing to do.
    2. When the public commit contains the private branch (no private commits), fast-forward.
    3. Otherwise merge the public commit into the private branch with a merge commit.
       A merge that conflicts is aborted and handled as in [Failure Modes](#failure-modes).
-6. Run `just ci` on the result, after installing the same tools the upstream jobs install.
-   A failure is handled as in [Failure Modes](#failure-modes).
-7. When step 5 changed the branch, run the push guard and push the private branch with a plain push.
+6. When step 5 changed the branch, run the push guard and push the private branch with a plain push.
    The push is non-forced.
-   When the remote private branch moved since step 3, the push is rejected, the job fails, and the next run retries; nothing is overwritten.
+   When the remote private branch moved since step 3, the push is rejected, the run fails, and the next run retries; nothing is overwritten.
 
-Only one sync runs at a time, through the provider's mutual-exclusion setting.
+The sync runs no checks, such as `just ci`, of its own.
+The private branch's pipeline checks a synced commit after the push lands, as it checks any other push, and a failing check is fixed on the private branch like any other failure.
 A run is idempotent: a second run with nothing new from upstream pushes nothing.
-GitLab starts no pipeline for a push made with the job token ([CI/CD job token](https://docs.gitlab.com/ci/jobs/ci_job_token/)), so the `just ci` run in step 6 is the only check a synced commit gets.
 Both branches must exist on the private remote before the first run; the next steps that setup prints include the two pushes that create them.
-Pushes authenticate with the job's own token through a credential helper, so the token never appears in a URL, the git config, or the log, and the script never enables shell tracing.
+The script never enables shell tracing.
+
+## Sync Runners
+
+Traces To: R-PFORK-129
+
+A fork chooses one runner, or runs both while moving from one to the other; the plain push in step 6 and the lease in step 4 keep two runs from overwriting each other, and the existing-branch check in [Failure Modes](#failure-modes) keeps them from opening a second request.
+
+### CI Runner
+
+Traces To: R-PFORK-130 through R-PFORK-137
+
+The GitLab template's `sync-upstream` job runs `bash scripts/private_fork_sync.sh --runner gitlab` on a schedule.
+
+- Only one sync runs at a time, through the provider's mutual-exclusion setting.
+- The upstream URL, the mirror branch, and the committer come from the provider variables in [Configuration](#configuration).
+- Pushes authenticate with the job's own token through a credential helper, so the token never appears in a URL, the git config, or the log.
+- Mirror pushes and the failure branch carry the `ci.skip` push option, and the failure branch opens its merge request through push options.
+- GitLab starts no pipeline for a push made with the job token ([CI/CD job token](https://docs.gitlab.com/ci/jobs/ci_job_token/)), so the template's job starts one, outside the sync script.
+  It compares the private branch on the remote before and after the script, and when the script moved it, posts the job token and the branch to the project's pipeline trigger endpoint, `POST /projects/:id/trigger/pipeline`, which the job token may call in its own project.
+  That pipeline's source is `pipeline`, so the check jobs run in it and the sync job does not.
+  A failed trigger fails the job after the push, which stays, so the schedule owner is notified that the synced commit is unchecked.
+- The sync job's image needs only `bash`, `git`, and `curl`, because the job runs no checks.
+
+A provider whose built-in CI identity cannot push every upstream change needs a user token stored as a secret for the CI runner, or the local runner.
+GitHub Actions is such a provider: neither `GITHUB_TOKEN` nor a deploy key may push a commit that changes a file under `.github/workflows/`, so the first upstream change to a workflow file stops a sync that uses them.
+
+### Local Runner
+
+Traces To: R-PFORK-138 through R-PFORK-172
+
+The local runner runs the sync on the user's machine, with the user's own git credentials, and needs no CI and no stored secret.
+It suits a provider with no template here, a fork whose CI identity cannot push every upstream change, and a fork whose owner does not want a long-lived token in CI.
+A machine that is off or asleep does not sync until it next runs, and a scheduler that missed a run starts it at the next wake.
+
+`just private-fork-sync [run|install|uninstall|status] [options]` runs `scripts/private_fork_sync.sh --runner local`.
+It reads the keys in [Configuration](#configuration) from the clone it is run in, and fails with a message to run `just private-fork-setup` when `branch`, `privateUrl`, or `publicUrl` is missing; an unset `mirror` means `main`, and an unset `provider` means `none`.
+It works in the clone's own copy of `scripts/`, which exists on public `main` and on the private branch alike, so the scheduled job keeps working whichever branch that clone has checked out.
+
+#### Options
+
+- `--at <HH:MM>`: the daily local time for `install`.
+  The flag wins, then the environment variable `DOTAGENTS_PRIVATE_FORK_SYNC_AT`, then the default, `07:30`.
+  `install` reads the time once and writes it into the scheduler file, so a later change takes effect at the next `install`.
+  A value that is not a 24-hour `HH:MM` fails `install` before anything is written, naming where the value came from.
+- `--dry-run`: print what `run`, `install`, or `uninstall` would do, and change nothing; a dry `run` reads the three branches with `git ls-remote` and creates no work clone.
+
+#### Work Clone
+
+The sync never runs in the user's clone, so it cannot touch a checked-out branch, staged changes, or untracked files there.
+It uses its own clone at `${XDG_CACHE_HOME:-~/.cache}/dotagents/private-fork-sync/<id>`, where `<id>` is the first 12 hex digits of the SHA-1 of the recorded private URL, so two forks on one machine never share a clone.
+
+- The first run clones the private URL without a checkout; later runs reuse the clone, and a clone that git reports as broken is removed and cloned again.
+- Each run checks out the fetched private branch with `--force`, which discards whatever an interrupted run left behind.
+- The clone's `origin` is the recorded private URL; the public repository is a fetch-only remote whose push URL is `DISABLED`.
+- Commits are made with the user's own git identity; no committer variables are read.
+
+#### Lock
+
+Only one local run per work clone runs at a time.
+A run takes the lock by creating `<work clone>.lock/` and writing its process ID there, and removes it on exit.
+A lock whose process no longer runs is stale; the run removes it with a warning and continues.
+A lock held by a running process makes the new run exit 0 with a message, since that run will finish the work.
+
+#### Pushes and Requests
+
+The local runner applies the CI guard's checks before every push, with the recorded private URL as the only allowed push URL; see [CI Guard](#ci-guard).
+It uses whatever credentials git already has for that URL, such as an ssh agent or a credential helper, and never stores, prints, or asks for a token.
+
+A failure branch opens its request by the recorded provider:
+
+- `gitlab`: through the same push options as the CI runner, so no other tool is needed.
+- `github`: with `gh pr create --base <private-branch> --head <branch>`, when `gh` is installed and signed in.
+- `none`, or `gh` missing or failing: the branch is still pushed, and the run prints its name and asks the user to open the request by hand.
+
+The request description names the machine and the log path instead of a job log URL.
+Mirror pushes carry `ci.skip` only for `gitlab`.
+
+#### Scheduling
+
+`install` renders the scheduler file for the operating system from `templates/private-fork/schedule/` and starts it:
+
+- macOS: a launchd agent, `~/Library/LaunchAgents/com.dotagents.private-fork-sync.<id>.plist`, with a daily `StartCalendarInterval` at the install time, loaded with `launchctl bootstrap gui/<uid>`.
+  launchd starts a run missed during sleep at the next wake.
+- Linux: a systemd user service and timer, `dotagents-private-fork-sync-<id>.service` and `.timer` under `${XDG_CONFIG_HOME:-~/.config}/systemd/user/`, with `OnCalendar` at the install time and `Persistent=true`, enabled with `systemctl --user enable --now`.
+- Any other system: `install` fails with a message to schedule `just private-fork-sync run` by hand; nothing is written.
+
+The rendered file runs the absolute path of the script in the clone where `install` ran, as `--runner local run`, and records the `PATH` of that shell, so `git`, `just`, and `gh` resolve as they did when it was installed.
+`install` is idempotent: it replaces its own file and restarts the job.
+`uninstall` stops the job and removes only the files that `install` writes, and succeeds when nothing is installed.
+`status` prints whether the job is installed, its schedule, and the last lines of the log.
+
+Output goes to `~/Library/Logs/dotagents-private-fork-sync.<id>.log` on macOS, which each run trims to its last 1000 lines, and to the user journal on Linux.
+The scheduler file sets `DOTAGENTS_PRIVATE_FORK_SYNC_SCHEDULED=1`, and a failed run with that variable set tells the user on the desktop, naming the failure and the log; a run from a terminal reports there instead.
+On macOS it starts an `osascript` alert that closes itself after an hour, detached so the run exits at once, and the launchd agent sets `AbandonProcessGroup` so that launchd does not stop the alert when the run exits; macOS 26 drops a notification posted through `osascript`, so a notification would never be seen.
+On Linux it posts a notification through `notify-send --urgency critical` when that is installed; critical urgency keeps it on screen until the user dismisses it on KDE Plasma.
+A failed notification never changes the run's exit status.
+
+Status: implemented, as `scripts/private_fork_sync.sh --runner local` and the `just private-fork-sync` recipe.
 
 ## Failure Modes
 
-- A merge conflict, which means a private commit edited a shared file and broke the construction rule: the job aborts the merge, pushes the public commit to `upstream-sync/<date>-<short-sha>`, and opens a merge request from it into the private branch.
-- A failed `just ci` after a clean merge: the job pushes the merged result to the same kind of branch and opens a merge request into the private branch.
-- In both cases the private branch is unchanged, the job fails so that the schedule owner is notified, and the merge request description links the job log.
-- A later run that hits the same upstream commit finds the existing branch and opens no second merge request.
-- The branch pushed for either failure is a plain new branch; no force is involved.
-- A failed `just ci` with nothing new from upstream fails the job and opens no merge request.
-- A mirror reset whose lease fails, because the mirror moved since the fetch, fails the job before the private branch is touched.
-- A rejected final push fails the job and changes nothing; the next run retries.
-- A missing or mis-set provider variable fails the job before any push.
+Traces To: R-PFORK-173 through R-PFORK-181
+
+- A merge conflict, which means a private commit edited a shared file and broke the construction rule: the run aborts the merge, pushes the public commit to `upstream-sync/<date>-<short-sha>`, and opens a request from it into the private branch.
+  The private branch is unchanged, the run fails so that the schedule owner is notified, and the request description links the job log, or names the machine and log path for the local runner.
+- A later run that hits the same upstream commit finds the existing branch and opens no second request.
+- The branch pushed for a conflict is a plain new branch; no force is involved.
+- A mirror reset whose lease fails, because the mirror moved since the fetch, fails the run before the private branch is touched.
+- A rejected final push fails the run and changes nothing; the next run retries.
+- A missing or mis-set provider variable fails the job before any push, and so does a missing configuration key for the local runner.
+- A fetch or push that git cannot authenticate, such as an ssh key whose passphrase is not in an agent when a scheduled local run starts, fails the run with git's message; the next run retries.
 
 Resolving a conflict is done locally by merging the mirror into the private branch, fixing the shared-file edit by moving it to a private-only path, running `just ci`, and pushing plainly.
-The merge request that the job opened is then closed without merging.
+The request that the run opened is then closed without merging.
 
 ## Push Guards
 
 No private commit may reach the public repository.
 
 ### Local Guard
+
+Traces To: R-PFORK-182 through R-PFORK-200
 
 A `pre-push` hook is installed into the clone's hooks directory by setup.
 It knows one private destination, the private remote's push URL as setup recorded it, and treats every other destination as public.
@@ -413,13 +554,18 @@ A shared hooks folder would otherwise apply the hook to every repository that us
 
 ### CI Guard
 
-A CI job named `guard:no-public-push` runs in every pipeline and fails when a remote in the job's clone has a push URL, after git's rewriting rules, other than the project's own.
-That URL is `<CI_SERVER_URL>/<CI_PROJECT_PATH>.git`, compared exactly except for credentials; a push URL of `DISABLED` passes as well.
+Traces To: R-PFORK-201 through R-PFORK-206
+
+A CI job named `guard:no-public-push` runs in every pipeline and fails when a remote in the job's clone has a push URL, after git's rewriting rules, other than the allowed one.
+In CI that URL is `<CI_SERVER_URL>/<CI_PROJECT_PATH>.git`; for the [Local Runner](#local-runner) it is the recorded private URL, which the guard takes as an argument.
+It is compared exactly except for credentials; a push URL of `DISABLED` passes as well.
 It also fails on any `url.<base>.pushInsteadOf` rule, which could redirect a push made to a plain URL.
 The sync job runs the same guard before every push.
 A runner that clones from another address, through its `clone_url` setting, fails the guard.
 
 ## Setup Command
+
+Traces To: R-PFORK-207 through R-PFORK-225
 
 `just private-fork-setup <private-remote-url>` runs `scripts/private_fork_setup.sh`.
 Status: implemented.
@@ -447,7 +593,8 @@ Behavior, in order, and idempotent:
 4. Write the git config keys in [Configuration](#configuration) and the branch settings.
 5. Install the pre-push hook as in [Local Guard](#local-guard).
 6. Copy the templates into the working tree at the paths in [File Layout](#file-layout), without overwriting a file that differs unless `--force` is given.
-   Print the next steps without performing them: review and commit the copied files on the private branch, push the mirror and the private branch to the private remote for the first time, create private skills with `just private-skill-new <name>`, set the provider's pipeline-file setting and schedule, turn on the job-token push permission, and protect the branches as in [Branch Protection](#branch-protection).
+   Print the next steps without performing them: review and commit the copied files on the private branch, push the mirror and the private branch to the private remote for the first time, create private skills with `just private-skill-new <name>`, choose a runner, and protect the branches as in [Branch Protection](#branch-protection).
+   For the runner, the steps name both choices in [Sync Runners](#sync-runners): for the CI runner, set the provider's pipeline-file setting and schedule and turn on the job-token push permission; for the local runner, run `just private-fork-sync install`.
 
 Setup never commits, never pushes, never writes to a tracked shared file, and never contacts the public repository.
 It exits non-zero with a message on a failed step, and prints every URL without credentials.
@@ -462,11 +609,13 @@ A temporary folder can be cleared at a reboot, so an original worth keeping must
 
 The printed guidance asks for:
 
-- the mirror branch: pushes by maintainers only, no merges, and force push allowed for the sync job's CI identity only;
+- the mirror branch: pushes by maintainers only, no merges, and force push allowed for the sync identity only, which for the local runner is the user who runs it;
 - the private branch: pushes and merges by maintainers, no force push for anyone;
 - `upstream-sync/*`: unprotected, so the job can create them and a closed request can delete them.
 
 ## Day-To-Day Use
+
+Traces To: R-PFORK-226 through R-PFORK-229
 
 - Private work happens on the private branch and pushes with a plain `git push`, which goes to `<private-remote>`.
 - Hosts update with `git pull --ff-only` on the private branch.
@@ -475,15 +624,20 @@ The printed guidance asks for:
 
 ## Security Notes
 
+Traces To: R-PFORK-230 through R-PFORK-235
+
 - A private commit that reaches the public repository cannot be recalled; the guards check what a push carries as well as where it goes.
 - The local hook compares commits, not contents: private content that was cherry-picked, rebased, or copied into a new commit passes.
 - Neither guard is a complete defense on its own: the local hook can be bypassed with `--no-verify`, and the CI guard sees only the job's clone.
   Keeping the public remote fetch-only (push URL disabled) in any clone that does private work is the recommended base layer.
 - The public repository, its templates, and its tests contain no private project name, URL, host, person, or private content; this is enforced by the template test.
 - Sync tokens are scoped to the private remote and are never placed in URLs, config, or logs.
+- The local runner holds no token of its own; it pushes with the credentials git already has for the private URL, so it can do whatever that user can do there, and the guard limits its pushes to that URL.
 - External skill sources are user content that this repository does not vet; see [External Skills](external-skills.md).
 
 ## Test Expectations
+
+Traces To: R-PFORK-236 through R-PFORK-248
 
 Status: implemented; tests are offline, standard library only, use throwaway repositories and local bare remotes, and push nowhere else.
 
@@ -499,12 +653,21 @@ Status: implemented; tests are offline, standard library only, use throwaway rep
   - private-branch fast-forward.
   - clean merge.
   - conflicting merge pushes an `upstream-sync/*` branch and leaves the private branch unchanged.
-  - failed `just ci` after a merge does the same.
-  - a repeated failure opens no second branch.
+  - a repeated conflict opens no second branch.
+  - no run invokes `just` or any other check.
   - a mirror that cannot fast-forward is reset with a lease, and a moved mirror fails the lease before the private branch is touched.
   - a rewritten upstream `main` is merged into the private branch with no special handling.
   - a moved remote private branch rejects the plain push.
   - no push to the private branch or an `upstream-sync/*` branch uses force.
+  - every case above passes under both `--runner gitlab` and `--runner local`.
+- Local runner, against local bare repositories with `XDG_CACHE_HOME`, `HOME`, and `PATH` pointed into the test folder:
+  - the user's clone is unchanged by a run, including a dirty working tree and another checked-out branch.
+  - two forks get two work clones, and a broken work clone is cloned again.
+  - a held lock makes a second run exit 0, and a stale lock is removed.
+  - a missing configuration key fails before any push.
+  - a conflict opens the request through a stub `gh` for `github`, through push options for `gitlab`, and prints the branch for `none` or a missing `gh`.
+  - `install` with stub `launchctl` and `systemctl` renders the expected file, with the absolute script path and the install time, and a second `install` replaces it; the time comes from `--at` over `DOTAGENTS_PRIVATE_FORK_SYNC_AT` over `07:30`, and a malformed value from either source fails before anything is written; `uninstall` removes only those files; any other system writes nothing; `--dry-run` writes nothing.
+  - a failure calls a stub notifier, including one before the lock is taken, such as a missing configuration key, and a failing notifier leaves the exit status unchanged.
 - Setup: a first run configures remote, branch, config keys, and hook; a second run changes nothing; a foreign hook is refused without `--force` and replaced files are saved outside the repository with it; `--dry-run` changes nothing; a missing public remote is an error; an ssh remote is mapped to HTTPS with a note, and an unclear one is an error.
   A hooks folder outside the clone, a second push URL on the private remote, or a private remote that is the public repository stops setup before any change; the private push URL is recorded after rewriting rules; the printed first pushes create both branches; and no credentials are printed.
 - Templates: no template contains a hard-coded host, user name, or email address, and rendering with sample values produces valid shell and YAML.
@@ -520,10 +683,14 @@ Status: implemented; tests are offline, standard library only, use throwaway rep
 
 ## Scope and Follow-Ups
 
+Traces To: R-PFORK-249 through R-PFORK-251
+
 These decisions bound what the repository ships:
 
-- The shipped provider template is GitLab; the hook, the push guard, and the setup command are provider-neutral.
-  Other providers add a template later.
+- The shipped provider template is GitLab; the hook, the push guard, the setup command, and the local runner are provider-neutral.
+  Other providers add a template later, and until then the local runner syncs a fork on any host.
+- The sync is one script for both runners, not a copy per runner or per fork.
+  An existing fork that copied `.private-fork/sync-upstream.sh` keeps working until it switches its pipeline file to the shared script; `just private-fork-setup --force` replaces the pipeline file, and the old copy can then be deleted.
 - Setup copies the templates, installs the hook, prints next steps, and never commits.
 - The implicit `private-skills` source has no off switch: an absent folder means nothing is installed, and a configured source of the same name replaces it.
 - Addendum front matter is a hard error.
@@ -532,3 +699,5 @@ These parts are left for later:
 
 - Private agents: the agent index is a shared file, so a conflict-free private agent needs an extension point, such as an optional private index file.
 - Support for a tool that reads `skills/` directly and has no higher-ranked skills root, through a tool option for extra skill directories; see [Tool Support](#tool-support).
+- A GitHub Actions template for the CI runner, which needs a user token stored as a secret; see [CI Runner](#ci-runner).
+- Local-runner scheduling on Windows, through Task Scheduler.

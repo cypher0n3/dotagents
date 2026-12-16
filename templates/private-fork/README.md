@@ -2,7 +2,7 @@
 
 ## Overview
 
-These templates support a private fork of `dotagents`, as specified in [Private Forks](../../docs/draft_specs/private-forks.md).
+These templates support a private fork of `dotagents`, as specified in [Private Forks](../../docs/specs/private-forks.md).
 `just private-fork-setup <private-remote-url>` copies them into a clone and fills in the placeholders.
 
 ## Files

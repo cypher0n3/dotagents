@@ -37,7 +37,7 @@ Anchors follow the usual GitHub slug of the heading text, so a link must be upda
 
 ## Exemptions for Skill Files
 
-Files under [`skills/`](../../skills/README.md), and under `private-skills/` in a [private fork](../draft_specs/private-forks.md), are prompt content, so three rules do not apply to them.
+Files under [`skills/`](../../skills/README.md), and under `private-skills/` in a [private fork](../specs/private-forks.md), are prompt content, so three rules do not apply to them.
 
 - `no-h1-content` is off, because a `SKILL.md` body starts immediately under its H1.
 - `no-empty-heading` is off, because long prompts use bare grouping headings.
