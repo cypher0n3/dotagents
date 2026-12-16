@@ -11,6 +11,9 @@ Confirm the toolchain with `go version` and check the release notes before relyi
 
 - Use type parameters instead of `interface{}` or `any` when the same logic applies to multiple concrete types.
 - Reserve `any` for truly heterogeneous data (e.g. JSON unmarshaling, plugin payloads), never to avoid defining a type or constraint.
+- Use **constraints** for bounded generics: `comparable` (==, !=), `cmp.Ordered` (ordering), or custom interfaces.
+  Use `~T` for underlying-type constraints (e.g. `~int64` for type-safe IDs).
+- Prefer generic containers (e.g. `Stack[T]`, `Set[T]`) over `[]interface{}` or reflection.
 
 ### Preferred Generic Form
 
@@ -29,10 +32,6 @@ func First[T any](s []T) (T, bool) {
 ```go
 func First(s []interface{}) (interface{}, bool) { ... }
 ```
-
-- Use **constraints** for bounded generics: `comparable` (==, !=), `cmp.Ordered` (ordering), or custom interfaces.
-  Use `~T` for underlying-type constraints (e.g. `~int64` for type-safe IDs).
-- Prefer generic containers (e.g. `Stack[T]`, `Set[T]`) over `[]interface{}` or reflection.
 
 ## Type Parameters and Constraints
 
@@ -56,8 +55,7 @@ type UserID string  // distinct from string; use ~string in a constraint to acce
 - **Define interfaces at the consumer**, not at the implementer.
   Keep them small (one to three methods).
 - **Accept interfaces, return structs**: callers depend on behavior; concrete returns aid clarity and evolution.
-- Do not introduce interfaces "for testing" before there is a second implementation or a clear boundary (e.g. I/O).
-- For heterogeneous collections, prefer generics or a small interface over `interface{}`.
+- Add an interface only where the `senior-developer` skill allows a seam.
 
 ## Values and Pointers
 

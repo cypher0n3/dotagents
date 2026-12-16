@@ -4,19 +4,17 @@ description: Applies project documentation standards and markdownlint rules when
 ---
 # Markdown Writer
 
-## When to Load Standards
-
-Before writing or editing any Markdown file, find and read the project-specific sources.
+Before writing or editing any Markdown file, find and read the project-specific sources below.
 Project conventions and lint config drive formatting, not generic Markdown rules.
 
 ## Find and Read Documentation Standards
 
-Look for and read (in order of priority):
+Look for and read, in order of priority:
 
 - **Doc-standards directories**: `docs/docs_standards/`, `docs_standards/`, `.cursor/` (rules or docs)
 - **Index files**: `docs/docs_standards/README.md`, `docs/README.md` (for links to conventions)
 - **Convention docs**: Any file named like `markdown_conventions.md`, `MARKDOWN.md`, or referenced from the index
-- **Project meta**: `meta.md`, `ai_files/ai_coding_instructions.md`, `CONTRIBUTING.md` (for doc/lint mentions)
+- **Project meta**: `meta.md`, `CONTRIBUTING.md` (for doc/lint mentions)
 
 Read the main convention doc(s) so headings, line length, one-sentence-per-line, tables, and heading numbering follow the project.
 
@@ -38,7 +36,6 @@ Respect disabled and configured rules in the output.
 - **Prose**: One sentence per line if enforced; line length within configured limits.
 - **Lists/code**: List style (dash vs asterisk), fenced vs indented code blocks, and list/code spacing as specified.
 - **Links**: Prefer Markdown links for in-repo paths; follow any anchor or ID patterns from the config (e.g. `allow-custom-anchors`).
-- **Traces To sections** (tech specs): "Traces To" subsections MUST be the **last** subsection under their parent Spec Item heading and MUST contain **only** a list of requirement links (no prose).
 - **Tables**: Use only if allowed; otherwise use lists or sections per conventions.
 
 ## After Editing

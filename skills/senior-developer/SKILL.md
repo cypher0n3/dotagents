@@ -40,14 +40,14 @@ These are the language-neutral standards; a language skill such as go-developer 
 - Do not modify specs to match implementation.
   Specs lead; code follows.
 - Link to spec sections instead of duplicating design rationale in code comments.
-- When writing or editing tech specs: "Traces To" subsections MUST be the **last** subsection under their parent Spec Item heading and MUST contain **only** a list of requirement links - no prose or other content.
 
 ## Testability-First Design
 
 Write code that is easy to test from the start:
 
 - Accept dependencies via constructor arguments or function parameters, not global state.
-- Define small interfaces at the consumer site for mockability.
+- Add a seam only at a real boundary (I/O, network, time, another process), as a small interface defined where it is used, never around your own code.
+  Fake in tests only as `engineering-principles` allows.
 - Keep side effects at the edges; pure logic in the core.
 - Avoid hidden dependencies (singletons, package-level vars, init functions that mutate state).
 - Separate I/O from computation so the computation can be tested without I/O.
@@ -60,14 +60,15 @@ Write code that is easy to test from the start:
   If coverage drops, add tests.
 - **NEVER skip, disable, or mark tests as expected-to-fail** to work around a broken change.
   Fix the code or the test.
-- **NEVER use coverage exclusion annotations** (e.g. `//nolint`, `# pragma: no cover`, `istanbul ignore`) to hide untested code.
+- **NEVER use coverage exclusion annotations** (e.g. `# pragma: no cover`, `istanbul ignore`) to hide untested code.
 - Target >= 90% unit test coverage on new and changed code.
+  Exempt only tool-generated code (deterministic output marked as generated) and test its generator and source instead; AI-written and wiring code count.
 - Untestable code is a design signal; refactor to make it testable rather than excluding it.
 
 ### Test Quality Matters More Than the Number
 
 - Cover the happy path, error paths, edge cases, and boundary conditions.
-- Table-driven / parameterized tests for functions with multiple input combinations.
+- Use table-driven or parameterized tests for functions with multiple input combinations.
 - Test behavior and contracts, not implementation details.
 - Tests must be deterministic; no flaky assertions on timing, order, or external state.
 
@@ -86,9 +87,9 @@ Write code that is easy to test from the start:
 - No opportunistic refactoring; stay focused on the task at hand.
 - Every changed line must trace to the request; review the diff for lines that do not, and take them out.
 - Remove the imports, variables, and functions that your own change left unused.
-- If you find a pre-existing issue unrelated to your task, including dead code your change did not create, note it separately; do not fix it in the same change.
-- Run the project's lint, test, and CI checks after every substantive change.
-- Conventional commit messages: type(scope): concise description of why.
+- If you find a pre-existing issue unrelated to your task outside the lines your change touches, including dead code, note it separately; do not fix it in the same change.
+- Run checks as the `just-ci` skill says: the relevant tests and quick lint while working, the full gate before merge.
+- Write commit messages as the `make-commit` skill says.
 
 ## Error Handling
 
@@ -108,4 +109,3 @@ Beyond the rules above, halt or raise a concern when you see:
 - Adding a dependency for something trivially implementable.
 - Asserting on implementation internals rather than behavior.
 - Guessing or simulating output from tools, APIs, or databases instead of using real results.
-- Lowering a coverage threshold or silencing a linter to get CI green.

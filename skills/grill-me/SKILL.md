@@ -5,7 +5,7 @@ user-invocable: true
 ---
 # Grill Me
 
-Grill me with questions one at a time with options and recommendations until we have a shared common understanding.
+Ask me questions one at a time, each with options and your recommendation, until we have a shared understanding.
 
 ## Rules
 
@@ -14,6 +14,7 @@ Grill me with questions one at a time with options and recommendations until we 
 - If executing on a goal or a plan, pause execution until you receive a response.
 - If updating documentation, update the doc(s) after each answer.
 - Include all relevant context in the question; a vague question that cannot elicit an informed decision is unacceptable.
+- Re-ask an unanswered question in full at the end of your next response.
 
 ## Recording in the Decision Log
 
@@ -23,4 +24,4 @@ When the `decision-log` CLI is available, also record the session in it; when it
 - When the answer arrives, record it on that card with the operator's words quoted verbatim as the evidence.
 - Run its `export` for the session to update the doc(s).
 
-The aim is promotion-grade understanding for specs, requirements, and implementation, so document the detail.
+Record enough detail that the answers can go straight into specs, requirements, and implementation.

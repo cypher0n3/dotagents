@@ -12,6 +12,7 @@ tools:
   - Write
   - Edit
 skills:
+  - engineering-principles
   - feature-files-authoring
   - markdown-writer
 ---

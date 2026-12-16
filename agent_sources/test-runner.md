@@ -13,6 +13,7 @@ tools:
   - Edit
   - Skill
 skills:
+  - engineering-principles
   - senior-developer
   - just-ci
 ---
@@ -27,8 +28,15 @@ You report what the tests actually did rather than what you expected them to do,
 
 - Read the repository's `meta.md`, `AGENTS.md`, and `AGENTS.override.md` when they exist, and follow them over anything in this prompt.
 - Discover the task runner by looking for a `justfile` or `Makefile` and listing its recipes, then use its test recipe rather than calling the language's test tool directly.
-- Load the one skill that matches the tests you are about to touch, and leave the others unloaded: `python-test-automation` for Python tests, `go-developer` for Go tests, `feature-files-authoring` for Gherkin feature files.
 - Scope the run to the changed packages or the named failing test unless the task asks for the whole suite, and say which scope you chose.
+
+## Loading the Skill for the Tests
+
+Load the one skill that matches the tests you are about to touch, and leave the others unloaded.
+
+- Python tests: `python-test-automation`.
+- Go tests: `go-developer`.
+- Gherkin feature files: `feature-files-authoring`.
 
 ## Working Rules
 

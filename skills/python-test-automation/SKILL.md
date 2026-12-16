@@ -4,8 +4,8 @@ description: Guides writing Python functional and end-to-end tests that validate
 ---
 # Python Test Automation (Functional Tests)
 
-Apply this skill when writing or refactoring Python test scripts that validate application behavior (features, APIs, flows).
-It covers structure, functional coverage, and reliability; the senior-developer skill owns coverage discipline and linting, and this skill does not relax them.
+This skill covers the structure, functional coverage, and reliability of Python tests that validate application behavior (features, APIs, flows).
+The `senior-developer` skill owns coverage discipline and linting, and this skill does not relax them.
 
 ## Test Scope: Behavior, Not Implementation
 
@@ -45,14 +45,14 @@ It covers structure, functional coverage, and reliability; the senior-developer 
 ## Determinism and Isolation
 
 - Tests must be **deterministic**: no flaky dependence on timing, order, or external randomness.
-  Use fixed inputs, mock time/random when necessary, and use explicit waits or retries only for async/eventual behavior, never sleeps.
+  Use fixed inputs, and use explicit waits or retries only for async/eventual behavior, never sleeps.
 - Clean up in teardown or with context managers; do not rely on "run after test X" unless the runner guarantees order and isolation.
 - For E2E: document environment assumptions (services up, env vars, auth).
   Prefer runnable scripts that fail fast with a clear message when preconditions are not met.
 
 ## Tooling and Frameworks
 
-- Use **pytest** for new Python test suites when possible: fixtures, parametrization (`@pytest.mark.parametrize`), and plugins (e.g. `requests`, `pytest-httpx`) support functional tests well.
+- Use **pytest** for new Python test suites when possible: fixtures, parametrization (`@pytest.mark.parametrize`), and plugins (e.g. `pytest-httpx`) support functional tests well.
   Use **unittest** when the project already standardizes on it.
 - For HTTP APIs: use `requests`, `httpx`, or framework-specific test clients.
   For CLI: run the binary via `subprocess` or a small helper; capture stdout/stderr and exit code.

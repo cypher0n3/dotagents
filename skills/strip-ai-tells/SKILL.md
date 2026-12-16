@@ -5,15 +5,10 @@ user-invocable: true
 ---
 # Strip AI Tells
 
-## When to Use
-
-The user wants prose that reads as human-written.
-Typical phrasings: "strip the AI tells", "de-AI this", "make this sound less like AI", "remove the em dashes", "this reads like ChatGPT wrote it", "humanize this draft", and "reads like an AI note to self".
+## Scope
 
 This is not a full proofread: grammar and ordinary punctuation are out of scope.
 Typos and misnamed people, organizations, products, and acronyms are in scope.
-
-## Scope
 
 Work on the whole document, or only the section the user selected or named (say which range).
 Leave quoted or copied material alone unless the user asked for a full sweep, and say which sections you skipped and why.

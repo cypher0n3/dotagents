@@ -86,7 +86,7 @@ todos:
 - [ ] Do not start Task 2 until this closeout is done.
 - [ ] Mark every completed step in this task's section of the plan with `- [x]`. (Last step.)
 
-[Repeat for each additional task: task heading, brief description, Task N Requirements and Specifications, Discovery (Task N) Steps, Red, Green, Refactor, Testing, **Closeout (task N)**.]
+[Repeat for each additional task: task heading, brief description, Task N Requirements and Specifications, Discovery (Task N) Steps, Red, Green, Refactor, Testing, **Closeout (Task N)**.]
 
 ### Task N: Documentation and Closeout
 

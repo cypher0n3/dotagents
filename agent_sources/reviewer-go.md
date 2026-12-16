@@ -11,6 +11,8 @@ tools:
   - Glob
   - Bash
 skills:
+  - engineering-principles
+  - go-developer
   - senior-go-dev-reviewer
   - code-review-precision
 ---

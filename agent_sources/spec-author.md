@@ -12,6 +12,7 @@ tools:
   - Write
   - Edit
 skills:
+  - engineering-principles
   - spec-authoring
   - requirements-authoring
   - markdown-writer

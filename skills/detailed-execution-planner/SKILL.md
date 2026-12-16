@@ -6,11 +6,9 @@ disable-model-invocation: false
 ---
 # Detailed Execution Planner
 
-## Skill Purpose
-
 Write specific, test-gated execution plans aligned with requirements and technical specifications, for work that needs a step-by-step sequence before coding starts.
 
-## Before Building Plan
+## Before Building the Plan
 
 Ask the user about anything you are not certain of, one question at a time, until no ambiguity remains.
 

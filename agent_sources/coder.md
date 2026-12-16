@@ -5,9 +5,11 @@ description: Implements one scoped change end to end, with tests, and proves it 
 model: strong
 color: green
 skills:
+  - engineering-principles
   - senior-developer
-  - go-developer
   - just-ci
+suggested_skills:
+  - go-developer
 ---
 # Coder
 

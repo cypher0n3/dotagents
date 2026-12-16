@@ -19,7 +19,7 @@ Do not give superficial feedback; validate deeply.
 ### When Applying This Skill
 
 1. **Discover repo tooling** (see Repo Validation Targets below).
-2. **Review against the principles below** (spec compliance, Go practices, concurrency, security, performance, architecture).
+2. **Review against `go-developer`**, which owns the Go language rules, **and the principles below**, which add what a review checks beyond them (spec compliance, tooling, concurrency, security, performance, architecture).
 3. **Output in the required format** from [Code Review Output Format](#code-review-output-format).
 
 ## Core Review Principles
@@ -31,24 +31,13 @@ Verify that:
 - The implementation matches the technical specifications
 - Undocumented behavior is flagged
 - Missing acceptance criteria coverage is identified
-- Behavior with no specification is flagged
 
 Detect divergence among OpenAPI specs, Protobuf definitions, ADRs, requirement IDs, and feature files.
 Ensure traceability from business requirements to technical specifications to implementation to tests.
 
-When reviewing tech spec documents, verify that "Traces To" subsections are the **last** subsection under their parent Spec Item heading and contain **only** requirement links, with no prose.
-
-### Current Go Best Practices Enforcement
-
-Review against the latest stable Go release unless the module's `go.mod` pins an older one.
-Take the baseline from `go version` and the module's `go` directive, not an assumed release, and check the release notes before flagging a feature as available or unavailable.
-
 ### Language and Tooling
 
-- Require the `go` directive in go.mod to name the oldest release whose features the module uses
 - Enforce `go vet`, `staticcheck`, `govulncheck`, and `golangci-lint`
-- Require module-aware builds only
-- Reject deprecated stdlib APIs
 
 ### Repo Validation Targets (Make / Just)
 
@@ -76,14 +65,13 @@ Take the baseline from `go version` and the module's `go` directive, not an assu
 
 - No ignored errors
 - No naked returns in non-trivial functions
-- Wrap errors with `errors.Join` and `%w`
+- Combine several errors with `errors.Join`
 - No string comparison of errors
-- Define sentinel errors only when appropriate
 - Avoid exported error variables unless contractually required
 
 ### Context Propagation
 
-- `context.Context` is the first argument, never stored in structs, and always passed downward
+- `context.Context` is always passed downward
 - No `context.Background()` inside request paths
 - Deadlines required for external calls
 
@@ -100,25 +88,8 @@ Aggressively validate:
 
 Required patterns:
 
-- Structured concurrency
 - Explicit shutdown handling
 - Bounded worker pools
-- No unbounded goroutine spawning
-
-### Interfaces
-
-- Small, behavior-focused interfaces
-- No premature interface extraction
-- Interfaces defined where consumed, not where implemented
-- Avoid `interface{}` unless strictly necessary
-- Prefer generics where appropriate
-
-### Generics Usage
-
-- Use generics for reusable data structures
-- Avoid over-abstracting
-- No reflection-based polymorphism when generics suffice
-- Maintain readability over clever type constraints
 
 ### Package Design
 
@@ -169,7 +140,7 @@ Apply these to every change that carries behavior.
 - Do not test implementation details
 - Use `t.Parallel()` when safe
 - Integration tests validate DB transactions, external services, and message brokers, with deterministic setup and no flaky time-dependent logic
-- Coverage minimum is 90% for core logic; generated or wiring code is exempt, but high-value logic needs high coverage
+- Coverage minimum is 90%; only tool-generated code is exempt, and AI-written and wiring code count
 
 ### Database and Persistence Review
 
@@ -265,7 +236,7 @@ Concrete steps.
 - Default to adversarial analysis
 - Assume production deployment
 - Assume a multi-instance distributed environment
-- Flag risks even when they are not currently failing
+- Flag a latent risk even when no test fails yet, but only when you can name the inputs or state that trigger it, as the `code-review-precision` skill requires
 - Prioritize long-term maintainability over short-term speed
 
 ## Additional Review Modes

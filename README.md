@@ -1,7 +1,7 @@
 # `dotagents`
 
 [![License: MIT + CC BY 4.0](https://img.shields.io/badge/License-MIT%20%2B%20CC%20BY%204.0-blue.svg)](LICENSE)
-[![Skills](https://img.shields.io/badge/skills-22-blueviolet)](skills/README.md)
+[![Skills](https://img.shields.io/badge/skills-26-blueviolet)](skills/README.md)
 [![Agents](https://img.shields.io/badge/agents-9-blueviolet)](agent_sources/README.md)
 [![Docs](https://img.shields.io/badge/docs-standards-informational)](docs/docs_standards/README.md)
 
@@ -12,7 +12,7 @@ One directory under [`skills/`](skills/README.md) is one skill.
 Claude Code, Codex, Cursor, Gemini, Grok, GitHub Copilot in VS Code, and Pi read that directory through symlinks; Hermes Agent scans it as an external skill directory, and Xorc discovers `~/.agents/skills/` natively.
 I edit a skill once and consumers pick it up through their normal reload or session-start behavior.
 One file under [`agent_sources/`](agent_sources/README.md) is one agent that preloads the skills it needs, and is the only place that agent is written.
-`just ci` and `just install` generate it as a Claude Code subagent, a Codex agent, a Cursor agent, and a Hermes personality, each installed the way its tool expects, and Xorc reads the file directly.
+`just ci` and `just install` generate it as a Claude Code subagent, a Codex agent, a Cursor agent, and a Hermes personality, each installed the way its tool expects; Xorc is to read the file directly once it supports personas.
 
 They are personal and opinionated; see [Scope and Point of View](#scope-and-point-of-view) before adopting them wholesale.
 
@@ -37,9 +37,9 @@ Where a skill can discover a convention from the repository it is running in, I 
 
 - 🧩 **One source of truth**: every agent tool reads the same `skills/` directory through links or external-directory registration; there are no per-tool copies to drift.
 - 🤖 **Agents built on skills**: a coder, two reviewers, test runner, researcher, planner, spec author, feature author, and docs writer, each preloading the skills for its role, with a model chosen per role.
-- 🧬 **One file per agent**: each agent is written once in `agent_sources/` and generated for Claude Code, Codex, Cursor, and Hermes, which Xorc reads directly, with every restriction a tool cannot enforce stated rather than dropped.
+- 🧬 **One file per agent**: each agent is written once in `agent_sources/` and generated for Claude Code, Codex, Cursor, and Hermes, with every restriction a tool cannot enforce stated rather than dropped.
 - 🔗 **One-command install**: `just install` creates the links each tool expects and registers the skills and personalities with an existing Hermes setup; `just install-dry-run` shows the plan first.
-- ✅ **Validated**: `just ci` generates the agents, then checks skill frontmatter, naming, agent manifests, agent definitions, Markdown conventions, internal links, and the repository's own Python.
+- ✅ **Validated**: `just ci` generates the agents, then checks skill frontmatter, naming, agent manifests, agent definitions, Markdown conventions, internal links, and the repository's own Python and shell code.
 - 📐 **Documented conventions**: the frontmatter contract and prose rules live in [docs/docs_standards/](docs/docs_standards/README.md), not in reviewers' heads.
 - 🪶 **No runtime dependencies**: the checks, the agent generator, and the installers need only Python's standard library; linting needs `markdownlint-cli2` and the Python lint tools `just setup` installs into `.venv`.
 
@@ -62,10 +62,9 @@ Enable Actions on the fork so a daily workflow can merge `main` from here; see [
 I keep the clone at `~/.agents`, and the documentation assumes that path.
 For link-based consumers, `just install` resolves the repository root at run time and points every link at wherever the clone actually lives.
 If you move or re-clone it, run `just install --force` to repoint the links, because an existing link that points somewhere else is skipped rather than replaced.
-Xorc is different: it discovers `~/.agents` only, so for a clone elsewhere `just install` links the clone's instructions, skills, and agents into `~/.agents` when Xorc is installed; see [Xorc](#xorc).
+Xorc discovers `~/.agents` only; see [Xorc](#xorc) for a clone elsewhere.
 
-On Unix, skill content stays in this clone.
-`just install` creates symlinks for the other tools and registers the skills directory with Hermes, so edits stay shared rather than leaving stale copies behind.
+On Unix, skill content stays in this clone, and the links and the Hermes registration point back into it, so edits stay shared with no stale copies.
 Deleting the clone breaks the links and leaves Hermes pointing at a missing external directory.
 
 ### Windows Setup With PowerShell
@@ -106,7 +105,7 @@ Use `just --list` to see every recipe.
 - Instruction-file links, one symlink pointing at `AGENTS.md`: `~/.claude/AGENTS.md`, `~/.codex/AGENTS.md`, `~/.cursor/rules/AGENTS.md`, `~/.gemini/GEMINI.md`, `~/.grok/AGENTS.md`, and `~/.pi/agent/AGENTS.md`.
   The Gemini link uses that tool's own filename, which is what it reads by default.
 
-For Xorc, a clone outside `~/.agents` also gets `~/.agents/AGENTS.md`, per-skill links in `~/.agents/skills`, and a link from `~/.agents/agent_sources` to the whole `agent_sources/` directory; see [Xorc](#xorc).
+For Xorc, a clone outside `~/.agents` also gets links into `~/.agents`; see [Xorc](#xorc).
 
 It also installs the Claude Code and Cursor status lines: `~/.claude/statusline-command.sh` is linked to [claude/statusline-command.sh](claude/statusline-command.sh), `~/.cursor/statusline-command.sh` is linked to [cursor/statusline-command.sh](cursor/statusline-command.sh), and each tool's settings file is pointed at its script, with the existing file backed up alongside first and every other setting left untouched.
 Pass `--no-statusline` (`just install --no-statusline`) to skip that step entirely.
@@ -122,21 +121,15 @@ A link that already points here is reported as installed, a link pointing elsewh
 ### Pi
 
 Pi (pi.dev) discovers skills and instruction files natively from a user-configurable agent directory, which defaults to `~/.pi/agent`.
-Skills are any directory containing a `SKILL.md`, and Pi loads their full content into context on demand rather than in one lump.
-Pi also reads `AGENTS.md` from the agent directory or the working directory as global or project-level instruction overrides, and `AGENTS.override.md` replaces `AGENTS.md` when present in the same directory.
+It treats any directory containing a `SKILL.md` as a skill and loads a skill's full content on demand.
+It reads `AGENTS.md` from the agent directory as global instructions and from the working directory as project instructions, and an `AGENTS.override.md` replaces the `AGENTS.md` in the same directory.
 
-`just install` exposes this clone to Pi by linking `AGENTS.md` into `~/.pi/agent/AGENTS.md` and each skill directory into `~/.pi/agent/skills/`, so every skill and instruction is available without manual configuration.
-Skills stay shared through symlinks back into the clone, so edits are picked up on Pi's next `/reload`.
+`just install` links `AGENTS.md` into `~/.pi/agent/AGENTS.md` and each skill into `~/.pi/agent/skills/`, as listed in [Installation Layout](#installation-layout), so Pi picks up edits on its next `/reload`.
+`--no-pi` skips both steps, and `--force` replaces links that point elsewhere.
+`AGENTS.override.md` is never linked; Pi finds it through its own project context discovery when it runs in this repository, so this repository's own rules stay with the repository.
 
-- `~/.pi/agent/AGENTS.md` → `AGENTS.md` (global instructions).
-- `~/.pi/agent/skills/<name>/` → one symlink per `skills/<name>/` per the consumer layout above.
-- `--no-pi` skips both steps; `--force` replaces links that point elsewhere.
-- An `AGENTS.override.md` if present in the working directory is picked up by Pi's own context-file discovery and requires no link.
-
-Pi has no per-tool agent file format or personality system analogous to Claude Code's subagents, Codex's agents, Cursor's personalities, or Hermes's `agent.personalities` entries, so no agents are generated or registered for it.
-Pi's persona system is open-ended and does not share dotagents' preloading contract; a Pi persona that needs the same skills would be written separately in that tool's own format.
-
-Pi does not load `~/.pi/agent/AGENTS.override.md`; it treats that file as the project-level override for the directory where it is found, so this repository's own rules stay with the repository when Pi runs inside or below it.
+Pi has no agent file format comparable to Claude Code subagents, Codex and Cursor agents, or Hermes personalities, so no agents are generated or registered for it.
+A Pi persona that should preload the same skills has to be written separately in Pi's own format.
 This integration does not touch Pi's `models.json`, `mcp.json`, `extensions`, `prompts`, or `themes` configuration.
 
 ### Hermes Agent
@@ -190,7 +183,7 @@ Xorc reads `~/.agents` directly: `AGENTS.md` as global instructions, `skills/` a
 It does not load `~/.agents/AGENTS.override.md`, so this repository's own rules stay with the repository.
 A clone at `~/.agents` needs no installer link, package copy, or YAML setting.
 
-Xorc does not look anywhere else, so for a clone elsewhere the installers expose it at `~/.agents` when Xorc's configuration directory exists (`$XORC_ROOT/config`, else `$XDG_CONFIG_HOME/xorc`, else `~/.config/xorc`):
+Xorc does not look anywhere else, so for a clone elsewhere the installers expose it at `~/.agents` when Xorc's configuration directory, defined below, exists:
 
 - `AGENTS.md` and each skill are linked into `~/.agents` one at a time, like every other tool's links, so anything else there is left alone.
 - `agent_sources/` is linked as a whole, so an agent added to the clone appears without reinstalling, and a model Xorc saves with `/model` is written into the clone.
@@ -235,8 +228,7 @@ $code-review-precision Review the current diff without changing files.
 Current compatibility boundaries are deliberate:
 
 - The tracked skill packages match Xorc's package layout.
-- Xorc reads the agents in `~/.agents/agent_sources/` directly, as specified in [Shared Agent Templates](docs/specs/shared-agent-templates.md#xorc), so nothing is generated for it.
-  Until Xorc ships that, Xorc does not see these agents.
+- Xorc does not see these agents until it ships persona support; [Shared Agent Templates](docs/specs/shared-agent-templates.md#xorc) specifies how it will then read `~/.agents/agent_sources/` directly, with nothing generated for it.
 - Xorc does not enforce `user-invocable` or `disable-model-invocation` as activation policy, and `allowed-tools` declarations do not grant or restrict authority.
   Skill prose does not replace host-side approvals or sandbox policy.
 - [`detailed-execution-planner`](skills/detailed-execution-planner/SKILL.md) selects a native Xorc planning workflow or a frontmatter-free Claude Code plan separately from Cursor's plan format.
@@ -266,7 +258,7 @@ A private fork follows public `main` and adds private skills and notes that are 
 `just private-fork-setup <private-remote-url>` adds the private remote, configures the private branch, installs a `pre-push` hook that refuses to send private commits to the public repository, and copies the [private-fork templates](templates/private-fork/README.md), including a GitLab pipeline with a sync job; it never commits or pushes.
 Add `--public-url <https-url>` when the public remote uses an ssh alias or another URL with no clear HTTPS form.
 
-The sync merges public `main` into the private branch and pushes it plainly, and runs as a scheduled GitLab job or on your own machine.
+The sync brings public `main` into the private branch, by fast-forward when it can and otherwise by a merge, pushes it plainly, and runs as a scheduled GitLab job or on your own machine.
 `just private-fork-sync install` schedules it daily on macOS or Linux with your own git credentials, in a separate clone, so it needs no CI token; `run`, `status`, and `uninstall` sync once, show the schedule, and remove it, and `--at HH:MM` or `DOTAGENTS_PRIVATE_FORK_SYNC_AT` sets the time.
 
 - Skills in `private-skills/<name>/` are installed by both installers with no configuration, through the external-skills mechanism.
@@ -321,9 +313,7 @@ Dry runs, unchanged files, and files first created by the current install produc
 
 ## Adding a Skill
 
-Create `skills/<skill-name>/SKILL.md` with `name` and `description` frontmatter, then write the instructions under a single H1.
-The `name` must match the directory.
-The `description` opens with one short line saying what the skill is for, and adds a single "Use this skill when ..." sentence only when the model may invoke it on its own.
+Create `skills/<skill-name>/SKILL.md` with `name` and `description` frontmatter and the instructions under a single H1, add its `agents/openai.yaml` manifest, and list it under its category in the [Skill Index](skills/README.md).
 
 Read [Skill Authoring Standards](docs/docs_standards/skill_authoring.md) first, then run `just ci`.
 Run `just install` again to link the new skill into every tool's skills directory.
@@ -345,16 +335,10 @@ Run `just install` again to link the new agent into each tool, since agents are 
 - [Agent Authoring Standards](docs/docs_standards/agent_authoring.md) - the rules an agent must follow.
 - [Shared Agent Templates](docs/specs/shared-agent-templates.md) - how each agent is generated and installed for every tool.
 - [Markdown Conventions](docs/docs_standards/markdown_conventions.md) - the prose and lint conventions.
-- [meta.md](meta.md) - orientation for agents, and this repository's boundaries.
 
 Contributions are welcome; see [CONTRIBUTING.md](CONTRIBUTING.md).
-[AGENTS.md](AGENTS.md) holds my global agent instructions; rules specific to this repository live in [AGENTS.override.md](AGENTS.override.md).
 
 ## License
 
-This repository uses a split license, recorded in [LICENSE](LICENSE).
-Scripts, just recipes, CI helpers, and linter configuration are MIT licensed.
-The skill definitions under `skills/` and the project documentation are licensed under CC BY 4.0.
-
-Skill files carry no per-file license notice, because a `SKILL.md` is loaded into the model's context in full on every invocation.
-See [Licensing](CONTRIBUTING.md#licensing) for how to attribute a skill you copy or adapt into your own project.
+This repository uses a split license: MIT for the scripts and tooling, and CC BY 4.0 for the skills, agents, and documentation.
+[LICENSE](LICENSE) is the authoritative statement, and [Licensing](CONTRIBUTING.md#licensing) says what each covers and how to attribute a skill you copy or adapt.
