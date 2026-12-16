@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import json
 import re
 from typing import Any
 
@@ -14,6 +13,7 @@ _WRITTEN = re.compile(r"\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z")
 
 
 def _check(data: Any) -> str | None:
+    """Return why data is not a valid decision log, or None when it is."""
     try:
         store.validate(data)
     except DecisionLogError as error:
@@ -36,6 +36,6 @@ def _extra(data: Any, _text: str) -> list[str]:
 
 
 KIND = file_repair.Kind(lock=store.locked, write=store.write,
-                        schema=json.loads(store.SCHEMA_PATH.read_text(encoding="utf-8")), check=_check,
+                        schema=store.SCHEMA, check=_check,
                         timestamp_keys=frozenset({"created", "at", "when", "deadline"}),
                         timestamp_written=lambda value: bool(_WRITTEN.fullmatch(value)), normalise=_extra)

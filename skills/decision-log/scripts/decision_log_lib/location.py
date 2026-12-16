@@ -80,7 +80,7 @@ def derive_log_id(name: str) -> str:
 
 
 def check_log_id(log_id: str) -> str:
-    """Return log_id, or raise DecisionLogError when it is not a valid identifier."""
+    """Return log_id, or raise ArgumentError when it is not a valid identifier."""
     if not LOG_ID_PATTERN.match(log_id):
         raise ArgumentError(f"invalid log id {log_id!r}: use lowercase letters, digits, '.', '_', and '-'")
     return log_id

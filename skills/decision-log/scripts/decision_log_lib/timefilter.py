@@ -1,4 +1,4 @@
-"""Inclusive list bounds; Decision Log / list and R-FLEET-121."""
+"""The --since and --until bounds of list (spec: docs/specs/decision-log.md, list; R-FLEET-121)."""
 
 from __future__ import annotations
 
@@ -13,7 +13,11 @@ DATE = re.compile(r'\d{4}-\d\d-\d\d')
 
 
 def parse_bound(value: str, now: datetime, *, until: bool = False) -> str:
-    """Reuse timestamp and duration parsers, with UTC day boundaries for plain dates."""
+    """Return an inclusive bound as a UTC timestamp, or raise ArgumentError listing the accepted forms.
+
+    A plain date is the start of that UTC day, or its end when until is set; a duration such as 24h is that long
+    before now; anything else goes through the shared timestamp parser.
+    """
     text = value.strip()
     try:
         if DATE.fullmatch(text):

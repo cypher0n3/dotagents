@@ -67,7 +67,7 @@ def build_parser() -> TolerantParser:
                          help="Default: open, or every status with --ruling, --session, or --key")
     listing.add_argument("--overdue", action="store_true", help="Only open cards past their deadline")
     listing.add_argument("--key")
-    listing.add_argument("--search", help="Case-insensitive text in question, options, key, or answer note")
+    listing.add_argument("--search", help="Case-insensitive text in question, context, options, key, or answer note")
     listing.add_argument("--ruling", help="A ruling number or <log-id>:<number>")
     listing.add_argument("--type", choices=cards.TYPES)
     listing.add_argument("--session", help="Only this session's cards, in ask order")
@@ -126,6 +126,7 @@ def build_parser() -> TolerantParser:
 
 
 def _add_choice_flags(parser: TolerantParser) -> None:
+    """Add the option, recommendation, and silent-default flags that add and promote share."""
     parser.add_argument("--option", action="append", default=[], help="A choice; repeat for each, at least twice")
     parser.add_argument("--recommend", help="The recommended option's letter or text, such as A")
     parser.add_argument("--reason", type=_free_text("--reason"), help="One sentence on why")
@@ -332,6 +333,7 @@ def _default_evidence(parser: TolerantParser, args: argparse.Namespace, now: dat
 
 
 def _list_bounds(parser: TolerantParser, args: argparse.Namespace, now: datetime) -> None:
+    """Replace --since and --until with UTC timestamps, or report a usage error (exit 1)."""
     for name in ("since", "until"):
         value = getattr(args, name)
         if value is not None:
