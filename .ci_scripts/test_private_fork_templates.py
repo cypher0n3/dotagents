@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import plistlib
 import re
 import shutil
 import subprocess
@@ -24,7 +25,15 @@ FORBIDDEN = {
     "email or user@host": re.compile(r"[\w.+-]+@[\w-]+(?:\.[\w-]+)*\.[a-z]{2,}\b", re.IGNORECASE),
     "domain": re.compile(r"\b[\w-]+\.(?:com|org|net|io|dev|app|cloud|co|me|example)\b", re.IGNORECASE),
 }
-SHELL_FILES = ("gitlab/sync-upstream.sh", "guard-public-push.sh", "hooks/pre-push")
+SHELL_FILES = ("guard-public-push.sh", "hooks/pre-push")
+SCHEDULE_SAMPLES = {
+    "{{LABEL}}": "com.dotagents.private-fork-sync.0123456789ab",
+    "{{SCRIPT}}": "/home/me/.agents/scripts/private_fork_sync.sh",
+    "{{PATH}}": "/usr/bin:/bin",
+    "{{HOUR}}": "7",
+    "{{MINUTE}}": "30",
+    "{{LOG}}": "/home/me/Library/Logs/dotagents-private-fork-sync.0123456789ab.log",
+}
 
 
 def render(text: str) -> str:
@@ -53,7 +62,11 @@ class TemplatesTest(unittest.TestCase):
         data = yaml_lite.loads(text)
         self.assertEqual(data["variables"]["UPSTREAM_URL"], SAMPLES["{{UPSTREAM_URL}}"])
         self.assertIn("guard:no-public-push", data)
-        self.assertEqual(data["sync-upstream"]["script"], ["bash .private-fork/sync-upstream.sh"])
+        self.assertIn("bash scripts/private_fork_sync.sh --runner gitlab", data["sync-upstream"]["script"])
+        trigger = data["sync-upstream"]["script"][-1]
+        self.assertIn("trigger/pipeline", trigger)
+        self.assertIn("CI_JOB_TOKEN", trigger)
+        self.assertNotIn("just", " ".join(data["sync-upstream"]["script"] + data["sync-upstream"]["before_script"]))
 
     @unittest.skipUnless(shutil.which("bash") and shutil.which("sh"), "needs bash and sh")
     def test_shell_templates_render_to_valid_shell(self) -> None:
@@ -64,6 +77,23 @@ class TemplatesTest(unittest.TestCase):
                 result = subprocess.run([shell, "-n"], input=render(path.read_text(encoding="utf-8")),
                                         capture_output=True, text=True, check=False)
                 self.assertEqual(result.returncode, 0, result.stderr)
+
+    def test_schedule_templates_render_with_every_placeholder_filled(self) -> None:
+        texts = {}
+        for path in sorted((TEMPLATES / "schedule").glob("*.tmpl")):
+            text = path.read_text(encoding="utf-8")
+            for placeholder, value in SCHEDULE_SAMPLES.items():
+                text = text.replace(placeholder, value)
+            self.assertNotIn("{{", text, path.name)
+            texts[path.name] = text
+        plist = plistlib.loads(texts["launchd.plist.tmpl"].encode("utf-8"))
+        self.assertEqual(plist["ProgramArguments"][1:], [SCHEDULE_SAMPLES["{{SCRIPT}}"], "--runner", "local", "run"])
+        self.assertEqual(plist["StartCalendarInterval"], {"Hour": 7, "Minute": 30})
+        self.assertEqual(plist["EnvironmentVariables"]["DOTAGENTS_PRIVATE_FORK_SYNC_SCHEDULED"], "1")
+        self.assertIn("--runner local run", texts["systemd.service.tmpl"])
+        self.assertIn("DOTAGENTS_PRIVATE_FORK_SYNC_SCHEDULED=1", texts["systemd.service.tmpl"])
+        self.assertIn("OnCalendar=*-*-* 7:30:00", texts["systemd.timer.tmpl"])
+        self.assertIn("Persistent=true", texts["systemd.timer.tmpl"])
 
     def test_guide_renders_without_placeholders(self) -> None:
         text = render((TEMPLATES / "PRIVATE.md.tmpl").read_text(encoding="utf-8"))

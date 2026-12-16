@@ -6,8 +6,8 @@
 # and adds two private jobs:
 # - guard:no-public-push fails any pipeline whose clone could push anywhere but
 #   this project.
-# - sync-upstream brings public main into the mirror and the private branch;
-#   see PRIVATE.md.
+# - sync-upstream runs scripts/private_fork_sync.sh, which brings public main
+#   into the mirror and the private branch; see PRIVATE.md.
 #
 # Set SYNC_GIT_NAME and SYNC_GIT_EMAIL as CI/CD variables of the project.
 
@@ -22,11 +22,12 @@ variables:
   UPSTREAM_URL: "{{UPSTREAM_URL}}"
   SYNC_MIRROR_BRANCH: "{{MIRROR_BRANCH}}"
 
-# The schedule only syncs. GitLab starts no pipeline for a push made with the
-# job token, so the sync job runs just ci itself before it pushes, and the
-# upstream check jobs run only for pushes and merge requests that people make.
-# An upstream job added later is not listed here and also runs on schedules
-# until it is.
+# The schedule only syncs; the upstream check jobs skip it. GitLab starts no
+# pipeline for a push made with the job token, so after the sync pushes the
+# private branch, the sync job starts one through the pipeline trigger API.
+# That pipeline's source is "pipeline", so the check jobs run in it and the sync
+# job does not. An upstream job added later is not listed here and also runs on
+# schedules until it is.
 .private-skip-on-schedule:
   rules:
     - if: $CI_PIPELINE_SOURCE == "schedule"
@@ -59,7 +60,7 @@ guard:no-public-push:
 
 sync-upstream:
   stage: sync
-  image: node:24-trixie-slim
+  image: alpine:3.22
   needs: []
   # Only the schedule, or a pipeline started by hand, syncs; the script refuses the mirror branch.
   rules:
@@ -71,8 +72,16 @@ sync-upstream:
     GIT_STRATEGY: clone
     GIT_DEPTH: "0"
   before_script:
-    - apt-get update && apt-get install -y --no-install-recommends ca-certificates git jq just shellcheck python3 python3-venv
-    - npm install -g --no-fund --no-audit markdownlint-cli2@0.23.3
-    - just install-markdownlint
+    - apk add --no-cache bash ca-certificates curl git
   script:
-    - bash .private-fork/sync-upstream.sh
+    - before=$(git ls-remote origin "refs/heads/$CI_COMMIT_BRANCH" | cut -f1)
+    - bash scripts/private_fork_sync.sh --runner gitlab
+    - after=$(git ls-remote origin "refs/heads/$CI_COMMIT_BRANCH" | cut -f1)
+    # Check the synced commit: start a pipeline for the private branch when the sync moved it.
+    - |
+      if [ "$after" != "$before" ]; then
+        curl --fail --silent --show-error --request POST \
+          --form "token=$CI_JOB_TOKEN" --form "ref=$CI_COMMIT_BRANCH" \
+          "$CI_API_V4_URL/projects/$CI_PROJECT_ID/trigger/pipeline" >/dev/null
+        echo "Started a pipeline to check $CI_COMMIT_BRANCH at $after."
+      fi

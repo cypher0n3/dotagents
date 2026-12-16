@@ -62,8 +62,12 @@ class SetupTest(unittest.TestCase):
         self.assertNotIn("pull.ff", config)
         self.assertIn(MARKER, self.hook.read_text(encoding="utf-8"))
         self.assertIn(PUBLIC_URL, (self.clone / "PRIVATE.md").read_text(encoding="utf-8"))
-        for name in ("private-ci.yml", "sync-upstream.sh", "guard-public-push.sh"):
+        for name in ("private-ci.yml", "guard-public-push.sh"):
             self.assertTrue((self.clone / ".private-fork" / name).is_file(), name)
+        self.assertFalse((self.clone / ".private-fork" / "sync-upstream.sh").exists())
+        self.assertEqual(config["dotagents.privateFork.mirror"], "main")
+        self.assertEqual(config["dotagents.privateFork.provider"], "none")
+        self.assertIn("just private-fork-sync install", result.stdout)
         self.assertIn("Next steps", result.stdout)
         self.assertEqual(git(self.clone, "log", "--oneline", "main"), git(self.clone, "log", "--oneline", "priv"))
         before = self.state()
@@ -91,6 +95,22 @@ class SetupTest(unittest.TestCase):
         self.assertEqual(self.setup().returncode, 0)
         self.assertEqual(git(self.clone, "config", "dotagents.privateFork.privateUrl"),
                          "https://private.example/private.git")
+
+    def test_the_provider_follows_the_private_host_and_a_hand_set_value_is_kept(self) -> None:
+        for host, provider in (("github.com", "github"), ("gitlab.corp.example", "gitlab"),
+                               ("git.corp.example", "none")):
+            with self.subTest(host=host):
+                git(self.clone, "config", f"url.git@{host}:owner/.pushInsteadOf", f"{self.tmp}/")
+                subprocess.run(["git", "config", "--unset", "dotagents.privateFork.provider"], cwd=self.clone,
+                               env=git_env(), check=False)
+                result = self.setup()
+                git(self.clone, "config", "--remove-section", f"url.git@{host}:owner/")
+                self.assertEqual(result.returncode, 0, result.stderr)
+                self.assertEqual(git(self.clone, "config", "dotagents.privateFork.provider"), provider)
+                self.assertEqual("note: the private host" in result.stdout, provider == "none")
+        git(self.clone, "config", "dotagents.privateFork.provider", "gitlab")
+        self.assertEqual(self.setup().returncode, 0)
+        self.assertEqual(git(self.clone, "config", "dotagents.privateFork.provider"), "gitlab")
 
     def test_a_private_remote_that_pushes_to_the_public_repository_is_refused(self) -> None:
         before = self.state()

@@ -1,0 +1,9 @@
+# Written by `just private-fork-sync install`; see PRIVATE.md.
+[Unit]
+Description=Sync the dotagents private fork from public main
+
+[Service]
+Type=oneshot
+Environment="PATH={{PATH}}"
+Environment=DOTAGENTS_PRIVATE_FORK_SYNC_SCHEDULED=1
+ExecStart=/bin/bash "{{SCRIPT}}" --runner local run

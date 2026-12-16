@@ -324,7 +324,7 @@ lint-sh:
         exit 0
     fi
     shellcheck scripts/*.sh claude/*.sh cursor/*.sh .ci_scripts/*.sh templates/private-fork/*.sh \
-        templates/private-fork/gitlab/*.sh templates/private-fork/hooks/pre-push
+        templates/private-fork/hooks/pre-push
 
 # Generate the agents, link them, the skills, and the global AGENTS.md into each tool, and register Hermes skills and personalities.
 install *ARGS:
@@ -341,6 +341,11 @@ private-skill-new NAME:
 # Set up this clone as a private fork: `just private-fork-setup [options] <private-remote-url>`; see docs/specs/private-forks.md.
 private-fork-setup *ARGS:
     @bash "{{ root_dir }}/scripts/private_fork_setup.sh" {{ ARGS }}
+
+# Sync this private fork from public main on this machine, once or on a schedule:
+# `just private-fork-sync [run|install|uninstall|status] [--at HH:MM] [--dry-run]`; see docs/specs/private-forks.md.
+private-fork-sync *ARGS:
+    @bash "{{ root_dir }}/scripts/private_fork_sync.sh" --runner local {{ ARGS }}
 
 # Remove locally installed lint tooling and caches.
 clean:

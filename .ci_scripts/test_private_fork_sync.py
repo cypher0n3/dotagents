@@ -1,9 +1,10 @@
-"""Offline tests for templates/private-fork/gitlab/sync-upstream.sh.
+"""Offline tests for scripts/private_fork_sync.sh, the sync both runners share.
 
 Each test builds a throwaway upstream repository and a bare stand-in for the private
-project, then runs the script in a clone of the latter. Fake `just` and `pip` commands
-stand in for the CI run, and a `git` wrapper logs every push, so nothing leaves the
-temporary directory.
+project. The gitlab runner runs in a clone of the latter, as a CI job does; the local
+runner runs from a stand-in checkout whose git config names both repositories, and
+syncs in its own work clone under a temporary cache folder. A `git` wrapper logs every
+push and a fake `just` logs any call, so nothing leaves the temporary directory.
 """
 
 from __future__ import annotations
@@ -15,22 +16,31 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from private_fork_test_support import GUARD, SYNC, commit, git, git_env
+from private_fork_test_support import GUARD, SCHEDULE, SYNC, commit, git, git_env
 
 MERGE_MESSAGE = "Merge upstream main into priv"
-FAKE_JUST = """#!/bin/sh
-echo "$*" >> "$FAKE_JUST_LOG"
-[ "$1" = ci ] || exit 0
-if [ -n "${FAKE_CI_PUSH_FROM:-}" ]; then
-    git -C "$FAKE_CI_PUSH_FROM" push --quiet origin HEAD:refs/heads/priv || exit 1
-fi
-[ -z "${FAKE_CI_FAIL:-}" ]
-"""
 
 
-@unittest.skipUnless(shutil.which("git") and shutil.which("bash"), "needs git and bash")
-class SyncUpstreamTest(unittest.TestCase):
-    """The sync fast-forwards or merges, falls back to a merge request branch, and never forces the private branch."""
+def make_checkout(root: Path, origin: Path, upstream: Path, name: str = "checkout", **config: str) -> Path:
+    """Build a stand-in user checkout with the sync script, its templates, and the fork's git config."""
+    checkout = root / name
+    (checkout / "scripts").mkdir(parents=True)
+    (checkout / "templates" / "private-fork").mkdir(parents=True)
+    shutil.copy(SYNC, checkout / "scripts")
+    shutil.copy(GUARD, checkout / "templates" / "private-fork")
+    shutil.copytree(SCHEDULE, checkout / "templates" / "private-fork" / "schedule")
+    git(root, "init", "--quiet", str(checkout))
+    values = {"branch": "priv", "privateUrl": str(origin), "publicUrl": str(upstream), "mirror": "main",
+              "provider": "none", **config}
+    for key, value in values.items():
+        git(checkout, "config", f"dotagents.privateFork.{key}", value)
+    return checkout
+
+
+class SyncCases:
+    """The algorithm cases every runner passes."""
+
+    committer = ""
 
     def setUp(self) -> None:
         self.tmp = Path(tempfile.mkdtemp())
@@ -44,20 +54,29 @@ class SyncUpstreamTest(unittest.TestCase):
         git(self.upstream, "push", "--quiet", str(self.origin), "main:main", "main:priv")
         self.bin = self.tmp / "bin"
         self.bin.mkdir()
-        (self.bin / "just").write_text(FAKE_JUST, encoding="utf-8")
-        (self.bin / "pip").write_text("#!/bin/sh\nexit 0\n", encoding="utf-8")
+        (self.bin / "just").write_text('#!/bin/sh\necho "$*" >> "$JUST_LOG"\n', encoding="utf-8")
         real_git = shutil.which("git")
         (self.bin / "git").write_text(
             '#!/bin/sh\ncase " $* " in *" push "*) echo "$*" >> "$PUSH_LOG";; esac\n'
             f'exec "{real_git}" "$@"\n', encoding="utf-8")
-        for tool in ("just", "pip", "git"):
+        for tool in ("just", "git"):
             (self.bin / tool).chmod(0o755)
         self.push_log = self.tmp / "push.log"
-        # Setup puts both scripts in .private-fork/.
-        self.scripts = self.tmp / ".private-fork"
-        self.scripts.mkdir()
-        for script in (SYNC, GUARD):
-            shutil.copy(script, self.scripts)
+        self.just_log = self.tmp / "just.log"
+
+    def base_env(self, path_dirs: tuple[Path, ...]) -> dict[str, str]:
+        return {
+            **git_env(),
+            "PATH": os.pathsep.join([*map(str, [*path_dirs, self.bin]), os.environ["PATH"]]),
+            "PUSH_LOG": str(self.push_log),
+            "JUST_LOG": str(self.just_log),
+        }
+
+    def run_sync(self, path_dirs: tuple[Path, ...] = (), **extra: str) -> subprocess.CompletedProcess[str]:
+        raise NotImplementedError
+
+    def fail_before_any_push(self) -> list[dict[str, str]]:
+        raise NotImplementedError
 
     def clone(self, name: str, branch: str = "priv") -> Path:
         path = self.tmp / name
@@ -77,27 +96,15 @@ class SyncUpstreamTest(unittest.TestCase):
     def sync_branches(self) -> list[str]:
         return git(self.origin, "for-each-ref", "--format=%(refname)", "refs/heads/upstream-sync").split()
 
-    def run_sync(self, path_dirs: tuple[Path, ...] = (), **extra: str) -> subprocess.CompletedProcess[str]:
-        job = self.tmp / "job"
-        if job.exists():
-            shutil.rmtree(job)
-        job = self.clone("job")
-        dirs = [*path_dirs, self.bin]
-        env = {
-            **git_env(),
-            "PATH": os.pathsep.join([*map(str, dirs), os.environ["PATH"]]),
-            "CI_COMMIT_BRANCH": "priv",
-            "CI_SERVER_URL": f"file://{self.origin.parent}",
-            "CI_PROJECT_PATH": "origin",
-            "UPSTREAM_URL": str(self.upstream),
-            "SYNC_GIT_NAME": "Sync",
-            "SYNC_GIT_EMAIL": "sync@example.com",
-            "FAKE_JUST_LOG": str(self.tmp / "just.log"),
-            "PUSH_LOG": str(self.push_log),
-            **extra,
-        }
-        return subprocess.run(["bash", str(self.scripts / SYNC.name)], cwd=job, env=env,
-                              capture_output=True, text=True, check=False)
+    def wrapper(self, name: str, case: str, action: str) -> Path:
+        """Return a PATH folder whose git runs action before any call matching case."""
+        folder = self.tmp / name
+        folder.mkdir()
+        (folder / "git").write_text(
+            f'#!/bin/sh\ncase "$*" in {case}) {action} || exit 1;; esac\nexec "{self.bin / "git"}" "$@"\n',
+            encoding="utf-8")
+        (folder / "git").chmod(0o755)
+        return folder
 
     def test_no_change_pushes_nothing(self) -> None:
         result = self.run_sync()
@@ -110,7 +117,12 @@ class SyncUpstreamTest(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual(self.ref("main"), new)
         self.assertEqual(self.ref("priv"), new)
-        self.assertIn("ci", (self.tmp / "just.log").read_text(encoding="utf-8").split())
+
+    def test_no_run_invokes_just(self) -> None:
+        self.private_commit("private.txt", "mine\n")
+        commit(self.upstream, "upstream.txt", "new\n")
+        self.assertEqual(self.run_sync().returncode, 0)
+        self.assertFalse(self.just_log.exists())
 
     def test_mirror_fast_forwards_when_private_branch_already_has_upstream(self) -> None:
         new = commit(self.upstream, "upstream.txt", "new\n")
@@ -131,7 +143,7 @@ class SyncUpstreamTest(unittest.TestCase):
         self.assertEqual(git(self.origin, "log", "-1", "--format=%s", "priv"), MERGE_MESSAGE)
         self.assertEqual(git(self.origin, "log", "-1", "--format=%P", "priv").split(), [private, new])
         self.assertEqual(git(self.origin, "log", "-1", "--format=%an <%ae>|%cn <%ce>", "priv"),
-                         "Sync <sync@example.com>|Sync <sync@example.com>")
+                         f"{self.committer}|{self.committer}")
         self.assertEqual(self.sync_branches(), [])
 
     def test_conflict_pushes_a_sync_branch_and_a_repeat_opens_no_second(self) -> None:
@@ -149,27 +161,14 @@ class SyncUpstreamTest(unittest.TestCase):
         self.assertIn("already exists", again.stdout)
         self.assertEqual(self.sync_branches(), branches)
 
-    def test_failed_ci_after_merge_pushes_a_sync_branch(self) -> None:
-        private = self.private_commit("private.txt", "mine\n")
-        commit(self.upstream, "upstream.txt", "new\n")
-        result = self.run_sync(FAKE_CI_FAIL="1")
-        self.assertEqual(result.returncode, 1)
-        self.assertEqual(self.ref("priv"), private)
-        branches = self.sync_branches()
-        self.assertEqual(len(branches), 1)
-        self.assertEqual(git(self.origin, "log", "-1", "--format=%s", branches[0]), MERGE_MESSAGE)
-
-    def test_failed_ci_with_nothing_new_opens_no_branch(self) -> None:
-        result = self.run_sync(SYNC_SIMULATE_CI_FAILURE="true")
-        self.assertEqual(result.returncode, 1)
-        self.assertEqual(self.sync_branches(), [])
-
     def test_moved_private_branch_rejects_the_plain_push(self) -> None:
         self.private_commit("private.txt", "mine\n")
         commit(self.upstream, "upstream.txt", "new\n")
         racer = self.clone("racer")
         raced = commit(racer, "race.txt", "pushed during the run\n")
-        result = self.run_sync(FAKE_CI_PUSH_FROM=str(racer))
+        race = self.wrapper("racebin", "*HEAD:refs/heads/priv*",
+                            f'"{self.bin / "git"}" -C "{racer}" push --quiet origin HEAD:refs/heads/priv')
+        result = self.run_sync((race,))
         self.assertNotEqual(result.returncode, 0)
         self.assertEqual(self.ref("priv"), raced)
 
@@ -193,15 +192,9 @@ class SyncUpstreamTest(unittest.TestCase):
         private = self.private_commit("private.txt", "mine\n")
         racer = self.clone("mirror-racer", "main")
         raced = commit(racer, "race.txt", "pushed during the run\n")
-        wrapper = self.tmp / "racebin"
-        wrapper.mkdir()
-        (wrapper / "git").write_text(
-            "#!/bin/sh\n"
-            f'case "$*" in *--force-with-lease*) "{self.bin / "git"}" -C "{racer}" push --quiet origin '
-            "HEAD:refs/heads/main || exit 1;; esac\n"
-            f'exec "{self.bin / "git"}" "$@"\n', encoding="utf-8")
-        (wrapper / "git").chmod(0o755)
-        result = self.run_sync((wrapper,))
+        race = self.wrapper("racebin", "*--force-with-lease*",
+                            f'"{self.bin / "git"}" -C "{racer}" push --quiet origin HEAD:refs/heads/main')
+        result = self.run_sync((race,))
         self.assertNotEqual(result.returncode, 0)
         self.assertEqual(self.ref("main"), raced)
         self.assertEqual(self.ref("priv"), private)
@@ -220,12 +213,87 @@ class SyncUpstreamTest(unittest.TestCase):
             self.assertNotIn(" -f ", f" {line} ")
             self.assertNotIn(" +", line)
 
-    def test_mirror_target_and_missing_variables_fail_before_any_push(self) -> None:
+    def test_mirror_target_and_missing_settings_fail_before_any_push(self) -> None:
         commit(self.upstream, "upstream.txt", "new\n")
-        for extra in ({"CI_COMMIT_BRANCH": "main"}, {"UPSTREAM_URL": ""}, {"SYNC_GIT_EMAIL": ""}):
+        for extra in self.fail_before_any_push():
             with self.subTest(extra=extra):
                 self.assertNotEqual(self.run_sync(**extra).returncode, 0)
         self.assertFalse(self.push_log.exists())
+
+
+@unittest.skipUnless(shutil.which("git") and shutil.which("bash"), "needs git and bash")
+class GitlabRunnerTest(SyncCases, unittest.TestCase):
+    """The gitlab runner syncs in the job's clone with the job's identity and opens requests by push options."""
+
+    committer = "Sync <sync@example.com>"
+
+    def run_sync(self, path_dirs: tuple[Path, ...] = (), **extra: str) -> subprocess.CompletedProcess[str]:
+        job = self.tmp / "job"
+        if job.exists():
+            shutil.rmtree(job)
+        job = self.clone("job")
+        env = {
+            **self.base_env(path_dirs),
+            "CI_COMMIT_BRANCH": "priv",
+            "CI_SERVER_URL": f"file://{self.origin.parent}",
+            "CI_PROJECT_PATH": "origin",
+            "UPSTREAM_URL": str(self.upstream),
+            "SYNC_GIT_NAME": "Sync",
+            "SYNC_GIT_EMAIL": "sync@example.com",
+            **extra,
+        }
+        return subprocess.run(["bash", str(SYNC), "--runner", "gitlab"], cwd=job, env=env,
+                              capture_output=True, text=True, check=False)
+
+    def fail_before_any_push(self) -> list[dict[str, str]]:
+        return [{"CI_COMMIT_BRANCH": "main"}, {"UPSTREAM_URL": ""}, {"SYNC_GIT_EMAIL": ""}]
+
+    def test_mirror_pushes_and_requests_carry_gitlab_push_options(self) -> None:
+        self.private_commit("shared.txt", "private edit\n")
+        commit(self.upstream, "shared.txt", "upstream edit\n")
+        self.run_sync()
+        pushes = self.push_log.read_text(encoding="utf-8").splitlines()
+        self.assertTrue(all("ci.skip" in line for line in pushes if "refs/heads/main" in line))
+        self.assertTrue(any("merge_request.create" in line for line in pushes if "upstream-sync/" in line))
+
+    def test_options_for_the_local_runner_are_refused(self) -> None:
+        result = subprocess.run(["bash", str(SYNC), "--runner", "gitlab", "install"], env=self.base_env(()),
+                                capture_output=True, text=True, check=False)
+        self.assertNotEqual(result.returncode, 0)
+
+
+@unittest.skipUnless(shutil.which("git") and shutil.which("bash"), "needs git and bash")
+class LocalRunnerTest(SyncCases, unittest.TestCase):
+    """The local runner syncs in its own work clone with the user's identity."""
+
+    committer = "Test <test@example.com>"
+
+    def setUp(self) -> None:
+        super().setUp()
+        self.checkout = make_checkout(self.tmp, self.origin, self.upstream)
+        self.home = self.tmp / "home"
+        self.home.mkdir()
+
+    def run_sync(self, path_dirs: tuple[Path, ...] = (), **extra: str) -> subprocess.CompletedProcess[str]:
+        for key, value in extra.items():
+            if value:
+                git(self.checkout, "config", f"dotagents.privateFork.{key}", value)
+            else:
+                subprocess.run(["git", "config", "--unset", f"dotagents.privateFork.{key}"], cwd=self.checkout,
+                               env=git_env(), check=False)
+        env = {**self.base_env(path_dirs), "HOME": str(self.home), "XDG_CACHE_HOME": str(self.tmp / "cache")}
+        return subprocess.run(["bash", str(self.checkout / "scripts" / SYNC.name), "--runner", "local", "run"],
+                              cwd=self.tmp, env=env, capture_output=True, text=True, check=False)
+
+    def fail_before_any_push(self) -> list[dict[str, str]]:
+        return [{"branch": "main"}, {"branch": "priv", "publicUrl": ""}]
+
+    def test_a_conflict_without_a_provider_asks_for_the_request_by_hand(self) -> None:
+        self.private_commit("shared.txt", "private edit\n")
+        commit(self.upstream, "shared.txt", "upstream edit\n")
+        result = self.run_sync()
+        self.assertIn("open a request from it into priv by hand", result.stdout)
+        self.assertNotIn("ci.skip", self.push_log.read_text(encoding="utf-8"))
 
 
 if __name__ == "__main__":

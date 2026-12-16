@@ -283,6 +283,37 @@ if [ "$(git config --get dotagents.privateFork.publicUrl || true)" != "$upstream
     run "dropped the public main fetched from the earlier public URL" git update-ref -d refs/dotagents/public-main
 fi
 set_config dotagents.privateFork.publicUrl "$upstream_url"
+set_config dotagents.privateFork.mirror "$mirror"
+
+# The host kind the local sync runner opens a conflict request on; a value set by hand is kept.
+provider_for() {
+    local host=
+    case $1 in
+        *://*)
+            host=${1#*://}
+            host=${host#*@}
+            host=${host%%[/:]*}
+            ;;
+        *@*:*)
+            host=${1#*@}
+            host=${host%%:*}
+            ;;
+    esac
+    host=$(printf '%s' "$host" | tr '[:upper:]' '[:lower:]')
+    case $host in
+        github.com) echo github ;;
+        *gitlab*) echo gitlab ;;
+        *) echo none ;;
+    esac
+}
+if [ -z "$(git config --get dotagents.privateFork.provider || true)" ]; then
+    provider=$(provider_for "${private_url:-$url}")
+    set_config dotagents.privateFork.provider "$provider"
+    if [ "$provider" = none ]; then
+        echo "note: the private host is neither GitHub nor GitLab, so the local sync runner cannot open a request;" \
+            "set dotagents.privateFork.provider to github or gitlab by hand if it is one"
+    fi
+fi
 
 # 5. The pre-push hook, a copy in the clone's hooks directory.
 hook="$hooks_dir/pre-push"
@@ -338,7 +369,6 @@ copy_template() {
 }
 copy_template PRIVATE.md.tmpl PRIVATE.md
 copy_template gitlab/private-ci.yml.tmpl .private-fork/private-ci.yml
-copy_template gitlab/sync-upstream.sh .private-fork/sync-upstream.sh
 copy_template guard-public-push.sh .private-fork/guard-public-push.sh
 
 cat <<NEXT
@@ -350,11 +380,13 @@ Next steps, not done by setup:
   - the mirror, after git fetch $public_remote: git push $private_remote refs/remotes/$public_remote/main:refs/heads/$mirror
   - the private branch: git push $private_remote $private_branch
 - Create private skills with: just private-skill-new <name>
-- Point the provider's pipeline-file setting at .private-fork/private-ci.yml,
-  add a schedule on $private_branch, and set SYNC_GIT_NAME and SYNC_GIT_EMAIL.
-- Allow the job token to push to the private project.
-- Protect $mirror (maintainers push, no merges, force push for the sync job's
-  CI identity only) and $private_branch (maintainers push and merge, no force
-  push); leave upstream-sync/* unprotected.
+- Choose how the sync runs:
+  - on GitLab CI: point the pipeline-file setting at .private-fork/private-ci.yml,
+    add a schedule on $private_branch, set SYNC_GIT_NAME and SYNC_GIT_EMAIL, and
+    allow the job token to push to the private project;
+  - on this machine, with your own git credentials: just private-fork-sync install
+- Protect $mirror (maintainers push, no merges, force push for the sync identity
+  only: the CI job, or you for the local runner) and $private_branch (maintainers
+  push and merge, no force push); leave upstream-sync/* unprotected.
 - Keep $public_remote fetch-only: git remote set-url --push $public_remote DISABLED
 NEXT

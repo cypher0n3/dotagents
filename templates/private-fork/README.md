@@ -8,8 +8,8 @@ These templates support a private fork of `dotagents`, as specified in [Private 
 ## Files
 
 - `PRIVATE.md.tmpl` becomes `PRIVATE.md`, the guide the fork keeps.
-- `gitlab/private-ci.yml.tmpl` becomes `.private-fork/private-ci.yml`, the GitLab pipeline file.
-- `gitlab/sync-upstream.sh` becomes `.private-fork/sync-upstream.sh`, the sync script.
+- `gitlab/private-ci.yml.tmpl` becomes `.private-fork/private-ci.yml`, the GitLab pipeline file, whose sync job runs `scripts/private_fork_sync.sh --runner gitlab`.
+- `schedule/` holds the launchd and systemd files that `just private-fork-sync install` renders for the local sync runner; they are not copied into a fork.
 - `guard-public-push.sh` becomes `.private-fork/guard-public-push.sh`, the provider-neutral CI push guard.
 - `hooks/pre-push` is installed into the clone's hooks directory.
 - `SKILL.md.tmpl` is the skeleton `just private-skill-new` copies.
@@ -31,6 +31,6 @@ A template never holds a host, a user name, an email address, or other private c
 GitLab is the first provider.
 To add another, such as GitHub Actions:
 
-1. Add a folder named for the provider with its pipeline template and, if its push options differ, its own sync script.
+1. Add a folder named for the provider with its pipeline template, which runs `scripts/private_fork_sync.sh` with a runner for the provider.
 2. Keep the hook and the push guard provider-neutral, and call the guard before every push.
 3. Add the new files to the copy list in `scripts/private_fork_setup.sh` and to the template tests.

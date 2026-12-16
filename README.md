@@ -263,8 +263,11 @@ Only local `path:` sources are supported so far.
 ### Private Forks
 
 A private fork follows public `main` and adds private skills and notes that are never published.
-`just private-fork-setup <private-remote-url>` adds the private remote, configures the private branch, installs a `pre-push` hook that refuses to send private commits to the public repository, and copies the [private-fork templates](templates/private-fork/README.md), including a GitLab sync job; it never commits or pushes.
+`just private-fork-setup <private-remote-url>` adds the private remote, configures the private branch, installs a `pre-push` hook that refuses to send private commits to the public repository, and copies the [private-fork templates](templates/private-fork/README.md), including a GitLab pipeline with a sync job; it never commits or pushes.
 Add `--public-url <https-url>` when the public remote uses an ssh alias or another URL with no clear HTTPS form.
+
+The sync merges public `main` into the private branch and pushes it plainly, and runs as a scheduled GitLab job or on your own machine.
+`just private-fork-sync install` schedules it daily on macOS or Linux with your own git credentials, in a separate clone, so it needs no CI token; `run`, `status`, and `uninstall` sync once, show the schedule, and remove it, and `--at HH:MM` or `DOTAGENTS_PRIVATE_FORK_SYNC_AT` sets the time.
 
 - Skills in `private-skills/<name>/` are installed by both installers with no configuration, through the external-skills mechanism.
   `just private-skill-new <name>` creates one from a skeleton that passes the skill gates.
@@ -306,7 +309,7 @@ Dry runs, unchanged files, and files first created by the current install produc
 - [docs/docs_standards/](docs/docs_standards/README.md) - skill, agent, and Markdown authoring standards.
 - [docs/specs/](docs/specs/README.md) - specifications for implemented designs.
 - [.ci_scripts/](.ci_scripts/README.md) - standard-library validation helpers, the agent generator, their unit tests, and the Python lint requirements.
-- [scripts/](scripts/install.sh) - the installers, the settings step the Bash installer runs, the external and private skills helpers both installers run, and the private-fork setup and scaffold commands.
+- [scripts/](scripts/install.sh) - the installers, the settings step the Bash installer runs, the external and private skills helpers both installers run, and the private-fork setup, sync, and scaffold commands.
 - [templates/private-fork/](templates/private-fork/README.md) - generic templates a private fork copies.
 - [claude/](claude/statusline-command.sh) - Claude Code configuration kept in this repository and linked into `~/.claude`.
 - [cursor/](cursor/statusline-command.sh) - Cursor CLI configuration kept in this repository and linked into `~/.cursor`.

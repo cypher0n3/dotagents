@@ -61,6 +61,19 @@ class GuardTest(unittest.TestCase):
         self.assertEqual(result.returncode, 1)
         self.assertIn("pushInsteadOf", result.stderr)
 
+    def test_an_allowed_url_argument_replaces_the_project_variables(self) -> None:
+        allowed = "git@private.example:owner/fork.git"
+        git(self.repo, "remote", "set-url", "origin", allowed)
+        env = {**git_env(), "CI_SERVER_URL": "", "CI_PROJECT_PATH": ""}
+        result = subprocess.run(["bash", str(GUARD), str(self.repo), allowed], env=env,
+                                capture_output=True, text=True, check=False)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        git(self.repo, "remote", "set-url", "--push", "upstream", PUBLIC_URL)
+        result = subprocess.run(["bash", str(GUARD), str(self.repo), allowed], env=env,
+                                capture_output=True, text=True, check=False)
+        self.assertEqual(result.returncode, 1)
+        self.assertIn("remote 'upstream'", result.stderr)
+
     def test_missing_project_variables_are_an_error(self) -> None:
         for name in ("CI_SERVER_URL", "CI_PROJECT_PATH"):
             with self.subTest(name=name):
