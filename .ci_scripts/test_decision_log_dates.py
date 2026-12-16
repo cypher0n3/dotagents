@@ -1,4 +1,4 @@
-"""Inclusive latest-change date filtering; R-FLEET-121 and Decision Log / list."""
+"""Offline tests for the --since and --until bounds of decision-log list (decision-log.md, list; R-FLEET-121)."""
 
 from datetime import timedelta
 
@@ -6,7 +6,7 @@ from decision_log_test_support import NOW, LogTestCase, cards
 
 
 class DateFilterTests(LogTestCase):
-    """Date bounds combine with existing filters and use recorded changes, not evidence time."""
+    """Bounds match each card's latest recorded change, not its evidence time, and combine with other filters."""
 
     def setUp(self):
         super().setUp()
@@ -14,6 +14,7 @@ class DateFilterTests(LogTestCase):
         self.add('Dispatch choice?', '--key', 'dispatch')
 
     def letters(self, *args, now=NOW):
+        """Return the letters list prints for args."""
         return [card['letter'] for card in self.cards('list', *args, now=now)]
 
     def test_timestamp_boundaries_are_inclusive_and_default_status_stays_open(self):
@@ -41,7 +42,7 @@ class DateFilterTests(LogTestCase):
         far_future = NOW.replace(year=9999, month=12, day=31)
         self.assertEqual(self.letters('--until', '1d', now=far_future), ['A'])
 
-    def test_timestamp_parser_forms_use_the_fixed_shared_parser(self):
+    def test_every_shared_timestamp_form_is_accepted(self):
         for value in ('2026-12-11 10:00', '2026-12-11T11:00:00+01:00', '2026-12-11t10:00:00.123z'):
             with self.subTest(value=value):
                 self.assertEqual(self.letters('--since', value, '--until', value), ['A'])
@@ -70,7 +71,7 @@ class DateFilterTests(LogTestCase):
         self.assertEqual(self.letters('--status', 'withdrawn', '--since', cards.timestamp(closed)), ['A'])
         self.assertEqual(self.letters('--status', 'superseded', '--until', cards.timestamp(NOW)), [])
 
-    def test_every_existing_filter_can_be_combined_with_bounds(self):
+    def test_bounds_combine_with_every_other_filter(self):
         self.ok('answer', 'A', '--option', 'A')
         self.assertEqual(self.letters('--status', 'answered', '--key', 'dispatch', '--search', 'choice',
                                       '--ruling', '1', '--type', 'decision', '--since', '24h', '--until', '0h'), ['A'])

@@ -1,4 +1,4 @@
-"""Locating, loading, validating, and atomically writing the decision log file."""
+"""Loading, validating, locking, and atomically writing the decision log file (spec: docs/specs/decision-log.md)."""
 
 from __future__ import annotations
 
@@ -13,6 +13,7 @@ from .cards import card_answers, card_rulings
 from .errors import DecisionLogError
 
 SCHEMA_PATH = Path(__file__).resolve().parents[2] / "assets" / "decision-log-schema.json"
+SCHEMA = json.loads(SCHEMA_PATH.read_text(encoding="utf-8"))
 SECTIONS = ("open", "answered")
 
 
@@ -30,9 +31,8 @@ def load(path: Path) -> dict[str, Any]:
 
 def validate(data: Any) -> None:
     """Raise DecisionLogError unless data matches the schema and the rules it cannot express."""
-    schema = json.loads(SCHEMA_PATH.read_text(encoding="utf-8"))
     try:
-        schema_lite.validate(data, schema)
+        schema_lite.validate(data, SCHEMA)
     except schema_lite.SchemaValidationError as e:
         raise DecisionLogError(f"Schema validation failed: {e}") from e
     _check_rules(data)
@@ -146,6 +146,8 @@ def _check_options(card: dict[str, Any]) -> None:
 @contextlib.contextmanager
 def locked(path: Path) -> Iterator[Path]:
     """Hold the log's exclusive lock from before a read until after the write; yield the resolved path."""
+    # Enter the lock outside the with body, so an OSError raised by the caller's own code is not
+    # reported as a lock failure.
     with contextlib.ExitStack() as stack:
         try:
             real = stack.enter_context(locked_file.locked(path))
@@ -157,7 +159,7 @@ def locked(path: Path) -> Iterator[Path]:
 def write(data: dict[str, Any], path: Path) -> None:
     """Validate data, then replace path with it in one synced rename; raise DecisionLogError on failure."""
     validate(data)
-    file_repair.schema_order(data, json.loads(SCHEMA_PATH.read_text(encoding="utf-8")))
+    file_repair.schema_order(data, SCHEMA)
     try:
         locked_file.write_text_atomic(path, yaml_lite.dumps(data))
     except OSError as e:

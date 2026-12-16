@@ -160,7 +160,6 @@ The tool also records who recorded the answer, as audit information only; it gat
 ### Options
 
 Each option's `id` is an uppercase letter assigned in order, `A` for the first `--option`, `B` for the second, and so on.
-A card has between two and 26 options.
 The recommendation names one of the card's option IDs.
 
 ### Option References
@@ -253,7 +252,7 @@ The fleet-monitor daemon's `stuck-input` card uses a key naming the fleet and th
 
 ## Commands
 
-Every command accepts `--file PATH` and `--fleet`, before or after the command name.
+Every command accepts `--file PATH`, `--config PATH`, and `--fleet`, before or after the command name.
 The switch synonyms, case-insensitive letters and enumerated values, and derived defaults of every command are those of [Tolerant CLI](cli-tolerance.md#tool-sections).
 Wherever a command takes a letter, it also takes a citation `<log-id>:<letter>`; wherever it takes a ruling number, it also takes `<log-id>:<number>`.
 A citation naming another log's identifier is an error.
@@ -277,7 +276,7 @@ It fails when the file already exists; it checks that while holding the lock, so
 - `--session NAME`, `--parent LETTER`, and `--follows LETTER` place the card; see [Sessions](#sessions).
 - `--requester NAME`, `--blocks ID ...`, and `--key KEY` are optional.
 
-The output names the card's letter, its `ask` label when the new card is in a session, and whether it was created, as `created: true`, or already open under the same key, as `created: false`, in which case it names only the letter.
+The output names the card's letter, its `ask` label when the new card is in a session, and whether it was created, as `created: true`, or already open under the same key or as the same retried request, as `created: false`, in which case it names only the letter.
 
 ### `promote`
 
@@ -288,21 +287,19 @@ The result must hold everything a decision needs, or nothing is written.
 
 ### `list`
 
-`list` prints a mapping whose `cards` key holds a summary of each matching card, an empty list when none match: its letter, type, session, ask label, and owner when set, status, section, question, deadline when set, and `overdue: true` when its deadline has passed while it is open.
+`list` prints a mapping whose `cards` key holds a summary of each matching card, an empty list when none match: its letter, type, session, ask label, and owner when set, status, section, question, `changed_at`, deadline when set, and `overdue: true` when its deadline has passed while it is open.
 
 - `--status STATUS` filters by status and may be repeated; the default is `open`, or every status when `--ruling`, `--session`, or `--key` is given, and `all` matches every status.
 - `--overdue` keeps only open cards whose deadline has passed, which is the scan for silent defaults that now apply.
 - `--key KEY` keeps only cards holding that key.
-- `--search TEXT` keeps only cards whose question, option texts, key, or answer note contain the text, ignoring case.
+- `--search TEXT` keeps only cards whose question, context, option texts, key, or answer note contain the text, ignoring case.
   `list --status answered --search TEXT` is the lookup of recorded rulings to run before asking the operator again.
 - `--ruling N` keeps only the card holding ruling number `N`, current or revised, given as a number or a citation.
 - `--type TYPE` keeps only decisions or only questions.
 - `--session NAME` keeps only the session's cards and lists them in ask order.
-- `--since WHEN` and `--until WHEN` inclusively filter the latest change, combine with every existing filter, and leave the default statuses unchanged (R-FLEET-121 in [Agent Fleet Coordination Requirements](agent-fleet-requirements.md#r-fleet-121-decision-log-change-date-filters)).
-  Use the current answer's recorded `at` time, including a revision, the closing `at` time for withdrawn or superseded cards, and creation time otherwise; archiving does not change that date, and archived cards remain eligible.
-  WHEN accepts the shared timestamp parser's existing forms, `YYYY-MM-DD` in UTC (start of day for since, end for until), or an existing duration such as `24h` interpreted as that long ago; invalid or out-of-range values are usage errors listing these forms.
-  Every summary carries its canonical UTC `changed_at` timestamp.
-- `--search` also reads a card's context.
+- `--since WHEN` and `--until WHEN` keep only cards whose `changed_at` falls within the bounds, inclusive; they combine with every other filter and leave the default statuses unchanged (R-FLEET-121 in [Agent Fleet Coordination Requirements](agent-fleet-requirements.md#r-fleet-121-decision-log-change-date-filters)).
+  `changed_at` is the current answer's `at` time, a revision's included, for an answered card, the closing `at` time for a withdrawn or superseded card, and `created` otherwise; archiving does not change it, so archived cards still match.
+  WHEN is a timestamp in any form the shared timestamp parser accepts, a UTC date `YYYY-MM-DD` (the start of the day for `--since` and its end for `--until`), or a duration such as `24h`, read as that long ago; an invalid or out-of-range value is a usage error that lists these forms.
 
 An answered card's summary also carries, as `quote`, its evidence quote, and its `ruling` number when it has one.
 
@@ -348,7 +345,7 @@ Unlike every other command, `export` prints Markdown, not YAML, and does not sta
 
 ### `check`
 
-`check LETTER` reports whether the letter names an open decision, for a blocker ledger.
+`check LETTER` reports whether the letter names an open card, for a blocker ledger.
 It prints the letter, whether it exists, and its status, and exits with:
 
 - `0` when the card exists and its status is `open`.

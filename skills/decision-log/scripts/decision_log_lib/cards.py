@@ -20,8 +20,7 @@ TIMESTAMP_FORMAT = "%Y-%m-%dT%H:%M:%SZ"
 # The order a card's keys are written in.
 CARD_KEYS = ("letter", "type", "key", "session", "ask", "parent", "follows", "question", "context", "owner",
              "options", "option_history", "recommendation", "silent_default", "status", "requester", "blocks",
-             "created", "answer",
-             "revisions", "closed")
+             "created", "answer", "revisions", "closed")
 _LETTER = re.compile(r"[A-Z]+")
 _DURATION = re.compile(r"^(\d+)([mhd])$")
 _DURATION_UNITS = {"m": "minutes", "h": "hours", "d": "days"}
@@ -79,7 +78,7 @@ def is_duration(value: str) -> bool:
 
 
 def parse_duration(value: str) -> timedelta | None:
-    """Return the existing m/h/d duration, shared by deadlines and listing bounds."""
+    """Return a duration such as 30m, 24h, or 7d as a timedelta, or None when value is not one."""
     match = _DURATION.match(value)
     return timedelta(**{_DURATION_UNITS[match.group(2)]: int(match.group(1))}) if match else None
 
