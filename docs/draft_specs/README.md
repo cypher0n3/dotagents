@@ -16,6 +16,9 @@ This section lists each draft and what is implemented.
 - [Private Forks](private-forks.md) - a supported pattern for a private copy that follows public `main` by fast-forward or merge, adds only private-only files, installs private skills from a built-in `private-skills/` folder, scaffolded by `just private-skill-new`, and guards against publishing private commits.
   It is implemented, with generic templates and `just private-fork-setup`.
 
+- [Agent Notes to the Operator](agent-notes.md) - a fleet lead or coordinator sends the operator an urgent or FYI desktop note with real detail, recorded as a card, and every fleet notification carries detail.
+  Nothing is implemented.
+
 The fleet no-idle proposal has been promoted into [Agent Fleet Coordination Requirements](../specs/agent-fleet-requirements.md) and [Agent Fleet Coordination](../specs/agent-fleet.md).
 
 An implemented draft moves to [Specifications](../specs/README.md), as [Shared Agent Templates](../specs/shared-agent-templates.md) did, and a proposal for another project belongs in that project.
