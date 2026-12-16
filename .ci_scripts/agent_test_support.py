@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import contextlib
+import io
 import shutil
 import tempfile
 import textwrap
@@ -90,6 +92,7 @@ class TreeTestCase(unittest.TestCase):
         self.write(SOURCE.replace(old, new), name)
 
     def load(self) -> Agent:
+        """Load the sample agent's source."""
         return load_agent(self.root / "agent_sources/sample.md", self.root / "skills")
 
     def assert_invalid(self, fragment: str) -> None:
@@ -99,10 +102,16 @@ class TreeTestCase(unittest.TestCase):
         self.assertIn(fragment, str(caught.exception))
 
     def generate(self) -> tuple[int, Path]:
-        """Run the generator over the throwaway repository; return its exit code and output dir."""
+        """Run the generator over the throwaway repository; return its exit code and output dir.
+
+        Its progress and error lines are discarded so they do not clutter the test output.
+        """
         output = self.root / "generated"
-        return main(["--root", str(self.root)]), output
+        with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
+            code = main(["--root", str(self.root)])
+        return code, output
 
 
 def files_under(directory: Path) -> dict[Path, bytes]:
+    """Return every file under directory with its content, for before-and-after comparisons."""
     return {path: path.read_bytes() for path in directory.rglob("*") if path.is_file()}

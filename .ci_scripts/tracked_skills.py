@@ -66,6 +66,7 @@ def tracked_entries(skills_root: Path) -> list[Path]:
 
 
 def main(argv: list[str] | None = None) -> int:
+    """Print the requested skills_root entries, one POSIX path per line."""
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("which", choices=("tracked", "untracked"))
     parser.add_argument("skills_root", type=Path)

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Validate the Claude Code subagent definitions under agents/.
+"""Validate the generated Claude Code agents, generated/claude/agents/ in this repository.
 
 Checks that every agent file carries well-formed YAML frontmatter, that the
 declared name matches the filename that Claude Code uses to address the agent,
@@ -7,7 +7,8 @@ that the fields Claude Code reads carry values it accepts, that every preloaded
 skill exists under skills/, that the body opens with an H1 and carries no HTML
 comments, and that the index README links every agent.
 
-Field names and allowed values follow the Claude Code subagent documentation at
+The rules are those of docs/docs_standards/agent_authoring.md. Field names and
+allowed values follow the Claude Code subagent documentation at
 https://code.claude.com/docs/en/sub-agents.
 
 Exit status is 0 when every agent is valid and 1 when any error is reported.
@@ -21,17 +22,18 @@ import re
 import sys
 from pathlib import Path
 
-from tracked_skills import SKILL_NAME
 from validate_skills import (
     KEY_PATTERN,
+    MAX_DESCRIPTION_LENGTH,
+    SKILL_FILENAME,
     Report,
     comment_lines,
     first_body_heading,
     split_frontmatter,
+    validate_name,
 )
 
 INDEX_FILENAME = "README.md"
-SKILL_FILENAME = "SKILL.md"
 
 REQUIRED_KEYS = ("name", "description")
 REPO_REQUIRED_KEYS = ("model", "color")
@@ -82,9 +84,6 @@ ENUM_SETTINGS = {
     "color": COLORS,
     "background": BOOLEANS,
 }
-
-MAX_NAME_LENGTH = 64
-MAX_DESCRIPTION_LENGTH = 1024
 
 LINK_PATTERN = re.compile(r"\]\(([^)]+)\)")
 
@@ -213,20 +212,6 @@ def validate_required_keys(frontmatter: dict, location: str, report: Report) -> 
             )
 
 
-def validate_name(name: str, agent_file: Path, location: str, report: Report) -> None:
-    """Report a name that does not match its file, is not kebab-case, or is too long."""
-    if name and name != agent_file.stem:
-        report.error(location, f"frontmatter name '{name}' does not match filename '{agent_file.stem}'")
-    if name and not SKILL_NAME.fullmatch(name):
-        report.error(
-            location,
-            f"frontmatter name '{name}' must be lowercase alphanumeric and hyphens, "
-            "without leading, trailing, or consecutive hyphens",
-        )
-    if len(name) > MAX_NAME_LENGTH:
-        report.error(location, f"name is {len(name)} characters; the limit is {MAX_NAME_LENGTH}")
-
-
 def validate_settings(frontmatter: dict, location: str, report: Report) -> None:
     """Check the value of each optional setting that is present."""
     if "model" in frontmatter:
@@ -272,7 +257,7 @@ def validate_agent(agent_file: Path, skills_root: Path, report: Report) -> str |
 
     validate_required_keys(frontmatter, location, report)
     name = str(frontmatter.get("name", ""))
-    validate_name(name, agent_file, location, report)
+    validate_name(name, agent_file.stem, "filename", location, report)
     description = str(frontmatter.get("description", ""))
     if len(description) > MAX_DESCRIPTION_LENGTH:
         report.error(
@@ -314,8 +299,9 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument(
         "agents_root",
         nargs="?",
-        default="agents",
-        help="directory holding one Markdown file per agent (default: agents)",
+        default="generated/claude/agents",
+        help="directory holding one Markdown file per agent (default: generated/claude/agents, "
+        "which just generate-agents writes)",
     )
     parser.add_argument(
         "skills_root",
@@ -325,7 +311,8 @@ def main(argv: list[str] | None = None) -> int:
     )
     parser.add_argument(
         "--index",
-        help="agent index that must link every agent (default: README.md in the agents directory)",
+        help="agent index that must link every agent (default: agent_sources/README.md for the default agents "
+        "directory, else README.md in the agents directory)",
     )
     args = parser.parse_args(argv)
 
@@ -342,7 +329,12 @@ def main(argv: list[str] | None = None) -> int:
         print(f"error: no agent files found under {agents_root}", file=sys.stderr)
         return 1
     names = [validate_agent(agent_file, skills_root, report) for agent_file in agent_files]
-    index = Path(args.index) if args.index else agents_root / INDEX_FILENAME
+    if args.index:
+        index = Path(args.index)
+    elif args.agents_root == parser.get_default("agents_root"):
+        index = Path("agent_sources") / INDEX_FILENAME
+    else:
+        index = agents_root / INDEX_FILENAME
     validate_index(index, [name for name in names if name], report)
 
     for warning in report.warnings:

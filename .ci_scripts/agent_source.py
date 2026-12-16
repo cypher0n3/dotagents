@@ -3,6 +3,7 @@
 Each agent is one Markdown file, agent_sources/<name>.md, whose front matter
 holds everything about the agent and whose body holds its instructions.
 load_agents turns every source into an Agent, or reports every problem found.
+The keys and their rules are specified in docs/specs/shared-agent-templates.md.
 """
 
 from __future__ import annotations

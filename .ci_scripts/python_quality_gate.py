@@ -38,6 +38,7 @@ def tracked_python_paths(repository_root: Path) -> list[str]:
 
 
 def main() -> int:
+    """Return 0 when every tracked Python file sits under an owned root, else report the strays and return 1."""
     repository_root = Path(__file__).resolve().parent.parent
     try:
         roots = owned_roots(repository_root)
@@ -48,6 +49,9 @@ def main() -> int:
         tracked = tracked_python_paths(repository_root)
     except subprocess.CalledProcessError as error:
         print("Python quality gate cannot list tracked files: " + error.stderr.strip(), file=sys.stderr)
+        return 1
+    except OSError as error:
+        print(f"Python quality gate cannot run git: {error}", file=sys.stderr)
         return 1
     uncovered = uncovered_python_paths(tracked, roots)
     if uncovered:

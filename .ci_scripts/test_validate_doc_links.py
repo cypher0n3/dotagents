@@ -22,6 +22,16 @@ class SlugifyTest(unittest.TestCase):
     def test_strips_code_spans_and_punctuation(self) -> None:
         self.assertEqual(validate_doc_links.slugify("`just ci` Must Pass!"), "just-ci-must-pass")
 
+    def test_each_space_becomes_a_hyphen(self) -> None:
+        self.assertEqual(validate_doc_links.slugify("Repo Validation Targets (Make / Just)"),
+                         "repo-validation-targets-make--just")
+        self.assertEqual(validate_doc_links.slugify("`dotagents` - Project Meta"), "dotagents---project-meta")
+
+    def test_underscores_inside_words_and_code_spans_are_kept(self) -> None:
+        self.assertEqual(validate_doc_links.slugify("`decision_log.py`"), "decision_logpy")
+        self.assertEqual(validate_doc_links.slugify("The `_lib` Package"), "the-_lib-package")
+        self.assertEqual(validate_doc_links.slugify("An _emphasized_ and **bold** Word"), "an-emphasized-and-bold-word")
+
     def test_keeps_link_text_only(self) -> None:
         self.assertEqual(validate_doc_links.slugify("[Skills](skills/README.md)"), "skills")
 
@@ -96,6 +106,14 @@ class LinkValidationTest(unittest.TestCase):
         source = self.write("README.md", "# Root\n\n## Notes\n\na\n\n## Notes\n\nb\n")
         self.assertIsNone(self.check(source, "#notes"))
         self.assertIsNone(self.check(source, "#notes-1"))
+
+    def test_missing_anchor_outside_the_root_is_reported(self) -> None:
+        outside = self.root.parent / f"{self.root.name}-outside.md"
+        outside.write_text("# Outside\n", encoding="utf-8")
+        self.addCleanup(outside.unlink)
+        source = self.write("README.md", "# Root\n")
+        problem = self.check(source, f"../{outside.name}#missing")
+        self.assertEqual(problem, f"anchor '#missing' not found in {outside}")
 
     def test_directory_link_with_anchor_fails(self) -> None:
         source = self.write("README.md", "# Root\n")

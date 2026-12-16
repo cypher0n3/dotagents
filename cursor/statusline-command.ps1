@@ -1,5 +1,6 @@
-# Cursor CLI status line: current dir, git branch, model and effort
-# summary, context % with a bar, and Cursor models / API % used.
+# Cursor CLI status line: the current folder, shortened to ~ under the home
+# folder, and the git branch. Unlike statusline-command.sh, it does not show
+# the model, effort, context, or usage yet.
 # Colors are chosen to read well when the terminal dims the status line.
 #
 # PowerShell version of statusline-command.sh
@@ -19,10 +20,11 @@ $CYAN = "`e[36m"
 # Get current directory (shortened)
 function Get-ShortPath {
     $cwd = Get-Location
-    $home = [System.IO.Path]::Combine($env:USERPROFILE)
+    # Not $home: PowerShell names ignore case, and $HOME is read-only.
+    $homeDir = $env:USERPROFILE
 
-    if ($cwd.Path.StartsWith($home)) {
-        $short = "~" + $cwd.Path.Substring($home.Length)
+    if ($cwd.Path.StartsWith($homeDir)) {
+        $short = "~" + $cwd.Path.Substring($homeDir.Length)
     } else {
         $short = $cwd.Path
     }

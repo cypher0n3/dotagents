@@ -8,7 +8,7 @@ import tomllib
 import unittest
 
 from agent_front_matter import SourceError
-from agent_render import RENDERERS, insert_skills_section, skills_section
+from agent_render import RENDERERS, insert_skills_section, skills_section, yaml_scalar
 from agent_test_support import BODY, DESCRIPTION_LINE, GENERATED_HEADER, SOURCE, TreeTestCase
 
 
@@ -127,6 +127,13 @@ class RenderTest(TreeTestCase):
 
         with self.assertRaises(SourceError):
             insert_skills_section("# T\n\n## Skill Dependencies\n", ["a"], [])
+
+    def test_yaml_scalar_quotes_what_a_reader_would_change(self) -> None:
+        self.assertEqual(yaml_scalar("Plain words, (with) punctuation."), "Plain words, (with) punctuation.")
+        # A trailing space would be dropped, and these would be read as numbers or booleans.
+        for text in ("trailing space ", "42", "1.5e3", "1_000", "0x1F", "0o17", "0b101", "Yes", "null"):
+            with self.subTest(text=text):
+                self.assertEqual(yaml_scalar(text), json.dumps(text))
 
     def test_hostile_description_stays_one_scalar(self) -> None:
         source = SOURCE.replace(DESCRIPTION_LINE, 'description: "x: y # z --- [a]"')

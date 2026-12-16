@@ -3,11 +3,15 @@
 
 Checks that every skill directory holds a SKILL.md with well-formed YAML
 frontmatter, that the declared name matches the directory that agents use to
-address the skill, that the body carries no HTML comments, and that optional
-agent manifests carry the keys the OpenAI skill interface expects.
+address the skill, that the body opens with an H1 and carries no HTML
+comments, and that optional agent manifests carry the keys the OpenAI skill
+interface expects. Skills in a private-skills/ folder beside skills/, and the
+merged copy of each private addendum, are checked the same way
+(docs/specs/private-forks.md).
 
-Field names, length limits, and the advisory size guidance follow the Agent
-Skills specification at https://agentskills.io/specification.
+The rules are those of docs/docs_standards/skill_authoring.md. Field names,
+length limits, and the advisory size guidance follow the Agent Skills
+specification at https://agentskills.io/specification.
 
 Exit status is 0 when every skill is valid and 1 when any error is reported.
 Warnings never change the exit status.
@@ -165,10 +169,13 @@ def validate_manifest(manifest_path: Path, location: str, report: Report) -> Non
             report.error(location, f"agent manifest is missing required key '{key}'")
 
 
-def validate_name(name: str, skill_dir: Path, location: str, report: Report) -> None:
-    """Report a name that does not match its directory, is not kebab-case, or is too long."""
-    if name and name != skill_dir.name:
-        report.error(location, f"frontmatter name '{name}' does not match directory '{skill_dir.name}'")
+def validate_name(name: str, expected: str, source: str, location: str, report: Report) -> None:
+    """Report a name that is not kebab-case, is too long, or differs from the name its file is addressed by.
+
+    expected is that address, and source says where it comes from, such as "directory" or "filename".
+    """
+    if name and name != expected:
+        report.error(location, f"frontmatter name '{name}' does not match {source} '{expected}'")
     if name and not SKILL_NAME.fullmatch(name):
         report.error(
             location,
@@ -184,7 +191,7 @@ def validate_frontmatter(frontmatter: dict, skill_dir: Path, location: str, repo
     for key in REQUIRED_KEYS:
         if not frontmatter.get(key):
             report.error(location, f"frontmatter is missing required key '{key}'")
-    validate_name(frontmatter.get("name", ""), skill_dir, location, report)
+    validate_name(frontmatter.get("name", ""), skill_dir.name, "directory", location, report)
 
     for key, limit in (("description", MAX_DESCRIPTION_LENGTH), ("compatibility", MAX_COMPATIBILITY_LENGTH)):
         length = len(frontmatter.get(key, ""))
