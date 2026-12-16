@@ -18,9 +18,5 @@ A skill here is a considered opinion of mine, and a repository's own conventions
 
 ## Where to Look
 
-- Rules for working in this repository: [`AGENTS.override.md`](./AGENTS.override.md)
-- What a skill must contain: [`docs/docs_standards/skill_authoring.md`](./docs/docs_standards/skill_authoring.md)
-- What an agent must contain: [`docs/docs_standards/agent_authoring.md`](./docs/docs_standards/agent_authoring.md)
+- Rules for working in this repository, the standards each kind of file follows, and the gate a change must pass: [`AGENTS.override.md`](./AGENTS.override.md)
 - How agents are generated for each tool: [`docs/specs/shared-agent-templates.md`](./docs/specs/shared-agent-templates.md)
-- How Markdown is written and linted here: [`docs/docs_standards/markdown_conventions.md`](./docs/docs_standards/markdown_conventions.md)
-- What gates a change: `just ci`

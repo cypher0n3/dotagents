@@ -23,7 +23,7 @@ Stop and report if a check fails; do not work around it.
    ```
 
    Any output means uncommitted or untracked changes.
-   Stop and ask the user whether to commit, stash, or discard them.
+   Stop and ask the user whether to commit them on this branch, which the rebuild folds in; commit them on a `wip/<branch>-<date>` branch to park unrelated work; or discard them.
    A dirty tree is not allowed: `git reset --mixed` would mix the branch's committed work with those changes, and the step 7 diff could no longer tell them apart.
 
 2. Determine the remote and the default branch instead of assuming `origin` and `main`:
@@ -52,7 +52,7 @@ Stop and report if a check fails; do not work around it.
 
 ## Steps
 
-1. Check all README files and update.
+1. Check every README file against the branch's changes and update it.
    Commit any changes made.
 2. Make a backup branch at the current HEAD.
    Use a name that identifies the branch and the date, and report the name to the user.
@@ -68,8 +68,7 @@ Stop and report if a check fails; do not work around it.
    - Run `git reset --mixed "$BASE"` so all branch changes become unstaged working-tree changes (no commits removed from backup).
 6. New logical commits:
    - Stage and commit files in separate commits by theme.
-   - Use conventional, descriptive, multi-line commit messages.
-   - Pass a multi-line message with `git commit -F -` rather than `\n` inside `-m`; see the make-commit skill for the mechanics.
+   - Write each message as the `make-commit` skill says.
 7. Compare the updated branch against the backup to make sure there is no diff:
 
    ```bash
@@ -78,8 +77,7 @@ Stop and report if a check fails; do not work around it.
 
    Empty output means identical content.
    Any output is a rebuild defect; fix it before continuing, and never by editing the backup.
-8. Create a suggested PR description as a markdown file in the ./tmp dir.
-   Name the file appropriately; e.g. `PR_DESC_<branch_name_normalized>.md`
+8. Write a suggested PR description as a Markdown file in the repository's `tmp/` directory, named like `PR_DESC_<branch_name_normalized>.md`.
    - Do not include references to the backup branch.
    - Do not include a list of the commits.
 

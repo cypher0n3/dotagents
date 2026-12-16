@@ -5,6 +5,9 @@
 - Look for and read repo-local `meta.md` file if it exists.
 - Look for and read repo-local `AGENTS.override.md` if it exists.
 - In multi-repo projects, always look for and read the relevant project's `AGENTS.md` and `AGENTS.override.md` files if they exist.
+- Propose wording for approval before editing any SKILL.md, AGENTS.md, AGENTS.override.md, or agent-definition text.
+- Fix all lint findings regardless of source related to your direct work; never suppress them without explicit approval.
+- Use the linter's autofix where it follows the repo's config (e.g. `markdownlint-cli2 --fix <path>`) before fixing findings by hand.
 - For structured data outputs that are saved to a file or meant to be read/interpreted by humans (even in stdout for example), ALWAYS prefer YAML over JSON, NDJSON, etc. whenever possible.
 
 ## Commits
@@ -26,6 +29,7 @@
 
 - **DRY.**
   State each fact once, at its one home; cross-reference instead of restating.
+  Exception: restate a short rule rather than point to a skill the reader does not already load; when restating several rules from one skill, load that skill instead.
 - **Plain language everywhere.**
   Plain, direct, imperative wording; no jargon or system-speak, no authoring tics, no poetic prose.
 - **Token diet all agent-facing prose.**

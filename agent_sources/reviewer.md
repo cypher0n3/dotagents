@@ -11,6 +11,7 @@ tools:
   - Glob
   - Bash
 skills:
+  - engineering-principles
   - senior-developer
   - code-review-precision
 ---

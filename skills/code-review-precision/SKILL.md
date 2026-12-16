@@ -4,16 +4,10 @@ description: Keeps a review to the findings that are real and worth acting on. U
 ---
 # Code Review Precision
 
-## Why This Skill Exists
-
-An adversarial review over-collects, because a defect you never considered is never reported.
-This skill is the step that narrows the result afterwards.
-Two findings with evidence are worth more than ten a reader must triage.
-
 ## Collect First, Then Filter
 
+An adversarial review over-collects on purpose; this skill narrows the result afterwards, because two findings with evidence are worth more than ten a reader must triage.
 Finish the full adversarial pass before judging any candidate; filtering while you search suppresses the findings you are least sure about, which are often the most valuable.
-Score only once the pass is complete.
 
 ## Scoring Each Finding
 

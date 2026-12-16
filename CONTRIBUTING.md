@@ -61,7 +61,7 @@ just setup
 just ci
 ```
 
-That generates the agents from `agent_sources/`, then runs Markdown lint, internal link validation, skill frontmatter and manifest validation, agent frontmatter and index validation, Python lint, the offline unit tests, and shell lint.
+That generates the agents from `agent_sources/`, then runs Markdown lint, internal link validation, skill frontmatter and manifest validation, the upstream skills-ref validator, agent frontmatter and index validation, Python lint, the offline unit tests, end-to-end smoke runs of the task-management and herdr send tools, the PowerShell installer tests, and shell lint.
 See [`.ci_scripts/README.md`](.ci_scripts/README.md) for what each validator checks.
 
 Run `just setup` once in every fresh clone or worktree: the custom markdownlint rules it fetches into `.markdownlint-rules/` and the `.venv` it creates are not committed, so a new worktree has neither and `just ci` fails its Markdown lint until they exist.

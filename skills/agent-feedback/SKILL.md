@@ -6,5 +6,6 @@ disable-model-invocation: false
 ---
 # Agent Feedback
 
-The provided text is feedback provided by another agent; consider, then ask me any follow-up questions where you need decisions (grill-me skill).
-Make sure you address ALL feedback provided by the agent unless I direct otherwise.
+The text provided is feedback from another agent.
+Consider it, then ask me follow-up questions through the `grill-me` skill wherever you need a decision.
+Address ALL of the feedback unless I direct otherwise.

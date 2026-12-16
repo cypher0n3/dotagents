@@ -11,8 +11,8 @@ The agents in [`agent_sources/`](../agent_sources/README.md) preload skills from
 These skills are opinionated and reflect my own experience working with AI coding tools; see [Scope and Point of View](../README.md#scope-and-point-of-view) for the assumptions they carry and what to adapt before using them in another repository.
 The skills are licensed under CC BY 4.0 and carry no per-file license notice; see [Licensing](../CONTRIBUTING.md#licensing) for how to attribute one you copy or adapt.
 
-The *(user-invoked only)* label describes the intended invocation style; enforcement depends on the skill's `disable-model-invocation` metadata and the consuming tool.
-Do not assume Hermes or Xorc enforces another tool's invocation metadata; see [Hermes Agent](../README.md#hermes-agent) and [Xorc](../README.md#xorc).
+The *(user-invoked only)* label marks a skill whose description tells the model to run it only when the user asks for it.
+No tool enforces that, since these skills set `disable-model-invocation: false`; a tool that enforces the flag hides the skill from the model even when the user names it mid-message.
 
 ## Design Notes
 
@@ -44,19 +44,19 @@ These skills set the implementation and review bar for code changes.
 - [`python-test-automation`](python-test-automation/SKILL.md) - Guides writing Python functional and end-to-end tests that validate application behavior.
 - [`senior-go-dev-reviewer`](senior-go-dev-reviewer/SKILL.md) - Performs adversarial Go code review against specs, best practices, and production readiness.
 - [`code-review-precision`](code-review-precision/SKILL.md) - Keeps a review to the findings that are real and worth acting on.
-- [`just-ci`](just-ci/SKILL.md) - Runs the relevant tests and quick lint checks while working, and the full gate, such as `just ci`, as the pre-merge check.
+- [`just-ci`](just-ci/SKILL.md) - Runs relevant tests and quick lint checks while working, and the full gate, such as `just ci`, before merge.
 
 ## Planning and Collaboration
 
 These skills shape how an agent plans work and reports back on it.
 
-- [`detailed-execution-planner`](detailed-execution-planner/SKILL.md) *(user-invoked only)* - Creates and updates test-gated Cursor plans, Claude Code plans, or native Xorc execution plans.
-- [`update-todos`](update-todos/SKILL.md) *(user-invoked only)* - Updates Cursor plan and agent todo items; does not synchronize Xorc plans.
-- [`task-management`](task-management/SKILL.md) - Maintain structured todo lists in YAML format with human and agent assignees, priorities, dependencies, and validation.
-- [`decision-log`](decision-log/SKILL.md) - Keep lettered operator decision cards and grill-me session questions in YAML, with recommendations, silent defaults, numbered rulings, and answer history.
+- [`detailed-execution-planner`](detailed-execution-planner/SKILL.md) *(user-invoked only)* - Creates and updates test-gated Cursor, Claude Code, or native Xorc execution plans.
+- [`update-todos`](update-todos/SKILL.md) *(user-invoked only)* - Update the step and todo status of a Cursor, Claude Code, or Xorc plan.
+- [`task-management`](task-management/SKILL.md) - Manage structured task lists with human and agent assignees, priorities, dependencies.
+- [`decision-log`](decision-log/SKILL.md) - Keep a YAML log of lettered decisions an operator owes, open questions, and unfixed review findings, with recommendations, silent defaults, numbered rulings, and answer history.
 - [`grill-me`](grill-me/SKILL.md) - Prompt me with questions, one at a time, until we have a shared understanding.
 - [`agent-feedback`](agent-feedback/SKILL.md) *(user-invoked only)* - Quick prompt to indicate that the provided info was produced by another agent for consideration.
-- [`herdr`](herdr/SKILL.md) - Control Herdr panes, tabs, workspaces, and other agents, with a fail-closed send gate for cross-agent messages.
+- [`herdr`](herdr/SKILL.md) - Control Herdr panes, tabs, workspaces, and other agents.
 - [`agent-fleet`](agent-fleet/SKILL.md) - Run a fleet of agents in herdr panes with a lead, a task board, inbox file drops, and a fleet-monitor daemon.
 
 ## Git Workflow
