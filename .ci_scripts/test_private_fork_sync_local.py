@@ -291,6 +291,15 @@ class LocalRunnerTest(unittest.TestCase):
         self.assertIn("scheduled by:", status.stdout)
         self.assertIn("daily at 09:45", status.stdout)
 
+    def test_status_reports_a_linux_install_missing_its_timer(self) -> None:
+        self.set_system("Linux")
+        self.assertEqual(self.run_local("install").returncode, 0)
+        units = self.home / ".config" / "systemd" / "user"
+        next(units.glob("dotagents-private-fork-sync-*.timer")).unlink()
+        status = self.run_local("status")
+        self.assertEqual(status.returncode, 0, status.stderr)
+        self.assertIn("timer is missing", status.stdout)
+
 
 if __name__ == "__main__":
     unittest.main()

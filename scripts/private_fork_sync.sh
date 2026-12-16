@@ -87,6 +87,8 @@ esac
 # Each runner sets: target, mirror, upstream_url, origin_url, provider, and
 # request_note, and defines git_private (git with the runner's credentials).
 
+# Fail unless every push URL in this clone is the private one. The gitlab
+# runner passes no URL, so the guard derives it from the CI variables.
 guard() {
     if [ "$runner" = gitlab ]; then
         bash "$guard_script" .
@@ -95,18 +97,11 @@ guard() {
     fi
 }
 
-# The ci.skip push option means something only to GitLab.
-skip_ci_options() {
-    if [ "$provider" = gitlab ]; then
-        printf '%s\n' -o ci.skip
-    fi
-}
-
-# Push the conflicting public commit to its own branch and open a request for
-# it. Each upstream commit gets one branch; a later run that hits the same
-# commit finds it and opens no second request.
+# report_conflict <upstream-sha>: push the conflicting public commit to its own
+# branch and open a request for it. Each upstream commit gets one branch; a
+# later run that hits the same commit finds it and opens no second request.
 report_conflict() {
-    local short branch existing title description
+    local upstream_sha=$1 short branch existing title description
     short=$(git rev-parse --short=12 "$upstream_sha")
     existing=$(git_private ls-remote --heads "$origin_url" "refs/heads/upstream-sync/*-${short}")
     if [ -n "$existing" ]; then
@@ -147,9 +142,12 @@ report_conflict() {
 }
 
 sync_steps() {
-    local target_sha mirror_sha
-    # shellcheck disable=SC2207 # The options are fixed words.
-    local skip=($(skip_ci_options))
+    local target_sha mirror_sha upstream_sha
+    # The ci.skip push option means something only to GitLab.
+    local skip=()
+    if [ "$provider" = gitlab ]; then
+        skip=(-o ci.skip)
+    fi
 
     if [ "$target" = "$mirror" ]; then
         die "${mirror} is the upstream mirror; sync the private branch instead."
@@ -203,7 +201,7 @@ sync_steps() {
         if ! git merge --quiet -m "Merge upstream main into ${target}" "$upstream_sha"; then
             git diff --name-only --diff-filter=U | sed 's/^/  conflict: /'
             git merge --abort
-            report_conflict
+            report_conflict "$upstream_sha"
             return 1
         fi
     fi
@@ -273,11 +271,24 @@ on_exit() {
 }
 trap on_exit EXIT
 
+# config <key>: a required dotagents.privateFork key, or fail naming it.
 config() {
     git -C "$repo_root" config --get "dotagents.privateFork.$1" ||
         die "dotagents.privateFork.$1 is not set in $repo_root; run just private-fork-setup"
 }
 
+# Some Linux systems ship hostnamectl but no hostname command.
+host_name() {
+    if command -v hostname >/dev/null; then
+        hostname
+    elif command -v hostnamectl >/dev/null; then
+        hostnamectl hostname
+    else
+        uname -n
+    fi
+}
+
+# sha1sum on Linux, shasum on macOS.
 sha1() {
     if command -v sha1sum >/dev/null; then
         printf '%s' "$1" | sha1sum | cut -c1-40
@@ -295,22 +306,13 @@ case $provider in
     github | gitlab | none) ;;
     *) die "dotagents.privateFork.provider is '$provider'; use github, gitlab, or none" ;;
 esac
-id=$(sha1 "$origin_url" | cut -c1-12)
-work="${XDG_CACHE_HOME:-$HOME/.cache}/dotagents/private-fork-sync/$id"
+# One work clone, lock, schedule, and log per fork, named by its private URL.
+fork_id=$(sha1 "$origin_url" | cut -c1-12)
+work="${XDG_CACHE_HOME:-$HOME/.cache}/dotagents/private-fork-sync/$fork_id"
 lock="$work.lock"
-label="com.dotagents.private-fork-sync.$id"
-unit="dotagents-private-fork-sync-$id"
-log_file="$HOME/Library/Logs/dotagents-private-fork-sync.$id.log"
-# The host name: hostname, else hostnamectl, else uname -n, whichever is installed.
-host_name() {
-    if command -v hostname >/dev/null; then
-        hostname
-    elif command -v hostnamectl >/dev/null; then
-        hostnamectl hostname
-    else
-        uname -n
-    fi
-}
+label="com.dotagents.private-fork-sync.$fork_id"
+unit="dotagents-private-fork-sync-$fork_id"
+log_file="$HOME/Library/Logs/dotagents-private-fork-sync.$fork_id.log"
 
 if [ "$system" = Darwin ]; then
     log_hint=$log_file
@@ -319,10 +321,12 @@ else
 fi
 request_note="Run by the local runner on $(host_name); log: ${log_hint}."
 
+# The local runner pushes with whatever credentials git already has.
 git_private() {
     git "$@"
 }
 
+# launchd appends to the log and never rotates it, so each run keeps its tail.
 trim_log() {
     local kept
     [ "$system" = Darwin ] && [ -f "$log_file" ] || return 0
@@ -497,7 +501,13 @@ show_status() {
         printf 'daily at %02d:%02d\n' "$hour" "$minute"
         [ ! -f "$log_file" ] || tail -n 20 "$log_file"
     else
-        grep '^OnCalendar=' "$(scheduler_files | tail -n 1)"
+        local timer
+        timer=$(scheduler_files | tail -n 1)
+        if [ -f "$timer" ]; then
+            grep '^OnCalendar=' "$timer"
+        else
+            echo "The timer is missing, so the sync never runs; run just private-fork-sync install again."
+        fi
         journalctl --user -u "$unit.service" -n 20 --no-pager 2>/dev/null || true
     fi
 }

@@ -166,9 +166,12 @@ fi
 
 # The hook lets every push to the private remote's push URL through, so there must
 # be exactly one, and it must not be the public repository's.
+# Without a pushurl, git pushes to every url of the remote.
 push_urls=$(git config --get-all "remote.$private_remote.pushurl" || true)
-[ "$(printf '%s\n' "${push_urls:-$(git config --get-all "remote.$private_remote.url" || true)}" | wc -l)" -eq 1 ] ||
+effective_push_urls=${push_urls:-$(git config --get-all "remote.$private_remote.url" || true)}
+[ "$(printf '%s\n' "$effective_push_urls" | wc -l)" -eq 1 ] ||
     die "the remote '$private_remote' has more than one push URL; keep only the private one"
+
 # comparable <url>: one spelling for the ways to write a URL. Without a clear HTTPS
 # form, only a local path and the end of the URL are normalized.
 comparable() {
@@ -182,6 +185,9 @@ comparable() {
         sed -E 's#^http:#https:#; s#^(https://[^/]*):443(/|$)#\1\2#')
     printf '%s\n' "${mapped:-$url}" | sed -E 's#/+$##; s#/?\.git$##'
 }
+
+# check_not_public <url>: fail when url is, in any spelling, the public
+# repository, the public remote's URL, or one of its push URLs.
 check_not_public() {
     local public private
     private=$(comparable "$1")
@@ -191,12 +197,14 @@ check_not_public() {
 $public_url
 $(git remote get-url --push --all "$public_remote")"
 }
+
 check_not_public "$url"
 check_not_public "$(git ls-remote --get-url "$url")"
 [ -z "$push_urls" ] || check_not_public "$push_urls"
 
 # The hook must go into this clone alone. A shared core.hooksPath would guard, and
 # block, every other repository that uses it; one in the work tree vanishes with a checkout.
+# real_path <path>: path with symbolic links resolved, even when its end does not exist yet.
 real_path() {
     local path=$1 rest=
     while [ ! -d "$path" ]; do
@@ -317,18 +325,18 @@ fi
 
 # 5. The pre-push hook, a copy in the clone's hooks directory.
 hook="$hooks_dir/pre-push"
+install_hook() {
+    mkdir -p "$hooks_dir"
+    # Never write through a link to a hook someone shares.
+    rm -f "$hook"
+    cp "$templates/hooks/pre-push" "$hook"
+    chmod +x "$hook"
+}
 if ! cmp -s "$templates/hooks/pre-push" "$hook"; then
     if [ -e "$hook" ] && ! grep -q "$marker" "$hook"; then
         [ "$force" = true ] || die "$hook exists and was not installed by setup; merge it by hand or rerun with --force"
         run "replacing the hook at $hook" backup "$hook"
     fi
-    install_hook() {
-        mkdir -p "$hooks_dir"
-        # Never write through a link to a hook someone shares.
-        rm -f "$hook"
-        cp "$templates/hooks/pre-push" "$hook"
-        chmod +x "$hook"
-    }
     run "installed the pre-push hook at $hook" install_hook
 fi
 
@@ -344,8 +352,17 @@ render() {
     printf '%s\n' "$text"
 }
 
+# place <rendered-file> <dest>: write a rendered template, saving any file it replaces.
+place() {
+    [ ! -e "$2" ] || backup "$2"
+    mkdir -p "$(dirname "$2")"
+    cp -p "$1" "$2"
+}
+
 rendered=$(mktemp -d)
 trap 'rm -rf "$rendered"' EXIT
+# copy_template <template> <dest>: render template and place it at dest, unless
+# dest already matches, or differs and --force was not given.
 copy_template() {
     local source=$1 dest=$2 tmp
     tmp="$rendered/$(basename "$dest")"
@@ -360,12 +377,7 @@ copy_template() {
         echo "warning: $dest differs from its template; left alone (rerun with --force to replace it)" >&2
         return 0
     fi
-    place() {
-        [ ! -e "$dest" ] || backup "$dest"
-        mkdir -p "$(dirname "$dest")"
-        cp -p "$tmp" "$dest"
-    }
-    run "wrote $dest" place
+    run "wrote $dest" place "$tmp" "$dest"
 }
 copy_template PRIVATE.md.tmpl PRIVATE.md
 copy_template gitlab/private-ci.yml.tmpl .private-fork/private-ci.yml

@@ -703,9 +703,9 @@ These requirements define the runner that syncs from the user's machine.
 The local runner SHALL run the sync on the user's machine, with the user's own git credentials, and SHALL need no CI and no stored secret.
 It suits a provider with no template here, a fork whose CI identity cannot push every upstream change, and a fork whose owner does not want a long-lived token in CI.
 
-### R-PFORK-139: Machine off or Asleep
+### R-PFORK-139: Missed Runs
 
-A machine that is off or asleep SHALL NOT sync until it next runs, and a scheduler that missed a run SHALL start it at the next wake.
+A scheduled run missed while the machine was off or asleep SHALL start at the next wake.
 
 ### R-PFORK-140: Sync Command
 
@@ -1139,7 +1139,7 @@ The template test SHALL enforce this.
 
 ### R-PFORK-233: Sync Token Scope
 
-Sync tokens SHALL be scoped to the private remote and SHALL never be placed in URLs, config, or logs.
+Sync tokens SHALL be scoped to the private remote, and SHALL be kept out of URLs, config, and logs as the Job Token Authentication requirement says.
 
 ### R-PFORK-234: Local Runner Holds No Token
 
@@ -1255,4 +1255,4 @@ An existing fork that copied `.private-fork/sync-upstream.sh` SHALL keep working
 
 ### R-PFORK-251: Setup Never Commits
 
-Setup SHALL copy the templates, install the hook, and print next steps, and SHALL never commit.
+Setup SHALL be limited to copying the templates, installing the hook, and printing next steps; the What Setup Never Does requirement lists what it leaves to the user.

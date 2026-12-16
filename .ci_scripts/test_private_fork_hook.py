@@ -39,18 +39,27 @@ class PrePushHookTest(unittest.TestCase):
         commit(self.repo, "public feature")
 
     def setup(self, *args: str) -> None:
+        """Run setup in the current clone against the local private remote, and require success."""
         result = subprocess.run(["bash", str(SETUP), "--public-url", PUBLIC_URL, *args, str(self.private)],
                                 cwd=self.repo, env=git_env(), capture_output=True, text=True, check=False)
         self.assertEqual(result.returncode, 0, result.stderr)
 
     def push(self, *args: str, **env: str) -> subprocess.CompletedProcess[str]:
+        """Run git push with args in the current clone."""
         return subprocess.run(["git", "push", *args], cwd=self.repo, env={**git_env(), **env}, check=False,
                               capture_output=True, text=True)
+
+    def run_hook(self, line: str, url: str = "", **env: str) -> subprocess.CompletedProcess[str]:
+        """Run the installed hook the way Git does, for what a real push would fail on before the hook."""
+        url = url or str(self.public)
+        return subprocess.run([str(self.repo / ".git/hooks/pre-push"), url, url], cwd=self.repo, input=line,
+                              env={**git_env(), **env}, check=False, capture_output=True, text=True)
 
     def assert_pushed(self, result: subprocess.CompletedProcess[str]) -> None:
         self.assertEqual(result.returncode, 0, result.stderr)
 
     def assert_refused(self, result: subprocess.CompletedProcess[str], reason: str = "commits of the private") -> None:
+        """Assert the hook refused the push for reason and the private commit is not on the public server."""
         self.assertNotEqual(result.returncode, 0)
         self.assertIn(reason, result.stderr)
         self.assertIn("pre-push: refusing to push", result.stderr)
@@ -162,12 +171,6 @@ class PrePushHookTest(unittest.TestCase):
         commit(self.repo, "more")
         self.assert_pushed(self.push("origin", "feature"))
         self.assert_refused(self.push("origin", "feature:other"))
-
-    def run_hook(self, line: str, url: str = "", **env: str) -> subprocess.CompletedProcess[str]:
-        """Run the installed hook the way Git does, for what a real push would fail on before the hook."""
-        url = url or str(self.public)
-        return subprocess.run([str(self.repo / ".git/hooks/pre-push"), url, url], cwd=self.repo, input=line,
-                              env={**git_env(), **env}, check=False, capture_output=True, text=True)
 
     def test_missing_settings_refuse_every_push(self) -> None:
         for key in ("privateUrl", "publicUrl", "remote", "branch"):
