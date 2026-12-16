@@ -71,7 +71,7 @@ The exit code is `0` when every operation is done, and otherwise the code of the
 Standard input is read without `--input` only when it is a pipe or a redirected file, never a terminal.
 When no data arrives within the wait, the tool goes on with its command-line options alone and writes `Note: no input arrived on stdin in <n>s; using the command line only`.
 The wait defaults to 2 seconds.
-It is set by `stdin_wait_seconds` in the optional file `${XDG_CONFIG_HOME:-~/.config}/dotagents/cli.yaml`, which the environment variable `DOTAGENTS_CLI_STDIN_WAIT_SECONDS` overrides.
+It is set by `stdin_wait_seconds` in the optional file `${XDG_CONFIG_HOME:-~/.config}/dotagents/cli.yaml`, laid out by [One Configuration Folder](config-paths.md), which the environment variable `DOTAGENTS_CLI_STDIN_WAIT_SECONDS` overrides.
 `--input -` waits for the whole stream with no limit.
 
 A tool that already reads a message from standard input, which today is `herdr_send.py`, keeps doing so:

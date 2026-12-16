@@ -22,6 +22,9 @@ This section lists each draft and what is implemented.
 - [Command Input From YAML](cli-input.md) - every tolerant agent CLI takes its subcommands and options, or several operations at once, from a YAML or JSON file or piped stdin.
   Nothing is implemented.
 
+- [One Configuration Folder](config-paths.md) - every dotagents configuration file under `~/.config/dotagents/`, one file per area and one folder per fleet, with old paths moved on first use.
+  Nothing is implemented.
+
 The fleet no-idle proposal has been promoted into [Agent Fleet Coordination Requirements](../specs/agent-fleet-requirements.md) and [Agent Fleet Coordination](../specs/agent-fleet.md).
 
 An implemented draft moves to [Specifications](../specs/README.md), as [Shared Agent Templates](../specs/shared-agent-templates.md) did, and a proposal for another project belongs in that project.
