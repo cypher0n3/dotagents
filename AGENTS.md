@@ -6,7 +6,6 @@
 - Look for and read repo-local `AGENTS.override.md` if it exists.
 - In multi-repo projects, always look for and read the relevant project's `AGENTS.md` and `AGENTS.override.md` files if they exist.
 - For structured data outputs that are saved to a file or meant to be read/interpreted by humans (even in stdout for example), ALWAYS prefer YAML over JSON, NDJSON, etc. whenever possible.
-- When updating any `AGENTS.md` or `SKILL.md` file, keep it DRY and on a token diet: state each rule once, link to details instead of copying them, and include only what changes how an agent acts.
 
 ## Commits
 
