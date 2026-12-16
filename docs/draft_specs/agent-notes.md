@@ -14,6 +14,29 @@ A new command, `fleet_notify.py note`, sends one note:
 fleet_notify.py note --fleet <fleet> --level urgent|fyi --title <text> --body <text> [--link <url-or-path>]
 ```
 
+The note can also come from a file or from standard input:
+
+```text
+fleet_notify.py note --file note.yaml
+fleet_notify.py note --file note.json
+cat <<'EOF' | fleet_notify.py note --file -
+fleet: alpha
+level: urgent
+title: "alpha: push blocked by failing CI"
+body: |
+  CI fails on test_budget after the rebase. I need you to approve
+  dropping the old clock-fix commit before I can push.
+link: /home/me/.local/share/fleet/alpha/ci.log
+EOF
+```
+
+The file or stream is one YAML mapping with the keys `fleet`, `level`, `title`, `body`, and `link`, the same names as the flags.
+JSON is accepted as YAML, so a `.json` file needs no other option.
+With no `--file` and nothing on a pipe, the flags are the only input.
+A flag given together with a file overrides that key, following the usual order of flag, then environment, then file.
+An unknown key, a value that is not a string, a file that does not parse, or input that is not a mapping is refused with a usage error that names the problem, and nothing is written.
+Multi-line bodies are allowed in the file, and the notifier shows them as they are, still within `body_max`.
+
 The command writes the card first, then sends the notification, then reports the result.
 The card goes to the fleet's decision log and holds the full title, body, link, level, sender, and the notification result.
 The card is the record, and a failed or skipped notification never removes it.
@@ -52,7 +75,7 @@ A note carries real detail, so the operator can act on it without opening the ca
 
 An empty or over-long title or body, or a link that is neither an existing local path nor an `https://` URL, is refused with a usage error and the limit that was broken.
 The tool never truncates a note.
-Every value passes through the notifier's existing `one_line` sanitizer.
+The title and link pass through the notifier's existing `one_line` sanitizer, and the body keeps its line breaks but has every other control character removed.
 
 ## Configuration
 
