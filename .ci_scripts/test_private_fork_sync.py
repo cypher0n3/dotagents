@@ -65,6 +65,7 @@ class SyncCases:
         self.just_log = self.tmp / "just.log"
 
     def base_env(self, path_dirs: tuple[Path, ...]) -> dict[str, str]:
+        """Return the run's environment, with path_dirs ahead of the logging git and just."""
         return {
             **git_env(),
             "PATH": os.pathsep.join([*map(str, [*path_dirs, self.bin]), os.environ["PATH"]]),
@@ -73,17 +74,21 @@ class SyncCases:
         }
 
     def run_sync(self, path_dirs: tuple[Path, ...] = (), **extra: str) -> subprocess.CompletedProcess[str]:
+        """Run one sync with this runner; extra overrides one of its settings, and an empty value unsets it."""
         raise NotImplementedError
 
     def fail_before_any_push(self) -> list[dict[str, str]]:
+        """Return setting overrides, each of which must fail the run before any push."""
         raise NotImplementedError
 
     def clone(self, name: str, branch: str = "priv") -> Path:
+        """Clone the private stand-in at branch into a new folder."""
         path = self.tmp / name
         git(self.tmp, "clone", "--quiet", "--branch", branch, str(self.origin), str(path))
         return path
 
     def private_commit(self, name: str, text: str) -> str:
+        """Commit a file on the private branch of the private stand-in and return the sha."""
         work = self.clone("private-work")
         sha = commit(work, name, text)
         git(work, "push", "--quiet", "origin", "priv")
@@ -118,7 +123,7 @@ class SyncCases:
         self.assertEqual(self.ref("main"), new)
         self.assertEqual(self.ref("priv"), new)
 
-    def test_no_run_invokes_just(self) -> None:
+    def test_sync_runs_no_checks_of_its_own(self) -> None:
         self.private_commit("private.txt", "mine\n")
         commit(self.upstream, "upstream.txt", "new\n")
         self.assertEqual(self.run_sync().returncode, 0)

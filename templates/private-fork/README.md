@@ -16,13 +16,15 @@ These templates support a private fork of `dotagents`, as specified in [Private 
 
 ## Placeholders
 
-A file ending in `.tmpl` has these placeholders replaced when it is copied:
+Setup replaces these placeholders in the files it copies into a fork:
 
 - `{{UPSTREAM_URL}}`: the public repository's HTTPS URL, derived from the public remote or given with `--public-url`.
 - `{{PUBLIC_REMOTE}}`: the public remote's name.
 - `{{PRIVATE_REMOTE}}`: the private remote's name.
 - `{{PRIVATE_BRANCH}}`: the private branch.
 - `{{MIRROR_BRANCH}}`: the mirror branch.
+
+`just private-fork-sync install` fills the `schedule/` placeholders, and `just private-skill-new` fills those in `SKILL.md.tmpl`.
 
 A template never holds a host, a user name, an email address, or other private content; `test_private_fork_templates.py` checks this.
 

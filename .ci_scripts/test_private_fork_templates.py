@@ -30,19 +30,22 @@ SCHEDULE_SAMPLES = {
     "{{LABEL}}": "com.dotagents.private-fork-sync.0123456789ab",
     "{{SCRIPT}}": "/home/me/.agents/scripts/private_fork_sync.sh",
     "{{PATH}}": "/usr/bin:/bin",
-    "{{HOUR}}": "7",
+    "{{HOUR}}": "07",
     "{{MINUTE}}": "30",
     "{{LOG}}": "/home/me/Library/Logs/dotagents-private-fork-sync.0123456789ab.log",
 }
 
 
 def render(text: str) -> str:
+    """Fill the setup placeholders with sample values."""
     for placeholder, value in SAMPLES.items():
         text = text.replace(placeholder, value)
     return text
 
 
 class TemplatesTest(unittest.TestCase):
+    """The templates hold no private values and render to valid files."""
+
     def test_no_template_holds_a_host_user_or_email(self) -> None:
         files = [path for path in TEMPLATES.rglob("*") if path.is_file() and not is_stray(path)]
         self.assertGreaterEqual(len(files), 6)
@@ -92,7 +95,7 @@ class TemplatesTest(unittest.TestCase):
         self.assertEqual(plist["EnvironmentVariables"]["DOTAGENTS_PRIVATE_FORK_SYNC_SCHEDULED"], "1")
         self.assertIn("--runner local run", texts["systemd.service.tmpl"])
         self.assertIn("DOTAGENTS_PRIVATE_FORK_SYNC_SCHEDULED=1", texts["systemd.service.tmpl"])
-        self.assertIn("OnCalendar=*-*-* 7:30:00", texts["systemd.timer.tmpl"])
+        self.assertIn("OnCalendar=*-*-* 07:30:00", texts["systemd.timer.tmpl"])
         self.assertIn("Persistent=true", texts["systemd.timer.tmpl"])
 
     def test_guide_renders_without_placeholders(self) -> None:

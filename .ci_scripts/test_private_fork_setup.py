@@ -32,9 +32,13 @@ class SetupTest(unittest.TestCase):
         self.hook = self.clone / ".git" / "hooks" / "pre-push"
 
     def setup(self, *args: str) -> subprocess.CompletedProcess[str]:
-        return subprocess.run(["bash", str(SETUP), *args, str(self.private)], cwd=self.clone,
-                              env={**git_env(), "TMPDIR": str(self.backups)},
-                              capture_output=True, text=True, check=False)
+        """Run setup with args and the local private remote's URL."""
+        return self.run_setup(*args, str(self.private))
+
+    def run_setup(self, *args: str) -> subprocess.CompletedProcess[str]:
+        """Run setup with exactly args, saving originals under the test's backups folder."""
+        return subprocess.run(["bash", str(SETUP), *args], cwd=self.clone, capture_output=True, text=True, check=False,
+                              env={**git_env(), "TMPDIR": str(self.backups)})
 
     def saved(self, result: subprocess.CompletedProcess[str], name: str) -> str:
         """Return the text of the one saved original with this name, whose path setup printed."""
@@ -45,6 +49,7 @@ class SetupTest(unittest.TestCase):
         return paths[0].read_text(encoding="utf-8")
 
     def state(self) -> tuple[str, str, dict[str, bytes]]:
+        """Return the clone's local config, refs, and files outside the object store."""
         files = {str(path.relative_to(self.clone)): path.read_bytes()
                  for path in sorted(self.clone.rglob("*")) if path.is_file() and ".git/objects" not in str(path)
                  and not str(path).endswith(("FETCH_HEAD", "index"))}
@@ -83,10 +88,6 @@ class SetupTest(unittest.TestCase):
             text = (self.clone / name).read_text(encoding="utf-8")
             self.assertNotIn("secret", text)
             self.assertIn(PUBLIC_URL, text)
-
-    def run_setup(self, *args: str) -> subprocess.CompletedProcess[str]:
-        return subprocess.run(["bash", str(SETUP), *args], cwd=self.clone, capture_output=True, text=True, check=False,
-                              env={**git_env(), "TMPDIR": str(self.backups)})
 
     def test_the_private_push_url_is_recorded_after_every_rule(self) -> None:
         self.assertEqual(self.setup().returncode, 0)
@@ -227,8 +228,7 @@ class SetupTest(unittest.TestCase):
         runs.append(["--remote", "lost", url.replace("me:", "you:").replace("https://", "nosuch://")])
         for args in runs:
             with self.subTest(args=args):
-                result = subprocess.run(["bash", str(SETUP), *args], cwd=self.clone, capture_output=True, text=True,
-                                        env={**git_env(), "TMPDIR": str(self.backups)}, check=False)
+                result = self.run_setup(*args)
                 self.assertNotIn("SECRET", result.stdout + result.stderr)
 
     def test_printed_first_pushes_fill_an_empty_private_remote(self) -> None:
@@ -244,7 +244,7 @@ class SetupTest(unittest.TestCase):
         self.assertEqual(git(self.private, "for-each-ref", "--format=%(refname)").split(),
                          ["refs/heads/mirror", "refs/heads/priv"])
 
-    def test_repointing_an_existing_remote(self) -> None:
+    def test_an_existing_private_remote_is_repointed(self) -> None:
         git(self.clone, "remote", "add", "priv", "https://elsewhere.example/x.git")
         self.assertEqual(self.setup().returncode, 0)
         self.assertEqual(git(self.clone, "remote", "get-url", "priv"), str(self.private))
@@ -319,7 +319,7 @@ class SetupTest(unittest.TestCase):
         self.assertEqual(result.returncode, 1)
         self.assertIn("'nope' does not exist", result.stderr)
 
-    def test_custom_names(self) -> None:
+    def test_custom_names_reach_the_config_and_the_pipeline(self) -> None:
         result = self.setup("--remote", "vault", "--branch", "priv", "--mirror", "mirror")
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual(git(self.clone, "config", "dotagents.privateFork.remote"), "vault")

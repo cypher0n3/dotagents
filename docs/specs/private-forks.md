@@ -358,7 +358,7 @@ Per-clone configuration is local git config, never tracked:
   When the key is unset, setup records `github` for a private URL on `github.com`, `gitlab` for one on a host whose name contains `gitlab`, and otherwise `none`, with a note that the key can be set by hand; a value already set is kept.
 
 The pre-push hook and the local runner read these keys.
-It also keeps the public `main` it fetched in the ref `refs/dotagents/public-main`, which setup drops when the public URL changes.
+The hook also keeps the public `main` it fetched in the ref `refs/dotagents/public-main`, which setup drops when the public URL changes.
 Setup also sets `branch.<private-branch>.pushRemote` to `<private-remote>` and `branch.<private-branch>.rebase` to `false`, and leaves `pull.ff` unset so that `git pull --ff-only` is the documented command.
 
 CI configuration is provider variables, read only by the CI runner:

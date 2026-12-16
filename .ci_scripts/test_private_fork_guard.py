@@ -31,7 +31,8 @@ class GuardTest(unittest.TestCase):
                               capture_output=True, text=True, check=False)
 
     def test_the_projects_own_url_passes_with_or_without_credentials(self) -> None:
-        self.assertEqual(self.guard().returncode, 0, self.guard().stderr)
+        plain = self.guard()
+        self.assertEqual(plain.returncode, 0, plain.stderr)
         git(self.repo, "remote", "set-url", "origin", f"https://token:SECRET@private.example/{PROJECT}.git")
         result = self.guard()
         self.assertEqual(result.returncode, 0, result.stderr)
