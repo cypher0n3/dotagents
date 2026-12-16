@@ -56,6 +56,8 @@ That is the right trade when the skill applies to everything the role does, and 
 - Preload a skill the role always needs, such as `markdown-writer` for an agent that only writes Markdown.
 - Load a skill on match when which one applies depends on what the agent is handed, such as the language of a test or the type of a document.
   Give the agent the `Skill` tool, list the choices under their own H2, and tell it to load at most one and leave the rest unloaded.
+- List a skill that only some tasks need, such as `go-developer` for a coder that works in any language, under the `suggested_skills` key; the generator tells the agent to load it when the task makes it relevant.
+  Use the H2 list instead when the agent must pick exactly one of several.
 - Do not do both for the same skill, and do not offer a choice so long that the agent has to reason about it; more than about six options means the role is really two roles.
 
 An agent with no `Skill` tool cannot load anything beyond its preloads, which is the point for a role whose rules are fixed.
