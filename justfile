@@ -193,17 +193,21 @@ test-python:
     done
     python3 -m unittest "${modules[@]}"
 
-# Run the PowerShell installer tests with the local pwsh. When pwsh is absent,
+# Run the PowerShell installer tests with the local pwsh, else in a container
+# through test-powershell-container when podman or docker is present. With neither,
 # print that the tests were not run and exit 0. That skip is not a pass.
-# just test-powershell-container is the local check that actually runs them,
-# and just test-powershell-readonly is the CI check: it fails when pwsh is missing.
+# just test-powershell-readonly is the CI check: it fails when pwsh is missing.
 test-powershell:
     #!/usr/bin/env bash
     set -euo pipefail
     cd "{{ root_dir }}"
     if ! command -v pwsh >/dev/null 2>&1; then
-        echo "pwsh not installed; PowerShell installer tests were not run."
-        echo "This skip is not a pass. Run: just test-powershell-container"
+        if command -v podman >/dev/null 2>&1 || command -v docker >/dev/null 2>&1; then
+            echo "pwsh not installed; running the PowerShell installer tests in a container."
+            exec "{{ just_executable() }}" --justfile "{{ justfile() }}" test-powershell-container
+        fi
+        echo "pwsh not installed, and neither podman nor docker; PowerShell installer tests were not run."
+        echo "This skip is not a pass."
         exit 0
     fi
     python=$(command -v python3 || command -v python)
