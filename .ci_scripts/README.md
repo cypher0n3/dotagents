@@ -78,7 +78,7 @@ Each Hermes call takes seconds, so these tests take minutes, and the first conta
 They also cover personality ownership: adding, updating an owned personality, refusing a foreign or edited one without `--force`, and reporting one whose role was removed.
 Generated-agent tests cover generation at install time, per-file links for Claude Code, Codex, and Cursor, their skip switches, dry runs, installs without Python, relinking the older `agents/` layout, whole-directory migration, and on PowerShell, symbolic links first and the refresh of a stale installed file.
 The Bash tests require Unix Bash; the PowerShell tests require PowerShell 7 (`pwsh`) and report a skip when that runtime is unavailable.
-`just test-powershell` runs them with a local `pwsh` and is part of `just ci`; without `pwsh` it prints a notice and skips.
+`just test-powershell` runs them with a local `pwsh` and is part of `just ci`; without `pwsh` it runs `just test-powershell-container` when `podman` or `docker` is present, and otherwise prints a notice and skips.
 `just test-powershell-container` runs them in the pinned PowerShell image from [`powershell.Containerfile`](powershell.Containerfile), using `podman` or `docker`, so a Linux or macOS machine without `pwsh` can still run them; that image adds the latest release of the real Hermes for the Hermes tests.
 `just test-powershell-readonly` is what CI runs: it requires `pwsh`, copies a read-only source to a writable tree, runs the tests there, and fails when `pwsh` is missing or the tests do not execute.
 GitHub CI runs that recipe in the Linux PowerShell image and still runs `just test-powershell` on a Windows runner, which is what covers the junction-migration test.
