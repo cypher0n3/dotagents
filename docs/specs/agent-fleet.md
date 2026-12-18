@@ -328,7 +328,7 @@ Kickoff reads live state, with truncation and explicit "read the file" pointers;
 
 ## Fleet Monitor Daemon
 
-Traces To: R-FLEET-005, R-FLEET-007, R-FLEET-008, R-FLEET-009, R-FLEET-010, R-FLEET-020, R-FLEET-024, R-FLEET-029, R-FLEET-041, R-FLEET-048, R-FLEET-049, R-FLEET-060, R-FLEET-062
+Traces To: R-FLEET-005, R-FLEET-007, R-FLEET-008, R-FLEET-009, R-FLEET-010, R-FLEET-020, R-FLEET-024, R-FLEET-029, R-FLEET-041, R-FLEET-048, R-FLEET-049, R-FLEET-060, R-FLEET-062, R-FLEET-176
 
 The fleet monitor is the standalone daemon that watches the fleet through herdr.
 Captain wake is one job of this daemon: prompting the captain only when conditions say it should act.
@@ -338,18 +338,23 @@ Two executables, `fleet_monitor.py` (the daemon, called `fleet-monitor` below) a
 
 - `fleet-monitor`: the daemon.
   One tick = read the fleet, evaluate wake conditions, maybe deliver one prompt, always log the decision.
-- `fleet-monitor-policy`: CRUD for the policy file (show, get, set, prompt, check); every knob documented in the policy schema; the daemon hot-reloads the policy at the next tick.
+- `fleet-monitor-policy`: CRUD for the policy file (show, get, set, unset, prompt, check); every knob documented in the policy schema; the daemon hot-reloads the policy at the next tick.
   `set` takes one or more KEY VALUE pairs in one call, applies them to one copy, validates once, and writes once, all or nothing.
   A single `set <key> <value>` and `set <key> --file <path>` stay as they are; `--file` still takes one key and multi-line values such as prompt templates.
   An odd number of KEY VALUE arguments is a usage error.
   Keys required together, such as `quartermaster` and `quartermaster_inbox`, are set in that one call, as Optional Hierarchy and Role Resolution states.
+  `unset` takes one or more dotted keys, each a single setting, a whole section, or a list item addressed by index, such as `captains.1`, removes them in the order given from one copy, then validates once and writes once the way `set` does, all or nothing.
+  It refuses with an `Error:` line, writing nothing, a key the schema marks required, a key under `budget.grants`, an operator-only budget key from inside a herdr pane, and any removal whose result fails validation, such as one half of a quartermaster pair; a pair is removed by naming both keys in one call.
+  A key the schema knows but the policy does not hold prints `<key> is not set in <path>` and is skipped; when no named key is held nothing is written, and the call exits 0.
+  An unknown key is an error.
+  A removed setting that has a schema default reads as that default again.
 
 Both take `--fleet <name>` (or the `FLEET_MONITOR_FLEET` environment variable), and everything the daemon owns is instanced by fleet name so several fleets can share one host.
 
 Both executables are Python with the standard library only and read and write YAML through the in-repository YAML library.
 Policy validation runs at three points:
 
-- Write time: `fleet-monitor-policy set` refuses invalid values.
+- Write time: `fleet-monitor-policy set` and `unset` refuse a result that is invalid.
 - Daemon start: an invalid policy fails fast with a clear error, visible through systemd.
 - Hot reload: an invalid edit is rejected, the daemon keeps running on the last good policy, and the error is recorded in `wake_log.yaml`.
 

@@ -1480,6 +1480,14 @@ Automatic registration SHALL modify only the selected fleet mapping in an existi
 
 The setup check SHALL ask for the role of an automatically detected persistent agent whose entry has no role.
 
+### R-FLEET-176: Policy Key Removal
+
+`fleet-monitor-policy` SHALL remove a dotted policy key, a section, or a list item through the same validating write as `set` (R-FLEET-020).
+It SHALL refuse, without writing, a key the schema requires and a removal whose result fails validation.
+Removing a key the policy does not hold SHALL change nothing and succeed.
+
+Rationale: The policy may be changed only through this tool, so a setting that can be added must also be removable.
+
 ## Peer Requirements
 
 [Peer Agents in Lanes Requirements](peer-agents-requirements.md) owns lane folders, instruction order, folder identity, map membership, lane assignment, claims, addressing, and distinct peer tracking.

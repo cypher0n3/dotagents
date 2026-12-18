@@ -337,6 +337,41 @@ def set_key(policy: dict, key: str, value: object, env: Mapping[str, str]) -> di
     return policy
 
 
+def _parent_schema(key: str) -> dict:
+    """Return the schema of the section or list item that holds the last part of a dotted key."""
+    parent = key.rpartition(".")[0]
+    return _walk_schema(policy_schema(), parent) if parent else policy_schema()
+
+
+def unset_key(policy: dict, key: str) -> bool:
+    """Remove a dotted key, section, or list item from policy; return False when the policy does not hold it.
+
+    A key the schema requires is refused, so validation never has to explain a missing required key.
+    """
+    key = fleet_terms.key(key)
+    _walk_schema(policy_schema(), key)
+    *parents, last = key.split(".")
+    node: object = policy
+    for part in parents:
+        if isinstance(node, list) and part.isdigit() and int(part) < len(node):
+            node = node[int(part)]
+        elif isinstance(node, dict) and part in node:
+            node = node[part]
+        else:
+            return False
+    if isinstance(node, list) and last.isdigit():
+        if int(last) >= len(node):
+            return False
+        del node[int(last)]
+        return True
+    if not isinstance(node, dict) or last not in node:
+        return False
+    if last in _parent_schema(key).get("required", []):
+        raise FleetError(f"{key} is required and cannot be unset; change it with set")
+    del node[last]
+    return True
+
+
 def render_wake_sample(policy: dict) -> str:
     """Return a sample wake file body from the policy's prompt overrides, for fleet-monitor-policy prompt."""
     body = WakeBody(reasons=["work-pending", "stall-likely:<agent>", "hourly-duties"],
