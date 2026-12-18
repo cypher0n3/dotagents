@@ -12,11 +12,13 @@ import re
 from pathlib import Path
 from typing import Any
 
+from . import fleet_config
 from .errors import SendError
 from .exit_codes import (
     EXIT_BLOCKED,
     EXIT_BUSY,
     EXIT_HERDR_ERROR,
+    EXIT_INVALID_INPUT,
     EXIT_NOT_IN_HERDR,
     EXIT_TARGET_ERROR,
     EXIT_WORKING_REFUSED,
@@ -44,11 +46,15 @@ def list_agents(runner: HerdrRunner) -> list[dict[str, Any]]:
 def _build_agent_list(agents: list[dict[str, Any]]) -> list[tuple[str, str, str]]:
     """Build list of (pane_id, name, kind) tuples from agent data."""
     result = []
+    named = {}
     for agent in agents:
         pane_id = agent.get("pane_id")
         if not pane_id:
             continue
         name = agent.get("name") or ""
+        previous = named.setdefault(name.casefold(), name)
+        if previous != name:
+            raise SendError(EXIT_INVALID_INPUT, f"agent names differ only in case: {previous} and {name}")
         # herdr reports the TUI in "agent"; agent_session.kind is the session id type ("id").
         agent_session = agent.get("agent_session") or {}
         kind = agent.get("agent") or agent_session.get("agent") or ""
@@ -64,7 +70,7 @@ def _find_matching_agents(
     return [
         (pane_id, name, kind)
         for pane_id, name, kind in agent_list
-        if pane_id == target or (name and name == target)
+        if pane_id == target or (name and name.casefold() == target.casefold())
     ]
 
 
@@ -85,13 +91,28 @@ def _validate_resolved_target(
         )
 
 
+def _fleet_address(target: str, dry_run: bool = False) -> None:
+    """Refuse lane addresses before native delivery and prepare known peers' inboxes."""
+    if ":" in target:
+        return
+    try:
+        config = fleet_config.load(os.environ, Path.cwd())
+        if config.work_root is not None and config.entries:
+            name = config.message_agent(target)
+            config.ensure_inbox(name, dry_run=dry_run)
+    except fleet_config.FleetConfigError as error:
+        raise SendError(EXIT_INVALID_INPUT, str(error)) from error
+
+
 def resolve_target(
     runner: HerdrRunner,
     target: str,
     expect_kind: str | None,
     own_pane: str | None,
+    *, dry_run: bool = False,
 ) -> tuple[str, str, str]:
     """Resolve target to pane ID, name, and agent kind."""
+    _fleet_address(target, dry_run)
     agents = list_agents(runner)
     if not agents:
         raise SendError(EXIT_TARGET_ERROR, "No agents found")

@@ -33,6 +33,25 @@ REPEAT_WINDOW = 60.0
 MIN_REPEAT_LENGTH = 20
 
 
+def sender_matches(saved: str | None, wanted: str | None) -> bool:
+    """Compare sender identities without treating an absent sender as an empty name."""
+    if saved is None or wanted is None:
+        return saved is wanted
+    return saved.casefold() == wanted.casefold()
+
+
+def _same_request(record: dict[str, Any], text: str, sender: str | None) -> bool:
+    """Compare request text, ignoring sender spelling only within its generated header."""
+    saved_sender = record.get("from_role")
+    if not sender_matches(saved_sender, sender):
+        return False
+    saved_text = record.get("text")
+    prefix = f"[agent {saved_sender}@"
+    if sender is not None and isinstance(saved_text, str) and saved_text.startswith(prefix):
+        saved_text = f"[agent {sender}@" + saved_text[len(prefix):]
+    return saved_text == text
+
+
 def state_root() -> Path:
     """Return the state root directory."""
     override = os.environ.get("HERDR_SEND_STATE_DIR")
@@ -178,7 +197,7 @@ class PaneStore:
         candidates = [(r, "created") for r in self.waiting()] + [(r, "delivered_at") for r in delivered]
         for record, stamp in candidates:
             when = record.get(stamp)
-            if (record.get("text") == text and record.get("from_role") == from_role and when
+            if (_same_request(record, text, from_role) and when
                     and now - datetime.fromisoformat(when).timestamp() <= REPEAT_WINDOW):
                 return record
         return None

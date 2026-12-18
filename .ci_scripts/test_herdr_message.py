@@ -106,18 +106,18 @@ class FormatMessageTest(unittest.TestCase):
 
     def test_no_header_refuses_external_fleet_monitor_wake_ping(self) -> None:
         with self.assertRaises(MessageError):
-            format_message("WAKE agent_files/lead/inbox/wake-1.md: idle, stale", "fleet-monitor", None,
+            format_message("WAKE agents/lead/inbox/wake-1.md: idle, stale", "fleet-monitor", None,
                            False, True, external=True)
 
     def test_no_header_refuses_fleet_monitor_paths_with_spaces(self) -> None:
-        for text in ("WAKE my fleet/agent_files/lead/inbox/wake 1.md: idle",
+        for text in ("WAKE my fleet/agents/lead/inbox/wake 1.md: idle",
                      "WAKE /home/op/My Fleets/lead inbox/wake-1.md: idle, stale"):
             with self.subTest(text=text), self.assertRaises(MessageError):
                 format_message(text, "fleet-monitor", None, False, True, external=True)
 
     def test_no_header_refuses_fleet_monitor_coordinator_report(self) -> None:
         with self.assertRaises(MessageError):
-            format_message("REPORT: /home/op/My Fleets/agent_files/_inbox/coord/no-idle-lead.md",
+            format_message("REPORT: /home/op/My Fleets/agents/coord/_inbox/no-idle-lead.md",
                            "fleet-monitor", None, False, True, external=True)
 
     def test_no_header_refuses_fleet_monitor_non_slash_text(self) -> None:
