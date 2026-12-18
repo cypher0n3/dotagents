@@ -17,7 +17,7 @@ def assignee_name(task: dict) -> str | None:
 
 
 def update_claim(task: dict, args, file_path: Path) -> list[str]:
-    """Claim an assigned task at start or release it on the dispatching lead's pending update."""
+    """Claim an assigned task at start or release it on the dispatching captain's pending update."""
     status = getattr(args, "status", None)
     assigned = assignee_name(task)
     if status not in ("in_progress", "pending") or not (assigned or task.get("claimed_by")):
@@ -42,18 +42,18 @@ def update_claim(task: dict, args, file_path: Path) -> list[str]:
         raise ValueError(f"task is assigned to {assigned!r}, not {actor!r} or its lane")
     claimant = task.get("claimed_by")
     if claimant and claimant.casefold() != actor.casefold():
-        raise ValueError(f"task is claimed by {claimant!r}; the lead must release it")
+        raise ValueError(f"task is claimed by {claimant!r}; the captain must release it")
     task["claimed_by"] = actor
     return [f"claimed_by={actor}"]
 
 
 def _release(task: dict, config, actor: str) -> list[str]:
-    """Allow only the claimant's dispatching lead to release the claim."""
+    """Allow only the claimant's dispatching captain to release the claim."""
     claimant = task.get("claimed_by")
     if not claimant:
         return []
-    lead = config.entries[config.message_agent(claimant)].get("lead")
-    if actor.casefold() != str(lead or "").casefold():
-        raise ValueError(f"only lead {lead!r} can release {claimant!r}'s claim")
+    captain = config.entries[config.message_agent(claimant)].get("captain")
+    if actor.casefold() != str(captain or "").casefold():
+        raise ValueError(f"only captain {captain!r} can release {claimant!r}'s claim")
     del task["claimed_by"]
     return ["claimed_by removed"]
