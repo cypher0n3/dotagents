@@ -303,18 +303,19 @@ Status: implemented; the per-tool list is provisional.
 
 ## Shipped Templates
 
-Traces To: R-PFORK-098 through R-PFORK-106
+Traces To: R-PFORK-098 through R-PFORK-106, R-PFORK-252
 
 The repository ships generic, parameterized templates under `templates/private-fork/`.
 They carry placeholders instead of hosts, names, and URLs, and setup fills them in.
 
 - `PRIVATE.md.tmpl`: the guide a fork keeps, explaining the branch model, where private content goes, how the sync works, and what to do when it fails.
 - `gitlab/private-ci.yml.tmpl`: the private pipeline file for GitLab, the first provider; its sync job runs the shared sync script, `scripts/private_fork_sync.sh`.
+- `github/private-fork-sync.yml.tmpl`: the sync workflow for GitHub Actions; its `sync-upstream` job runs the same shared sync script.
 - `schedule/launchd.plist.tmpl`, `schedule/systemd.service.tmpl`, and `schedule/systemd.timer.tmpl`: the scheduler files that the [Local Runner](#local-runner) renders on install.
 - `guard-public-push.sh`: the CI push guard, provider-neutral.
 - `hooks/pre-push`: the local push hook.
 - `SKILL.md.tmpl`: the skeleton that `just private-skill-new` copies.
-- `README.md`: how to add a provider template, such as GitHub Actions, later.
+- `README.md`: how to add a template for another provider.
 
 Status: implemented.
 Templates are copied into the private branch at the paths in [File Layout](#file-layout); the copy is a private commit and never touches a shared file.
@@ -330,6 +331,7 @@ In a private fork, after setup and commit:
 
 - `PRIVATE.md`
 - `.private-fork/private-ci.yml` (GitLab pipeline file; the provider setting points here; absent when only the local runner syncs)
+- `.github/workflows/private-fork-sync.yml` (GitHub sync workflow; copied only when the provider is `github`; absent when only the local runner syncs)
 - `.private-fork/guard-public-push.sh`
 - `.ci_scripts/extra_python_roots` (optional)
 - `private-skills/<name>/SKILL.md` (optional; created by `just private-skill-new`), or `private-skills/<name>/SKILL.addendum.md` to extend a tracked skill
@@ -366,6 +368,9 @@ CI configuration is provider variables, read only by the CI runner:
 - `UPSTREAM_URL`: the public repository's HTTPS fetch URL; the sync job has no ssh key for its host.
 - `SYNC_MIRROR_BRANCH`: default `main`.
 - `SYNC_GIT_NAME` and `SYNC_GIT_EMAIL`: the committer of a sync merge commit; no default is shipped.
+
+The GitLab template sets `UPSTREAM_URL` and `SYNC_MIRROR_BRANCH` in its `variables`, and the GitHub template in its job's `env`, both filled in by setup; the committer is a CI/CD variable on GitLab and a repository variable on GitHub.
+On GitHub, the `SYNC_TOKEN` repository secret holds the token in [GitHub Actions](#github-actions).
 
 ## Sync Algorithm
 
@@ -404,8 +409,9 @@ A fork chooses one runner, or runs both while moving from one to the other; the 
 
 ### CI Runner
 
-Traces To: R-PFORK-130 through R-PFORK-137
+Traces To: R-PFORK-130 through R-PFORK-137, R-PFORK-253 through R-PFORK-255
 
+The CI runner on GitHub is described in [GitHub Actions](#github-actions); the rest of this section is GitLab's.
 The GitLab template's `sync-upstream` job runs `bash scripts/private_fork_sync.sh --runner gitlab` on a schedule.
 
 - Only one sync runs at a time, through the provider's mutual-exclusion setting.
@@ -419,7 +425,24 @@ The GitLab template's `sync-upstream` job runs `bash scripts/private_fork_sync.s
 - The sync job's image needs only `bash`, `git`, and `curl`, because the job runs no checks.
 
 A provider whose built-in CI identity cannot push every upstream change needs a user token stored as a secret for the CI runner, or the local runner.
-GitHub Actions is such a provider: neither `GITHUB_TOKEN` nor a deploy key may push a commit that changes a file under `.github/workflows/`, so the first upstream change to a workflow file stops a sync that uses them.
+GitHub Actions is such a provider: neither `GITHUB_TOKEN` nor a deploy key may push a commit that changes a file under `.github/workflows/`, so the first upstream change to a workflow file would stop a sync that used them.
+
+#### GitHub Actions
+
+The GitHub template's `sync-upstream` job runs `bash scripts/private_fork_sync.sh --runner github` on a daily `schedule` and on `workflow_dispatch`.
+
+- GitHub runs a scheduled workflow only on the default branch, so the private branch is the fork's default branch.
+  The script syncs the branch the run is on, `GITHUB_REF_NAME`, and refuses the mirror as for any runner.
+- The workflow's own token gets `contents: read` only, and `actions/checkout` runs with `persist-credentials: false` and `fetch-depth: 0`, so no token of the workflow's is left in the clone's config.
+- Only one sync runs at a time, through the workflow's `concurrency` group, with `cancel-in-progress: false`.
+- Pushes and `gh pr create` authenticate with the `SYNC_TOKEN` repository secret, a fine-grained personal access token of a user who may push to the fork, limited to that repository, with read and write access to Contents, Pull requests, and Workflows.
+  The script passes it to git through a credential helper that reads the variable when git asks, with user name `x-access-token`, and to `gh` as `GH_TOKEN` for that one call, so it never appears in a URL, a git config file, or the log.
+  When the secret is empty, the run fails before any push and names the secret.
+- The allowed push URL for the guard is `GITHUB_SERVER_URL/GITHUB_REPOSITORY.git`, which the script passes to it.
+- A conflict pushes the `upstream-sync/*` branch plainly and opens a pull request into the private branch with `gh pr create`, after the same existing-branch check as every runner; when `gh` fails, the branch stays and the run asks for the pull request by hand.
+  The request description links the workflow run.
+- GitHub starts workflows for a push made with a personal access token, so the private branch's own checks run on the synced commit with no trigger step.
+- The job installs nothing: the hosted runner image has `bash`, `git`, and `gh`.
 
 ### Local Runner
 
@@ -504,7 +527,7 @@ Traces To: R-PFORK-173 through R-PFORK-181
 - The branch pushed for a conflict is a plain new branch; no force is involved.
 - A mirror reset whose lease fails, because the mirror moved since the fetch, fails the run before the private branch is touched.
 - A rejected final push fails the run and changes nothing; the next run retries.
-- A missing or mis-set provider variable fails the job before any push, and so does a missing configuration key for the local runner.
+- A missing or mis-set provider variable, or a missing `SYNC_TOKEN` secret on GitHub, fails the job before any push, and so does a missing configuration key for the local runner.
 - A fetch or push that git cannot authenticate, such as an ssh key whose passphrase is not in an agent when a scheduled local run starts, fails the run with git's message; the next run retries.
 
 Resolving a conflict is done locally by merging the mirror into the private branch, fixing the shared-file edit by moving it to a private-only path, running `just ci`, and pushing plainly.
@@ -560,7 +583,7 @@ A CI job named `guard:no-public-push` runs in every pipeline and fails when a re
 In CI that URL is `<CI_SERVER_URL>/<CI_PROJECT_PATH>.git`; for the [Local Runner](#local-runner) it is the recorded private URL, which the guard takes as an argument.
 It is compared exactly except for credentials; a push URL of `DISABLED` passes as well.
 It also fails on any `url.<base>.pushInsteadOf` rule, which could redirect a push made to a plain URL.
-The sync job runs the same guard before every push.
+The sync job runs the same guard before every push; on GitHub the script passes `GITHUB_SERVER_URL/GITHUB_REPOSITORY.git` as the allowed URL, and the workflow has no separate guard job.
 A runner that clones from another address, through its `clone_url` setting, fails the guard.
 
 ## Setup Command
@@ -592,9 +615,9 @@ Behavior, in order, and idempotent:
 3. Create the local private branch tracking `<private-remote>/<private-branch>`, or set its tracking.
 4. Write the git config keys in [Configuration](#configuration) and the branch settings.
 5. Install the pre-push hook as in [Local Guard](#local-guard).
-6. Copy the templates into the working tree at the paths in [File Layout](#file-layout), without overwriting a file that differs unless `--force` is given.
+6. Copy the templates into the working tree at the paths in [File Layout](#file-layout), without overwriting a file that differs unless `--force` is given; the GitHub workflow is copied only when the recorded provider is `github`.
    Print the next steps without performing them: review and commit the copied files on the private branch, push the mirror and the private branch to the private remote for the first time, create private skills with `just private-skill-new <name>`, choose a runner, and protect the branches as in [Branch Protection](#branch-protection).
-   For the runner, the steps name both choices in [Sync Runners](#sync-runners): for the CI runner, set the provider's pipeline-file setting and schedule and turn on the job-token push permission; for the local runner, run `just private-fork-sync install`.
+   For the runner, the steps name both choices in [Sync Runners](#sync-runners): for the CI runner on GitLab, set the provider's pipeline-file setting and schedule and turn on the job-token push permission; for the CI runner on GitHub, make the private branch the default branch, add the `SYNC_TOKEN` secret and the `SYNC_GIT_NAME` and `SYNC_GIT_EMAIL` variables, or delete the workflow to use the local runner; for the local runner, run `just private-fork-sync install`.
 
 Setup never commits, never pushes, never writes to a tracked shared file, and never contacts the public repository.
 It exits non-zero with a message on a failed step, and prints every URL without credentials.
@@ -612,6 +635,8 @@ The printed guidance asks for:
 - the mirror branch: pushes by maintainers only, no merges, and force push allowed for the sync identity only, which for the local runner is the user who runs it;
 - the private branch: pushes and merges by maintainers, no force push for anyone;
 - `upstream-sync/*`: unprotected, so the job can create them and a closed request can delete them.
+
+On GitHub the sync identity is the user who owns the `SYNC_TOKEN` token, so a ruleset that blocks force pushes on the mirror, or requires a pull request on either branch, lists that user, or a role the user holds, as a bypass actor.
 
 ## Day-To-Day Use
 
@@ -632,6 +657,7 @@ Traces To: R-PFORK-230 through R-PFORK-235
   Keeping the public remote fetch-only (push URL disabled) in any clone that does private work is the recommended base layer.
 - The public repository, its templates, and its tests contain no private project name, URL, host, person, or private content; this is enforced by the template test.
 - Sync tokens are scoped to the private remote and are never placed in URLs, config, or logs.
+  The GitHub token is a user's, so it can push what that user can push in the fork; branch protection limits it as it limits the user.
 - The local runner holds no token of its own; it pushes with the credentials git already has for the private URL, so it can do whatever that user can do there, and the guard limits its pushes to that URL.
 - External skill sources are user content that this repository does not vet; see [External Skills](external-skills.md).
 
@@ -659,7 +685,8 @@ Status: implemented; tests are offline, standard library only, use throwaway rep
   - a rewritten upstream `main` is merged into the private branch with no special handling.
   - a moved remote private branch rejects the plain push.
   - no push to the private branch or an `upstream-sync/*` branch uses force.
-  - every case above passes under both `--runner gitlab` and `--runner local`.
+  - every case above passes under `--runner gitlab`, `--runner github`, and `--runner local`.
+  - the github runner without `SYNC_TOKEN` fails before any push and names the secret, never prints the token, and opens a conflict's pull request through a stub `gh`.
 - Local runner, against local bare repositories with `XDG_CACHE_HOME`, `HOME`, and `PATH` pointed into the test folder:
   - the user's clone is unchanged by a run, including a dirty working tree and another checked-out branch.
   - two forks get two work clones, and a broken work clone is cloned again.
@@ -687,7 +714,7 @@ Traces To: R-PFORK-249 through R-PFORK-251
 
 These decisions bound what the repository ships:
 
-- The shipped provider template is GitLab; the hook, the push guard, the setup command, and the local runner are provider-neutral.
+- The shipped provider templates are GitLab and GitHub Actions; the hook, the push guard, the setup command, and the local runner are provider-neutral.
   Other providers add a template later, and until then the local runner syncs a fork on any host.
 - The sync is one script for both runners, not a copy per runner or per fork.
   An existing fork that copied `.private-fork/sync-upstream.sh` keeps working until it switches its pipeline file to the shared script; `just private-fork-setup --force` replaces the pipeline file, and the old copy can then be deleted.
@@ -699,5 +726,4 @@ These parts are left for later:
 
 - Private agents: the agent index is a shared file, so a conflict-free private agent needs an extension point, such as an optional private index file.
 - Support for a tool that reads `skills/` directly and has no higher-ranked skills root, through a tool option for extra skill directories; see [Tool Support](#tool-support).
-- A GitHub Actions template for the CI runner, which needs a user token stored as a secret; see [CI Runner](#ci-runner).
 - Local-runner scheduling on Windows, through Task Scheduler.

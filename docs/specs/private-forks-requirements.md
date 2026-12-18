@@ -6,7 +6,7 @@ This document defines the requirements for private forks: a supported way to kee
 The repository ships generic templates and one setup command for the pattern, ships no private content, and names no particular private project, host, or person.
 The [Private Forks](private-forks.md) specification describes how these requirements are met.
 The mechanism for installing skill folders that live outside the tracked `skills/` tree is owned by the [External Skills Requirements](external-skills-requirements.md).
-Parts the specification leaves for later are out of scope here: private agents, support for a tool that reads `skills/` directly and has no higher-ranked skills root, a GitHub Actions template for the CI runner, and local-runner scheduling on Windows.
+Parts the specification leaves for later are out of scope here: private agents, support for a tool that reads `skills/` directly and has no higher-ranked skills root, and local-runner scheduling on Windows.
 
 ## Scope and Goals Requirements
 
@@ -501,6 +501,10 @@ They SHALL carry placeholders instead of hosts, names, and URLs, and setup SHALL
 
 `gitlab/private-ci.yml.tmpl` SHALL be the private pipeline file for GitLab, the first provider, and its sync job SHALL run the shared sync script, `scripts/private_fork_sync.sh`.
 
+### R-PFORK-252: GitHub Workflow Template
+
+`github/private-fork-sync.yml.tmpl` SHALL be the sync workflow for GitHub Actions, and its sync job SHALL run the shared sync script, `scripts/private_fork_sync.sh`.
+
 ### R-PFORK-101: Scheduler Templates
 
 `schedule/launchd.plist.tmpl`, `schedule/systemd.service.tmpl`, and `schedule/systemd.timer.tmpl` SHALL be the scheduler files that the local runner renders on install.
@@ -515,7 +519,7 @@ They SHALL carry placeholders instead of hosts, names, and URLs, and setup SHALL
 
 ### R-PFORK-104: Provider Template Guide
 
-`README.md` SHALL explain how to add a provider template, such as GitHub Actions, later.
+`README.md` SHALL explain how to add a template for another provider.
 
 ### R-PFORK-105: Templates Are Copied as Private Commits
 
@@ -534,6 +538,7 @@ These requirements define where the pattern's files live.
 
 After setup and commit, a private fork SHALL contain `PRIVATE.md`, `.private-fork/private-ci.yml`, `.private-fork/guard-public-push.sh`, and optionally `.ci_scripts/extra_python_roots` and `private-skills/<name>/SKILL.md`, or `private-skills/<name>/SKILL.addendum.md` to extend a tracked skill.
 `.private-fork/private-ci.yml` is the GitLab pipeline file that the provider setting points at, and SHALL be absent when only the local runner syncs.
+A fork whose provider is `github` SHALL also contain the sync workflow, `.github/workflows/private-fork-sync.yml`, which SHALL be absent when only the local runner syncs.
 
 ### R-PFORK-108: Public Repository Layout
 
@@ -662,6 +667,10 @@ These requirements define the runner that syncs from a CI job.
 
 The GitLab template's `sync-upstream` job SHALL run `bash scripts/private_fork_sync.sh --runner gitlab` on a schedule.
 
+### R-PFORK-253: GitHub Sync Job
+
+The GitHub template's `sync-upstream` job SHALL run `bash scripts/private_fork_sync.sh --runner github` on a schedule and when started by hand, with read-only permissions for the workflow's own token.
+
 ### R-PFORK-131: One Sync at a Time
 
 Only one sync SHALL run at a time, through the provider's mutual-exclusion setting.
@@ -673,6 +682,13 @@ The upstream URL, the mirror branch, and the committer SHALL come from the provi
 ### R-PFORK-133: Job Token Authentication
 
 Pushes SHALL authenticate with the job's own token through a credential helper, so that the token never appears in a URL, the git config, or the log.
+
+### R-PFORK-254: Personal Access Token on GitHub
+
+On GitHub, pushes and the pull request for a conflict SHALL authenticate with a user's fine-grained personal access token stored in the repository secret `SYNC_TOKEN`, through a credential helper, so that the token never appears in a URL, a git config file, or the log.
+A run without that secret SHALL fail before any push with a message that names the secret.
+
+Rationale: Neither `GITHUB_TOKEN` nor a deploy key may push a commit that changes a file under `.github/workflows/`.
 
 ### R-PFORK-134: CI Skip and Request Options
 
@@ -689,10 +705,14 @@ A failed pipeline start SHALL fail the job after the push, leaving the pushed co
 
 Rationale: The push already landed; failing loudly is the only way to say the check did not start.
 
+### R-PFORK-255: No Pipeline Start on GitHub
+
+The GitHub template SHALL NOT start a workflow after the sync moved the private branch, because GitHub starts workflows for a push made with a personal access token.
+
 ### R-PFORK-137: Providers Whose CI Identity Cannot Push
 
 For a provider whose built-in CI identity cannot push every upstream change, the CI runner SHALL need a user token stored as a secret, or the fork SHALL use the local runner.
-GitHub Actions is such a provider: neither `GITHUB_TOKEN` nor a deploy key may push a commit that changes a file under `.github/workflows/`, so the first upstream change to a workflow file stops a sync that uses them.
+GitHub Actions is such a provider, and its CI runner uses a token as the Personal Access Token on GitHub requirement says.
 
 ## Local Runner Requirements
 
@@ -1061,11 +1081,12 @@ Setup SHALL install the pre-push hook as the Local Push Guard requirements say.
 ### R-PFORK-217: Copy Templates
 
 Setup SHALL copy the templates into the working tree at the paths of the file layout, without overwriting a file that differs unless `--force` is given.
+It SHALL copy the GitHub workflow template only when the provider is `github`.
 
 ### R-PFORK-218: Print Next Steps
 
 Setup SHALL print the next steps without performing them: review and commit the copied files on the private branch, push the mirror and the private branch to the private remote for the first time, create private skills with `just private-skill-new <name>`, choose a runner, and protect the branches.
-For the runner, the steps SHALL name both choices: for the CI runner, set the provider's pipeline-file setting and schedule and turn on the job-token push permission; for the local runner, run `just private-fork-sync install`.
+For the runner, the steps SHALL name both choices: for the CI runner on GitLab, set the provider's pipeline-file setting and schedule and turn on the job-token push permission; for the CI runner on GitHub, add the `SYNC_TOKEN` secret and the committer variables, or delete the workflow to use the local runner; for the local runner, run `just private-fork-sync install`.
 
 ### R-PFORK-219: What Setup Never Does
 
@@ -1139,7 +1160,7 @@ The template test SHALL enforce this.
 
 ### R-PFORK-233: Sync Token Scope
 
-Sync tokens SHALL be scoped to the private remote, and SHALL be kept out of URLs, config, and logs as the Job Token Authentication requirement says.
+Sync tokens SHALL be scoped to the private remote, and SHALL be kept out of URLs, config, and logs as the Job Token Authentication and Personal Access Token on GitHub requirements say.
 
 ### R-PFORK-234: Local Runner Holds No Token
 
@@ -1185,7 +1206,7 @@ Sync script tests SHALL run against local bare repositories in place of the host
 - a rewritten upstream `main` merged into the private branch with no special handling;
 - a moved remote private branch rejecting the plain push; and
 - no push to the private branch or an `upstream-sync/*` branch using force.
-Every one of those cases SHALL pass under both `--runner gitlab` and `--runner local`.
+Every one of those cases SHALL pass under `--runner gitlab`, `--runner github`, and `--runner local`.
 
 ### R-PFORK-240: Local Runner Tests
 
@@ -1245,7 +1266,7 @@ These requirements record the decisions that bound what the repository ships.
 
 ### R-PFORK-249: Provider Neutrality
 
-The shipped provider template SHALL be GitLab, and the hook, the push guard, the setup command, and the local runner SHALL be provider-neutral.
+The shipped provider templates SHALL be GitLab and GitHub Actions, and the hook, the push guard, the setup command, and the local runner SHALL be provider-neutral.
 Other providers SHALL add a template later, and until then the local runner SHALL sync a fork on any host.
 
 ### R-PFORK-250: One Sync Script
