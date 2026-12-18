@@ -25,16 +25,24 @@ def complete(home: Path, inbox: Path, notes: TextIO | None, dry_run: bool) -> No
         raise FleetConfigError(f"{ignore} must be a file")
     paths = [*directories, *([] if ignore.exists() else [ignore])]
     for path in paths:
-        if not dry_run:
-            try:
-                if path == ignore:
-                    with path.open("x", encoding="utf-8") as stream:
-                        stream.write("*")
-                else:
-                    path.mkdir()
-            except FileExistsError:
-                if (path == ignore and path.is_file()) or path.is_dir():
-                    continue
-                raise
+        if not dry_run and not _create(path, ignore):
+            continue
         action = "would create" if dry_run else "created"
         print(f"Note: {action} {path}", file=notes if notes is not None else sys.stderr)
+
+
+def _create(path: Path, ignore: Path) -> bool:
+    """Create one path, returning false when another writer created the same path first."""
+    try:
+        if path == ignore:
+            with path.open("x", encoding="utf-8") as stream:
+                stream.write("*\n")
+        else:
+            path.mkdir()
+    except FileExistsError as error:
+        if (path == ignore and path.is_file()) or path.is_dir():
+            return False
+        raise FleetConfigError(f"cannot create {path}: a different path type already exists") from error
+    except OSError as error:
+        raise FleetConfigError(f"cannot create {path}: {error.strerror or error}") from error
+    return True

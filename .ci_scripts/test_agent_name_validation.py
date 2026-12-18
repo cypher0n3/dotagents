@@ -15,35 +15,35 @@ class PolicyAgentNameTests(ReaderCase):
     def policy(self):
         module = lib("policy")
         data = copy.deepcopy(module.DEFAULT_POLICY)
-        lead = module.new_lead("work_area", str(self.work), self.env)
-        lead.update(name="Captain", workspace_id="Main", worker_workspace_id="Workers")
-        data["leads"] = [lead]
+        captain = module.new_captain("work_area", str(self.work), self.env)
+        captain.update(name="Captain", workspace_id="Main", worker_workspace_id="Workers")
+        data["captains"] = [captain]
         return data
 
     def test_policy_accepts_agent_names_and_references_in_any_case(self):
         data = self.policy()
-        data["leads"][0].update(coordinator="CoOrD", coordinator_inbox=str(self.base / "coord"))
-        data["coordinator"] = {"name": "COORD", "inbox": str(self.base / "coord"),
-                               "operator_inbox": str(self.base / "operator"), "urgent_push": [],
-                               "hygiene": {"branch_cap": 20, "worktree_cap": 20}}
-        data["coordinator_lead"] = "cApTaIn"
+        data["captains"][0].update(quartermaster="CoOrD", quartermaster_inbox=str(self.base / "coord"))
+        data["quartermaster"] = {"name": "COORD", "inbox": str(self.base / "coord"),
+                                 "operator_inbox": str(self.base / "operator"), "urgent_push": [],
+                                 "hygiene": {"branch_cap": 20, "worktree_cap": 20}}
+        data["quartermaster_captain"] = "cApTaIn"
         self.assertEqual(lib("policy").policy_errors(data), [])
         with self.assertRaises(lib("errors").FleetError):
             lib("names").require_fleet("ALPHA", self.env)
         self.assertFalse(lib("names").is_safe_name("UpperBackendPoolOrDuty"))
 
-    def test_policy_case_colliding_lead_definitions_name_both(self):
+    def test_policy_case_colliding_captain_definitions_name_both(self):
         data = self.policy()
-        second = {**data["leads"][0], "name": "CAPTAIN", "worker_workspace_id": "Workers2"}
-        data["leads"].append(second)
+        second = {**data["captains"][0], "name": "CAPTAIN", "worker_workspace_id": "Workers2"}
+        data["captains"].append(second)
         errors = lib("policy").policy_errors(data)
         self.assertTrue(any("unique" in error and "Captain" in error and "CAPTAIN" in error
                             for error in errors), errors)
 
     def test_policy_workspace_ids_remain_case_sensitive(self):
         data = self.policy()
-        data["leads"][0]["name"] = "captain"
-        data["leads"].append({**data["leads"][0], "name": "other", "worker_workspace_id": "workers"})
+        data["captains"][0]["name"] = "captain"
+        data["captains"].append({**data["captains"][0], "name": "other", "worker_workspace_id": "workers"})
         self.assertEqual(lib("policy").policy_errors(data), [])
 
 
@@ -57,10 +57,10 @@ class SeatWatchNameTests(unittest.TestCase):
         return lib("seat_watch").Watcher("alpha", self.fleet.io())
 
     def test_live_watch_accepts_uppercase_agents_and_excludes_reserved_aliases(self):
-        self.fleet.policy["coordinator"] = {"name": "coord", "inbox": "/c", "operator_inbox": "/o",
-                                            "urgent_push": [], "hygiene": {"branch_cap": 20, "worktree_cap": 20}}
+        self.fleet.policy["quartermaster"] = {"name": "coord", "inbox": "/c", "operator_inbox": "/o",
+                                              "urgent_push": [], "hygiene": {"branch_cap": 20, "worktree_cap": 20}}
         self.fleet.write_policy()
-        self.fleet.listings = [[agent("w1:p1", "LEAD"), agent("w1:p2", "JuNiPeR"), agent("w1:p3", "COORD")]]
+        self.fleet.listings = [[agent("w1:p1", "CAPTAIN"), agent("w1:p2", "JuNiPeR"), agent("w1:p3", "COORD")]]
         self.assertEqual(set(self.watcher().live()), {"JuNiPeR"})
 
     def test_watch_does_not_report_a_case_only_rename_as_a_new_seat(self):
@@ -68,13 +68,13 @@ class SeatWatchNameTests(unittest.TestCase):
         watcher = self.watcher()
         watcher.diff()
         watcher.diff()
-        self.assertEqual(self.fleet.watch(), {"lead": ["Juniper"]})
+        self.assertEqual(self.fleet.watch(), {"captain": ["Juniper"]})
         self.assertEqual(len(self.fleet.events()), 1)
         self.assertEqual(watcher.misses, {})
 
     def test_watch_removes_a_differently_cased_gone_name(self):
         path = self.fleet.config / "hang_watch.yaml"
-        path.write_text("lead:\n  - Juniper\n")
+        path.write_text("captain:\n  - Juniper\n")
         self.watcher().seat_gone("JUNIPER")
         self.assertEqual(self.fleet.watch(), {})
 
@@ -116,4 +116,4 @@ class TrackingNameTests(unittest.TestCase):
         client = mock.Mock()
         client.agents.return_value = [{"name": "coord", "pane_id": 1}]
         with self.assertRaises(lib("errors").FleetError):
-            lib("coordinator_role").check_pane_caller({"HERDR_PANE_ID": "1"}, client, "coord", "refused")
+            lib("quartermaster_role").check_pane_caller({"HERDR_PANE_ID": "1"}, client, "coord", "refused")

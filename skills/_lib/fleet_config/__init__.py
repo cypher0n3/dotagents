@@ -6,10 +6,15 @@ docs/specs/fleet-config.md is the contract; the agent-fleet and decision-log ski
 from __future__ import annotations
 
 from .discovery import ConfigPlaces, config_places
+from .identity import Identity, fleet_name, resolve as resolve_identity
 from .layout import FleetConfigError, FleetSelectionError
+from .meta import MetaSettings
+from .roles import load_roles
+from .name_repair import repair_names
 from .loader import (CONFIG_NAME, FleetConfig, check_config_path, check_document, check_legacy, load,
                      prepare_inbox, writable_path)
 
-__all__ = ["FleetSelectionError", "CONFIG_NAME", "FleetConfig", "FleetConfigError", "check_config_path",
-           "check_document", "check_legacy", "load",
-           "writable_path", "prepare_inbox", "ConfigPlaces", "config_places"]
+__all__ = ["FleetSelectionError", "check_legacy", "CONFIG_NAME", "FleetConfig", "FleetConfigError", "check_config_path",
+           "check_document", "load",
+           "writable_path", "prepare_inbox", "ConfigPlaces", "config_places",
+           "MetaSettings", "load_roles", "fleet_name", "Identity", "resolve_identity", "repair_names"]
