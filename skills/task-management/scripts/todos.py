@@ -12,7 +12,7 @@ from pathlib import Path
 if not __package__:
     sys.path.insert(0, str(Path(__file__).parent))
 
-from todos_lib import cli_tolerance, file_repair, locked_file
+from todos_lib import cli_tolerance, file_repair, fleet_config, locked_file
 from todos_lib.advanced_commands import clean_todos, meta_command, move_todo
 from todos_lib.basic_commands import add_todo, init_file, remove_todo
 from todos_lib.cli_parser import setup_arg_parser
@@ -80,9 +80,13 @@ def main(argv: list[str] | None = None) -> int:
     args = cli_tolerance.parse(parser, sys.argv[1:] if argv is None else argv)
     check_arguments(parser, args)
     cli_tolerance.arguments_checked()
-    path = args.file or get_default_path()
+    try:
+        path = args.file or get_default_path()
+    except fleet_config.FleetConfigError as error:
+        print(f"Error: {error}", file=sys.stderr)
+        return 1
     command = args.command
-    if command != "init" and not _is_read_only(args) and path.is_file():
+    if command not in ("init", "update", *_STATUS_SHORTCUTS) and not _is_read_only(args) and path.is_file():
         try:
             file_repair.load_repaired(path, KIND, "todos", sys.stderr, bool(getattr(args, "dry_run", False)))
         except file_repair.RepairError as e:

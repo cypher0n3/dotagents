@@ -59,9 +59,13 @@ def parse_datetime(value: Any) -> datetime | None:
 def parse_todo(raw: dict[str, Any]) -> Todo:
     """Build a Todo from a stored task; raises KeyError if the task has no title."""
     assignee = raw.get("assignee", {})
-    kind = assignee.get("kind", "unassigned")
+    scalar = assignee if isinstance(assignee, str) else None
+    assignee = {} if scalar is not None else assignee
+    kind = "agent" if scalar is not None else assignee.get("kind", "unassigned")
 
-    if kind == "human":
+    if scalar is not None:
+        display = scalar
+    elif kind == "human":
         name = assignee.get("name", "")
         display = f"human:{name}" if name else "human"
     elif kind == "agent":

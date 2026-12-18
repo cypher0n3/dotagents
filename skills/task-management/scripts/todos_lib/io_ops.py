@@ -8,7 +8,7 @@ import sys
 from pathlib import Path
 from typing import Any
 
-from . import file_repair, schema_lite, yaml_lite
+from . import file_repair, fleet_config, schema_lite, yaml_lite
 from .models import check_dependency_graph
 
 SCHEMA_PATH = Path(__file__).resolve().parent.parent.parent / "assets" / "todos-schema.json"
@@ -98,5 +98,10 @@ def write_data(data: dict[str, Any], file_path: Path, validate_after: bool = Tru
 
 
 def get_default_path() -> Path:
-    """Return $TODOS_FILE, or todos.yaml in the current directory."""
-    return Path(os.environ.get("TODOS_FILE", "todos.yaml"))
+    """Return $TODOS_FILE, the fleet board, or todos.yaml outside a fleet."""
+    if os.environ.get("TODOS_FILE"):
+        return Path(os.environ["TODOS_FILE"])
+    config = fleet_config.load(os.environ, Path.cwd())
+    if config.work_root is not None:
+        return config.data_dir() / "todos.yaml"
+    return Path("todos.yaml")

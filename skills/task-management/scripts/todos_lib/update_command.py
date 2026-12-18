@@ -3,13 +3,18 @@
 from __future__ import annotations
 
 import argparse
+import contextlib
+from dataclasses import replace
 import sys
 from pathlib import Path
 
+from . import file_repair
+from .claims import update_claim
 from .io_ops import check_data, write_data
 from .loading import load_and_validate_file
 from .models import find_task_by_id
 from .mutations import apply_field_updates, touch_meta
+from .repair import KIND
 
 
 def update_todo(file_path: Path, task_id: str, args: argparse.Namespace, dry_run: bool = False) -> int:
@@ -27,7 +32,9 @@ def update_todo(file_path: Path, task_id: str, args: argparse.Namespace, dry_run
 
     try:
         task_id, updates = apply_field_updates(task, data, task_id, args)
-    except ValueError as e:
+        updates.extend(update_claim(task, args, file_path))
+        file_repair.load_repaired(file_path, replace(KIND, lock=contextlib.nullcontext), "todos", sys.stderr, dry_run)
+    except (ValueError, file_repair.RepairError) as e:
         print(f"Error: {e}", file=sys.stderr)
         return 1
 

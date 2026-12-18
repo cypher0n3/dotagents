@@ -20,10 +20,12 @@
         "priority": {"type": "string", "enum": ["low", "medium", "high", "critical"]},
         "assignee": {
           "oneOf": [
+            {"type": "string", "pattern": "^[a-zA-Z][a-zA-Z0-9_-]{0,31}$"},
             {"type": "object", "required": ["kind"], "properties": {"kind": {"const": "human"}, "name": {"type": "string"}}},
             {"type": "object", "required": ["kind", "agent_type"], "properties": {"kind": {"const": "agent"}, "agent_type": {"type": "string"}, "requires_human_review": {"type": "boolean"}}}
           ]
         },
+        "claimed_by": {"type": "string", "pattern": "^[a-zA-Z][a-zA-Z0-9_-]{0,31}$"},
         "depends_on": {"type": "array", "items": {"type": "string"}, "uniqueItems": true},
         "files": {"type": "array", "items": {"type": "object", "required": ["path", "op"], "properties": {"path": {"type": "string", "minLength": 1}, "op": {"type": "string", "enum": ["create", "read", "update", "delete"]}, "renamed_to": {"type": "string"}, "reason": {"type": "string"}}}},
         "acceptance_criteria": {"type": "array", "items": {"type": "string", "minLength": 1}},

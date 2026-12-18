@@ -1,0 +1,175 @@
+"""Functional tests for lane claims serialized by the task file lock."""
+
+import os
+import subprocess
+import sys
+from pathlib import Path
+
+from test_fleet_config import ReaderCase
+from yaml_lite_test_support import import_lib
+
+yaml_lite = import_lib("yaml_lite")
+TODOS = Path(__file__).resolve().parents[1] / "skills" / "task-management" / "scripts" / "todos.py"
+
+
+class LaneClaimTests(ReaderCase):
+    def setUp(self):
+        super().setUp()
+        self.homes = {name: self.work / "agents" / "+builders" / name for name in ("juniper", "oak")}
+        self.homes["captain"] = self.work / "agents" / "captain"
+        for home in self.homes.values():
+            home.mkdir(parents=True)
+        entries = {name: {"purpose": "Builds.", "kind": "codex", "lead": "captain"}
+                   for name in self.homes}
+        self.write(self.work / "agents" / "fleet-config.yaml", yaml_lite.dumps({"agents": entries}))
+        self.path = self.write(self.work / "agents" / "_data" / "todos.yaml",
+                               "todos:\n  - id: task\n    title: Build\n    assignee: builders\n")
+
+    def process(self, name, *args):
+        return subprocess.Popen([sys.executable, str(TODOS), *args, "--file", str(self.path)],
+                                cwd=self.homes[name], env={**os.environ, **self.env},
+                                stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+
+    def command(self, name, *args):
+        process = self.process(name, *args)
+        stdout, stderr = process.communicate(timeout=20)
+        return process.returncode, stdout + stderr
+
+    def task(self):
+        return yaml_lite.load(self.path)["todos"][0]
+
+    def test_claim_retry_and_competing_peer(self):
+        code, output = self.command("juniper", "start", "task")
+        self.assertEqual(code, 0, output)
+        self.assertEqual(self.task()["claimed_by"], "juniper")
+        self.assertEqual(self.command("juniper", "start", "task")[0], 0)
+        before = self.path.read_bytes()
+        code, output = self.command("oak", "start", "task")
+        self.assertNotEqual(code, 0)
+        self.assertIn("juniper", output)
+        self.assertEqual(self.path.read_bytes(), before)
+
+    def test_refused_claim_does_not_commit_repairs_or_make_a_copy(self):
+        self.assertEqual(self.command("juniper", "start", "task")[0], 0)
+        self.path.write_text(self.path.read_text().replace("in_progress", "IN_PROGRESS"))
+        before = self.path.read_bytes()
+        repair_tmp = self.base / "repair-tmp"
+        repair_tmp.mkdir()
+        self.env["TMPDIR"] = str(repair_tmp)
+        files = set(repair_tmp.rglob("*"))
+        for args in (("start", "task"), ("update", "task", "--status", "in_progress")):
+            with self.subTest(args=args):
+                code, output = self.command("oak", *args)
+                self.assertEqual(code, 1, output)
+                self.assertIn("juniper", output)
+                self.assertEqual(self.path.read_bytes(), before)
+                self.assertEqual(set(repair_tmp.rglob("*")), files)
+
+    def test_accepted_claim_commits_repairs_without_relocking(self):
+        self.assertEqual(self.command("juniper", "start", "task")[0], 0)
+        self.path.write_text(self.path.read_text().replace("in_progress", "IN_PROGRESS"))
+        result = subprocess.run([sys.executable, str(TODOS), "start", "task", "--file", str(self.path)],
+                                cwd=self.homes["juniper"], env={**os.environ, **self.env},
+                                capture_output=True, text=True, check=False, timeout=3)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("saved the original", result.stderr)
+        self.assertEqual(self.task()["status"], "in_progress")
+
+    def test_lead_releases_dead_peer_and_another_peer_claims(self):
+        self.assertEqual(self.command("juniper", "start", "task")[0], 0)
+        code, output = self.command("captain", "update", "task", "--status", "pending")
+        self.assertEqual(code, 0, output)
+        self.assertNotIn("claimed_by", self.task())
+        self.assertEqual(self.command("oak", "start", "task")[0], 0)
+        self.assertEqual(self.task()["claimed_by"], "oak")
+
+    def test_peer_cannot_release_another_claim(self):
+        self.assertEqual(self.command("juniper", "start", "task")[0], 0)
+        before = self.path.read_bytes()
+        self.assertNotEqual(self.command("oak", "update", "task", "--status", "pending")[0], 0)
+        self.assertEqual(self.path.read_bytes(), before)
+
+    def test_update_start_and_dry_run_have_the_same_checks(self):
+        before = self.path.read_bytes()
+        self.assertEqual(self.command("juniper", "start", "task", "--dry-run")[0], 0)
+        self.assertEqual(self.path.read_bytes(), before)
+        self.assertEqual(self.command("juniper", "update", "task", "--status", "in_progress")[0], 0)
+        self.assertEqual(self.task()["claimed_by"], "juniper")
+        self.assertNotEqual(self.command("oak", "start", "task", "--dry-run")[0], 0)
+
+    def test_individual_assignment_rejects_other_peers(self):
+        self.path.write_text("todos:\n  - id: task\n    title: Build\n    assignee: juniper\n")
+        self.assertNotEqual(self.command("oak", "start", "task")[0], 0)
+        self.assertEqual(self.command("juniper", "start", "task")[0], 0)
+        self.assertEqual(self.task()["claimed_by"], "juniper")
+
+    def test_concurrent_starts_have_one_winner(self):
+        processes = [self.process(name, "start", "task") for name in ("juniper", "oak")]
+        for process in processes:
+            process.communicate(timeout=20)
+        self.assertEqual(sorted(process.returncode for process in processes), [0, 1])
+        self.assertIn(self.task()["claimed_by"], ("juniper", "oak"))
+
+    def test_mapping_lane_assignment_is_claimed(self):
+        self.path.write_text("todos:\n  - id: task\n    title: Build\n    assignee:\n"
+                             "      kind: agent\n      agent_type: builders\n")
+        code, output = self.command("oak", "start", "task")
+        self.assertEqual(code, 0, output)
+        self.assertEqual(self.task()["claimed_by"], "oak")
+
+    def test_cli_assigns_and_displays_scalar_lane(self):
+        code, output = self.command("captain", "add", "Second", "--id", "second", "--assignee", "builders")
+        self.assertEqual(code, 0, output)
+        code, output = self.command("juniper", "show", "second")
+        self.assertEqual(code, 0, output)
+        self.assertIn("builders", output)
+        self.assertEqual(self.command("oak", "list", "agent")[0], 0)
+
+    def test_dry_run_release_preserves_claim(self):
+        self.assertEqual(self.command("juniper", "start", "task")[0], 0)
+        before = self.path.read_bytes()
+        code, output = self.command("captain", "update", "task", "--status", "pending", "--dry-run")
+        self.assertEqual(code, 0, output)
+        self.assertEqual(self.path.read_bytes(), before)
+
+    def test_outside_agent_folder_cannot_claim(self):
+        self.homes["outside"] = self.work
+        code, output = self.command("outside", "start", "task")
+        self.assertNotEqual(code, 0)
+        self.assertIn("agent folder", output)
+        self.assertNotIn("claimed_by", self.task())
+
+    def test_explicit_board_path_cannot_bypass_folder_identity(self):
+        self.homes["outside"] = self.base
+        before = self.path.read_bytes()
+        code, output = self.command("outside", "start", "task")
+        self.assertNotEqual(code, 0, output)
+        self.assertIn("agent folder", output)
+        self.assertEqual(self.path.read_bytes(), before)
+
+    def test_lead_release_and_clear_assignee_still_clear_the_claim(self):
+        self.assertEqual(self.command("juniper", "start", "task")[0], 0)
+        code, output = self.command("captain", "update", "task", "--status", "pending", "--clear-assignee")
+        self.assertEqual(code, 0, output)
+        self.assertNotIn("claimed_by", self.task())
+
+    def test_claim_preserves_the_configured_agent_spelling(self):
+        config = self.work / "agents" / "fleet-config.yaml"
+        config.write_text(config.read_text().replace("juniper:", "Juniper:"))
+        code, output = self.command("juniper", "start", "task")
+        self.assertEqual(code, 0, output)
+        self.assertEqual(self.task()["claimed_by"], "Juniper")
+
+    def test_assignment_names_match_without_regard_to_case(self):
+        self.path.write_text("todos:\n  - id: task\n    title: Build\n    assignee: JUNIPER\n")
+        code, output = self.command("juniper", "start", "task")
+        self.assertEqual(code, 0, output)
+        self.assertEqual(self.task()["claimed_by"], "juniper")
+
+    def test_invalid_default_fleet_config_is_a_cli_error(self):
+        (self.work / "agents" / "fleet-config.yaml").write_text("bogus: true\n")
+        result = subprocess.run([sys.executable, str(TODOS), "list"], cwd=self.homes["juniper"],
+                                env={**os.environ, **self.env}, capture_output=True, text=True, check=False)
+        self.assertEqual(result.returncode, 1)
+        self.assertIn("Error:", result.stderr)
+        self.assertNotIn("Traceback", result.stderr)

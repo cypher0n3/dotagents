@@ -45,9 +45,12 @@ def _print_task_metadata(task: dict[str, Any], todo: Todo, prefix: str) -> None:
         print(f"{prefix}  Repos: {', '.join(task['repos'])}")
     if task.get("lands_together"):
         print(f"{prefix}  Lands together: Yes")
+    if task.get("claimed_by"):
+        print(f"{prefix}  Claimed by: {task['claimed_by']}")
     if "due" in task:
         print(f"{prefix}  Due: {task['due']}")
-    if task.get("assignee", {}).get("requires_human_review"):
+    assignee = task.get("assignee", {})
+    if isinstance(assignee, dict) and assignee.get("requires_human_review"):
         print(f"{prefix}  Requires human review: Yes")
     if todo.created:
         print(f"{prefix}  Created: {todo.created.isoformat()}")
