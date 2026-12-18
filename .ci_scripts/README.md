@@ -54,13 +54,18 @@ The installer tests run the installers against a disposable copy of the checkout
 The `test_private_fork_*.py` files test the [private-fork templates](../templates/private-fork/README.md), `scripts/private_fork_setup.sh`, and `scripts/private_fork_sync.sh` against throwaway repositories and local bare remotes, sharing [`private_fork_test_support.py`](private_fork_test_support.py); `test_private_fork_sync.py` runs every sync case under both runners, and `test_private_fork_sync_local.py` covers the local runner's work clone, lock, requests, scheduling, and notifications.
 The `test_herdr_*.py` files test the herdr skill's tools and use [`herdr_test_support.py`](herdr_test_support.py), which some agent-fleet tests use as well.
 The `test_agent_fleet_*.py` and `test_fleet_monitor_*.py` files test the agent-fleet skill and use [`agent_fleet_test_support.py`](agent_fleet_test_support.py).
+The lifecycle tests use [`fleet_agent_real_support.py`](fleet_agent_real_support.py) and [`fleet_herdr_test_support.py`](fleet_herdr_test_support.py) to run a unique real herdr session with [`fleet_agent_stub.py`](fleet_agent_stub.py) as each agent program.
+Set `FLEET_HERDR_FAST_CLI=1` to forward each real CLI call with a Bash exec launcher, preserving its decoded argument audit and private session routing while avoiding Python startup overhead.
+Their executable search path contains only the inert agents and explicit test utilities, so a missing alias cannot start a host agent.
+Without a host herdr, the tests use a local image built from [`herdr.Containerfile`](herdr.Containerfile) through Podman or Docker.
 The herdr and agent-fleet tests replay real herdr screens from `fixtures/herdr_screens/`, and `test_fleet_monitor_launchd.py` replays `launchctl` output from `launchctl-fixtures/`.
 The `test_decision_log*.py` files test the decision-log skill and use [`decision_log_test_support.py`](decision_log_test_support.py), and the `test_todos*.py` files test the task-management skill.
 [`external_skills_test_support.py`](external_skills_test_support.py) holds the fixtures `test_external_skills.py`, `test_external_skills_recovery.py`, and `test_skill_copies.py` share.
 `test_cursor_statusline.py` renders [`cursor/statusline-command.sh`](../cursor/statusline-command.sh) offline against a cached usage file.
-The tests for the shared `skills/_lib` packages (`test_yaml_lite.py`, `test_yaml_lite_edges.py`, `test_schema_lite.py`, `test_locked_file.py`, `test_fleet_config.py`, `test_cli_tolerance.py`) import them through [`yaml_lite_test_support.py`](yaml_lite_test_support.py).
+The tests for the shared `skills/_lib` packages (`test_yaml_lite.py`, `test_yaml_lite_edges.py`, `test_schema_lite.py`, `test_locked_file.py`, `test_fleet_config.py`, `test_cli_tolerance.py`, `test_cli_tolerance_input.py`, `test_config_paths.py`) import them through [`yaml_lite_test_support.py`](yaml_lite_test_support.py).
 Every test support module, and the todos tests, call [`scratch_env.py`](scratch_env.py), which points `XDG_STATE_HOME` and `TMPDIR` at one scratch directory, so no last good copy or repair copy lands in the user's real directories; `test_scratch_env.py` tests it, and `test_file_repair.py` tests the shared `file_repair` package.
 The tolerant command-line tables of each skill tool are tested in `test_cli_tolerance_tools.py`, for `decision_log.py`, `herdr_send.py`, and `todos.py`, and in `test_cli_tolerance_fleet.py`, for the agent-fleet tools.
+[`test_cli_help_examples.py`](test_cli_help_examples.py) discovers every input CLI and replays its printed YAML example with [`cli_help_example_support.py`](cli_help_example_support.py), using actual dry runs or batch preflight without effects.
 
 [`smoke_todos.sh`](smoke_todos.sh) runs every task-management CLI command and flag end to end against a temporary file, then validates the result against the schema.
 Run it with `just smoke-todos`; `just ci` runs it too.
@@ -84,6 +89,13 @@ The Bash tests require Unix Bash; the PowerShell tests require PowerShell 7 (`pw
 GitHub CI runs that recipe in the Linux PowerShell image and still runs `just test-powershell` on a Windows runner, which is what covers the junction-migration test.
 GitLab CI runs the same read-only recipe in that Linux PowerShell image, and fails the job when `pwsh` is not available.
 The junction-migration test only runs on Windows, since junctions do not exist elsewhere; it warns and skips itself on every other system, including inside the container.
+
+Real-herdr lifecycle tests print the unavailable dependency reason to standard error once per skipped class, including in `just test-python` output.
+Set `FLEET_REQUIRE_REAL_HERDR=1` to fail instead of skipping when neither a host herdr nor its local container fallback is available:
+
+```bash
+FLEET_REQUIRE_REAL_HERDR=1 just test-python
+```
 
 ## Python Lint
 

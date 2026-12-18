@@ -65,3 +65,16 @@ check:powershell:
   script:
     - pwsh --version
     - just test-powershell-readonly
+
+check:real-herdr:
+  stage: check
+  image: python:3.14-slim-trixie
+  variables:
+    FLEET_REQUIRE_REAL_HERDR: "1"
+  before_script:
+    - apt-get update && apt-get install -y --no-install-recommends ca-certificates curl git just
+    - curl --fail --silent --show-error --location https://herdr.dev/install.sh --output /tmp/install-herdr.sh
+    - HERDR_INSTALL_DIR=/usr/local/bin sh /tmp/install-herdr.sh
+    - herdr --version
+  script:
+    - just test-python

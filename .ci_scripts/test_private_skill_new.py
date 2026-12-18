@@ -13,6 +13,7 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 from git_test_support import clean_git_env, write_strays
 
@@ -26,6 +27,53 @@ sys.modules["private_skill_new"] = private_skill_new
 SPEC.loader.exec_module(private_skill_new)
 
 SAMPLE_DESCRIPTION = "Keep my private notes tidy. Use this skill when editing private notes."
+
+
+# Test double for the flat scalar frontmatter above and docs-only-convo, not a YAML parser or an installed validator.
+# Rules and output: https://github.com/agentskills/agentskills/tree/main/skills-ref/src/skills_ref
+FLAT_REFERENCE_FIXTURE = """
+from pathlib import Path
+import sys
+import unicodedata
+
+folder = Path(sys.argv[2])
+text = (folder / 'SKILL.md').read_text(encoding='utf-8')
+parts = text.split('---', 2)
+assert text.startswith('---') and len(parts) == 3
+metadata = {}
+for line in parts[1].splitlines():
+    if not line.strip():
+        continue
+    assert ': ' in line and not line.startswith(' '), 'fixture supports only flat scalar frontmatter'
+    key, value = line.split(': ', 1)
+    metadata[key] = value
+allowed = {'name', 'description', 'license', 'allowed-tools', 'metadata', 'compatibility'}
+problems = []
+extra = set(metadata) - allowed
+if extra:
+    problems.append(f"Unexpected fields in frontmatter: {', '.join(sorted(extra))}. "
+                    f"Only {sorted(allowed)} are allowed.")
+for field in ('name', 'description'):
+    if field not in metadata:
+        problems.append(f'Missing required field in frontmatter: {field}')
+    elif not metadata[field].strip():
+        problems.append(f"Field '{field}' must be a non-empty string")
+name = unicodedata.normalize('NFKC', metadata.get('name', '').strip())
+if name and folder.name != name:
+    problems.append(f"Directory name '{folder.name}' must match skill name '{name}'")
+if name and (len(name) > 64 or name != name.lower() or name.startswith('-') or name.endswith('-')
+             or '--' in name or not all(char.isalnum() or char == '-' for char in name)):
+    raise AssertionError('fixture received a name outside its valid-name control')
+assert len(metadata.get('description', '')) <= 1024
+assert len(metadata.get('compatibility', '')) <= 500
+if problems:
+    print(f'Validation failed for {folder}:', file=sys.stderr)
+    for problem in problems:
+        print(f'  - {problem}', file=sys.stderr)
+else:
+    print(f'Valid skill: {folder}')
+sys.exit(bool(problems))
+"""
 
 
 class ScaffoldTest(unittest.TestCase):
@@ -111,11 +159,35 @@ class SkeletonGatesTest(unittest.TestCase):
         self.skill.write_text(private_skill_new.render(template, "sample-notes", SAMPLE_DESCRIPTION),
                               encoding="utf-8")
 
-    def test_validate_skills_and_spec(self) -> None:
+    def test_validate_skills(self) -> None:
         with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
             self.assertEqual(validate_skills.main([str(self.repo / "skills")]), 0)
-            self.assertEqual(validate_skills_spec.main([str(self.repo / "skills")]), 0)
         self.assertIn(self.skill.parent, validate_skills.all_skill_dirs(self.repo / "skills")[0])
+
+    def test_validate_skills_and_spec(self) -> None:
+        if validate_skills_spec.validator_command() is None:
+            reason = "requires agentskills or skills-ref; external specification validation did not run"
+            print(f"SKIP external-spec {self.id()}: {reason}", file=sys.stderr)
+            self.skipTest(reason)
+        out, err = io.StringIO(), io.StringIO()
+        with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+            status = validate_skills_spec.main([str(self.repo / "skills")])
+        self.assertEqual(status, 0, out.getvalue() + err.getvalue())
+
+    def test_spec_wrapper_discovers_and_checks_skeleton_content_offline(self) -> None:
+        """The flat-frontmatter fixture checks actual files; it is not the external package."""
+        checker = self.repo / "reference_fixture.py"
+        checker.write_text(FLAT_REFERENCE_FIXTURE, encoding="utf-8")
+        command = [sys.executable, str(checker)]
+        out, err = io.StringIO(), io.StringIO()
+        with mock.patch.object(validate_skills_spec, "validator_command", return_value=command), \
+                contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+            self.assertEqual(validate_skills_spec.main([str(self.repo / "skills")]), 0, err.getvalue())
+            self.assertIn("2 skill(s) OK", out.getvalue())
+            self.skill.write_text(self.skill.read_text(encoding="utf-8").replace(
+                "name: sample-notes", "name: different-notes"), encoding="utf-8")
+            self.assertEqual(validate_skills_spec.main([str(self.repo / "skills")]), 1)
+        self.assertIn("Directory name 'sample-notes' must match skill name 'different-notes'", err.getvalue())
 
     @unittest.skipUnless(shutil.which("markdownlint-cli2") and (REPO / ".markdownlint-rules").is_dir(),
                          "requires markdownlint-cli2 and the custom rules from `just install-markdownlint`")

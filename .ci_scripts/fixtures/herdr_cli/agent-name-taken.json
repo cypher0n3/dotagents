@@ -1,0 +1,7 @@
+{
+  "id": "cli:agent:start",
+  "error": {
+    "code": "agent_name_taken",
+    "message": "agent name implementer is already used; candidates: terminal_id=term-1 pane_id=w1:p1 workspace_id=w1 tab_id=w1:t1 cwd=/work/agent status=Idle"
+  }
+}
