@@ -70,11 +70,12 @@ Facts the schema does not carry:
 
 Traces To: R-TODOS-010, R-TODOS-011, R-TODOS-080, R-TODOS-081
 
-Every command except `init` loads through `load_and_validate_file` in `loading.py`, which runs these steps.
+Every command except `init` loads through `loading.py`: a read-only command through `load_view`, and a mutating command through `editing`, which holds the file lock while it loads and yields the data the command changes and writes.
+Both run these steps.
 
-1. Read the file through `file_repair.load_repaired` in dry-run mode, with its notes discarded and a lock that does nothing, so the command works on the repaired data without writing it.
-   `main` repairs the file only for an explicit mutation, and writes that repair unless the command is a dry run, as [Repair](#repair) describes; this second pass gives a dry run the same repaired data a real run reads.
-   The pass takes no lock because it writes nothing, and the command already holds the file lock when it needs one.
+1. Read the file once through `file_repair.load_held`, so the file is parsed once and the lock is not taken twice.
+   `load_view` reads in dry-run mode with the repair notes discarded and takes no lock.
+   `editing` reads under the lock it holds, and writes the repair first, as [Repair](#repair) describes, unless the command is a dry run; `update` and its shortcuts read in dry-run mode and persist the repair themselves once their change is valid.
 2. Run `validate_todos_structure` with missing dependencies allowed, whose errors print as `Error: MESSAGE`.
    Then `drop_missing_dependencies` in `models.py` collects every dependency, at any depth, that names no task and removes it with `prune_dependencies`; each task changed prints `Note: task 'ID' depends on DEP, which names no task; dropped it`, or `on A, B, which name no task; dropped them` for several.
    The command works on the pruned data, so its write, if it makes one, keeps the drop, and a command that writes nothing leaves the file as it was.
@@ -97,19 +98,20 @@ A parse error and a read error each print `Error:` and exit with code 1.
 
 Traces To: R-TODOS-012, R-TODOS-013, R-TODOS-014, R-TODOS-076, R-TODOS-077, R-TODOS-078, R-FLEET-020, R-FLEET-066
 
-`run_locked` wraps mutating command handlers in `locked_file.locked(path)`, so the lock covers the load, the change, and the write, and `init`'s existence check too.
+Each mutating command handler runs inside `editing`, and `init` inside `lock`, which holds `locked_file.locked(path)`, so the lock covers the load, the change, and the write, and `init`'s existence check too.
 The lock, its wait of 30 seconds, and its stale-lock handling are those of [Locked File Writes](yaml-lite.md#locked-file-writes).
 A lock that cannot be taken, including by timeout, is `Error: cannot lock PATH: REASON` with exit code 1.
 Read-only commands take no lock and read whichever whole file the last rename left.
 
 `write_data` is the one write path, and it runs these steps.
 
-1. Run `check_data`, as step 4 of [Loading and Validation](#loading-and-validation) describes, and return 1 when it fails.
+1. Run `check_data`, as step 4 of [Loading and Validation](#loading-and-validation) describes, which raises when it fails.
 2. Put the keys in the schema's order with `file_repair.schema_order`.
 3. Write with `yaml_lite.dump_checked`, which writes a temporary file, parses it back, keeps the last good copy in the state directory, and renames it over the file, as [yaml-lite](yaml-lite.md#locked-file-writes) and R-FLEET-066 describe.
    A write error is `Error writing file: REASON` with exit code 1.
 
-A handler changes the loaded data in memory and calls `write_data` once at the end, so an error before that point leaves the file as it was.
+A handler changes the loaded data in memory and calls `commit` once at the end, which runs `check_data` and prints the handler's `Dry run:` line under `--dry-run` and calls `write_data` otherwise, so an error before that point leaves the file as it was.
+Every failure raises a `TodosError`, a `cli_tolerance.ToolError`, which `main` reports once through `cli_tolerance.report_tool_error`; a read failure is printed as `Error loading YAML: REASON` and a write failure as `Error writing file: REASON`.
 `touch_meta` sets `meta.updated` to the current UTC time, creating `meta`, immediately before each write that a handler makes.
 
 ## Repair
@@ -118,7 +120,7 @@ Traces To: R-FLEET-094, R-FLEET-095, R-FLEET-096
 
 The todos file is a kind of the shared repair helper, with its table in `repair.py`: the schema, a check that is `validate_todos_structure` with missing dependencies allowed, a `locate` function, the timestamp keys `created`, `updated`, and `completed`, and the `todos.py` forms of [Repairable Drift](file-repair.md#repairable-drift), with `dump_yaml` as its writer and `locked_file.locked` as its lock.
 `locate` finds the `id:` line of the first task ID a check message names, the start of a loop or a quoted ID.
-`main` calls the helper before an explicit mutation except `init` once the file exists, with the command's `--dry-run` value.
+`editing` calls the helper for an explicit mutation except `init`, under the lock it already holds, with the command's `--dry-run` value.
 `list`, `show`, and `meta --show` or `meta` without an update only load the in-memory view and never rewrite the source file or take its writer lock.
 A repair error is `Error: MESSAGE` with exit code 1, and the command does not run.
 The read-only view can contain normalised data; only an explicit mutation persists those repairs.

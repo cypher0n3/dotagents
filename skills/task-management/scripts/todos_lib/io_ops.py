@@ -2,17 +2,19 @@
 
 from __future__ import annotations
 
+import contextlib
 import json
 import os
-import sys
+from collections.abc import Iterator
 from pathlib import Path
 from typing import Any
 
-from . import file_repair, fleet_config, schema_lite, yaml_lite
+from . import file_repair, fleet_config, locked_file, schema_lite, yaml_lite
+from .errors import TodosError, WriteError
 from .models import check_dependency_graph
 
 SCHEMA_PATH = Path(__file__).resolve().parent.parent.parent / "assets" / "todos-schema.json"
-_SCHEMA = json.loads(SCHEMA_PATH.read_text(encoding="utf-8"))
+SCHEMA = json.loads(SCHEMA_PATH.read_text(encoding="utf-8"))
 
 
 def load_yaml(path: Path) -> dict[str, Any]:
@@ -25,16 +27,26 @@ def load_yaml(path: Path) -> dict[str, Any]:
 
 def dump_yaml(data: dict[str, Any], path: Path) -> None:
     """Write data to path as YAML through the checked writer in the schema's key order, keeping any loaded comments."""
-    file_repair.schema_order(data, _SCHEMA)
+    file_repair.schema_order(data, SCHEMA)
     yaml_lite.dump_checked(data, path)
 
 
-def validate_schema(data: dict[str, Any], schema_path: Path) -> None:
-    """Raise ValueError if data does not match the JSON Schema at schema_path."""
-    with open(schema_path, encoding="utf-8") as f:
-        schema = json.load(f)
+@contextlib.contextmanager
+def lock(path: Path) -> Iterator[None]:
+    """Hold the todos file's lock; a lock that cannot be taken is a TodosError."""
+    # Enter the lock outside the with body, so an OSError the caller raises is not reported as a lock failure.
+    with contextlib.ExitStack() as stack:
+        try:
+            stack.enter_context(locked_file.locked(path))
+        except OSError as e:
+            raise TodosError(f"cannot lock {path}: {e}") from e
+        yield
+
+
+def validate_schema(data: dict[str, Any]) -> None:
+    """Raise ValueError if data does not match the todos schema."""
     try:
-        schema_lite.validate(data, schema)
+        schema_lite.validate(data, SCHEMA)
     except schema_lite.SchemaValidationError as e:
         raise ValueError(f"Schema validation failed: {e}") from e
 
@@ -68,40 +80,48 @@ def validate_todos_structure(data: dict[str, Any], allow_missing: bool = False) 
     check_dependency_graph(data["todos"], allow_missing)
 
 
-def check_data(data: dict[str, Any]) -> int:
-    """Run the schema and structure checks of a write; return 0, or print the error and return 1."""
+def check_data(data: dict[str, Any]) -> None:
+    """Run the schema and structure checks of a write; raise TodosError when they fail."""
     try:
-        validate_schema(data, SCHEMA_PATH)
+        validate_schema(data)
         validate_todos_structure(data)
     except ValueError as e:
-        print(f"Error: Validation failed: {e}; changes not written to preserve file integrity", file=sys.stderr)
-        return 1
-    return 0
+        raise TodosError(f"Validation failed: {e}; changes not written to preserve file integrity") from e
 
 
-def write_data(data: dict[str, Any], file_path: Path, validate_after: bool = True) -> int:
-    """Validate data, then write it atomically; return 0, or print the error and return 1.
+def write_data(data: dict[str, Any], file_path: Path) -> None:
+    """Validate data, then write it atomically; raise TodosError or WriteError when either fails.
 
     yaml_lite.dump_checked writes a synced temporary file beside the target, parses it back, keeps
     the last good copy in the state directory, and renames it over the target, so a failed write never
     leaves a partial file (R-FLEET-066).
     """
-    if validate_after and check_data(data):
-        return 1
-
+    check_data(data)
     try:
         dump_yaml(data, file_path)
     except (OSError, yaml_lite.YamlLiteError) as e:
-        print(f"Error writing file: {e}", file=sys.stderr)
-        return 1
-    return 0
+        raise WriteError(str(e)) from e
+
+
+def commit(data: dict[str, Any], file_path: Path, dry_run: bool, preview: str) -> bool:
+    """Check data; under dry_run print preview, the command's `Dry run:` line, and return False, else write data
+    and return True."""
+    if dry_run:
+        check_data(data)
+        print(preview)
+        return False
+    write_data(data, file_path)
+    return True
 
 
 def get_default_path() -> Path:
     """Return $TODOS_FILE, the fleet board, or todos.yaml outside a fleet."""
     if os.environ.get("TODOS_FILE"):
         return Path(os.environ["TODOS_FILE"])
-    config = fleet_config.load(os.environ, Path.cwd())
+    try:
+        config = fleet_config.load(os.environ, Path.cwd())
+    except fleet_config.FleetConfigError as error:
+        raise TodosError(str(error)) from error
     if config.work_root is not None:
         return config.data_dir() / "todos.yaml"
     return Path("todos.yaml")

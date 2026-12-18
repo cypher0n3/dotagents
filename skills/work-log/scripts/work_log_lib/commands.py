@@ -75,9 +75,13 @@ class Run:
         return sorted(found, key=lambda day: (day.date, store.instant(day.data["meta"]["created"])))
 
     def load(self, path: Path, *, write: bool) -> DayFile:
-        """Return a day file with drift repaired: rewritten for a writer, in memory only for a reader."""
-        data = file_repair.load_repaired(path, store.repair_kind(path, self.codes), TOOL, sys.stderr,
-                                         dry_run=not write)
+        """Return a day file with drift repaired: rewritten for a writer, which holds the file's lock, and in memory
+        only for a reader."""
+        kind = store.repair_kind(path, self.codes)
+        if write:
+            data = file_repair.load_held(path, kind, TOOL, sys.stderr)
+        else:
+            data = file_repair.load_repaired(path, kind, TOOL, sys.stderr, dry_run=True)
         store.validate(data, path, self.codes)
         return DayFile(path, data)
 
@@ -107,11 +111,9 @@ def _add(run: Run) -> int:
     path = store.day_path(run.root_path, date, run.codes.code(zone))
     new = entries.NewEntry(kind=args.kind, title=args.title, body=args.body, agent=args.agent or run.context.agent(),
                            task=args.task, repos=args.repo, refs=args.ref, key=args.key)
-    if path.is_file():
-        run.load(path, write=True)
     with store.locked(path):
         stamp = zones.timestamp(run.now, zone)
-        day = DayFile(path, store.load(path, run.codes) if path.is_file() else store.new_day(date, zone, stamp))
+        day = run.load(path, write=True) if path.is_file() else DayFile(path, store.new_day(date, zone, stamp))
         entry, created = entries.add(day, new, stamp)
         if created:
             store.write(day.data, path, run.codes)
@@ -134,9 +136,8 @@ def _append(run: Run) -> int:
         raise ArgumentError("the following arguments are required: --agent")
     zone = run.existing_zone()
     citation, found, full = _locate(run, args.citation, Day(run.today(zone)))
-    run.load(found.path, write=True)
     with store.locked(found.path):
-        day = DayFile(found.path, store.load(found.path, run.codes))
+        day = run.load(found.path, write=True)
         entry = day.entry(citation.number)
         if entry is None:
             raise WorkLogError(f"no entry {args.citation}")
@@ -207,9 +208,8 @@ def _delete(run: Run) -> int:
         cited.append(day.cite(citation.number, full))
     used = []
     for path, numbers in targets.items():
-        run.load(path, write=True)
         with store.locked(path):
-            day = DayFile(path, store.load(path, run.codes))
+            day = run.load(path, write=True)
             missing = [number for number in numbers if day.entry(number) is None]
             if missing:
                 raise WorkLogError(f"{path}: no entry {missing[0]}; nothing more was deleted")

@@ -5,14 +5,11 @@ Spec: docs/specs/work-log.md, Time Zone and Root File Repair.
 
 from __future__ import annotations
 
-import os
-import shutil
-import tempfile
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, TextIO
 
-from . import cli_tolerance, locked_file, yaml_lite
+from . import cli_tolerance, file_repair, locked_file, yaml_lite
 from .errors import WorkLogError
 from .store import all_day_files
 from .zones import Codes, known
@@ -134,9 +131,7 @@ class Root:
         """Copy an unreadable root file to the temporary directory before it is replaced."""
         if not self.file.exists():
             return
-        handle, copy = tempfile.mkstemp(prefix="work_log-", suffix="-" + ROOT_FILE)
-        os.close(handle)
-        shutil.copyfile(self.file, copy)
+        copy = file_repair.save_copy(self.file, "work_log", self.file.read_bytes())
         cli_tolerance.note_fix(self.notes, f"saved the original {self.file} as {copy}; the temporary directory "
                                            "may be cleared, so move the copy to keep it")
 

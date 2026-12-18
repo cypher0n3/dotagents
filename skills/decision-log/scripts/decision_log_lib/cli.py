@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+import contextlib
 import os
 import sys
 from collections.abc import Callable
@@ -25,7 +26,6 @@ _ANSWER_SYNONYMS = {"--choice": "--option", "--chosen": "--option", "--quote": "
                     "--where": "--evidence-where", "--when": "--evidence-when", "--comment": "--note",
                     "--answered-by": "--by", "--ref": "--record"}
 _UTC_FORM = "YYYY-MM-DDTHH:MM:SSZ"
-_READ_ONLY = ("list", "show", "check", "export")
 
 
 INPUT_EXAMPLE = """add:
@@ -178,8 +178,12 @@ class Run:
 
     def mutate(self, change: Callable[[dict[str, Any]], dict[str, Any]]) -> None:
         """Load the log under the lock, apply change, write it, and print change's result."""
-        with store.locked(self.path):
-            data = store.load(self.path)
+        with contextlib.ExitStack() as stack:
+            try:
+                data = stack.enter_context(file_repair.editing(self.path, repair.KIND, "decision_log", sys.stderr))
+            except FileNotFoundError as e:
+                raise store.not_found(self.path) from e
+            store.validate(data)
             body = change(data)
             if body.get("created") is not False:
                 store.write(data, self.path)
@@ -326,19 +330,6 @@ _HANDLERS = {
 }
 
 
-def _normalise_timestamp(parser: TolerantParser, args: argparse.Namespace, switch: str) -> None:
-    """Replace a timestamp switch's value with its canonical UTC form, or report a usage error (exit 1)."""
-    dest = switch[2:].replace("-", "_")
-    text = getattr(args, dest)
-    moment = cli_tolerance.parse_timestamp(text)
-    if moment is None:
-        parser.error(f"argument {switch}: invalid timestamp {text!r}: use a timestamp such as {_UTC_FORM}", 1)
-    value = cards.timestamp(moment)
-    if value != text:
-        cli_tolerance.note_default(sys.stderr, switch, value)
-        setattr(args, dest, value)
-
-
 def _default_evidence(parser: TolerantParser, args: argparse.Namespace, now: datetime) -> None:
     """Fill --evidence-when from the clock and --evidence-where from $HERDR_PANE_ID when they were omitted."""
     if args.evidence_where is None:
@@ -351,7 +342,7 @@ def _default_evidence(parser: TolerantParser, args: argparse.Namespace, now: dat
         args.evidence_when = cards.timestamp(now)
         cli_tolerance.note_default(sys.stderr, "--evidence-when", args.evidence_when)
     else:
-        _normalise_timestamp(parser, args, "--evidence-when")
+        cli_tolerance.normalise_timestamp(parser, args, "--evidence-when")
 
 
 def _list_bounds(parser: TolerantParser, args: argparse.Namespace, now: datetime) -> None:
@@ -372,19 +363,13 @@ def _check_arguments(parser: TolerantParser, args: argparse.Namespace, now: date
     if args.command == "answer":
         _default_evidence(parser, args, now)
     if args.command in ("add", "promote") and args.deadline is not None and not cards.is_duration(args.deadline):
-        _normalise_timestamp(parser, args, "--deadline")
+        cli_tolerance.normalise_timestamp(parser, args, "--deadline")
     if args.command == "add" and args.type == "question":
         missing = [switch for switch, value in (("--owner", args.owner), ("--context", args.context)) if not value]
         if missing:
             parser.error(f"the following arguments are required: {', '.join(missing)}", 1)
     if args.command == "close" and args.key is not None and args.superseded_by is not None:
         parser.error("--superseded-by needs a letter, not --key", 1)
-
-
-def _correct_vector(vector: list[str], switch: str, value: str) -> None:
-    """Put value in place of the last value given to switch, so the usage example shows the correction."""
-    index = max(i for i, word in enumerate(vector) if word == switch)
-    vector[index + 1] = value
 
 
 def main(argv: list[str] | None = None, now: datetime | None = None) -> int:
@@ -397,17 +382,6 @@ def main(argv: list[str] | None = None, now: datetime | None = None) -> int:
     context = Context(os.environ, Path.cwd(), strict=args.fleet or bool(os.environ.get("DECISION_LOG_FLEET")),
                       config_file=args.config)
     try:
-        run = Run(args, context.log_path(args.file), context, now)
-        if args.command != "init" and args.command not in _READ_ONLY and run.path.is_file():
-            file_repair.load_repaired(run.path, repair.KIND, "decision_log", sys.stderr)
-        return _HANDLERS[args.command](run)
-    except file_repair.RepairError as e:
-        print(f"Error: {e}", file=sys.stderr)
-        return 1
-    except DecisionLogError as e:
-        if isinstance(e, ArgumentError):
-            if e.fix is not None:
-                _correct_vector(parser.vector, *e.fix)
-            parser.error(str(e), 1)
-        print(f"Error: {e}", file=sys.stderr)
-        return 1
+        return _HANDLERS[args.command](Run(args, context.log_path(args.file), context, now))
+    except cli_tolerance.ToolError as error:
+        return cli_tolerance.report_tool_error(parser, error)

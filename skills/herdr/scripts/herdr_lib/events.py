@@ -10,7 +10,7 @@ import socket
 from collections.abc import Callable, Mapping
 from pathlib import Path
 
-from . import cli_tolerance
+from . import cli_tolerance, config_paths
 
 # The seat lifecycle events herdr offers; the schema has no agent_started, so pane.agent_detected stands in.
 SEAT_EVENTS = ("pane.created", "pane.closed", "pane.exited", "pane.agent_detected", "workspace.closed")
@@ -67,7 +67,7 @@ def socket_path(env: Mapping[str, str], home: Path) -> Path:
     """Return $HERDR_SOCKET_PATH, else herdr's default socket under the XDG config dir."""
     if env.get("HERDR_SOCKET_PATH"):
         return Path(env["HERDR_SOCKET_PATH"])
-    return Path(env.get("XDG_CONFIG_HOME") or home / ".config") / "herdr" / "herdr.sock"
+    return config_paths.xdg_home(env, "CONFIG", home) / "herdr" / "herdr.sock"
 
 
 def subscribe(path: Path, kinds: tuple[str, ...] = SEAT_EVENTS) -> EventStream:

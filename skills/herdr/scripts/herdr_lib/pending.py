@@ -23,6 +23,8 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, TextIO
 
+from . import config_paths, locked_file
+
 MIN_TTL = 1800.0
 SENDING_STALE = 60.0
 SENT_KEEP = 3600.0
@@ -31,6 +33,8 @@ DEAD_KEEP = 7 * 86400.0
 REPEAT_WINDOW = 60.0
 # A message shorter than this, after the header, is never treated as a repeat, so a second "OK" is sent.
 MIN_REPEAT_LENGTH = 20
+# Left under the state root once the sender-name cutover has swept every store (spec: fleet-roles.md, Decisions).
+CUTOVER_MARKER = ".sender-name-cutover-done"
 
 
 def sender_matches(saved: str | None, wanted: str | None) -> bool:
@@ -59,8 +63,7 @@ def state_root() -> Path:
     override = os.environ.get("HERDR_SEND_STATE_DIR")
     if override:
         return Path(override)
-    base = os.environ.get("XDG_STATE_HOME") or str(Path.home() / ".local" / "state")
-    return Path(base) / "herdr-send"
+    return config_paths.xdg_home(os.environ, "STATE") / "herdr-send"
 
 
 def server_key() -> str:
@@ -88,13 +91,8 @@ def _private_dir(path: Path) -> Path:
 
 
 def _write(path: Path, data: dict[str, Any]) -> None:
-    """Write JSON atomically with user-only permissions."""
-    tmp = path.with_name(f".{path.name}.{secrets.token_hex(4)}.tmp")
-    fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
-    with os.fdopen(fd, "w", encoding="utf-8") as f:
-        json.dump(data, f, ensure_ascii=False, indent=2)
-        f.write("\n")
-    os.replace(tmp, path)
+    """Write JSON atomically, synced to disk, with user-only permissions."""
+    locked_file.write_text_atomic(path, json.dumps(data, ensure_ascii=False, indent=2) + "\n", mode=0o600)
 
 
 def _read(path: Path) -> dict[str, Any] | None:
@@ -284,7 +282,13 @@ def all_pane_stores(root: Path | None = None) -> list[PaneStore]:
 
 
 def drop_role_records(root: Path, notes: TextIO) -> int:
-    """Archive old queued messages in recognized pane stores without deleting their contents."""
+    """Archive old queued messages in recognized pane stores without deleting their contents, once per state root.
+
+    The sweep leaves CUTOVER_MARKER under root, and a later command that finds it reads no store.
+    """
+    marker = root / CUTOVER_MARKER
+    if marker.exists():
+        return 0
     count = 0
     for store in all_pane_stores(root):
         if not _DIR_NAME.fullmatch(store.dir.name):
@@ -299,4 +303,6 @@ def drop_role_records(root: Path, notes: TextIO) -> int:
                 count += 1
     if count:
         print(f"Note: dropped {count} saved role-addressed messages after the --from cutover", file=notes)
+    _private_dir(root)
+    marker.touch()
     return count

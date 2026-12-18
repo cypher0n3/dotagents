@@ -40,6 +40,7 @@ from .exit_codes import (
     EXIT_TARGET_ERROR,
 )
 from .message import FLEET_MONITOR_NAME, MULTI_LINE_KINDS, fit_line_breaks, format_message, validate_message
+from .address import FleetSelection
 from .runner import HerdrRunner
 from .sender import resolve_sender
 from .steer import Steerer, steer_method
@@ -129,8 +130,10 @@ class Target:
     """A resolved target and the latest observation of it."""
 
     def __init__(self, runner: HerdrRunner, args: Namespace, pane_id: str, agent_kind: str, *,
-                 undetected: str | None = None, name: str = ""):
+                 fleet: FleetSelection, undetected: str | None = None, name: str = ""):
         self.runner = runner
+        # The command's one fleet configuration, shared by target, sender, and inbox resolution.
+        self.fleet = fleet
         self.requested = args.target
         # The herdr agent name, which addresses the agent's inbox; the request itself when herdr gave none.
         self.name = name or args.target
@@ -292,21 +295,23 @@ def _own_pane(args: Namespace) -> str | None:
 def _resolve(runner: HerdrRunner, args: Namespace) -> Target:
     """Resolve args.target; with --raw-fallback, keep a target whose detection or profile refused for tier 3."""
     raw = bool(getattr(args, "raw_fallback", False))
+    fleet = FleetSelection()
     try:
         pane_id, name, agent_kind = resolve_target(
-            runner, args.target, args.expect_kind, _own_pane(args), dry_run=bool(getattr(args, "dry_run", False)))
+            runner, args.target, args.expect_kind, _own_pane(args), dry_run=bool(getattr(args, "dry_run", False)),
+            fleet=fleet)
     except SendError as e:
         # Tier 3 may reach a pane herdr no longer detects as an agent, but only by exact pane ID.
         if raw and e.reason == "target_missing" and PANE_ID.match(args.target or ""):
-            return Target(runner, args, args.target, "", undetected="target_missing")
+            return Target(runner, args, args.target, "", fleet=fleet, undetected="target_missing")
         raise
     try:
         load_tui_profile(agent_kind, args.tui)
     except SendError as e:
         if raw and e.reason == "no_profile":
-            return Target(runner, args, pane_id, agent_kind, undetected="no_profile", name=name)
+            return Target(runner, args, pane_id, agent_kind, fleet=fleet, undetected="no_profile", name=name)
         raise
-    return Target(runner, args, pane_id, agent_kind, name=name)
+    return Target(runner, args, pane_id, agent_kind, fleet=fleet, name=name)
 
 
 def _keeps_line_breaks(target: Target) -> bool:
@@ -492,7 +497,7 @@ def run_prompt(args: Namespace, runner: HerdrRunner) -> tuple[Report, int]:
         raise
     own_pane = _own_pane(args)
     sender = None if args.no_header else resolve_sender(
-        runner, args.from_name, own_pane, external=args.external_caller, target=target.pane_id)
+        runner, args.from_name, own_pane, external=args.external_caller, target=target.pane_id, fleet=target.fleet)
     if sender is not None:
         args.from_name = sender.full
     validated, long_fields = _place(args, target, validated, own_pane, role=sender.role if sender else None)

@@ -8,76 +8,59 @@ from pathlib import Path
 from typing import Any
 
 from . import cli_tolerance, yaml_lite
-from .io_ops import check_data, write_data
-from .loading import load_and_validate_file
-from .models import collect_all_ids, find_task_by_id, generate_id, prune_dependencies
+from .errors import TodosError
+from .io_ops import commit, lock, write_data
+from .loading import editing
+from .models import collect_all_ids, find_task_by_id, generate_id, prune_dependencies, require_task
 from .mutations import apply_field_updates, now_iso, touch_meta
 
 
 def init_file(file_path: Path, title: str | None) -> int:
     """Create an empty todos file; refuse to overwrite an existing one."""
-    if file_path.exists():
-        print(f"Error: {file_path} already exists", file=sys.stderr)
-        return 1
-    meta: dict[str, Any] = {"title": title} if title else {}
-    meta["created"] = meta["updated"] = now_iso()
-    result_code = write_data({"meta": meta, "todos": []}, file_path)
-    if not result_code:
-        print(f"Created {file_path}")
-    return result_code
+    with lock(file_path):
+        if file_path.exists():
+            raise TodosError(f"{file_path} already exists")
+        meta: dict[str, Any] = {"title": title} if title else {}
+        meta["created"] = meta["updated"] = now_iso()
+        write_data({"meta": meta, "todos": []}, file_path)
+    print(f"Created {file_path}")
+    return 0
 
 
 def add_todo(file_path: Path, args: argparse.Namespace, dry_run: bool = False) -> int:
     """Add a task at the root or under --parent; its fields go through the same code as update."""
-    data = load_and_validate_file(file_path)
-    if isinstance(data, int):
-        return data
+    with editing(file_path, dry_run) as data:
+        if not args.id:
+            existing = _open_task_with_title(data, args.parent, args.title)
+            if existing is not None:
+                cli_tolerance.note_fix(sys.stderr, "returned the existing task, which already holds this request")
+                print(yaml_lite.dumps({"id": existing, "created": False}), end="")
+                return 0
+        existing_ids = collect_all_ids(data["todos"])
+        task_id = args.id or generate_id(args.title, existing_ids)
+        if task_id in existing_ids:
+            raise TodosError(f"Task ID '{task_id}' already exists")
 
-    if not args.id:
-        existing = _open_task_with_title(data, args.parent, args.title)
-        if existing is not None:
-            cli_tolerance.note_fix(sys.stderr, "returned the existing task, which already holds this request")
-            print(yaml_lite.dumps({"id": existing, "created": False}), end="")
-            return 0
-    existing_ids = collect_all_ids(data["todos"])
-    task_id = args.id or generate_id(args.title, existing_ids)
+        new_task: dict[str, Any] = {"id": task_id, "title": args.title, "created": now_iso()}
+        try:
+            apply_field_updates(new_task, data, task_id, args)
+        except ValueError as e:
+            raise TodosError(str(e)) from e
 
-    if task_id in existing_ids:
-        print(f"Error: Task ID '{task_id}' already exists", file=sys.stderr)
-        return 1
+        if getattr(args, "parent", None):
+            parent_result = find_task_by_id(data["todos"], args.parent)
+            if not parent_result:
+                raise TodosError(f"Parent task '{args.parent}' not found")
+            parent_result[0].setdefault("subtasks", []).append(new_task)
+            location = f"as subtask of {args.parent}"
+        else:
+            data["todos"].append(new_task)
+            location = "at root level"
 
-    new_task: dict[str, Any] = {"id": task_id, "title": args.title, "created": now_iso()}
-
-    try:
-        apply_field_updates(new_task, data, task_id, args)
-    except ValueError as e:
-        print(f"Error: {e}", file=sys.stderr)
-        return 1
-
-    if getattr(args, "parent", None):
-        parent_result = find_task_by_id(data["todos"], args.parent)
-        if not parent_result:
-            print(f"Error: Parent task '{args.parent}' not found", file=sys.stderr)
-            return 1
-        parent_task, _ = parent_result
-        parent_task.setdefault("subtasks", []).append(new_task)
-        location = f"as subtask of {args.parent}"
-    else:
-        data["todos"].append(new_task)
-        location = "at root level"
-
-    touch_meta(data)
-
-    if dry_run:
-        if check_data(data):
-            return 1
-        print(f"Dry run: would add task '{task_id}' {location}")
-        return 0
-
-    result_code = write_data(data, file_path)
-    if not result_code:
-        print(yaml_lite.dumps({"id": task_id, "created": True}), end="")
-    return result_code
+        touch_meta(data)
+        if commit(data, file_path, dry_run, f"Dry run: would add task '{task_id}' {location}"):
+            print(yaml_lite.dumps({"id": task_id, "created": True}), end="")
+    return 0
 
 
 def _open_task_with_title(data: dict[str, Any], parent: str | None, title: str) -> str | None:
@@ -92,33 +75,16 @@ def _open_task_with_title(data: dict[str, Any], parent: str | None, title: str) 
 
 def remove_todo(file_path: Path, task_id: str, recursive: bool = False, dry_run: bool = False) -> int:
     """Remove a task, and with recursive its subtasks, then drop dependencies on every removed task."""
-    data = load_and_validate_file(file_path)
-    if isinstance(data, int):
-        return data
+    with editing(file_path, dry_run) as data:
+        task, parent_list = require_task(data, task_id)
+        subtask_count = len(task.get("subtasks", []))
+        if subtask_count and not recursive:
+            raise TodosError(f"Task '{task_id}' has subtasks. Use --recursive.")
+        subtask_note = f" and {subtask_count} subtask(s)" if subtask_count else ""
 
-    task_result = find_task_by_id(data["todos"], task_id)
-    if not task_result:
-        print(f"Error: Task '{task_id}' not found", file=sys.stderr)
-        return 1
-
-    task, parent_list = task_result
-    subtask_count = len(task.get("subtasks", []))
-    if subtask_count and not recursive:
-        print(f"Error: Task '{task_id}' has subtasks. Use --recursive.", file=sys.stderr)
-        return 1
-    subtask_note = f" and {subtask_count} subtask(s)" if subtask_count else ""
-
-    parent_list.remove(task)
-    prune_dependencies(data["todos"], collect_all_ids([task]))
-    touch_meta(data)
-
-    if dry_run:
-        if check_data(data):
-            return 1
-        print(f"Dry run: would remove task '{task_id}'{subtask_note}")
-        return 0
-
-    result_code = write_data(data, file_path)
-    if not result_code:
-        print(f"Removed task '{task_id}'{subtask_note}")
-    return result_code
+        parent_list.remove(task)
+        prune_dependencies(data["todos"], collect_all_ids([task]))
+        touch_meta(data)
+        if commit(data, file_path, dry_run, f"Dry run: would remove task '{task_id}'{subtask_note}"):
+            print(f"Removed task '{task_id}'{subtask_note}")
+    return 0
