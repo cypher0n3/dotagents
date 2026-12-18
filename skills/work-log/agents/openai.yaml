@@ -1,0 +1,4 @@
+interface:
+  display_name: "Work Log"
+  short_description: "Keep an append-only log of what was done and learned, one YAML file per day"
+  default_prompt: "Use $work-log to add, append to, list, and export entries in the daily work log."

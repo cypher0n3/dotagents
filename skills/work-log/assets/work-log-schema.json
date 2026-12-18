@@ -1,0 +1,56 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "work-log-schema.json",
+  "title": "Work Log Day File",
+  "type": "object",
+  "required": ["meta", "entries"],
+  "additionalProperties": false,
+  "properties": {
+    "meta": {
+      "type": "object",
+      "required": ["id", "timezone", "created", "last_entry"],
+      "additionalProperties": false,
+      "properties": {
+        "id": {"type": "string", "pattern": "^\\d{4}-\\d{2}-\\d{2}$"},
+        "timezone": {"$ref": "#/$defs/text"},
+        "created": {"$ref": "#/$defs/timestamp"},
+        "last_entry": {"type": "integer", "minimum": 0}
+      }
+    },
+    "entries": {"type": "array", "items": {"$ref": "#/$defs/entry"}}
+  },
+  "$defs": {
+    "timestamp": {"type": "string", "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}[+-]\\d{2}:\\d{2}$"},
+    "text": {"type": "string", "minLength": 1},
+    "texts": {"type": "array", "items": {"$ref": "#/$defs/text"}},
+    "entry": {
+      "type": "object",
+      "required": ["id", "kind", "title", "created"],
+      "additionalProperties": false,
+      "properties": {
+        "id": {"type": "integer", "minimum": 1},
+        "key": {"$ref": "#/$defs/text"},
+        "kind": {"type": "string", "enum": ["done", "progress", "finding", "handoff", "note"]},
+        "title": {"$ref": "#/$defs/text"},
+        "body": {"$ref": "#/$defs/text"},
+        "agent": {"$ref": "#/$defs/text"},
+        "task": {"$ref": "#/$defs/text"},
+        "repos": {"$ref": "#/$defs/texts"},
+        "refs": {"$ref": "#/$defs/texts"},
+        "created": {"$ref": "#/$defs/timestamp"},
+        "appends": {"type": "array", "items": {"$ref": "#/$defs/append"}}
+      }
+    },
+    "append": {
+      "type": "object",
+      "required": ["at", "by", "text"],
+      "additionalProperties": false,
+      "properties": {
+        "at": {"$ref": "#/$defs/timestamp"},
+        "by": {"$ref": "#/$defs/text"},
+        "kind": {"type": "string", "enum": ["result", "landed", "note"]},
+        "text": {"$ref": "#/$defs/text"}
+      }
+    }
+  }
+}

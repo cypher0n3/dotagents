@@ -1,0 +1,265 @@
+"""The work-log commands over one root (spec: docs/specs/work-log.md, Commands)."""
+
+from __future__ import annotations
+
+import argparse
+import shlex
+import sys
+from dataclasses import dataclass
+from datetime import datetime
+from pathlib import Path
+from typing import Any
+
+from . import cli_tolerance, entries, file_repair, store, yaml_lite, zones
+from .entries import Citation, Day, DayFile, Filters
+from .errors import ArgumentError, WorkLogError
+from .export import export
+from .location import Context
+from .rootfile import Root
+
+TOOL = "work_log"
+FALLBACK_ZONE = "UTC"
+
+
+@dataclass
+class Run:
+    """One command's parsed arguments, context, clock, code table, root, and rewritten command line."""
+
+    args: argparse.Namespace
+    context: Context
+    now: datetime
+    codes: zones.Codes
+    root_path: Path
+    vector: list[str]
+
+    @property
+    def root(self) -> Root:
+        """Return the root, its notes going to standard error."""
+        return Root(self.root_path, self.codes, sys.stderr)
+
+    def read_zone(self) -> str:
+        """Return the zone that dates are read in: the root's, else the host's, else UTC; nothing is written."""
+        zone = self.root.zone(self._stamp(FALLBACK_ZONE), write=False)
+        return zone or zones.host_zone(self.context.env) or FALLBACK_ZONE
+
+    def write_zone(self) -> str:
+        """Return the root's zone, creating or repairing the root file; fail when no zone can be found."""
+        zone = self.root.zone(self._stamp(FALLBACK_ZONE), write=True)
+        if zone is not None:
+            return zone
+        host = zones.host_zone(self.context.env)
+        if host is None:
+            raise WorkLogError("cannot find the host's IANA time zone from $TZ or /etc/localtime; run "
+                               "work_log.py timezone NAME with a name such as America/New_York, then add again")
+        return self.root.create(self.codes.canonical(host), self._stamp(host))
+
+    def existing_zone(self) -> str:
+        """Return the zone of a root that already holds entries, repairing its root file; else the read zone."""
+        return self.root.zone(self._stamp(FALLBACK_ZONE), write=True) or self.read_zone()
+
+    def _stamp(self, zone: str) -> str:
+        return zones.timestamp(self.now, zone)
+
+    def today(self, zone: str) -> str:
+        """Return today's date in zone."""
+        return zones.today(self.now, zone)
+
+    def day(self, text: str | None, zone: str) -> Day:
+        """Return the day --date names, or today."""
+        return entries.parse_day(text, self.today(zone)) if text else Day(self.today(zone))
+
+    def days(self, first: str, last: str | None = None, *, write: bool = False) -> list[DayFile]:
+        """Load every day file from first to last (default: first), in date order and, within a date, in order of
+        their created times."""
+        found = [self.load(path, write=write) for path in store.files_between(self.root_path, first, last or first)]
+        return sorted(found, key=lambda day: (day.date, store.instant(day.data["meta"]["created"])))
+
+    def load(self, path: Path, *, write: bool) -> DayFile:
+        """Return a day file with drift repaired: rewritten for a writer, in memory only for a reader."""
+        data = file_repair.load_repaired(path, store.repair_kind(path, self.codes), TOOL, sys.stderr,
+                                         dry_run=not write)
+        store.validate(data, path, self.codes)
+        return DayFile(path, data)
+
+    def emit(self, used: list[DayFile], body: dict[str, Any]) -> None:
+        """Print the file and log of one day's file, or the files of several, then body."""
+        if len(used) == 1:
+            head: dict[str, Any] = {"file": str(used[0].path.resolve()), "log": used[0].date}
+        else:
+            head = {"files": [str(day.path.resolve()) for day in used]}
+        print(yaml_lite.dumps({**head, **body}), end="")
+
+    def corrected(self, *extra: str) -> str:
+        """Return the command as given, with extra words added."""
+        return shlex.join(["work_log.py", *self.vector, *extra])
+
+
+def _shared_dates(days: list[DayFile]) -> set[str]:
+    """Return the dates that have more than one file, whose entries are cited in the full form."""
+    dates = [day.date for day in days]
+    return {date for date in dates if dates.count(date) > 1}
+
+
+def _add(run: Run) -> int:
+    args = run.args
+    zone = run.write_zone()
+    date = run.today(zone)
+    path = store.day_path(run.root_path, date, run.codes.code(zone))
+    new = entries.NewEntry(kind=args.kind, title=args.title, body=args.body, agent=args.agent or run.context.agent(),
+                           task=args.task, repos=args.repo, refs=args.ref, key=args.key)
+    if path.is_file():
+        run.load(path, write=True)
+    with store.locked(path):
+        stamp = zones.timestamp(run.now, zone)
+        day = DayFile(path, store.load(path, run.codes) if path.is_file() else store.new_day(date, zone, stamp))
+        entry, created = entries.add(day, new, stamp)
+        if created:
+            store.write(day.data, path, run.codes)
+    full = len(store.files_on(run.root_path, date)) > 1
+    run.emit([day], {"citation": day.cite(entry["id"], full), "created": created})
+    return 0
+
+
+def _locate(run: Run, text: str, default: Day) -> tuple[Citation, DayFile, bool]:
+    """Return the citation, the one file holding it, and whether its date has other files."""
+    citation = entries.parse_citation(text, default)
+    days = run.days(citation.day.date)
+    return citation, entries.find(days, citation, text), len(days) > 1
+
+
+def _append(run: Run) -> int:
+    args = run.args
+    by = args.agent or run.context.agent()
+    if by is None:
+        raise ArgumentError("the following arguments are required: --agent")
+    zone = run.existing_zone()
+    citation, found, full = _locate(run, args.citation, Day(run.today(zone)))
+    run.load(found.path, write=True)
+    with store.locked(found.path):
+        day = DayFile(found.path, store.load(found.path, run.codes))
+        entry = day.entry(citation.number)
+        if entry is None:
+            raise WorkLogError(f"no entry {args.citation}")
+        item = entries.append(entry, by, args.text, args.kind, zones.timestamp(run.now, zone))
+        store.write(day.data, day.path, run.codes)
+    run.emit([day], {"citation": day.cite(citation.number, full), "at": item["at"]})
+    return 0
+
+
+def _selected_days(run: Run) -> list[DayFile]:
+    args = run.args
+    zone = run.read_zone()
+    if args.first is None:
+        day = run.day(args.date, zone)
+        return [found for found in run.days(day.date)
+                if day.code is None or store.code_of(found.path) == day.code]
+    first = run.day(args.first, zone).date
+    if args.last is None:
+        args.last = run.today(zone)
+        cli_tolerance.note_default(sys.stderr, "--to", args.last)
+    last = run.day(args.last, zone).date
+    entries.check_range(first, last)
+    return run.days(first, last)
+
+
+def _filters(args: argparse.Namespace) -> Filters:
+    return Filters(agent=args.agent, task=args.task, repo=args.repo, kind=args.kind, append_kind=args.append_kind,
+                   search=args.search, limit=args.limit)
+
+
+def _list(run: Run) -> int:
+    days = _selected_days(run)
+    full = _shared_dates(days)
+    chosen = entries.select(days, _filters(run.args))
+    run.emit(days, {"entries": [entries.summary(day, entry, day.date in full) for day, entry in chosen]})
+    return 0
+
+
+def _show(run: Run) -> int:
+    citation, day, full = _locate(run, run.args.citation, run.day(run.args.date, run.read_zone()))
+    run.emit([day], {"citation": day.cite(citation.number, full), "timezone": day.data["meta"]["timezone"],
+                     "entry": day.entry(citation.number)})
+    return 0
+
+
+def _export(run: Run) -> int:
+    days = _selected_days(run)
+    print(export(entries.select(days, _filters(run.args)), _shared_dates(days)), end="")
+    return 0
+
+
+def _require_force(run: Run, what: str) -> None:
+    if not run.args.force:
+        raise WorkLogError(f"{what} needs --force, given only with the user's explicit approval; nothing was "
+                           f"changed. Corrected command: {run.corrected('--force')}")
+
+
+def _delete(run: Run) -> int:
+    _require_force(run, "a delete is permanent and")
+    if run.args.log:
+        return _delete_log(run)
+    default = run.day(run.args.date, run.existing_zone())
+    targets: dict[Path, list[int]] = {}
+    cited: list[str] = []
+    for text in run.args.citations:
+        citation, day, full = _locate(run, text, default)
+        targets.setdefault(day.path, []).append(citation.number)
+        cited.append(day.cite(citation.number, full))
+    used = []
+    for path, numbers in targets.items():
+        run.load(path, write=True)
+        with store.locked(path):
+            day = DayFile(path, store.load(path, run.codes))
+            missing = [number for number in numbers if day.entry(number) is None]
+            if missing:
+                raise WorkLogError(f"{path}: no entry {missing[0]}; nothing more was deleted")
+            entries.remove(day, numbers)
+            store.write(day.data, path, run.codes)
+        used.append(day)
+    run.emit(used, {"deleted": cited})
+    return 0
+
+
+def _delete_log(run: Run) -> int:
+    day = run.day(run.args.date, run.read_zone())
+    paths = [path for path in store.files_on(run.root_path, day.date)
+             if day.code is None or store.code_of(path) == day.code]
+    if not paths:
+        raise WorkLogError(f"no day file for {day.date} under {run.root_path}")
+    if len(paths) > 1:
+        forms = ", ".join(f"{day.date}@{store.code_of(path)}" for path in paths)
+        raise ArgumentError(f"{day.date} has more than one file; pass --date with one of {forms}")
+    path = paths[0]
+    found = DayFile(path, {"meta": {"id": day.date}})
+    with store.locked(path):
+        try:
+            path.unlink()
+        except OSError as error:
+            raise WorkLogError(f"Cannot delete {path}: {error}") from error
+    run.emit([found], {"deleted_log": True})
+    return 0
+
+
+def _timezone(run: Run) -> int:
+    root = run.root
+    if run.args.name is None:
+        zone = root.zone(zones.timestamp(run.now, FALLBACK_ZONE), write=False)
+        print(yaml_lite.dumps({"file": str(root.file.resolve()), "timezone": zone,
+                               "host_timezone": zones.host_zone(run.context.env)}), end="")
+        return 0
+    name = run.codes.canonical(run.args.name)
+    if name != run.args.name:
+        cli_tolerance.note_fix(sys.stderr, f"read time zone {run.args.name} as {name}")
+    zones.zone_info(name)
+    current, used = root.current()
+    if used and current != name:
+        _require_force(run, f"changing the root's time zone from {current or 'an unknown zone'} to {name} moves "
+                            "every future day boundary, so it")
+    if current != name or not root.file.is_file():
+        root.change(name, zones.timestamp(run.now, name))
+    print(yaml_lite.dumps({"file": str(root.file.resolve()), "old_timezone": current, "timezone": name}), end="")
+    return 0
+
+
+HANDLERS = {"add": _add, "append": _append, "list": _list, "show": _show, "export": _export,
+            "delete": _delete, "timezone": _timezone}

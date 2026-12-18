@@ -1,0 +1,143 @@
+"""Argument parsing and dispatch for work_log.py (spec: docs/specs/work-log.md, Commands)."""
+
+from __future__ import annotations
+
+import argparse
+import os
+import sys
+from collections.abc import Callable
+from datetime import datetime, timezone
+from pathlib import Path
+
+from . import cli_tolerance, file_repair
+from .commands import HANDLERS, Run
+from .entries import APPEND_KINDS, KINDS
+from .errors import ArgumentError, WorkLogError
+from .location import Context
+from .zones import load_codes
+
+TolerantParser = cli_tolerance.TolerantParser
+
+# The synonym tables of docs/specs/cli-tolerance.md, work_log.py section.
+_KIND_SYNONYMS = {"--type": "--kind"}
+_FILTER_SYNONYMS = {"--query": "--search", "--since": "--from", "--until": "--to", "--day": "--date"}
+
+INPUT_EXAMPLE = """add:
+  title: "Fixed the flaky build test"
+  kind: "done"
+  body: "The test waited on a fixed sleep; it now polls."
+  task: "T12"
+"""
+
+
+def _free_text(switch: str) -> Callable[[str], str]:
+    """Return the type of a free-text switch, which reads an escaped line break as a line break."""
+    return lambda value: cli_tolerance.read_escaped_breaks(switch, value, sys.stderr)
+
+
+def _positive(value: str) -> int:
+    number = int(value)
+    if number < 1:
+        raise ValueError(value)
+    return number
+
+
+def build_parser() -> TolerantParser:
+    """Return the parser for every work-log command."""
+    common = argparse.ArgumentParser(add_help=False)
+    common.add_argument("--root", type=Path, help="Work log root folder (default: see SKILL.md)")
+    common.add_argument("--config", help="Fleet configuration file (default: $AGENT_FLEET_CONFIG, else discovered)")
+    common.add_argument("--fleet", action="store_true", help="Fail instead of using the per-user root outside a fleet")
+    parser = TolerantParser(input_example=INPUT_EXAMPLE, prog="work_log.py",
+                            description="Keep an append-only work log, one YAML file per day.",
+                            synonyms={"--dir": "--root"}, checks_after_parse=True)
+    sub = parser.add_subparsers(dest="command", required=True)
+
+    add = sub.add_parser("add", parents=[common], help="Add an entry to today's file", synonyms=_KIND_SYNONYMS)
+    add.add_argument("title", type=_free_text("TITLE"), help="One line saying what happened")
+    add.add_argument("--kind", required=True, choices=KINDS)
+    add.add_argument("--body", type=_free_text("--body"), help="The detail and the evidence for it")
+    add.add_argument("--task", help="A task-management task ID")
+    add.add_argument("--repo", action="append", default=[], help="A repository name; repeat for each")
+    add.add_argument("--ref", action="append", default=[], help="A commit, task, or card it cites; repeat for each")
+    add.add_argument("--key", help="Idempotency key: an entry in today's file with this key is reported, not added")
+    add.add_argument("--agent", help="Who writes it (default: the agent whose home holds the working directory)")
+
+    adding = sub.add_parser("append", parents=[common], help="Add a timestamped item to an entry",
+                            synonyms={**_KIND_SYNONYMS, "--message": "--text", "--note": "--text"})
+    adding.add_argument("citation", help="A number in today's file, <date>:<number>, or <date>@<code>:<number>")
+    adding.add_argument("--text", required=True, type=_free_text("--text"))
+    adding.add_argument("--kind", choices=APPEND_KINDS)
+    adding.add_argument("--agent", help="Who appends (default: the agent whose home holds the working directory)")
+
+    listing = sub.add_parser("list", parents=[common], help="List entry summaries", synonyms=_FILTER_SYNONYMS)
+    _add_filters(listing)
+
+    show = sub.add_parser("show", parents=[common], help="Show one entry with its appends",
+                          synonyms={"--day": "--date"})
+    show.add_argument("citation", help="A number, <date>:<number>, or <date>@<code>:<number>")
+    show.add_argument("--date", help="The day a bare number is in (default: today)")
+
+    exporting = sub.add_parser("export", parents=[common], help="Print entries as a Markdown section",
+                               synonyms=_FILTER_SYNONYMS)
+    exporting.add_argument("--format", choices=["markdown"], default="markdown")
+    _add_filters(exporting)
+
+    delete = sub.add_parser("delete", parents=[common], help="Delete entries or a day's file; needs --force",
+                            synonyms={"--day": "--date"})
+    delete.add_argument("citations", nargs="*", help="Entries to delete")
+    delete.add_argument("--log", action="store_true", help="Delete one day's whole file")
+    delete.add_argument("--date", help="The day for --log or for bare numbers (default: today)")
+    delete.add_argument("--force", action="store_true", help="Required: a delete is permanent")
+
+    zone = sub.add_parser("timezone", parents=[common], help="Print the root's time zone, or change it with --force")
+    zone.add_argument("name", nargs="?", help="An IANA time zone name such as America/New_York")
+    zone.add_argument("--force", action="store_true", help="Required to change an existing root's zone")
+    return parser
+
+
+def _add_filters(parser: TolerantParser) -> None:
+    """Add the day and filter switches list and export share."""
+    parser.add_argument("--date", help="One day: YYYY-MM-DD, today, or yesterday (default: today)")
+    parser.add_argument("--from", dest="first", metavar="DATE", help="First day of a range, inclusive")
+    parser.add_argument("--to", dest="last", metavar="DATE", help="Last day of a range, inclusive (default: today)")
+    parser.add_argument("--agent")
+    parser.add_argument("--task")
+    parser.add_argument("--repo")
+    parser.add_argument("--kind", choices=KINDS, help="The entry's kind")
+    parser.add_argument("--append-kind", choices=APPEND_KINDS, help="Entries with an append of this kind")
+    parser.add_argument("--search", help="Case-insensitive text in title, body, and appends")
+    parser.add_argument("--limit", type=_positive, metavar="N", help="Only the newest N")
+
+
+def _check_arguments(parser: TolerantParser, args: argparse.Namespace) -> None:
+    """Report the argument errors the parser cannot express, keeping their exit code 1."""
+    if args.command in ("list", "export"):
+        if args.date is not None and (args.first is not None or args.last is not None):
+            parser.error("--date cannot be combined with --from or --to", 1)
+        if args.last is not None and args.first is None:
+            parser.error("the following arguments are required: --from", 1)
+    if args.command == "delete":
+        if args.log and args.citations:
+            parser.error("give entries to delete, or --log for the whole file, not both", 1)
+        if not args.log and not args.citations:
+            parser.error("the following arguments are required: citations", 1)
+
+
+def main(argv: list[str] | None = None, now: datetime | None = None) -> int:
+    """Run one command and return its exit code."""
+    parser = build_parser()
+    args = cli_tolerance.parse(parser, argv)
+    _check_arguments(parser, args)
+    cli_tolerance.arguments_checked()
+    context = Context(os.environ, Path.cwd(), strict=args.fleet or bool(os.environ.get("WORK_LOG_FLEET")),
+                      config_file=args.config)
+    try:
+        run = Run(args, context, now or datetime.now(timezone.utc), load_codes(), context.root(args.root),
+                  list(parser.vector))
+        return HANDLERS[args.command](run)
+    except (WorkLogError, file_repair.RepairError) as error:
+        if isinstance(error, ArgumentError):
+            parser.error(str(error), 1)
+        print(f"Error: {error}", file=sys.stderr)
+        return 1
