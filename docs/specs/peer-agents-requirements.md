@@ -58,9 +58,9 @@ Panes, messages, notes, wake tracking, and hang tracking SHALL identify each pee
 
 Fleet tooling SHALL match agent and lane names without regard to case across map keys, folders, herdr names, todo assignees, message addresses, and sender filters, and reject names differing only in case with an error naming both spellings.
 
-### R-PEER-013: Shared Dispatching Lead
+### R-PEER-013: Shared Dispatching Captain
 
-Configuration validation SHALL reject a lane whose peers name different dispatching leads, comparing lead names case-insensitively.
+Configuration validation SHALL reject a lane whose peers name different dispatching captains, comparing captain names case-insensitively.
 
 ### R-PEER-014: Shared Work Role
 

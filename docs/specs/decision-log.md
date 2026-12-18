@@ -20,7 +20,7 @@ The decision log is one YAML file.
 - Without `--file`, the environment variable `DECISION_LOG_FILE` names it.
 - Without either, inside a fleet work root, the file is the fleet's shared log, `{root}/_data/decisions.yaml` under the work root, where `root` comes from the [fleet configuration](fleet-config.md) and defaults to `agents`.
 - Outside a fleet, the file is the per-user log `decision-log/decisions.yaml` under `$XDG_DATA_HOME`, which falls back to `~/.local/share` when the variable is unset or empty, as the XDG Base Directory specification defines.
-  The fleet coordinator keeps its own cards and rulings in this per-user log, never in a fleet's work root.
+  The fleet quartermaster keeps its own cards and rulings in this per-user log, never in a fleet's work root.
 
 The fleet configuration is read through the shared reader of [Fleet Configuration and Agent File Layout](fleet-config.md#shared-reader), with the same `--config` flag, `AGENT_FLEET_CONFIG` variable, user-wide file, and precedence, so `root` may come from any of them.
 The work root is resolved as [kickoff resolves it](agent-fleet.md#kickoff-ritual):
@@ -60,7 +60,7 @@ Each log has an identifier, set once at `init`, so cards and rulings can be cite
 
 - An identifier is lowercase ASCII letters, digits, `.`, `_`, and `-`, starting with a letter or digit.
 - `init --log-id ID` sets it.
-- Without `--log-id`, the per-user log takes `coordinator`.
+- Without `--log-id`, the per-user log takes `quartermaster`.
   Any other log takes the fleet name from `FLEET_MONITOR_FLEET` when set, otherwise the work root's folder name when a work root resolves, and otherwise the name of the folder holding the file.
   A derived name is lowercased, each run of characters outside the allowed set becomes `-`, and leading and trailing `-`, `.`, and `_` are stripped; an empty result is an error that asks for `--log-id`.
 - A card is cited as `<log-id>:<letter>`, such as `alpha:C`, and a ruling as `<log-id>:<number>`, such as `alpha:12`.
@@ -86,7 +86,7 @@ A card is a mapping with these keys, written in this order:
 - `recommendation`: a mapping with `option`, the `id` of the recommended choice, and `reason`, one sentence of reasoning.
 - `silent_default`: a mapping with `text`, what happens if no answer arrives, and an optional `deadline` timestamp after which that default applies.
 - `status`: one of `open`, `answered`, `withdrawn`, or `superseded`.
-- `requester`: optional; who opened the card, such as `lead` or `fleet-monitor`.
+- `requester`: optional; who opened the card, such as `captain` or `fleet-monitor`.
 - `blocks`: optional; a list of unique, non-empty identifiers of the work this card blocks, such as task-management task IDs.
 - `created`: the timestamp the card was added.
 - `answer`: present only when `status` is `answered`; see [Answers](#answers).
@@ -249,7 +249,7 @@ A key lets an automated requester open a card once and close it later without tr
 - `close --key KEY` closes every open card holding the key.
 - `add` without `--key` follows [Retried Commands](cli-tolerance.md#retried-commands), which return an open card that already holds the same request.
 
-The fleet-monitor daemon's `stuck-input` card uses a key naming the fleet and the stuck draft, so it opens one card per stuck draft and closes that card itself once the lead's input box is empty, as the [fleet-monitor daemon](agent-fleet.md#fleet-monitor-daemon) requires.
+The fleet-monitor daemon's `stuck-input` card uses a key naming the fleet and the stuck draft, so it opens one card per stuck draft and closes that card itself once the captain's input box is empty, as the [fleet-monitor daemon](agent-fleet.md#fleet-monitor-daemon) requires.
 
 ## Commands
 
@@ -412,7 +412,7 @@ The skill implements these parts of the agent fleet specification and requiremen
 - [Fleet Configuration and Agent File Layout](fleet-config.md)
 - [R-FLEET-074: Decision Log Follows the Layout](agent-fleet-requirements.md#r-fleet-074-decision-log-follows-the-layout)
 - [R-FLEET-075: Agent Identity Follows the Layout](agent-fleet-requirements.md#r-fleet-075-agent-identity-follows-the-layout)
-- [Operator Rulings](../../skills/agent-fleet/references/coordinator-interfaces.md#operator-rulings)
+- [Operator Rulings](../../skills/agent-fleet/references/quartermaster-interfaces.md#operator-rulings)
 - [Tolerant CLI](cli-tolerance.md)
 - [R-FLEET-085: Clear Intent Is Fixed and Reported](agent-fleet-requirements.md#r-fleet-085-clear-intent-is-fixed-and-reported)
 - [R-FLEET-086: Answers Resolve and Add Options](agent-fleet-requirements.md#r-fleet-086-answers-resolve-and-add-options)

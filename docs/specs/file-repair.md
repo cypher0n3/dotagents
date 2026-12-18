@@ -22,7 +22,7 @@ Each entry names the owning tool, the commands whose run repairs the file, and t
 - The fleet-monitor policy, `policy.yaml`, owned by `fleet_monitor_policy.py`: `set` and mutating `grant` commands.
   Its kind is the policy schema, `skills/agent-fleet/references/policy-schema.yaml`.
 - The hang watch list, owned by `fleet_monitor_policy.py watch`: `watch add` and `watch remove`.
-  Its kind is a mapping of lead name to a list of unique agent names, and it has no schema.
+  Its kind is a mapping of captain name to a list of unique agent names, and it has no schema.
 - The event log, owned by `event_log.py`: `append`.
   Its kind is a list of strings, each written as a double-quoted scalar, and it has no schema.
 
@@ -82,7 +82,7 @@ Drift is repairable only when exactly one meaning is plausible, and the helper r
 - Duplicate keys: a key given twice in a mapping with equal values becomes one key, at the first position.
 - A derivable missing field: the decision log's `meta.last_ruling`, when it is absent or lower than the highest ruling number any card holds, becomes that number.
   The other kinds list none.
-- A hang watch list entry given twice in one lead's list becomes one entry.
+- A hang watch list entry given twice in one captain's list becomes one entry.
 
 ## Ambiguous Content
 
@@ -94,7 +94,7 @@ These are ambiguities:
 
 - duplicate keys in one mapping whose values differ, reported at the later line with both line numbers.
 - a key that the schema rejects, an unknown field.
-- a reference to something that does not exist, such as a card that `blocks`, `parent`, or `follows` names, a lead that the policy does not list, or a recommendation that names no option.
+- a reference to something that does not exist, such as a card that `blocks`, `parent`, or `follows` names, a captain that the policy does not list, or a recommendation that names no option.
   The todos file's dependency on a missing task is the one exception: the kind's check accepts it, and the tool drops it as [R-TODOS-081](task-management-requirements.md#r-todos-081-dependencies-checked-on-load) requires.
 - a file that does not parse, or a value that fails the kind's schema after normalisation.
 - a string that equals two enumerated values once case is ignored.

@@ -2,8 +2,8 @@
 
 ## Overview
 
-This specification defines the host-wide backend registry for local and cloud backends, the `fleet_backends.py` management tool, agent backend classification, the review-wake backend section, the cross-fleet capacity view, and host-scoped single-fleet coordinator authority.
-It builds on the `agents` map of [Fleet Configuration](fleet-config.md) and the daemon and coordinator contracts of [Agent Fleet Coordination](agent-fleet.md).
+This specification defines the host-wide backend registry for local and cloud backends, the `fleet_backends.py` management tool, agent backend classification, the review-wake backend section, the cross-fleet capacity view, and host-scoped resource authority and admiral fallback.
+It builds on the `agents` map of [Fleet Configuration](fleet-config.md) and the daemon and quartermaster contracts of [Agent Fleet Coordination](agent-fleet.md).
 The backend registry, local inference classification, visibility rules, and review-wake backend section moved here from [Agent Fleet Coordination](agent-fleet.md) to keep that document within the repository line limit.
 Every requirement traced here lives in [Agent Fleet Coordination Requirements](agent-fleet-requirements.md).
 
@@ -16,7 +16,7 @@ When a mutating `fleet_backends.py` command (`add`, `set`, `unset`, `limit`, `re
 If any configured fleet's policy fails validation, the mutating command refuses with exit code 1 and names that fleet.
 If the resolved paths differ across fleets, the mutating command refuses with exit code 1, lists each fleet with its resolved path, and tells the caller to pass `--fleet NAME` or `--registry PATH`.
 When every configured fleet resolves to one path, the command uses it; when no fleet is configured, it uses the host default.
-Read commands (`list`, `show`, `usage`, `validate`) without `--fleet` and without `--registry` do not refuse when fleets resolve to differing paths or when a fleet's policy fails validation, because read commands are how an operator or coordinator diagnoses the mismatch:
+Read commands (`list`, `show`, `usage`, `validate`) without `--fleet` and without `--registry` do not refuse when fleets resolve to differing paths or when a fleet's policy fails validation, because read commands are how an operator or quartermaster diagnoses the mismatch:
 
 - When fleets resolve to differing registry files, `list`, `show`, and `usage` read each fleet's own file and tag each entry with its `registry` path, and `usage` still covers every fleet.
 - When a configured fleet's policy fails validation, `list`, `show`, and `usage` exit 0, report that fleet's values as `unknown`, and print a warning naming the fleet and its error.
@@ -72,12 +72,12 @@ The file has one top-level key, `backends`, a list with one entry per backend an
   - `path`: string, required; the path appended to `endpoint`, for example `/metrics` or `/api/ps`.
   - `metric`: string; required for `prometheus`, the gauge whose value is the number of requests in flight.
 - `notes`: string, optional for both `local` and `cloud`; free-form information or instructions for whoever uses the backend, in short prose of at most 500 characters.
-  Leads and the coordinator read it before they put an agent on the backend, and no tool acts on it.
+  Captains and the quartermaster read it before they put an agent on the backend, and no tool acts on it.
   A limit or status belongs in its own key, which wins over `notes`.
 - `lane_limits`: list, optional; each entry a mapping with:
   - `holder`: string, required; a fleet name or host name that shares the backend.
   - `lanes`: integer, required, minimum 0; the holder's limit.
-  - `ruling`: string, required; the operator ruling behind the limit, as `<log-id>:<number>`; coordinator moves cite a standing ruling recorded with `--evidence` in the coordinator's private decision log.
+  - `ruling`: string, required; the operator ruling behind the limit, as `<log-id>:<number>`; quartermaster moves cite a standing ruling recorded with `--evidence` in the quartermaster's private decision log.
 
 The schema and validator enforce that `lane_limits` holders are unique within a backend, that `type` governs the required and refused keys, and that `notes` is at most 500 characters.
 The sum of `lane_limits` is not required to equal `lanes`, since limits are visibility only.
@@ -107,15 +107,15 @@ Limits for both local and cloud backends stay information only under R-FLEET-054
 Use is counted from live sources:
 
 - One agent that herdr reports as `working` is one thread in use, and idle agents use none.
-- Because herdr does not report subagents that an agent runs inside its own session, each wake line says `agents`, and a lead counts subagents against its limit itself.
+- Because herdr does not report subagents that an agent runs inside its own session, each wake line says `agents`, and a captain counts subagents against its limit itself.
 - A local backend's own load reading is shown beside the agent count, because other programs may use it.
 - Ollama's `/api/ps` reports loaded models and not requests in flight, so its reading is shown as `load unknown (<n> models loaded)` instead of reporting loaded models as requests in flight.
 - Any value that cannot be read is reported as `unknown`, never `0`.
-- Coordinator limit moves follow [Coordinator Role](agent-fleet.md#coordinator-role) and preserve the backend total, append their old and new limits to the event log, and rely on leads reporting spare or starved capacity rather than taking another fleet's share.
+- Quartermaster limit moves follow [Quartermaster Role](agent-fleet.md#quartermaster-role) and preserve the backend total, append their old and new limits to the event log, and rely on captains reporting spare or starved capacity rather than taking another fleet's share.
 
 ## Wake Section
 
-Every wake that encourages dispatching carries the `Backends:` section, so a lead sees its thread limits and current use before it starts work.
+Every wake that encourages dispatching carries the `Backends:` section, so a captain sees its thread limits and current use before it starts work.
 Those are the wakes whose reasons include `work-pending`, `backlog-review`, or `hourly-duties`, as [Wake Triggers](#wake-triggers) defines them.
 
 The section has a line for each backend the fleet's agents use or the fleet has a limit on, so spare capacity on an unused backend shows too, and one for unassigned agents:
@@ -128,54 +128,54 @@ Backends: do not dispatch past a limit. Count your subagents. With no spare thre
 ```
 
 - The heading carries the reminder, and it is the only place a wake states it.
-  A lead starts at most `spare` more threads on a backend, its own subagents included.
+  A captain starts at most `spare` more threads on a backend, its own subagents included.
 - `spare` is the fleet's limit minus its working agents, never below 0.
   It is `unknown` when either number cannot be read, and left out when the fleet has no limit.
 - `OVER LIMIT` keeps its meaning and stands in place of `spare`.
 - A backend whose `status` is not `available` shows its status and no `spare`.
 - A wake with no backend line to show leaves out the heading and its lines, and keeps the line of [Minimum Working Agents](#minimum-working-agents).
 - When the registry cannot be read, the wake carries the existing degraded warning in place of the section.
-- The section is built from one reading for each wake, and informs the lead without blocking a dispatch.
+- The section is built from one reading for each wake, and informs the captain without blocking a dispatch.
 
 ### Wake Triggers
 
-Three things wake a lead, and nothing else does.
-Only the first needs the lead to be idle, meaning herdr reports it `idle` or `done`.
+Three things wake a captain, and nothing else does.
+Only the first needs the captain to be idle, meaning herdr reports it `idle` or `done`.
 Ready work means actionable board tasks with status `pending`; `in_progress` tasks alone do not count as ready work.
 
-1. The fleet is below its minimum, its lead is idle, and the fleet is not full.
+1. The fleet is below its minimum, its captain is idle, and the fleet is not full.
    - With ready work on the board, the reason is `work-pending`, and it repeats under the existing cooldown and hourly cap.
    - With no ready work, the reason is `backlog-review`, sent once each time the fleet enters that state, and then left to the hourly wake.
-     It stays pending until delivered, so a busy lead gets it when it next goes idle, if the state still holds.
-2. The hourly duties are due, every `prompting.duty_seconds`, whatever the lead's state.
+     It stays pending until delivered, so a busy captain gets it when it next goes idle, if the state still holds.
+2. The hourly duties are due, every `prompting.duty_seconds`, whatever the captain's state.
    `hourly-duties` now fires on its own.
-3. An agent may be hung: `stall-likely` or `blocked: <agent>`, whatever the lead's state, spaced by `hang_watch.min_minutes_between_wakes` as today.
+3. An agent may be hung: `stall-likely` or `blocked: <agent>`, whatever the captain's state, spaced by `hang_watch.min_minutes_between_wakes` as today.
 
 What used to fire on its own becomes content:
 
 - Blocked tasks, the running review, and the backlog review are listed in the hourly wake when they apply, and blocked tasks also in a `work-pending` or `backlog-review` wake.
   `board-blocked` and `running-review` are no longer reasons.
-- The no-idle reminder goes in the lead's next wake of any reason, and `no-idle-violation` is no longer a reason.
+- The no-idle reminder goes in the captain's next wake of any reason, and `no-idle-violation` is no longer a reason.
 - `prompting.backlog_review_seconds`, `prompting.review_seconds`, and `gates.running_review_max_agents` have no use left and are removed.
   A policy that still holds one loads, and `check` and the daemon's log name it as ignored.
 
 The outcome check changes with the triggers:
 
 - It opens only for a delivered wake that finds the fleet below its minimum and not full, so a busy or full fleet never collects a miss.
-- After the first miss, the next window starts when the wake carrying the reminder is delivered, so the coordinator is not alerted before the lead has seen it.
-- The later steps of the ladder, the alerts for a hung or missing lead, and the coordinator's own duty wakes stay as they are.
+- After the first miss, the next window starts when the wake carrying the reminder is delivered, so the admiral is not alerted before the captain has seen it.
+- The later steps of the ladder, the alerts for a hung or missing captain, and the quartermaster's own duty wakes stay as they are.
 
 ### No Idleness Within Limits
 
-Today's wake text pushes a lead to keep agents busy and never says when to stop, so leads dispatch past their limits.
+Today's wake text pushes a captain to keep agents busy and never says when to stop, so captains dispatch past their limits.
 The "No idleness" rule in the `agent-fleet` skill gains one sentence: limits come first, and ready work waiting for a thread is queued work, not idleness.
-The short form in wakes, the kickoff seed, and the example lead `AGENTS.md` say "within backend limits" where they tell a lead to refill, queue, or dispatch.
+The short form in wakes, the kickoff seed, and the example captain `AGENTS.md` say "within backend limits" where they tell a captain to refill, queue, or dispatch.
 The example's line about keeping agents busy says the same.
-A lead that is at its limits with ready work waiting asks the coordinator for more threads, or escalates when there is none, and does not exceed the limit meanwhile.
+A captain that is at its limits with ready work waiting asks the quartermaster for more threads, or escalates when there is none, and does not exceed the limit meanwhile.
 
 ### Minimum Working Agents
 
-`gates.min_other_agents_working` is how many worker agents a lead keeps working while ready work remains, and its default becomes 1 in place of 3.
+`gates.min_other_agents_working` is how many worker agents a captain keeps working while ready work remains, and its default becomes 1 in place of 3.
 
 - A wake that carries the `Backends:` section starts that section with a line giving the count and the setting, even when it has no backend line to show:
 
@@ -184,8 +184,8 @@ A lead that is at its limits with ready work waiting asks the coordinator for mo
   ```
 
 - The minimum is a floor and not a target, and backend limits come first: a full fleet below its minimum is not at fault.
-- The under-dispatch alarm and the lead's own alarm step use the same setting, and neither counts a full fleet.
-- The default changes in the policy defaults, the schema example, the setup commands, and the example lead `AGENTS.md`.
+- The under-dispatch alarm and the captain's own alarm step use the same setting, and neither counts a full fleet.
+- The default changes in the policy defaults, the schema example, the setup commands, and the example captain `AGENTS.md`.
   Text that quotes the number points to the setting instead.
 - A policy file that already sets the key keeps its value, so an existing fleet is changed with `fleet_monitor_policy.py set gates.min_other_agents_working 1`.
 
@@ -198,7 +198,7 @@ The daemon leaves `work-pending` and `backlog-review` out of a tick's reasons wh
 - Only `work-pending` and `backlog-review` are held; hourly duties and hang reasons keep their own cadence.
   The hourly wake still goes out on a full fleet and lists the empty board when applicable.
 - The tick's log entry names the held reason as `work-pending: fleet full` or `backlog-review: fleet full`.
-  A held reason consumes no cooldown, and fires on the first tick after a thread frees if the lead is idle and the low-work state still holds.
+  A held reason consumes no cooldown, and fires on the first tick after a thread frees if the captain is idle and the low-work state still holds.
   A held backlog review fires once after release when the fleet remains below its minimum with no ready work.
   A wake delivered for another reason while full does not delay that release.
 - No setting turns this off.
@@ -238,15 +238,15 @@ Each mutation appends an event to the event log with the old and new values, omi
 ### Caller Guard and Rulings
 
 Anyone may run the read commands (`list`, `show`, `validate`, `usage`).
-Only the coordinator, the lead holding the coordinator role on a single-fleet host, or the operator may run a mutating command (`add`, `set`, `unset`, `limit`, `remove`).
+Only the quartermaster, the admiral covering an absent quartermaster, or the operator may run a mutating command (`add`, `set`, `unset`, `limit`, `remove`).
 The tool checks the caller by `HERDR_PANE_ID` against live herdr state, following the same guard pattern as budget grants (R-FLEET-098):
 
 1. A caller with `HERDR_PANE_ID` unset or empty is outside herdr, which is the operator, and is allowed.
-2. Otherwise, the tool resolves the host's coordinator role holder (the configured coordinator, or the single-fleet lead holding the coordinator role under [Host-Scoped Coordination and Single-Fleet Hosts](#host-scoped-coordination-and-single-fleet-hosts)).
+2. Otherwise, the tool resolves the host's quartermaster role holder (the configured quartermaster, or the admiral covering an absent quartermaster under [Host-Scoped Coordination and Admiral Fallback](#host-scoped-coordination-and-admiral-fallback)).
    If the caller's `HERDR_PANE_ID` matches that live seat's pane, the caller is allowed.
-3. Any other caller is refused with a non-zero exit code naming the coordinator role holder (or `the operator` when there is none).
+3. Any other caller is refused with a non-zero exit code naming the quartermaster role holder (or `the operator` when there is none).
 
-The coordinator role changes `status`, `notes`, and `lane_limits` within `lanes` on its own call, with limit moves under R-FLEET-125.
+The quartermaster role changes `status`, `notes`, and `lane_limits` within `lanes` on its own call, with limit moves under R-FLEET-125.
 Adding or removing a backend and changing `lanes` follow the operator's word, so `add`, `remove`, and `set NAME lanes` require `--ruling LOG:N` when the caller is not the operator.
 
 ## Capacity View
@@ -286,26 +286,21 @@ backends:
 - Any value that cannot be read (unreadable registry, unreachable herdr, unreadable board, or unreadable fleet config) is reported as `unknown`, never `0`.
 - `usage` is strictly read-only: it stores nothing and changes nothing.
 
-The coordinator runs `usage` before moving allocation under R-FLEET-125, and a lead may run it at any time.
+The quartermaster runs `usage` before moving allocation under R-FLEET-125, and a captain may run it at any time.
 
-## Host-Scoped Coordination and Single-Fleet Hosts
+## Host-Scoped Coordination and Admiral Fallback
 
 Traces To: R-FLEET-030, R-FLEET-051, R-FLEET-098, R-FLEET-146
 
-Coordination covers the fleets on one host.
-Coordinating fleets across hosts is out of scope, and this tooling does not support cross-host messaging or a cross-host relay.
-
-On a host with one configured fleet and no coordinator, that fleet's lead holds the coordinator role as well as its own:
-
-- "One configured fleet" means one fleet policy file under `$XDG_CONFIG_HOME/agent-fleet/fleets/<fleet>/policy.yaml`, regardless of which fleets happen to be running.
-- When the single fleet has one lead, that lead holds the coordinator role.
-- When the single fleet has several leads, its policy names the lead holding the role in `coordinator_lead` (string, matching a lead in `leads[]`); with none named, no lead holds the role and `fleet_monitor_policy.py check` reports that.
-- The lead holding the coordinator role has the coordinator's duties and authority, including non-money budget grants under R-FLEET-098, registry changes under R-FLEET-143, and reading timed check results.
-- Operator-only actions (money pools, hard caps, allowances, reserves, reset-eve windows, and the R-FLEET-036 list) stay the operator's.
-- The rule that a coordinator owns no project work does not apply to a single-fleet lead holding the role, and there is no other fleet to move allocation to or from.
-- Tools accept that lead's herdr pane wherever they accept the coordinator's pane, and wakes name it as holding the coordinator role.
-- A host with several configured fleets and no coordinator keeps the narrower rule of R-FLEET-051, where each lead makes only the small calls for its own fleet and cannot make grants or change the registry.
-- Adding a second configured fleet ends the single-fleet rule, and `fleet_monitor_policy.py check` reports that a coordinator is needed.
+Resource tooling covers fleets on one host and provides no cross-host messaging or relay.
+Fleets on different hosts communicate through a channel the user sets up, as [Armada](armada.md) describes.
+The configured quartermaster holds shared-resource authority.
+With no quartermaster, the configured admiral covers its duties, including non-money grants, registry changes, and reading timed infrastructure check results, while keeping resource moves separate from strategic priorities.
+Tools accept the admiral's pane for those duties and record that agent's actual role.
+The number of configured fleets grants no implicit authority to a captain.
+With neither quartermaster nor admiral, shared allocations stay configured, nothing is redistributed, and requests go to the operator.
+Money pools, hard caps, allowances, reserves, reset-eve windows, and the R-FLEET-036 list remain operator-only.
+[Optional Hierarchy and Role Resolution](agent-fleet.md#optional-hierarchy-and-role-resolution) defines the policy inputs and resolution order.
 
 ## Verification
 
@@ -314,13 +309,13 @@ Unit and functional tests cover this contract:
 - Registry schema tests cover required and refused keys for `local` and `cloud`, `lane_limits` uniqueness, and the 500-character limit on `notes`.
 - Agent classification and notional gate tests cover an agent on a `local` entry, a `cloud` entry, a missing entry, an unreadable registry, and no `backend`, with the gate allowing only the readable `local` entry and launch command generation accepting a cloud `backend` without a template.
 - `fleet_backends.py` tests cover every create, read, update, and delete command, limit moves that preserve totals, refused invalid changes leaving the file untouched, comment preservation, event logging without endpoints, `remove` refusal when referenced by an agent entry, and caller and `--ruling` checks.
-- Wake-trigger tests cover idle and working leads, low-work state entry and delivery, independent hourly duties, hang reasons, content-only reviews and blocked tasks, obsolete settings, and reminder delivery before the second outcome window.
+- Wake-trigger tests cover idle and working captains, low-work state entry and delivery, independent hourly duties, hang reasons, content-only reviews and blocked tasks, obsolete settings, and reminder delivery before the second outcome window.
   `TriggerTests.test_in_progress_is_not_ready_work` in the [wake-trigger tests](../../.ci_scripts/test_fleet_wake_triggers.py) proves that an `in_progress`-only board selects `backlog-review`.
 - Full-fleet tests cover both held low-work reasons, their named log entries, hourly and hang wakes while full, the empty-board content, no outcome miss or alarm while full, unknown capacity permitting wakes, and first-tick release without cooldown, with backlog review sent once.
 - Dispatch-wake tests cover the exact reminder, spare and unknown values, unavailable and over-limit backends, unused limited backends, the working-agent minimum line with and without backend lines, the default of 1, preserved configured values, and no-idle wording in wakes, kickoff, and the example.
 - Review-wake tests cover local and cloud backend lines, `agents` wording, `OVER LIMIT`, `unassigned` agents, omitted `notes`, and Ollama's `load unknown (<n> models loaded)` wording.
 - `usage` tests cover multi-fleet capacity output with a fake herdr, `--fleet` filtering, `ready_tasks`, and `unknown` reporting for unreadable boards, herdr, and registries.
-- Single-fleet coordinator role tests cover one fleet with one lead, one fleet with several leads (with and without `coordinator_lead`), two fleets with no coordinator, grants, registry mutation guards, wakes, and `fleet_monitor_policy.py check`.
+- Role-resolution tests cover a configured quartermaster, an admiral covering an absent quartermaster, no resource authority, grants, registry mutation guards, wakes, and `fleet_monitor_policy.py check`.
 
 ## Traceability
 

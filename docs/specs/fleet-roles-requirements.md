@@ -1,0 +1,97 @@
+# Fleet Roles Requirements
+
+## Overview
+
+These requirements define fleet roles, names, lifetimes, and message identities.
+[Fleet Roles](fleet-roles.md) specifies their mechanisms.
+The IDs retain the approved draft numbers with `DRAFT` removed.
+
+## Requirements
+
+These requirements say what roles are and how names and roles stay apart and which channel carries a message.
+
+### R-ROLE-001: Shipped Role List
+
+The agent-fleet skill SHALL ship a list of roles as data, each naming its one subagent definition, if it has one, and saying whether it gets dispatches.
+
+### R-ROLE-002: Project Roles
+
+A fleet's configuration SHALL be able to add roles to the shipped list, and where the same role is defined in more than one place the more specific definition SHALL win.
+
+### R-ROLE-003: Name and Role Kept Apart
+
+The configuration SHALL keep an agent's name, its identity, apart from its one role, its job, and SHALL NOT treat one as the other.
+
+### R-ROLE-004: Peers Share a Role
+
+The peers of one lane SHALL share one role.
+
+### R-ROLE-005: Role Seeds the Seat
+
+A seat's `AGENTS.md` and its dispatch briefs SHALL start from the subagent definition of the seat's role, when the role has one.
+
+### R-ROLE-006: Setup Asks Name and Role
+
+First-time setup SHALL ask each agent's name and role together.
+
+### R-ROLE-007: Senders Are Names
+
+A message sent between agents SHALL identify its sender by name, with the role kept separate if it is shown at all, on every channel, and the sender flag SHALL be a name flag.
+
+### R-ROLE-008: Reserved Names
+
+The names `fleet-monitor` and any name starting with `operator` SHALL be reserved, compared without regard to case, and no agent SHALL take them, in any fleet.
+
+### R-ROLE-009: Stored Senders
+
+A saved message SHALL store its sender's name, and the pending list and drop filters SHALL work by name.
+
+### R-ROLE-010: One Cutover
+
+The change from sender roles to sender names SHALL be one cutover, with no accepted old form that could be read as either a role or a name.
+
+### R-ROLE-011: Lifetime Field
+
+Each agent SHALL have a lifetime, separate from its name, role, and kind, with the values `persistent` and `on-call` on `agents` map entries, defaulting to `persistent`, and live agents absent from the map SHALL follow [Detected Agents](fleet-config.md#detected-agents).
+
+### R-ROLE-012: One Kind Vocabulary
+
+A fleet `kind` value SHALL be the herdr kind value, one vocabulary passed straight through to herdr.
+
+### R-ROLE-013: Ephemeral Agents Are Never Recorded
+
+An ephemeral agent SHALL have no configuration entry, home, `AGENTS.md`, inbox, or todos list, and fleet tooling SHALL NOT write it into the configuration or into any tracking record.
+Tools SHALL classify unlisted live agents using the ephemeral name exclusion in [Detected Agents](fleet-config.md#detected-agents).
+
+### R-ROLE-014: Results by File
+
+An ephemeral agent SHALL return its result as a file named in its brief, followed by a fixed last line, and the captain SHALL read the file and not the pane.
+
+### R-ROLE-015: Automatic Hang Watch
+
+The hang watch SHALL cover every live herdr agent in the fleet's workspaces, and an agent that is not in the map SHALL be watched by default, with no hand-kept list.
+
+### R-ROLE-016: Clean Close
+
+Closing an ephemeral agent SHALL run a cleanup checklist, and SHALL NOT close a pane that holds unsent input that may be the owner's.
+
+### R-ROLE-017: On-Call Agents Start on Demand
+
+An on-call agent SHALL have a full configuration entry, home, `AGENTS.md`, inbox, and todos list, SHALL be started only when needed and stopped when done, and its absence from herdr SHALL NOT be treated as an alarm.
+
+### R-ROLE-018: Channel Choice
+
+Agents SHALL send to an agent over their native agent-to-agent channel when one reaches the target, SHALL fall back to `herdr_send` when none does, and SHALL use inbox files only for content too long to send inline.
+The sender identity, the reserved names, and the other rules of this contract SHALL hold on both channels.
+
+### R-ROLE-019: Fleet Names
+
+A fleet SHALL have a name that defaults to its herdr workspace name in lowercase, and the fleet configuration SHALL be able to override it.
+
+### R-ROLE-020: Agent Identity Includes the Fleet
+
+An agent's full identity SHALL be `<name>@<fleet>`, a bare name SHALL work for addressing inside one fleet, and the full form SHALL be required across fleets.
+
+### R-ROLE-021: Watchers Are Not Hung When Idle
+
+The hang watch SHALL NOT flag a watcher's idleness as a hang, and SHALL still flag its missing pane and its stopping mid-task.

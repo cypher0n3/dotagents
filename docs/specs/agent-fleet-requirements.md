@@ -2,7 +2,7 @@
 
 ## Overview
 
-This document defines the requirements for the autonomous agent fleet system, in which a supervisor (lead) agent coordinates multiple worker agents in herdr panes through file-based coordination and enforced safe-send gates.
+This document defines the requirements for the autonomous agent fleet system, in which a supervisor (captain) agent coordinates multiple worker agents in herdr panes through file-based coordination and enforced safe-send gates.
 The system builds on the herdr safe-send wrapper (`skills/herdr/scripts/herdr_send.py`) and the task board (`skills/task-management`) to prevent injection failures, eliminate wake starvation, and enforce rules mechanically rather than through agent memory.
 The [Agent Fleet Coordination](agent-fleet.md) specification describes the target contracts.
 The [Fleet Configuration and Agent File Layout](fleet-config.md) specification describes the agents map and the tool that edits it and launches agents from it.
@@ -64,37 +64,37 @@ A short report or brief SHALL be sent inline.
 Every inbox drop SHALL have a notification attempt with a recorded delivery result; an undelivered pointer SHALL remain visibly pending or be escalated, never counted as delivered or left silently in an inbox.
 The target agent SHALL drain inbox files by moving them to a read subdirectory after processing.
 
-## Lead Agent Requirements
+## Captain Agent Requirements
 
-These requirements define the lead agent's responsibilities and wake automation.
+These requirements define the captain agent's responsibilities and wake automation.
 
 ### R-FLEET-007: Fleet Monitor Daemon
 
-A standalone daemon SHALL monitor the fleet through herdr and prompt the lead agent only when wake conditions are met.
-The daemon SHALL check wake preconditions before every prompt: lead is idle, done, or working with an empty, verified input box, lead is not blocked or in an unknown state, lead is not compacting, and at least one wake reason fires.
+A standalone daemon SHALL monitor the fleet through herdr and prompt the captain agent only when wake conditions are met.
+The daemon SHALL check wake preconditions before every prompt: captain is idle, done, or working with an empty, verified input box, captain is not blocked or in an unknown state, captain is not compacting, and at least one wake reason fires.
 The daemon SHALL respect configurable cooldown and rate-limit policies to prevent prompt flooding.
 The daemon SHALL validate its policy at write time, at daemon start, and on every hot reload, and SHALL keep running on the last good policy when a reload is invalid.
-The daemon SHALL treat an unreachable herdr or a missing lead as a skip with backoff, not as a daemon exit, and SHALL stop only on configuration-fatal errors, with a distinct exit status that the service unit does not restart.
+The daemon SHALL treat an unreachable herdr or a missing captain as a skip with backoff, not as a daemon exit, and SHALL stop only on configuration-fatal errors, with a distinct exit status that the service unit does not restart.
 The daemon SHALL track agents for its hang and idle watch by agent name, and SHALL fall back to pane IDs when herdr loses agent detection for a kind.
-The daemon SHALL NOT fall back to the pane ID of an agent that herdr's agent list still shows outside the lead's scope, and SHALL drop that agent's tracked state.
+The daemon SHALL NOT fall back to the pane ID of an agent that herdr's agent list still shows outside the captain's scope, and SHALL drop that agent's tracked state.
 
 ### R-FLEET-008: Wake Reasons
 
-The daemon SHALL wake an idle or done lead below `gates.min_other_agents_working` only when the fleet is not full, using `work-pending` when ready work exists and `backlog-review` otherwise.
+The daemon SHALL wake an idle or done captain below `gates.min_other_agents_working` only when the fleet is not full, using `work-pending` when ready work exists and `backlog-review` otherwise.
 For this trigger, ready work SHALL mean actionable tasks with status `pending`; `in_progress` tasks alone SHALL NOT count as ready work.
 `work-pending` SHALL repeat under the cooldown and hourly cap.
 `backlog-review` SHALL fire once per entry into that state and SHALL stay pending until delivered while the state holds.
-`hourly-duties` SHALL fire independently every `prompting.duty_seconds`, including while the lead is working.
-`stall-likely` and `blocked: <agent>` SHALL reach a working lead under the hang-watch cadence.
-Blocked tasks, running reviews, and no-idle reminders SHALL be wake content rather than independent lead wake reasons.
+`hourly-duties` SHALL fire independently every `prompting.duty_seconds`, including while the captain is working.
+`stall-likely` and `blocked: <agent>` SHALL reach a working captain under the hang-watch cadence.
+Blocked tasks, running reviews, and no-idle reminders SHALL be wake content rather than independent captain wake reasons.
 `stuck-input` SHALL remain an operator-facing signal rather than a wake delivery.
 
 ### R-FLEET-009: Wake Procedure Enforcement
 
-The lead agent's wake procedure SHALL enforce this order:
+The captain agent's wake procedure SHALL enforce this order:
 
 1. Mine the task board (including pending and blocked status items) and evergreen dispatch pool FIRST before any ledger.
-2. Dispatch ungated work immediately; fewer than N agents running plus zero dispatch this wake SHALL trigger an alarm, recorded as the named line `ALARM: under-dispatch` in the lead's ledger for the wake and as an `alarm: under-dispatch` entry in the daemon's wake log.
+2. Dispatch ungated work immediately; fewer than N agents running plus zero dispatch this wake SHALL trigger an alarm, recorded as the named line `ALARM: under-dispatch` in the captain's ledger for the wake and as an `alarm: under-dispatch` entry in the daemon's wake log.
 3. Ledger remaining items with specific existing blockers; unnamable blocker means dispatch now, not block.
    A blocker that cites an operator letter SHALL be checked against the decision log, and only a result that the card is resolved or does not exist marks the blocker stale; a failed check is an error to report and never a finding that no blocker exists.
 4. Resource caps SHALL require explicit GO-pings, never silent holds.
@@ -102,14 +102,14 @@ The lead agent's wake procedure SHALL enforce this order:
 
 ### R-FLEET-010: Evergreen Dispatch Pool
 
-The lead SHALL maintain a pool of pre-authorized, ungated, useful units as task-board tasks tagged `pool` (`tags: [pool]`), not as a separate pool file.
+The captain SHALL maintain a pool of pre-authorized, ungated, useful units as task-board tasks tagged `pool` (`tags: [pool]`), not as a separate pool file.
 An unstarted pool unit is an open task tagged `pool` with no assignee.
 The pool SHALL be kept at a configured minimum size of unstarted units (default 3), and the daemon SHALL warn when the count is below it.
 Any eligible idle agent SHALL be assigned the top pool unit the same wake.
 
 ### R-FLEET-011: Operator Decision Queue
 
-The lead SHALL keep the operator decision queue in a decision log with one card per open operator decision.
+The captain SHALL keep the operator decision queue in a decision log with one card per open operator decision.
 Each decision card SHALL include a recommendation and a silent default (what happens if the answer never arrives).
 Every cut of the open cards SHALL re-check them against landed work before publishing.
 Every landed answer SHALL trigger a blocker-staleness scan.
@@ -155,7 +155,7 @@ These requirements define how agents recover state after context loss.
 ### R-FLEET-015: Mechanized Kickoff Ritual
 
 A task-start script SHALL be run at the START of every task and after any compaction instead of trusting memory.
-The kickoff script SHALL print structured YAML with one top-level key per section, covering the agent's identity, live fleet liveness from herdr, the agent's todo-board items, unread inbox briefs, standing rules, per-repository git status, and (for the lead only) the mechanical wake procedure.
+The kickoff script SHALL print structured YAML with one top-level key per section, covering the agent's identity, live fleet liveness from herdr, the agent's todo-board items, unread inbox briefs, standing rules, per-repository git status, and (for the captain only) the mechanical wake procedure.
 
 Rationale: After compaction, agents forget the task-start ritual, todo hygiene, and report format.
 A script replaces memory with live truth.
@@ -173,9 +173,9 @@ Rationale: Unsubmitted text silently blocks tooling and is not greppable.
 
 ### R-FLEET-017: Message Header Contract
 
-Every message typed into a pane from one agent to another SHALL include a header identifying the sender's role, pane, and whether a reply is wanted.
+Every message typed into a pane from one agent to another SHALL include a header identifying the sender's name@fleet, its separate role when known, pane, and whether a reply is wanted.
 The header SHALL state that the message comes from an agent and not from the operator, in as few tokens as stay unambiguous.
-The sender roles `fleet-monitor` and `operator`, and any role starting with `operator`, SHALL be reserved, compared without regard to case: `fleet-monitor` only for the daemon's external-caller path, and the operator roles for no sender.
+The sender names `fleet-monitor` and `operator`, and any name starting with `operator`, SHALL be reserved, compared without regard to case: `fleet-monitor` only for the daemon's external-caller path, and the operator names for no sender.
 A native agent message follows R-FLEET-040 instead.
 
 Rationale: Agents must distinguish peer messages from operator commands.
@@ -183,8 +183,8 @@ Reply expectations prevent silent drops.
 
 ### R-FLEET-018: Liveness Verification After Dispatch
 
-After dispatching work, the lead SHALL read the target pane several times about 30 seconds apart to check for approval dialogs.
-The lead SHALL re-check 5 to 10 minutes later comparing progress markers.
+After dispatching work, the captain SHALL read the target pane several times about 30 seconds apart to check for approval dialogs.
+The captain SHALL re-check 5 to 10 minutes later comparing progress markers.
 Silence SHALL be treated as non-receipt.
 
 Rationale: Approval dialogs sit unseen if not polled.
@@ -202,8 +202,9 @@ Work SHALL live on the task-management board.
 Doctrine SHALL live in AGENTS.md files.
 The fleet configuration `agents` map SHALL record intended setup only, and recorded intended setup SHALL NOT be treated as a roster of live state.
 The map SHALL NOT record panes, tabs, session ids, status, or current tasks.
+A fleet configuration file that a meta repository tracks under its `agents/` folder, as [R-META-015](meta-repos-requirements.md#r-meta-015-tracked-fleet-file) allows, is configuration only and is not a status mirror file.
 
-The one bounded exception is the hang watch list, which holds only the mapping from a herdr agent name to the lead that dispatched it, never state, status, or panes.
+The one bounded exception is the hang watch list, which holds only the mapping from a herdr agent name to the captain that dispatched it, never state, status, or panes.
 The daemon SHALL check every listed name against the live herdr listing on each tick, and SHALL flag a missing name and drop it after consecutive misses.
 
 Rationale: Status mirrors become stale when agents forget to stamp them or when reality drifts.
@@ -235,7 +236,7 @@ These requirements define the quality and test standards for implementation.
 
 ### R-FLEET-022: Fleet Skill Coverage
 
-The skill under `skills/agent-fleet/` SHALL cover work-area and per-agent setup, inbox file drops, herdr agent lifecycle, the fleet-monitor daemon (systemd user service setup, policy YAML and CLI, state and decision log, wake reasons and preconditions), the lead wake procedure, tracking through the board, the kickoff ritual, the evergreen pool, and the operator decision queue kept with the `decision-log` skill.
+The skill under `skills/agent-fleet/` SHALL cover work-area and per-agent setup, inbox file drops, herdr agent lifecycle, the fleet-monitor daemon (systemd user service setup, policy YAML and CLI, state and decision log, wake reasons and preconditions), the captain wake procedure, tracking through the board, the kickoff ritual, the evergreen pool, and the operator decision queue kept with the `decision-log` skill.
 
 ### R-FLEET-023: Implementation Quality Standards
 
@@ -260,7 +261,7 @@ Every agent-fleet send without a mutually supported native agent channel SHALL g
 A direct herdr send SHALL be permitted only as a documented last resort when that wrapper is missing or broken, with evidence and a delivery result recorded for the raw-herdr audit of R-FLEET-027.
 A wrapper refusal, including a busy seat, unsubmitted input, a blocked dialog, an unknown state, or a profile mismatch, SHALL NOT count as a broken wrapper or permit that last resort.
 The wrapper's tier 3 remains subject to R-FLEET-016 and SHALL NOT be used by the daemon.
-The daemon SHALL use the wrapper's explicit external-caller mode with the reserved `fleet-monitor` role.
+The daemon SHALL use the wrapper's explicit external-caller mode with the reserved `fleet-monitor` name.
 The skill text and scripts SHALL reference skill tools by their installed absolute paths, and the daemon SHALL resolve them once at start and fail fast when a required tool is missing.
 An unattended daemon SHALL report a missing or broken wrapper instead of automatically invoking the direct-herdr last resort.
 
@@ -285,7 +286,7 @@ A long message may be saved to an inbox, but its notification stays pending unti
 
 The gate enforces per-send hygiene but cannot stop an agent that shells out to raw herdr.
 A periodic audit SHALL grep for `herdr agent prompt`, `send-text`, and `herdr pane run` outside the wrapper and the documented launch commands across agent homes.
-The lead's kickoff SHALL run this audit and identify each hit by `path:line`, classifying a documented last-resort send separately from an unexplained bypass.
+The captain's kickoff SHALL run this audit and identify each hit by `path:line`, classifying a documented last-resort send separately from an unexplained bypass.
 A claimed exception SHALL carry `fleet-send-exception: <id>` on the raw call saved in a file and match an entry written through `event_log.py` containing that id, target, wrapper error, and a final delivery result.
 A missing entry or unresolved result SHALL leave the hit unexplained; a mention of the wrapper alone SHALL NOT exempt it.
 An empty unexplained-hit list means pass, and documented exceptions SHALL remain visible.
@@ -300,8 +301,8 @@ These requirements define how one fleet works across several repositories.
 
 A fleet SHALL declare the repositories it works on as checkouts under the work root, each as its own sibling worktree and never nested inside another checkout.
 Every task SHALL name the repositories it touches (`repos: [names]`), and a task touching more than one repository SHALL carry a lands-together marker (`lands_together: true`) and land under one gate.
-When the project has a meta repository, it SHALL record each cross-repo landing with pinned commit SHAs so that one commit marks the unit landed.
 Kickoff, collision checks, and branch and worktree hygiene counts SHALL run per repository.
+When the project has a meta repository, the fleet SHALL follow the [Meta Repositories Requirements](meta-repos-requirements.md) instead of the declared-checkout rules above for that repository and its children: the meta checkout is not a plain declared checkout, its child worktrees MAY sit in `<child>_worktrees/` folders inside it, and a multi-repo task lands under each child's own gate and then one pin commit rather than under one gate.
 
 Rationale: Without an inventory of checkouts, collisions, cleanup, and hygiene counts cannot be checked.
 
@@ -312,39 +313,38 @@ Several fleets MAY share one host, and everything a fleet owns on a host (daemon
 
 Rationale: Herdr session names and pane IDs are per server, so addressing cannot span hosts.
 
-### R-FLEET-030: Coordinator Role
+### R-FLEET-030: Quartermaster Role
 
-The system SHALL define an inter-fleet coordinator for the fleets on one host above project leads that allocates threads, local lanes, and cloud budget shares between fleets under R-FLEET-125 and owns shared host resources (host budgets, heavy-run locks, and model hosts).
-Cross-host coordination, cross-host messaging, and a cross-host relay SHALL be out of scope (R-FLEET-146).
-The coordinator SHALL run the routine duties in R-FLEET-031, own no project work, and never act in place of a lead or the operator.
-On a host with one configured fleet and no coordinator, that fleet's designated lead SHALL hold the coordinator role under R-FLEET-146.
-On a host with several configured fleets and no coordinator, each lead SHALL take only the coordinator's small calls for its own fleet, as R-FLEET-051 states, and SHALL read the timed check results as the coordinator would.
+The system SHALL define an inter-fleet quartermaster for the fleets on one host that allocates threads, local lanes, and cloud budget shares between fleets under R-FLEET-125 and owns shared host resources (host budgets, heavy-run locks, and model hosts).
+The quartermaster SHALL handle resource policy execution and shared infrastructure, including repository hygiene, seat watching, and the shared repository update relay, while the admiral handles priorities, competing objectives, operator status notes, and reported denials and refusals under [Armada](armada.md).
+The tooling SHALL provide no cross-host messaging or relay; fleets on different hosts use a channel the user sets up.
+With no quartermaster, the admiral SHALL cover its duties under R-FLEET-146.
 
-Rationale: Several fleets sharing one host still share scarce resources that no single project lead can arbitrate, while cross-host coordination is out of scope and a single-fleet host needs no separate coordinator agent.
+Rationale: Shared resources need one allocator while fleet strategy stays separate from resource moves.
 
-## Coordinator Requirements
+## Quartermaster Requirements
 
-These requirements define the coordinator role's duties, rules, and state.
+These requirements define the quartermaster role's duties, rules, and state.
 
-### R-FLEET-031: Coordinator Routine Duties
+### R-FLEET-031: Quartermaster Routine Duties
 
-The coordinator's routine duties SHALL run as tools on timers, with the coordinator only reading their results:
+The quartermaster's routine duties SHALL run as tools on timers, with the quartermaster only reading their results:
 
 - A budget pace check, run from a systemd user timer hourly, comparing each pool's usage with its straight-line mark for the window and flagging over-pace and behind-pace pools against configured percentages, 5 percent over pace and 15 percent behind pace by default, with an over-pace result escalated the same hour.
   Because usage comes in whole-percent steps, the check SHALL measure against the straight line from the window start and SHALL NOT project from an interval shorter than a few steps.
   Each run SHALL confirm the pool's `resets_at` against the reset the provider reports and SHALL flag a mismatch instead of computing pace.
-- A branch and worktree hygiene count, run from a timer hourly, per declared repository, flagging an over-cap repository to its lead.
+- A branch and worktree hygiene count, run from a timer hourly, per declared repository, flagging an over-cap repository to its captain.
 - A seat watch, run from a timer that re-arms it every 30 minutes, updating the hang watch within the same minute of a seat opening or closing.
 - An early-reset check, run from a timer daily, for pools that reset free or early, reporting the same day.
-- Status notes to the operator at three fixed times daily, with problems only during configured overnight quiet hours.
+- Status notes to the operator at three fixed times daily, handled by the admiral, with problems only during configured overnight quiet hours.
 
 Each tool SHALL write its result under an XDG state path and log its start and finish, and a run that did not happen SHALL be logged as missed and reported.
-A coordinator wake instance of the fleet-monitor daemon SHALL wake the coordinator on a duty schedule held in policy.
-An adjustment to a pool's own target up to a configured percentage, 2 percent by default, SHALL be the coordinator's call; larger pool-target changes, money, and hard caps SHALL go to the operator, while inter-fleet moves follow R-FLEET-125.
+A quartermaster wake instance of the fleet-monitor daemon SHALL wake the quartermaster on a duty schedule held in policy.
+An adjustment to a pool's own target up to a configured percentage, 2 percent by default, SHALL be the quartermaster's call; larger pool-target changes, money, and hard caps SHALL go to the operator, while inter-fleet moves follow R-FLEET-125.
 
 ### R-FLEET-032: Seat Watcher
 
-A seat watcher SHALL subscribe to herdr's seat open, close, exit, and agent-release events in each workspace and SHALL update the hang watch list for the lead that owns that workspace.
+A seat watcher SHALL subscribe to herdr's seat open, close, exit, and agent-release events in each workspace and SHALL update the hang watch list for the captain that owns that workspace.
 The watcher SHALL report why each seat went away, telling a seat whose process exited apart from a seat whose pane or workspace closed and a seat whose agent herdr released.
 The watcher SHALL reconcile against the live herdr listing when it starts, so that a gap between runs loses no seat change.
 While subscribed, the watcher SHALL also reconcile against the live listing at a fixed interval, so that an event the stream missed still reaches the hang watch list.
@@ -354,23 +354,23 @@ Only one seat watcher SHALL run per fleet: a watcher started while another holds
 ### R-FLEET-033: Repository Hygiene Counter
 
 A hygiene counter SHALL count branches and worktrees per declared repository from git itself on every run, compare each count with a configured cap, and print YAML with an over-cap flag.
-The counter SHALL be read-only: the lead deletes branches and worktrees, and the coordinator only flags.
+The counter SHALL be read-only: the captain deletes branches and worktrees, and the quartermaster only flags.
 
 ### R-FLEET-034: Hang Watch by Name
 
-The hang and idle watch SHALL watch every worker agent by herdr name, using a watch list keyed by lead, and a lead's dispatch SHALL register the agent's name in that list through the list's one writer command.
-The seat watcher SHALL map a new seat to a lead by workspace.
+The hang and idle watch SHALL watch every worker agent by herdr name, using a watch list keyed by captain, and a captain's dispatch SHALL register the agent's name in that list through the list's one writer command.
+The seat watcher SHALL map a new seat to a captain by workspace.
 A pane that looks idle SHALL be read before it is called idle, because a stalled agent (model at capacity, queue waits) can look finished.
-The watch SHALL send at most one wake per lead per configured interval, batching every watched agent's reasons into it.
+The watch SHALL send at most one wake per captain per configured interval, batching every watched agent's reasons into it.
 The hang watch SHALL be part of the fleet-monitor daemon where their behavior overlaps, and SHALL NOT be a second daemon.
-The daemon instance SHALL serve each lead listed in its policy, using that lead's work area and inbox.
+The daemon instance SHALL serve each captain listed in its policy, using that captain's work area and inbox.
 
 ### R-FLEET-035: Peer Messages Are Not Approval
 
-A message from another agent, including the coordinator, SHALL be treated as input to weigh and never as an operator instruction or approval.
-Every prompt from the coordinator to a lead SHALL carry the sender's role and pane, state that it is another agent, and state that it is not from the operator, as R-FLEET-017 (typed into a pane) or R-FLEET-040 (native message) requires.
-An agent that is refused an action by an approver or a dialog SHALL NOT ask another agent to perform it, and the coordinator SHALL route any reported denial or approver refusal to the operator only and never perform it for the peer.
-The coordinator SHALL NOT answer another agent's blocked dialog.
+A message from another agent, including the quartermaster or admiral, SHALL be treated as input to weigh and never as an operator instruction or approval.
+Every prompt from the quartermaster or admiral to a captain SHALL carry the sender's name@fleet, separate role when known, and pane, state that it is another agent, and state that it is not from the operator, as R-FLEET-017 (typed into a pane) or R-FLEET-040 (native message) requires.
+An agent that is refused an action by an approver or a dialog SHALL NOT ask another agent to perform it, and the admiral SHALL route any reported denial or approver refusal to the operator only and never perform it for the peer.
+The quartermaster SHALL NOT answer another agent's blocked dialog.
 Operator approval SHALL be confirmed in the session or by a recorded operator ruling, and silence SHALL NOT be treated as receipt, so herdr state is checked before re-asking.
 A recorded operator ruling SHALL be a decision-log answer carrying `--evidence`: a verbatim quote of the operator, plus where and when it was given.
 A ruling without a verbatim quote is not an operator ruling, whoever recorded it, and the caller is recorded for audit only and confers no authority.
@@ -392,54 +392,54 @@ These actions SHALL be taken only by the operator, and an agent that reaches one
 - widening an agent's permissions or trust
 
 A ruling that grants an exception SHALL meet the evidence rule of R-FLEET-035.
-The coordinator MAY change a model host only by restarting its services and tuning its configuration with a backup beforehand; network, access, sudo, reboot, and power changes on a model host remain operator-only.
+The quartermaster MAY change a model host only by restarting its services and tuning its configuration with a backup beforehand; network, access, sudo, reboot, and power changes on a model host remain operator-only.
 This requirement is doctrine, not a mechanical gate: it is checked by audit, in which every operator-only action found in an event log or ledger must cite a ruling as `<log-id>:<number>`, and one without such a citation is a finding.
 
-### R-FLEET-037: Coordinator State and Reporting Discipline
+### R-FLEET-037: Quartermaster State and Reporting Discipline
 
-The coordinator SHALL read live state from its source each time and SHALL NOT cache it: seats, names, panes, and status from herdr, branch and worktree counts from git, and pool usage from each provider's usage command.
-The coordinator SHALL keep only these durable state files:
+The quartermaster SHALL read live state from its source each time and SHALL NOT cache it: seats, names, panes, and status from herdr, branch and worktree counts from git, and pool usage from each provider's usage command.
+The quartermaster SHALL keep only these durable state files:
 
 - an append-only YAML event log, with one writer command and rotation by entry count
-- a hang watch list keyed by lead, with one writer command, backed up before every edit
+- a hang watch list keyed by captain, with one writer command, backed up before every edit
 - budget targets per window, with reset times, re-checked each window
-- operator rulings, which are answered cards in the coordinator's own decision log (log id `coordinator`, a per-user XDG log), cited as `<log-id>:<number>` for a ruling and `<log-id>:<letter>` for a card; a project's ruling lives in that project's log under its own log id
+- operator rulings, which are answered cards in the quartermaster's own decision log (log id `quartermaster`, a per-user XDG log), cited as `<log-id>:<number>` for a ruling and `<log-id>:<letter>` for a card; a project's ruling lives in that project's log under its own log id
 - a timestamped backup of any host file it changes, next to the file
 
 Each writer SHALL take the shared lock and write through a temporary file renamed into place, so a reader never sees a partial file.
 Each writer SHALL validate the result and keep only the last N backups (policy value, default 10).
-Durable logs SHALL live in the coordinator's own state directory, never in shared temporary storage that another session's cleanup can delete.
-The coordinator SHALL read the clock before stamping a timestamp, and SHALL report a check result only after reading it.
+Durable logs SHALL live in the quartermaster's own state directory, never in shared temporary storage that another session's cleanup can delete.
+The quartermaster SHALL read the clock before stamping a timestamp, and SHALL report a check result only after reading it.
 
 Rationale: A cached status goes stale, a timestamp from memory runs ahead of the clock, and a claimed but unread result misleads the operator.
 
 ### R-FLEET-038: Operator Communication
 
-The coordinator SHALL address the operator through the operator's primary durable inbox, then the terminal, and SHALL use an urgent push only for a real emergency, each channel being a configuration key and not a fixed location.
+The admiral SHALL address the operator through the operator's primary durable inbox, then the terminal, and SHALL use an urgent push only for a real emergency, each channel being a configuration key and not a fixed location.
 Every decision request SHALL be a decision-log card with lettered options and a recommendation, covering one decision per question.
-The coordinator SHALL check recorded rulings before asking again, counting only rulings that carry the verbatim evidence of R-FLEET-035, and status notes SHALL list per-project progress first and decisions waiting second.
+The admiral SHALL check recorded rulings before asking again, counting only rulings that carry the verbatim evidence of R-FLEET-035, and status notes SHALL list per-project progress first and decisions waiting second.
 
 ### R-FLEET-039: Shared-Resource Tool Interfaces
 
-The coordinator's shared-resource tools SHALL be specified by their interfaces (inputs, outputs, and home) and built outside this skill: a heavy-run lock, a budget ledger with a pace check, and a host change runbook helper.
-The heavy-run lock SHALL be a tool a lead calls directly, granting an expiring lease to an identified holder, and the coordinator SHALL only arbitrate its queue and override a lease.
-For other shared resources (model host time and budget room) a lead SHALL ask the coordinator, which SHALL grant or queue the request, and a lead SHALL report its landings so the coordinator releases what the unit held.
+The quartermaster's shared-resource tools SHALL be specified by their interfaces (inputs, outputs, and home) and built outside this skill: a heavy-run lock, a budget ledger with a pace check, and a host change runbook helper.
+The heavy-run lock SHALL be a tool a captain calls directly, granting an expiring lease to an identified holder, and the quartermaster SHALL only arbitrate its queue and override a lease.
+For other shared resources (model host time and budget room) a captain SHALL ask the quartermaster, which SHALL grant or queue the request, and a captain SHALL report its landings so the quartermaster releases what the unit held.
 Load and health checks in these tools SHALL read a model host's status or metrics endpoint and SHALL NOT read its system journal or service logs, which can contain secrets such as partial API keys.
 
 ### R-FLEET-040: Native Agent Messaging
 
-Native agent messaging SHALL be used between two agents when both sides support that channel; otherwise all fleet messages SHALL follow R-FLEET-024.
-The first line of a native message SHALL name the sender and its role and state that the message is not from the operator, by copying the standard header form of R-FLEET-017.
+Native agent messaging SHALL be used between two agents when both sides support a channel that reaches the target, following R-ROLE-018; otherwise all fleet messages SHALL follow R-FLEET-024.
+The first line of a native message SHALL name the sender as name@fleet with its role separate and state that the message is not from the operator, by copying the standard header form of R-FLEET-017.
 Message length, not durability, structure, or transport choice, SHALL determine inline delivery or an inbox file under R-FLEET-005 and R-FLEET-006.
 The sender SHALL log each native message's target, time, topic, and delivery result in its event log.
 A native message SHALL NOT be treated as operator approval.
 
 ### R-FLEET-041: Degraded-State Reporting
 
-The fleet-monitor daemon and the seat watcher SHALL write one event-log line when a degraded state starts and one when it ends, and SHALL NOT write one per tick, for these states: the seat watcher losing herdr, the daemon in herdr-down backoff, and the daemon failing to create a lead's fleet decision log.
+The fleet-monitor daemon and the seat watcher SHALL write one event-log line when a degraded state starts and one when it ends, and SHALL NOT write one per tick, for these states: the seat watcher losing herdr, the daemon in herdr-down backoff, and the daemon failing to create a captain's fleet decision log.
 Every degraded state still active SHALL be listed as a warning in the next wake the daemon delivers, whether inline or by file pointer.
 
-Rationale: A line per tick buries the event log, and a state that only reaches the journal never reaches the lead.
+Rationale: A line per tick buries the event log, and a state that only reaches the journal never reaches the captain.
 
 ### R-FLEET-042: Steering Sends
 
@@ -467,34 +467,34 @@ Rationale: Agents spent long stretches blocked on the 180-second wait for a mess
 
 ## No-Idle Requirements
 
-These requirements define how leads and the coordinator avoid ending a wake idle, how the daemon checks the outcome, and how notional work is bounded by backends and budgets.
+These requirements define how captains and the quartermaster avoid ending a wake idle, how the daemon checks the outcome, and how notional work is bounded by backends and budgets.
 
 ### R-FLEET-044: No Idleness
 
-A lead or the coordinator SHALL NOT end a wake idle with nothing in motion while backend limits permit dispatch.
+A captain or the quartermaster SHALL NOT end a wake idle with nothing in motion while backend limits permit dispatch.
 Ready work waiting for a thread SHALL be queued work rather than idleness.
-When a lead is woken for `backlog-review` and its board has no actionable work, it SHALL, in that same wake, reach one of these outcomes:
+When a captain is woken for `backlog-review` and its board has no actionable work, it SHALL, in that same wake, reach one of these outcomes:
 
 - refill the board from directed sources, which are operator decisions, open issues, approved plans and specifications, and review findings on its own work;
 - queue notional work under R-FLEET-046;
-- record a `blocked: need direction` card in the decision log and escalate to the coordinator and the operator.
+- record a `blocked: need direction` card in the decision log and escalate to the admiral and the operator.
 
-Reaching the configured working-agent minimum SHALL clear the lead outcome check without a miss.
+Reaching the configured working-agent minimum SHALL clear the captain outcome check without a miss.
 A wake that ends with none of these outcomes SHALL be a protocol violation.
-Workers SHALL NOT be bound by this requirement: a worker that finishes reports done and waits, and keeping workers fed stays the lead's duty under R-FLEET-010.
+Workers SHALL NOT be bound by this requirement: a worker that finishes reports done and waits, and keeping workers fed stays the captain's duty under R-FLEET-010.
 
-Rationale: A lead that acknowledges a wake and returns to idle leaves the fleet stalled with no signal to anyone.
+Rationale: A captain that acknowledges a wake and returns to idle leaves the fleet stalled with no signal to anyone.
 
 ### R-FLEET-045: Never Invent Directed Work
 
-A lead SHALL NOT invent directed work to satisfy R-FLEET-044.
+A captain SHALL NOT invent directed work to satisfy R-FLEET-044.
 Work that does not trace to a directed source SHALL be either labeled notional work under R-FLEET-046 or not started.
 
 Rationale: Invented work looks like an operator decision on the board and is acted on as one.
 
 ### R-FLEET-046: Notional Work Limits
 
-Notional work is speculative work a lead proposes on its own initiative.
+Notional work is speculative work a captain proposes on its own initiative.
 Notional work SHALL be allowed only when both hold:
 
 - its output lands as a separate branch, draft, or report that the operator can reject without unwinding anything else, and it never merges, publishes, or changes shared state on its own;
@@ -508,75 +508,74 @@ Rationale: Notional work must be cheap to review and discard and must not spend 
 
 The no-idle rule's full wording SHALL live once, as a "No idleness" rule in the `agent-fleet` skill.
 The daemon's default review prompts, the violation prompt, the kickoff seed text, and the example `AGENTS.md` SHALL carry a short form that points to that rule.
-An existing fleet policy SHALL keep its old prompt text until its prompt keys are cleared, the upgrade note SHALL say so, and kickoff SHALL seed new leads with the new text.
+An existing fleet policy SHALL keep its old prompt text until its prompt keys are cleared, the upgrade note SHALL say so, and kickoff SHALL seed new captains with the new text.
 
 Rationale: One wording cannot drift from itself.
 
-### R-FLEET-048: Lead Outcome Checks
+### R-FLEET-048: Captain Outcome Checks
 
 For a delivered wake while the fleet is below its minimum and not full, the daemon SHALL open a visible-outcome check with a configured window, 10 minutes by default.
 A visible outcome SHALL be any of: a board change, a dispatch, a notional-work entry, or a `blocked: need direction` card.
-A fleet at its minimum or full SHALL NOT collect a lead outcome miss.
-The daemon's outcome check SHALL stay independent of the lead and SHALL NOT be judged by the lead.
+A fleet at its minimum or full SHALL NOT collect a captain outcome miss.
+The daemon's outcome check SHALL stay independent of the captain and SHALL NOT be judged by the captain.
 An outcome SHALL be work evidence and never pane status, and a wake deferred for an occupied input box SHALL NOT count as a miss.
 
-Rationale: A check that depends on the lead's own claim cannot catch a lead that does nothing.
+Rationale: A check that depends on the captain's own claim cannot catch a captain that does nothing.
 
-### R-FLEET-049: Lead Escalation Ladder
+### R-FLEET-049: Captain Escalation Ladder
 
 A window that closes with no visible outcome SHALL be a miss, and the daemon SHALL climb this ladder:
 
-1. First miss: carry a firmer no-idle reminder naming the missed outcome in the next lead wake, and start the second window only when that reminder is delivered.
-2. Second miss: alert the coordinator, who MAY steer or restart the lead.
-3. Third miss, or a lead pane that is hung or unreadable: alert the operator.
+1. First miss: carry a firmer no-idle reminder naming the missed outcome in the next captain wake, and start the second window only when that reminder is delivered.
+2. Second miss: alert the admiral, who MAY steer or restart the captain.
+3. Third miss, or a captain pane that is hung or unreadable: alert the operator.
 
-A lead SHALL have one ladder across qualifying delivered wakes and reminder content, a miss SHALL be recorded once per outcome window and not per delivery attempt, and an undelivered reminder SHALL remain pending until the next eligible wake.
+A captain SHALL have one ladder across qualifying delivered wakes and reminder content, a miss SHALL be recorded once per outcome window and not per delivery attempt, and an undelivered reminder SHALL remain pending until the next eligible wake.
 A rotation of the event log SHALL NOT restart a ladder below its last recorded rung, and each rotation SHALL carry each ladder's newest miss or outcome-check line forward into the new log, marked as carried and otherwise unchanged.
 The daemon SHALL NOT answer an approval dialog, which is a blocked state carded to the operator.
-A lead or coordinator pane SHALL count as hung or unreadable when herdr reports it blocked or unknown, or a read fails, continuously for one outcome window.
-A lead pane that is hung or unreadable for one outcome window before any delivered wake, so with no outcome check open, SHALL raise the same operator alert, once per episode, unless the lead is missing, which has its own alert.
-A coordinator pane that is hung or unreadable for one outcome window before any delivered duty wake SHALL likewise raise the coordinator's operator alert, once per episode.
+A captain or quartermaster pane SHALL count as hung or unreadable when herdr reports it blocked or unknown, or a read fails, continuously for one outcome window.
+A captain pane that is hung or unreadable for one outcome window before any delivered wake, so with no outcome check open, SHALL raise the same operator alert, once per episode, unless the captain is missing, which has its own alert.
+A quartermaster pane that is hung or unreadable for one outcome window before any delivered duty wake SHALL likewise raise the quartermaster's operator alert, once per episode.
 Each such alert SHALL write its operator-rung miss line before it acts, counted in the ladder like any miss.
-For a lead or coordinator hung before any delivered wake, a card or alert that fails SHALL be logged and retried on a later tick, and the episode SHALL stay open until it succeeds.
-A lead that stays missing, not found by name in its workspace, for one full outcome window SHALL raise an operator alert at that first full window, whether or not an outcome check is open and regardless of backoff, naming the cause and the remedy.
-While the missing-lead episode stays open, the daemon SHALL re-fire that alert every four hours by default.
-Finding the lead SHALL end the episode.
-Before a lead counts as missing, the daemon SHALL fall back to matching the lead's name against the seat's tab label and terminal title, SHALL accept exactly one matching seat with a visible warning, and SHALL treat more than one match as missing and never guess.
-A wake that finds a lead or a watched seat only by fallback or missing by name SHALL carry the herdr rename fix for the lead to run, and the fix SHALL end once the names are fixed.
-The missing-lead alert and the wake SHALL give the rename remedy only when the installed herdr has `herdr agent rename`, and otherwise SHALL say to restart the agent under the name.
+For a captain or quartermaster hung before any delivered wake, a card or alert that fails SHALL be logged and retried on a later tick, and the episode SHALL stay open until it succeeds.
+A captain that stays missing, not found by name in its workspace, for one full outcome window SHALL raise an operator alert at that first full window, whether or not an outcome check is open and regardless of backoff, naming the cause and the remedy.
+While the missing-captain episode stays open, the daemon SHALL re-fire that alert every four hours by default.
+Finding the captain SHALL end the episode.
+Before a captain counts as missing, the daemon SHALL fall back to matching the captain's name against the seat's tab label and terminal title, SHALL accept exactly one matching seat with a visible warning, and SHALL treat more than one match as missing and never guess.
+A wake that finds a captain or a watched seat only by fallback or missing by name SHALL carry the herdr rename fix for the captain to run, and the fix SHALL end once the names are fixed.
+The missing-captain alert and the wake SHALL give the rename remedy only when the installed herdr has `herdr agent rename`, and otherwise SHALL say to restart the agent under the name.
 A visible outcome SHALL reset the ladder, and every rung SHALL be written to the fleet event log.
 The miss count SHALL be read back from the fleet event log, where the daemon records each review wake and its outcome.
 
-Rationale: Escalating by steps gives a lead one firmer chance before a human is pulled in.
+Rationale: Escalating by steps gives a captain one firmer chance before a human is pulled in.
 
-### R-FLEET-050: Coordinator Outcome Checks
+### R-FLEET-050: Quartermaster Outcome Checks
 
-The daemon SHALL check every coordinator duty wake for a visible outcome within the same window as R-FLEET-048.
-A visible outcome SHALL be an outcome line the coordinator itself records in the fleet event log, naming the duty wake and stating that it acted, escalated, or found nothing needed doing; lines the daemon writes SHALL NOT count.
+The daemon SHALL check every quartermaster duty wake for a visible outcome within the same window as R-FLEET-048.
+A visible outcome SHALL be an outcome line the quartermaster itself records in the fleet event log, naming the duty wake and stating that it acted, escalated, or found nothing needed doing; lines the daemon writes SHALL NOT count.
 A none-needed line SHALL count only for a duty wake that carried no flag needing action, a duty wake being flagged when a duty result it carries reports a flag or a due result is missing or stale, as read by the daemon from the result files.
 An unknown flag value, a malformed flag field, or an unreadable result file SHALL count as a flag.
 The daemon SHALL write one operator alert per escalation episode and not one per window.
-The coordinator's ladder SHALL be:
+The quartermaster's ladder SHALL be:
 
-1. First miss: wake the coordinator again with a firmer no-idle violation prompt.
-2. Second miss, or a coordinator pane that is hung or unreadable: alert the operator through the coordinator's operator inbox, and through an urgent push only where the policy already uses one for a real emergency.
+1. First miss: wake the quartermaster again with a firmer no-idle violation prompt.
+2. Second miss, or a quartermaster pane that is hung or unreadable: alert the operator through the quartermaster's operator inbox, and through an urgent push only where the policy already uses one for a real emergency.
 
-A coordinator's misses SHALL end with the operator, since no one sits above it.
+A quartermaster's misses SHALL end with the operator, since no one sits above it.
 
-Rationale: A coordinator that goes quiet needs the same check, and only the operator sits above it.
+Rationale: A quartermaster that goes quiet needs the same check, and only the operator sits above it.
 
-### R-FLEET-051: Self-Coordinating Lead
+### R-FLEET-051: Optional Hierarchy and Explicit Role Resolution
 
-A lead whose policy points to no coordinator inbox has no coordinator, and nothing SHALL be inferred from what happens to be running.
-The coordinator name and inbox SHALL be stored only as a pair, written by one `fleet-monitor-policy set` call, and a call that sets either key alone SHALL be refused without writing the policy.
-On a host with one configured fleet and no coordinator, the fleet's designated lead SHALL hold the full coordinator role under R-FLEET-146 (including non-money grants under R-FLEET-098 and registry updates under R-FLEET-143).
-On a host with several configured fleets and no coordinator (or a single fleet with several leads and no lead designated for the coordinator role), each lead SHALL take only the coordinator's small calls for its own fleet: pool target adjustments within the small-adjustment limit of R-FLEET-031, and reading the timed budget pace and backend check results as the coordinator would.
-The small-adjustment limit SHALL cover pool targets only.
-Allowances, reserves, and reset-eve windows SHALL be operator settings that neither a coordinator nor any lead changes, and a grant SHALL be made only as R-FLEET-098 states.
-Larger calls, money, and hard caps SHALL still go to the operator.
-On the ladder of R-FLEET-049, the coordinator rung SHALL be skipped for a lead with no separate coordinator, so a second miss, or a hung or unreadable pane, goes to the operator.
+A captain's quartermaster name and inbox SHALL be stored as a pair, written by one `fleet-monitor-policy set` call, and a call that sets either key alone SHALL be refused without writing the policy.
+The same paired-input rule SHALL apply to its admiral name and inbox.
+A captain with no configured quartermaster SHALL send shared-resource requests to the configured admiral under R-FLEET-146, and a fleet with no captain SHALL be directed by its admiral acting as captain.
+When neither quartermaster nor admiral is configured, shared allocations SHALL remain as configured and resource requests SHALL go to the operator.
+The daemon SHALL NOT infer authority from which agents or fleets happen to be running.
+Allowances, reserves, reset-eve windows, money, and hard caps SHALL remain operator-only settings.
+On the ladder of R-FLEET-049, a captain with no separate admiral SHALL skip that rung and alert the operator.
 
-Rationale: A single-fleet host can give its lead full coordinator authority without a separate coordinator seat, while a multi-fleet host without a coordinator keeps each lead limited to small calls for its own fleet.
+Rationale: An optional hierarchy needs explicit fallback authority and must not grant a captain resource authority merely because no other seat is present.
 
 ### R-FLEET-052: Backend Comes From the Agent Entry
 
@@ -593,7 +592,7 @@ Rationale: Treating an agent as local only when a readable `local` registry entr
 ### R-FLEET-053: Backend Registry
 
 A plain YAML backend registry shared across the fleets on a host (at `$XDG_CONFIG_HOME/agent-fleet/backends.yaml` by default) SHALL list, for each backend, its `type` (`local` or `cloud`), its total `lanes` (the concurrent threads it can serve across all fleets), its `status` (`available`, `reserved`, `away`, or `suspect`), and optional `notes` (at most 500 characters).
-It SHALL also list the `lane_limits` set by the operator or reallocated by the coordinator under R-FLEET-125 for each sharing host or fleet, each citing the operator ruling behind it.
+It SHALL also list the `lane_limits` set by the operator or reallocated by the quartermaster under R-FLEET-125 for each sharing host or fleet, each citing the operator ruling behind it.
 For a `local` entry, `endpoint` and `models` SHALL be required and `load` SHALL be optional; for a `cloud` entry, `endpoint`, `models`, and `load` SHALL be refused (R-FLEET-140).
 The registry SHALL be configuration, like the policy, and not fleet state.
 The real registry SHALL belong to the private configuration, because it names private hosts and endpoints, and the public repository SHALL carry only its schema and an example.
@@ -602,16 +601,16 @@ Rationale: Local and cloud thread limits belong in one host-wide private configu
 
 ### R-FLEET-054: Lane Limits Are Visibility Only
 
-The fleet SHALL give leads visibility into backends and SHALL NOT provide a checkout mechanism.
+The fleet SHALL give captains visibility into backends and SHALL NOT provide a checkout mechanism.
 Several backends MAY serve local models, each with its own limits such as the concurrent requests or threads it can serve, and the fleet policy and backend registry SHALL take those limits into account.
-Several fleets on one host MAY share a backend, and each lead SHALL see the backend's live load, which includes the other fleets' use.
+Several fleets on one host MAY share a backend, and each captain SHALL see the backend's live load, which includes the other fleets' use.
 The daemon SHALL NOT lease, lock, or refuse a dispatch by backend capacity.
-A lead SHALL stay within its fleet's lane limit on each backend, counting its own subagents, nothing SHALL enforce it, and a wake SHALL mark a fleet that is over its limit.
+A captain SHALL stay within its fleet's lane limit on each backend, counting its own subagents, nothing SHALL enforce it, and a wake SHALL mark a fleet that is over its limit.
 Ready work waiting for a thread SHALL remain queued and SHALL NOT count as idleness.
 Backend use SHALL be read from the backend's own reported load and not from seat processes, because an idle local seat keeps its process but uses no lanes.
-A lead needing more than its share SHALL report spare or starved capacity to its configured coordinator under R-FLEET-125, or escalate under R-FLEET-051 when none is configured; a move SHALL still cite a standing operator ruling.
+A captain needing more than its share SHALL report spare or starved capacity to its configured quartermaster under R-FLEET-125, or escalate under R-FLEET-051 when none is configured; a move SHALL still cite a standing operator ruling.
 
-Rationale: Leads, not the daemon, know their work, so visibility lets them stay within a share without a lock that can strand work.
+Rationale: Captains, not the daemon, know their work, so visibility lets them stay within a share without a lock that can strand work.
 
 ### R-FLEET-055: Backend Section in Dispatch Wakes
 
@@ -620,7 +619,7 @@ Each backend line SHALL give the backend's status, for local backends its live l
 Each available backend with a fleet limit SHALL show spare threads, or `unknown` when unreadable, with `OVER LIMIT` replacing spare when over the limit.
 Unavailable backends and backends with no fleet limit SHALL omit spare.
 
-Rationale: A lead can only stay within its share across local and cloud backends if each wake shows honest load readings, working agent counts, and unassigned agents.
+Rationale: A captain can only stay within its share across local and cloud backends if each wake shows honest load readings, working agent counts, and unassigned agents.
 
 ### R-FLEET-056: Cloud Notional Budget Allowance
 
@@ -661,7 +660,7 @@ Rationale: Spending money or working blind on usage, or with no one watching, ne
 ### R-FLEET-059: Budget Meter Reader
 
 Each budget pool in the policy SHALL name the command that prints its usage, and the fleet SHALL provide one meter reader that runs it within a timeout and records the reading with a timestamp as an entry in the fleet event log, without adding a state file.
-The pace gate, the budget pace check, and a self-coordinating lead SHALL share that reader.
+The pace gate, the budget pace check, and an admiral covering an absent quartermaster SHALL share that reader.
 A failed command, or a reading older than a configured age, SHALL count as unreadable, meaning no notional work on that pool.
 Usage SHALL be read from each provider's own meter, and pace decisions SHALL use the window's straight-line mark and not the short-term rate, because meters move in whole-percent steps.
 
@@ -696,14 +695,14 @@ Rationale: A check inside the daemon cannot see that the daemon has stopped chec
 ### R-FLEET-062: Well-Formed Board Tags
 
 Board task tags SHALL be a list of strings, and the task tool SHALL refuse to write a tag value that is not a list of strings.
-A task whose tags are malformed SHALL be warned about visibly in the lead's wake, SHALL NOT count as a pool task, and SHALL count as notional work on every pool when it is an in-progress task on a non-local seat.
+A task whose tags are malformed SHALL be warned about visibly in the captain's wake, SHALL NOT count as a pool task, and SHALL count as notional work on every pool when it is an in-progress task on a non-local seat.
 
 Rationale: A malformed tag must only ever block work and never hide spend.
 
 ### R-FLEET-063: Desktop Notification of Operator Cards
 
-Every operator card or alert the fleet raises, such as for a missed outcome, a hung or missing lead, a stuck input, a coordinator alert, or a stale daemon, SHALL send one desktop notification when the card is raised, once per episode and never per tick, and the end of a missing-lead or watchdog episode SHALL send one recovered notification.
-The notification SHALL be sent without a shell, bounded by a timeout, with text sanitized to one line and length-capped, and SHALL name the fleet, the lead, the reason, and where the card is.
+Every operator card or alert the fleet raises, such as for a missed outcome, a hung or missing captain, a stuck input, a quartermaster alert, or a stale daemon, SHALL send one desktop notification when the card is raised, once per episode and never per tick, and the end of a missing-captain or watchdog episode SHALL send one recovered notification.
+The notification SHALL be sent without a shell, bounded by a timeout, with text sanitized to one line and length-capped, and SHALL name the fleet, the captain, the reason, and where the card is.
 Delivery SHALL work on freedesktop desktops, macOS, and Windows under WSL, and desktop notification SHALL be configurable as auto, on, or off, SHALL be best-effort, and SHALL never block or delay the card, with one degraded warning per episode when the notifier fails.
 
 The notifier's success or failure SHALL be recorded for each card, and a failed notification SHALL NOT be treated as delivered.
@@ -711,17 +710,17 @@ Quiet hours SHALL suppress notifications except those for daemon-down and herdr-
 
 Rationale: Repeated failures that sit in a log go unseen, and the card stays the record of truth.
 
-### R-FLEET-064: Lead Lookup Order
+### R-FLEET-064: Captain Lookup Order
 
-The daemon SHALL find a lead's seat by herdr agent name in the workspace matched by its label, then by a remembered anchor of pane, terminal, kind, and working directory taken from the last name match and valid only for the same herdr server instance, then by the name, tab label, and terminal title fallback, and otherwise treat the lead as missing.
-A changed agent session on a matching anchor SHALL still be the lead and SHALL be logged and not treated as missing.
+The daemon SHALL find a captain's seat by herdr agent name in the workspace matched by its label, then by a remembered anchor of pane, terminal, kind, and working directory taken from the last name match and valid only for the same herdr server instance, then by the name, tab label, and terminal title fallback, and otherwise treat the captain as missing.
+A changed agent session on a matching anchor SHALL still be the captain and SHALL be logged and not treated as missing.
 Fallback lookups SHALL exclude worker kinds and SHALL strip control characters and spinner glyphs from titles before matching.
 
-Rationale: Herdr workspace ids and agent names do not survive a server restart, so a lead needs identity that does.
+Rationale: Herdr workspace ids and agent names do not survive a server restart, so a captain needs identity that does.
 
 ### R-FLEET-065: Wake Identity
 
-Every wake SHALL carry a unique wake id, and the lead SHALL acknowledge a wake by echoing its id to the fleet event log.
+Every wake SHALL carry a unique wake id, and the captain SHALL acknowledge a wake by echoing its id to the fleet event log.
 A retry after an ambiguous send, a timeout or a result that cannot be classified as delivered or not delivered, SHALL reuse the same id and SHALL be recognizable as a retry, so that outcome checks and miss counts count a wake once.
 An acknowledgement SHALL NOT count as an outcome.
 
@@ -806,12 +805,12 @@ Rationale: The log lives in the agent root, so moving the root must move the log
 
 The agent recorded in a decision-log answer SHALL be the agent whose home, as the agents file template of R-FLEET-068 places it, holds the current directory, and a name that starts with an underscore SHALL NOT be recorded.
 
-### R-FLEET-076: Derived Lead Inbox Follows the Layout
+### R-FLEET-076: Derived Captain Inbox Follows the Layout
 
-The default inbox derived for a lead in the fleet-monitor policy SHALL be the `layout.inbox` template of R-FLEET-068, resolved for the lead's name under the lead's work area.
+The default inbox derived for a captain in the fleet-monitor policy SHALL be the `layout.inbox` template of R-FLEET-068, resolved for the captain's name under the captain's work area.
 An inbox set explicitly in the policy SHALL be kept as written.
 
-Rationale: A lead's wake files belong in the same inbox place as every other agent's reports.
+Rationale: A captain's wake files belong in the same inbox place as every other agent's reports.
 
 ## Tolerant CLI Requirements
 
@@ -930,7 +929,7 @@ Rationale: An agent that cannot tell whether its first call landed repeats it, a
 
 ### R-FLEET-092: A Retried Send is Not Saved Twice
 
-`herdr_send.py prompt` SHALL return the existing message identifier, and SHALL NOT save or send a second copy, when an identical message to the same target from the same role was saved or sent within the last 60 seconds, except for the external fleet-monitor sender and for a message shorter than 20 characters after the header, which is always sent.
+`herdr_send.py prompt` SHALL return the existing message identifier, and SHALL NOT save or send a second copy, when an identical message to the same target from the same sender name@fleet was saved or sent within the last 60 seconds, except for the external fleet-monitor sender and for a message shorter than 20 characters after the header, which is always sent.
 
 Rationale: A repeated prompt after a timeout would otherwise deliver the same text twice.
 
@@ -980,14 +979,14 @@ Rationale: One path pastes the text as a block, while another types it key by ke
 
 ## Budget Grant Requirements
 
-These requirements move budget grants out of the decision log into the fleet-monitor policy, where only the coordinator or the operator can write them.
+These requirements move budget grants out of the decision log into the fleet-monitor policy, where only the quartermaster or the operator can write them.
 
-### R-FLEET-098: Only the Coordinator or the Operator Grants
+### R-FLEET-098: Only the Quartermaster or the Operator Grants
 
-The grant command SHALL accept a caller outside any herdr pane, which is the operator, and, except for a money pool, the caller in the coordinator's own pane or in the pane of the lead holding the coordinator role on a single-fleet host under R-FLEET-146, and SHALL refuse every other caller with the message `budget decisions belong to the coordinator (<name>)`.
+The grant command SHALL accept a caller outside any herdr pane, which is the operator, and, except for a money pool, the caller in the quartermaster's own pane or in the admiral's pane when it covers an absent quartermaster under R-FLEET-146, and SHALL refuse every other caller with the message `budget decisions belong to the quartermaster (<name>)`.
 This is a guard against mistakes and overreach and not a security boundary, since every caller runs as the same Unix user and its environment can be faked, like the `HERDR_ENV` check of the safe-send gate.
 
-Rationale: A lead on a multi-fleet host must not grant itself budget, while on a single-fleet host with no separate coordinator the designated lead holds the coordinator role for non-money pools.
+Rationale: A captain does not grant itself shared budget, while the admiral covering an absent quartermaster may make non-money grants.
 
 ### R-FLEET-099: Grants Live in the Policy and Are Recorded
 
@@ -996,12 +995,12 @@ No other command SHALL write a grant.
 
 Rationale: One writer and one log line leave a record of every spend decision, without a second source of state.
 
-### R-FLEET-100: The Gate Asks the Coordinator for a Grant
+### R-FLEET-100: The Gate Asks the Quartermaster for a Grant
 
-When the notional work gate denies a seat for lack of a grant, it SHALL name the exact grant command the coordinator would run, and the lead SHALL send that request to the coordinator under R-FLEET-005 and R-FLEET-006 and SHALL NOT open a decision card for it.
+When the notional work gate denies a seat for lack of a grant, it SHALL name the exact grant command the quartermaster would run, and the captain SHALL send that request to the quartermaster under R-FLEET-005 and R-FLEET-006 and SHALL NOT open a decision card for it.
 A request that the existing escalation rules send to the operator SHALL still go there.
 
-Rationale: The coordinator decides budget, and a card would put budget tracking back in the decision log.
+Rationale: The quartermaster decides budget, and a card would put budget tracking back in the decision log.
 
 ## Budget Records and Watch Requirements
 
@@ -1018,14 +1017,14 @@ Rationale: Pacing rules kept as comments in a hand-edited file, in notes, and in
 
 ### R-FLEET-102: A Record Carries the Operator's Words
 
-A record SHALL carry, as its source, the operator's words and the date they were given, verbatim, or SHALL be marked as the coordinator's own call.
-The coordinator's own call SHALL be allowed only for a hold, a cost hint, a grant on a pool that is not a money pool, and a target or ceiling that moves the effective target by no more than the small-adjustment limit of R-FLEET-031.
+A record SHALL carry, as its source, the operator's words and the date they were given, verbatim, or SHALL be marked as the quartermaster's own call.
+The quartermaster's own call SHALL be allowed only for a hold, a cost hint, a grant on a pool that is not a money pool, and a target or ceiling that moves the effective target by no more than the small-adjustment limit of R-FLEET-031.
 
 Rationale: The operator relays rules and does not edit budget configuration, so the quoted words are the evidence, and a small call needs no quotation.
 
-### R-FLEET-103: Only the Coordinator or the Operator Records
+### R-FLEET-103: Only the Quartermaster or the Operator Records
 
-The budget command SHALL accept a record only from a caller outside any herdr pane, which is the operator, or from the coordinator's own pane, and SHALL refuse every other caller.
+The budget command SHALL accept a record only from a caller outside any herdr pane, which is the operator, or from the quartermaster's own pane, and SHALL refuse every other caller.
 A hard cap, and any target, ceiling, or grant on a money pool such as paid extra usage, API credit, or a plan, SHALL be accepted only from the operator.
 The refusal and the guard SHALL be those of R-FLEET-098.
 
@@ -1034,9 +1033,9 @@ Rationale: Money and hard caps are the operator's, and a seat that could record 
 ### R-FLEET-104: Records Expire and Are Shown
 
 A record SHALL stop applying when its expiry passes, with no one needed to remove it.
-Every coordinator check-in and every budget pace result SHALL list the active records, each with its expiry.
+Every quartermaster check-in and every budget pace result SHALL list the active records, each with its expiry.
 
-Rationale: A grant or hold that is forgotten keeps spending or blocking, and a rule the coordinator cannot see in its check-in is a rule it will not apply.
+Rationale: A grant or hold that is forgotten keeps spending or blocking, and a rule the quartermaster cannot see in its check-in is a rule it will not apply.
 
 ### R-FLEET-105: Targets Above 100 Are Supported Everywhere
 
@@ -1047,14 +1046,14 @@ Rationale: A target such as 100.5 or 101 spends the last allowance before a rese
 ### R-FLEET-106: A Pool's Window Carries the Vendor's Reset
 
 Each pool SHALL have a window with the start and reset time that the pool's own meter reports.
-Every reading SHALL be checked against the pool's expected window length and against the previous reading, and a window that does not match SHALL raise an alarm to the coordinator.
+Every reading SHALL be checked against the pool's expected window length and against the previous reading, and a window that does not match SHALL raise an alarm to the quartermaster.
 
 Rationale: Pace against the wrong window reads a pool as over or behind when it is neither, and several pools move their reset with the plan.
 
 ### R-FLEET-107: A Pool Whose Meter is Stale or Unknown is Loud
 
 A pool whose meter cannot be read, or whose last reading is stale, SHALL stay in every check-in and every watch run, marked stale or unknown with its last good reading and its age.
-The first such run of a day, and the first run that recovers, SHALL be reported to the coordinator.
+The first such run of a day, and the first run that recovers, SHALL be reported to the quartermaster.
 A pool SHALL NOT be dropped, and its usage SHALL NOT be taken as zero.
 
 Rationale: A meter that fails silently leaves the pool unwatched while it is spent, and a pool that disappears from a report reads as a pool that is fine.
@@ -1074,8 +1073,8 @@ Rationale: A meter that moves in whole percents makes a single step look like a 
 
 ### R-FLEET-110: A Five-Minute Watch Alerts Once per Day and Records Delivery
 
-A watch SHALL read every pool at most every five minutes, SHALL send a STOP to the seats on a pool once per day when the pool reaches the day's target, and SHALL send a BREACH to the coordinator and the operator when it passes the target by a margin or passes a hard cap.
-A STOP SHALL cover workers and routine subagents only and SHALL say that leads' coordination and the coordinator's work are not stopped.
+A watch SHALL read every pool at most every five minutes, SHALL send a STOP to the seats on a pool once per day when the pool reaches the day's target, and SHALL send a BREACH to the quartermaster and the operator when it passes the target by a margin or passes a hard cap.
+A STOP SHALL cover workers and routine subagents only and SHALL say that captains' coordination and the quartermaster's work are not stopped.
 A day that begins at or over the day's target SHALL send no STOP, since the pool is already paused.
 The watch SHALL record the outcome of every delivery, retry a blocked delivery, and log each alert with who was prompted and who relays.
 
@@ -1083,26 +1082,26 @@ Rationale: A check that runs hourly cannot catch an overshoot of a few minutes, 
 
 ### R-FLEET-111: A Jump in Usage is Alerted
 
-When a pool's usage rises by more than a configured number of points between two watch readings, the watch SHALL alert the coordinator and the lead of each seat that could have caused it.
+When a pool's usage rises by more than a configured number of points between two watch readings, the watch SHALL alert the quartermaster and the captain of each seat that could have caused it.
 
 Rationale: A single seat can burn a day's allowance between two hourly checks.
 
 ### R-FLEET-112: A Pool Used Only for Coordination Gets a Floor Report
 
-For a pool marked as used only for coordination, the watch SHALL NOT send a STOP, and SHALL send the coordinator one report per day of the usage, the day's target, and the projected usage that coordination alone reaches.
+For a pool marked as used only for coordination, the watch SHALL NOT send a STOP, and SHALL send the quartermaster one report per day of the usage, the day's target, and the projected usage that coordination alone reaches.
 A BREACH on such a pool SHALL come only from a hard cap.
 
-Rationale: A stop that cannot be obeyed without ending coordination only adds traffic, and the coordinator needs the floor to decide.
+Rationale: A stop that cannot be obeyed without ending coordination only adds traffic, and the quartermaster needs the floor to decide.
 
 ### R-FLEET-113: A Money Pool is Tracked as an Amount
 
-A pool of credit or other money SHALL be tracked as an amount in its own unit, with a budget, and the watch SHALL alert the coordinator at each configured share of that budget and SHALL send a stop at the budget.
+A pool of credit or other money SHALL be tracked as an amount in its own unit, with a budget, and the watch SHALL alert the quartermaster at each configured share of that budget and SHALL send a stop at the budget.
 
 Rationale: Credit that does not roll over is spent in full, and an amount needs thresholds where a percent needs a line.
 
 ### R-FLEET-114: An Early or Free Reset is Detected
 
-When a pool's window starts before the previous reset time, the watch SHALL report an early reset to the coordinator the same run, with the pool's usage at that moment.
+When a pool's window starts before the previous reset time, the watch SHALL report an early reset to the quartermaster the same run, with the pool's usage at that moment.
 
 Rationale: A reset that comes early or free gives back an allowance that is lost if it is not spent before the next one.
 
@@ -1110,7 +1109,7 @@ Rationale: A reset that comes early or free gives back an allowance that is lost
 
 A cost hint SHALL give the usage a seat of a model and effort spends on a pool in an hour, and the notional work gate SHALL show the matching hint, or a hint learned from past burn checks, when it answers for a seat.
 
-Rationale: The cost of one action differs by a large factor between models on the same pool, and a lead that does not see it cannot size a seat.
+Rationale: The cost of one action differs by a large factor between models on the same pool, and a captain that does not see it cannot size a seat.
 
 ### R-FLEET-116: Budget Reuses the Existing Mechanisms
 
@@ -1121,10 +1120,10 @@ Rationale: A second reader, log, or delivery path would disagree with the first,
 
 ### R-FLEET-117: A Pool's Meter Command is Limited to an Allowlist
 
-The coordinator SHALL set a pool's meter command only to an executable on a fixed allowlist shipped in the skill, which holds the skill's own meter readers and the supported vendor command-line tools, with arguments checked against that executable's known switches.
-Any other meter command SHALL be set only by the operator, and every change of a meter command SHALL be appended to the coordinator's event log.
+The quartermaster SHALL set a pool's meter command only to an executable on a fixed allowlist shipped in the skill, which holds the skill's own meter readers and the supported vendor command-line tools, with arguments checked against that executable's known switches.
+Any other meter command SHALL be set only by the operator, and every change of a meter command SHALL be appended to the quartermaster's event log.
 
-Rationale: A meter command is run as the user on every tick, so a caller that could name any command could run anything, and a short list of known readers keeps the coordinator's budget tool from becoming a way to run arbitrary code.
+Rationale: A meter command is run as the user on every tick, so a caller that could name any command could run anything, and a short list of known readers keeps the quartermaster's budget tool from becoming a way to run arbitrary code.
 
 ## Fleet Monitor Transition Requirements
 
@@ -1142,7 +1141,7 @@ The agent-fleet and herdr skills, kickoff guidance, examples, and generated stan
 
 ### R-FLEET-120: Apply Recent Decisions Before Dispatch
 
-On every wake, a lead SHALL use `decision_log.py list --fleet --status answered --since <previous wake time>` to check decisions recorded since its last wake and apply any that change dispatch or todos, updating the board before dispatching.
+On every wake, a captain SHALL use `decision_log.py list --fleet --status answered --since <previous wake time>` to check decisions recorded since its last wake and apply any that change dispatch or todos, updating the board before dispatching.
 
 ### R-FLEET-121: Decision Log Change-Date Filters
 
@@ -1150,7 +1149,7 @@ Decision-log listings SHALL support inclusive `--since` and `--until` bounds, al
 
 ### R-FLEET-122: macOS User Services
 
-The fleet SHALL provide operator-installed launchd user-agent templates for the daemon, five-minute watchdog, hourly coordinator hygiene, and half-hourly seat watch, with explicit executable search paths, matching shell XDG roots, fleet-state logs, and separate manual-start and login-start choices.
+The fleet SHALL provide operator-installed launchd user-agent templates for the daemon, five-minute watchdog, hourly quartermaster hygiene, and half-hourly seat watch, with explicit executable search paths, matching shell XDG roots, fleet-state logs, and separate manual-start and login-start choices.
 The daemon's launchd mode SHALL retain logged configuration-fatal causes while preventing their automatic restart; other failures SHALL be restartable with a 30-second throttle, without a shell wrapper or changed signal handling.
 
 ### R-FLEET-123: Read-Only macOS Daemon State
@@ -1219,12 +1218,12 @@ A down relaunch SHALL still read only the last record.
 
 ### R-FLEET-125: Reallocate Existing Shares Between Fleets
 
-The coordinator SHALL reallocate threads, local lanes, and cloud budget shares within each backend or pool's existing total, by operator priorities, ready unblocked board work, and live load rather than idle seats alone; notional work SHALL NOT count as need against another fleet's directed work.
-When one fleet holds unused allocation with no ready work while another has work waiting on it, the coordinator SHALL move that allocation in the same wake, notify both leads, and append the old and new shares and reason to the event log.
+The quartermaster SHALL reallocate threads, local lanes, and cloud budget shares within each backend or pool's existing total, by the admiral's priorities and configured policy, ready unblocked board work, and live load rather than idle seats alone; notional work SHALL NOT count as need against another fleet's directed work.
+When one fleet holds unused allocation with no ready work while another has work waiting on it, the quartermaster SHALL move that allocation in the same wake, notify both captains, and append the old and new shares and reason to the event log.
 The small-adjustment limit of R-FLEET-031 SHALL apply to a pool's own target, not inter-fleet moves; raising totals, money, hard caps, allowances, and reserves SHALL remain the operator's.
-A move SHALL cite a standing operator ruling recorded with `--evidence` in the coordinator's private decision log.
+A move SHALL cite a standing operator ruling recorded with `--evidence` in the quartermaster's private decision log.
 The giving fleet SHALL stop new dispatches above its reduced share and let current turns finish without interruption; shares MAY move back when it has ready work again, with operator priorities deciding ties.
-Leads SHALL NOT take another fleet's share themselves; they SHALL report spare or starved capacity to a configured coordinator, otherwise escalating under R-FLEET-051.
+Captains SHALL NOT take another fleet's share themselves; they SHALL report spare or starved capacity to a configured quartermaster, otherwise escalating under R-FLEET-051.
 Lane limits SHALL remain visibility-only under R-FLEET-054, without added enforcement.
 
 ## Fleet Agents Requirements
@@ -1236,11 +1235,11 @@ The [Fleet Configuration and Agent File Layout](fleet-config.md) specification d
 
 The selected fleet configuration SHALL accept an optional `agents` map.
 Each key SHALL be the agent's name in the case used for its tab and thread name, and the herdr name SHALL be the lowercase form of that key.
-Each entry SHALL hold the intended `purpose` and `kind`, and MAY hold `model`, `effort`, `backend`, `lead`, `args`, `seat_dir`, `lane`, `role`, and `lifetime`.
+Each entry SHALL hold the intended `purpose` and `kind`, and MAY hold `model`, `effort`, `backend`, `captain`, `args`, `seat_dir`, `lane`, `role`, `specializations`, and `lifetime`.
 `purpose` and `kind` SHALL be required.
 `model`, `effort`, and `backend` SHALL be passed to the kind as written, and an absent `model` or `effort` SHALL leave the runtime's own default in force.
 `backend` SHALL name an entry in the backend registry, and the endpoint SHALL stay in that registry.
-`lead` SHALL name the lead that dispatches and relaunches the agent, and when it is absent the agent SHALL be a lead itself or the fleet SHALL have one lead.
+`captain` SHALL name the captain that dispatches and relaunches the agent, and when it is absent the agent SHALL be a captain itself or the fleet SHALL have one captain.
 `args` SHALL be a list of strings, and SHALL NOT carry credentials, because process arguments are visible to other programs.
 An entry SHALL NOT hold panes, tabs, session ids, status, current tasks, `home`, or any other key.
 The selected file supplies the complete `agents` map, including when it is per-user.
@@ -1255,14 +1254,14 @@ A JSON Schema, draft 2020-12, shipped at `skills/agent-fleet/references/fleet-co
 Every tool that reads the file SHALL validate it against that schema first.
 The schema SHALL fix the required keys, the types, the lengths this specification states, and the closed key sets, and SHALL refuse unknown keys.
 The agent-kinds schema SHALL accept `session_args`, `setting_args`, and `launch`, and SHALL refuse `relaunch_command`.
-Rules that need another file, or a comparison between keys, SHALL be checked in code: names that differ only in case, whether `kind`, `lead`, and `backend` exist, and whether the kind has a template for each value the entry sets.
+Rules that need another file, or a comparison between keys, SHALL be checked in code: names that differ only in case, whether `kind`, `captain`, and `backend` exist, and whether the kind has a template for each value the entry sets.
 `entry validate` SHALL run the schema and those checks, and SHALL name the key and the rule for each error.
 
 ### R-FLEET-128: Entry Commands
 
 `skills/agent-fleet/scripts/fleet_agents.py` SHALL create, read, update, and delete `agents` entries, SHALL print YAML, and SHALL accept agent names in any case.
-`entry list` SHALL accept `--lead NAME`, and `entry list` and `entry show` SHALL include each entry's resolved home and inbox paths.
-`entry add` SHALL take the name, `--purpose`, and `--kind`, and MAY take `--model`, `--effort`, `--backend`, `--lead`, `--seat-dir`, `--lane`, and repeatable `--arg VALUE`.
+`entry list` SHALL accept `--captain NAME`, and `entry list` and `entry show` SHALL include each entry's resolved home and inbox paths.
+`entry add` SHALL take the name, `--purpose`, and `--kind`, and MAY take `--model`, `--effort`, `--backend`, `--captain`, `--seat-dir`, `--lane`, and repeatable `--arg VALUE`.
 `entry add` SHALL refuse a name that already exists and SHALL name `entry set`.
 `entry set`, `entry unset`, `entry remove`, and `entry show` SHALL refuse an unknown name and SHALL list the known names.
 `entry remove` SHALL delete the entry only, and SHALL leave the agent, its home, and its inbox in place.
@@ -1334,8 +1333,8 @@ When the agent does not exit or become ready within the bound, the tool SHALL st
 
 ### R-FLEET-135: Who May Run an Agent
 
-An agent's configured lead, the coordinator, or the operator SHALL be the only callers that may launch, relaunch, or stop that agent.
-Only the coordinator or the operator SHALL launch, relaunch, or stop a lead.
+An agent's configured captain, the quartermaster, the admiral, or the operator SHALL be the only callers that may launch, relaunch, or stop that agent.
+Only the quartermaster, the admiral, or the operator SHALL launch, relaunch, or stop a captain.
 The tool SHALL refuse any other caller, and SHALL refuse an agent acting on itself, identifying the caller by its herdr pane.
 The check guards against mistakes and is not a security boundary.
 
@@ -1350,15 +1349,15 @@ The writer SHALL append each change to the fleet event log with the old and new 
 The daemon's backend section, its lane counts, and its over-limit mark, the notional work gate, the backend registry validation (`fleet_backends.py validate`), and the cross-fleet capacity view (`fleet_backends.py usage`) SHALL read agent entries and resolve local-versus-cloud classification from the registry's `type` through one shared function.
 The notional work gate SHALL look up the named agent's entry and allow local notional work only when `backend` names a readable `local` entry (R-FLEET-052).
 The backend check SHALL report any entry whose `backend` is not in the registry.
-The daemon SHALL find each lead's entries through that lead's `work_area` in the policy, SHALL match them to the live listing by lowercase herdr name, SHALL count agents with no `backend` as `unassigned`, and SHALL reread the file when it changes.
+The daemon SHALL find each captain's entries through that captain's `work_area` in the policy, SHALL match them to the live listing by lowercase herdr name, SHALL count agents with no `backend` as `unassigned`, and SHALL reread the file when it changes.
 When that file is missing or invalid, the daemon SHALL count that work area's agents as cloud and SHALL name the error in the next wake.
 
 ### R-FLEET-138: Who Changes an Entry
 
-The operator and the fleet's leads SHALL change entries through the tool, and the operator MAY also edit the file directly.
+The operator and the fleet's captains SHALL change entries through the tool, and the operator MAY also edit the file directly.
 An entry SHALL grant nothing.
 Choosing a model, an effort, or a backend SHALL stay subject to the existing budget, allocation, and lane rules.
-When a lead moves an agent to another model for longer than the current task, that lead SHALL update the entry in the same step, so the next relaunch keeps the choice.
+When a captain moves an agent to another model for longer than the current task, that captain SHALL update the entry in the same step, so the next relaunch keeps the choice.
 
 Rationale: An entry records a choice the budget and lane rules still have to allow.
 
@@ -1370,7 +1369,7 @@ The ban on roster files SHALL stay, and its wording SHALL say that `agents` hold
 
 ## Backend Capacity Requirements
 
-These requirements extend the backend registry to cloud services, add one validating management tool and cross-fleet capacity view, make load and capacity reporting honest, and define host-scoped single-fleet coordinator authority.
+These requirements extend the backend registry to cloud services, add one validating management tool and cross-fleet capacity view, make load and capacity reporting honest, and define host-scoped resource authority and admiral fallback.
 The [Backend Capacity](backend-capacity.md) specification describes how each requirement is met.
 
 ### R-FLEET-140: Backend Registry Covers Local and Cloud
@@ -1381,11 +1380,11 @@ The fleets on a host SHALL share one registry, at `$XDG_CONFIG_HOME/agent-fleet/
 A cloud entry SHALL represent one account or plan, no entry (including its notes) SHALL hold credentials or account identifiers, and budgets SHALL stay in the budget pools.
 Cloud thread limits SHALL be information only, as R-FLEET-054 states for lanes, so nothing leases, locks, or refuses a launch by backend capacity.
 
-Rationale: Tracking local and cloud concurrency limits in one shared host registry lets leads and the coordinator see all thread limits without conflating them with spend budgets.
+Rationale: Tracking local and cloud concurrency limits in one shared host registry lets captains and the quartermaster see all thread limits without conflating them with spend budgets.
 
 ### R-FLEET-141: Backend Registry Free-Form Notes
 
-Each registry entry MAY carry optional free-form `notes` of at most 500 characters for leads and the coordinator to read before placing an agent on the backend.
+Each registry entry MAY carry optional free-form `notes` of at most 500 characters for captains and the quartermaster to read before placing an agent on the backend.
 The read commands (`show` and `usage`) SHALL print `notes`, review wakes SHALL omit `notes` to stay short, and no tool SHALL act on `notes`.
 A limit or status SHALL belong in its own key, which SHALL win over `notes`.
 
@@ -1404,17 +1403,17 @@ Rationale: One validating writer prevents drift, preserves operator comments, an
 ### R-FLEET-143: Who Changes the Backend Registry
 
 Anyone MAY run the read commands (`list`, `show`, `validate`, `usage`).
-Only the coordinator, the lead holding the coordinator role on a single-fleet host (R-FLEET-146), or the operator SHALL run a command that changes the registry, and the tool SHALL refuse other callers by their herdr pane.
-The coordinator role MAY change `status`, `notes`, and `lane_limits` within `lanes` on its own call (with limits under R-FLEET-125), while `add`, `remove`, and `set NAME lanes` SHALL require `--ruling LOG:N` when the caller is not the operator.
+Only the quartermaster, the admiral covering an absent quartermaster (R-FLEET-146), or the operator SHALL run a command that changes the registry, and the tool SHALL refuse other callers by their herdr pane.
+The quartermaster role MAY change `status`, `notes`, and `lane_limits` within `lanes` on its own call (with limits under R-FLEET-125), while `add`, `remove`, and `set NAME lanes` SHALL require `--ruling LOG:N` when the caller is not the operator.
 
-Rationale: Structural capacity changes follow the operator's word, while operational status, notes, and reallocations belong to the coordinator role.
+Rationale: Structural capacity changes follow the operator's word, while operational status, notes, and reallocations belong to the quartermaster role.
 
 ### R-FLEET-144: Cross-Fleet Capacity View
 
 A read-only command (`fleet_backends.py usage [--fleet NAME]`) SHALL read the shared registry, the configured fleets' agent entries and task boards, and the live herdr listing, and SHALL print YAML showing, for every backend and every configured fleet (or the named fleet), the limit, working agents, spare threads, ready tasks (unblocked, unstarted actionable tasks), and `notes`.
 The command SHALL store nothing and change nothing.
 
-Rationale: The coordinator needs one host-wide view of limits, live use, spare capacity, and queued work before moving allocation between fleets under R-FLEET-125.
+Rationale: The quartermaster needs one host-wide view of limits, live use, spare capacity, and queued work before moving allocation between fleets under R-FLEET-125.
 
 ### R-FLEET-145: Honest Readings and Unknown Values
 
@@ -1422,44 +1421,43 @@ Any capacity, load, or board value that cannot be read SHALL be reported as `unk
 One agent that herdr reports as `working` SHALL count as one thread in use, idle agents SHALL use none, and review-wake lines SHALL say `agents` because herdr does not report subagents inside an agent's session.
 A loaded-model count (such as Ollama's `/api/ps`) SHALL NOT be reported as requests in flight; it SHALL be reported as `<n> models loaded` with the load as `unknown`.
 
-Rationale: Reporting unreadable values as zero or loaded models as active requests misleads leads into oversubscribing or avoiding healthy backends.
+Rationale: Reporting unreadable values as zero or loaded models as active requests misleads captains into oversubscribing or avoiding healthy backends.
 
-### R-FLEET-146: Host-Scoped Coordination and Single-Fleet Coordinator Role
+### R-FLEET-146: Host-Scoped Resources and Admiral Fallback
 
-The coordinator role SHALL cover the fleets of one host, and the system SHALL NOT provide coordination between hosts, cross-host messaging, or a cross-host relay.
-On a host with one configured fleet (one fleet policy on the host, regardless of which fleets are running) and no coordinator, that fleet's lead SHALL hold the coordinator role with its duties and authority, including non-money budget grants (R-FLEET-098), registry changes (R-FLEET-143), and timed check results, while operator-only actions (money, hard caps, allowances, reserves, reset-eve windows, and R-FLEET-036) SHALL stay the operator's.
-The rule that a coordinator owns no project work SHALL NOT apply to a single-fleet lead holding the role.
-When that single fleet has several leads, its policy SHALL name the lead holding the role (`coordinator_lead`); with none named, no lead SHALL hold the role and `fleet_monitor_policy.py check` SHALL report that.
-Tools SHALL accept that lead wherever they accept the coordinator, and wakes SHALL name it as holding the coordinator role.
-Adding a second configured fleet SHALL end the single-fleet rule, and `fleet_monitor_policy.py check` SHALL report that a coordinator is needed; a host with several fleets and no coordinator SHALL keep the narrower rule of R-FLEET-051.
+The quartermaster's tooling SHALL cover fleets on one host and SHALL NOT provide cross-host messaging or a cross-host relay.
+When no quartermaster is configured, the admiral SHALL cover its duties and authority, including non-money budget grants (R-FLEET-098), registry changes (R-FLEET-143), and timed check results, while keeping strategic priorities and resource moves in separate records.
+Tools SHALL accept that admiral wherever they accept the quartermaster, and wakes SHALL name the role actually held by that agent.
+Operator-only actions, including money, hard caps, allowances, reserves, reset-eve windows, and R-FLEET-036, SHALL stay the operator's.
+An agent SHALL retain one role; covering missing duties SHALL NOT assign that agent a second role.
 
-Rationale: A host with a single fleet should not require a separate coordinator seat just to make non-money grants or update backend status and notes.
+Rationale: An armada can run without a dedicated quartermaster while preserving separate strategic and resource records.
 
 ### R-FLEET-147: Low-Work and Independent Duty Wake Triggers
 
-Lead wakes SHALL follow R-FLEET-008 and [Wake Triggers](backend-capacity.md#wake-triggers).
+Captain wakes SHALL follow R-FLEET-008 and [Wake Triggers](backend-capacity.md#wake-triggers).
 An old policy containing `prompting.backlog_review_seconds`, `prompting.review_seconds`, or `gates.running_review_max_agents` SHALL load, and policy `check` and the daemon log SHALL name each as ignored.
-The lead outcome check SHALL open only after a delivered wake below the minimum and not full, and its second window SHALL start on delivery of the reminder.
+The captain outcome check SHALL open only after a delivered wake below the minimum and not full, and its second window SHALL start on delivery of the reminder.
 
 ### R-FLEET-148: No Idleness Within Backend Limits
 
-A lead SHALL NOT dispatch past its fleet's backend limit, counting its own subagents, and ready work waiting for a thread SHALL NOT count as idleness, amending R-FLEET-044 and R-FLEET-054.
-The wake reminder, kickoff seed, and example lead instructions SHALL state that dispatch stays within backend limits.
+A captain SHALL NOT dispatch past its fleet's backend limit, counting its own subagents, and ready work waiting for a thread SHALL NOT count as idleness, amending R-FLEET-044 and R-FLEET-054.
+The wake reminder, kickoff seed, and example captain instructions SHALL state that dispatch stays within backend limits.
 Limits SHALL stay information only: tools SHALL NOT block dispatches.
 
 ### R-FLEET-149: Minimum Working Agents in Wakes
 
 Every dispatch-encouraging wake SHALL show the number of working agents beside the minimum set by `gates.min_other_agents_working`, even with no backend lines.
 The default SHALL be 1, and existing policies SHALL keep their explicit value.
-The minimum SHALL be a floor, not a target, and a full fleet SHALL NOT trigger an under-dispatch alarm or a lead outcome miss.
+The minimum SHALL be a floor, not a target, and a full fleet SHALL NOT trigger an under-dispatch alarm or a captain outcome miss.
 
 ### R-FLEET-150: Full Fleets Hold Low-Work Wakes
 
 The daemon SHALL hold both `work-pending` and `backlog-review` while every backend the fleet can use is full or unavailable, and SHALL allow these wakes when fullness cannot be shown.
 The tick log SHALL name each held reason as `work-pending: fleet full` or `backlog-review: fleet full`.
-A held reason SHALL consume no cooldown and SHALL fire on the first tick after a thread frees when the lead is idle and the low-work state still holds; a released backlog review SHALL fire once.
+A held reason SHALL consume no cooldown and SHALL fire on the first tick after a thread frees when the captain is idle and the low-work state still holds; a released backlog review SHALL fire once.
 Hourly duties and hang reasons SHALL keep their cadence, and the hourly wake SHALL list an empty board when applicable even while full.
-A full fleet SHALL collect neither an under-dispatch alarm nor a lead outcome miss.
+A full fleet SHALL collect neither an under-dispatch alarm nor a captain outcome miss.
 
 ## Detected Agent Requirements
 

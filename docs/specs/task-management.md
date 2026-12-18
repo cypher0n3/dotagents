@@ -324,10 +324,10 @@ A fleet `start` uses the shared reader's cwd identity and the existing file lock
 
 An individually assigned task is claimed the same way; only its assigned agent can start it, so the competing-peer case cannot occur.
 The same checks apply when `update --status in_progress` starts the task.
-The lead dispatching the lane (the captain in the approved proposal) releases a claim by setting the task to `pending`, which clears `claimed_by` in the same locked write.
+The captain dispatching the lane releases a claim by setting the task to `pending`, which clears `claimed_by` in the same locked write.
 Use that rule after a peer dies or is replaced; peers do not steal claims based on pane state.
 Dry runs perform the same checks without writing, as [Dry Run](#dry-run) defines.
-The task schema and functional tests cover scalar assignees, `claimed_by`, concurrent starts, same-peer retries, and lead release.
+The task schema and functional tests cover scalar assignees, `claimed_by`, concurrent starts, same-peer retries, and captain release.
 
 ## Listing and Showing
 

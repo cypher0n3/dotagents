@@ -408,4 +408,4 @@ A command that changes the file SHALL print a line saying what it did.
 ## Fleet Lane Requirements
 
 [R-PEER-005 and R-PEER-006](peer-agents-requirements.md#r-peer-005-lane-assignment) define lane assignment and claims, extending agent assignees and the `start` command without changing standalone human task handling.
-[Lane Assignment and Claims](task-management.md#lane-assignment-and-claims) defines the shared board, scalar and mapping assignees, visibility, claimant retries, locked refusal, and lead release.
+[Lane Assignment and Claims](task-management.md#lane-assignment-and-claims) defines the shared board, scalar and mapping assignees, visibility, claimant retries, locked refusal, and captain release.

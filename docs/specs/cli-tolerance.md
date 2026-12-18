@@ -24,7 +24,8 @@ The tools in scope, each an `argparse` command line, are:
 - `skills/decision-log/scripts/decision_log.py`
 - `skills/herdr/scripts/herdr_send.py`, the safe-send CLI
 - `skills/task-management/scripts/todos.py`
-- `skills/agent-fleet/scripts/kickoff.py`, `fleet_monitor_policy.py`, `meter_reader.py`, `event_log.py`, `fleet_monitor.py`, `fleet_monitor_watchdog.py`, `seat_watch.py`, `repo_hygiene.py`, `fleet_agents.py`, `fleet_backends.py`, and `fleet_notify.py`
+- `skills/work-log/scripts/work_log.py` and `refresh_timezone_codes.py`
+- `skills/agent-fleet/scripts/kickoff.py`, `fleet_monitor_policy.py`, `meter_reader.py`, `event_log.py`, `fleet_monitor.py`, `fleet_monitor_watchdog.py`, `seat_watch.py`, `repo_hygiene.py`, `fleet_agents.py`, `fleet_backends.py`, `fleet_notify.py`, and `agent_mail.py`
 
 The `herdr` binary and any non-Python command are out of scope.
 Every tool has a section under [Tool Sections](#tool-sections), and a tool whose section lists nothing for a rule uses the shared rule alone.
@@ -123,7 +124,7 @@ A repeat is reported with `note_fix` as `Note: returned the existing <item>, whi
   A card that is answered, withdrawn, or superseded never matches.
 - `todos.py add` without `--id` returns a task at the same parent, or at the root when there is no `--parent`, whose title equals the given one after trimming surrounding whitespace and whose status is neither `done` nor `cancelled`.
   It writes nothing, exits `0`, and prints the task's `id` with `created: false`.
-- `herdr_send.py prompt`, except from the external `fleet-monitor` sender, looks in the target's store for a record with the same `from_role` and `text` that is waiting and was created, or was delivered, within the last 60 seconds.
+- `herdr_send.py prompt`, except from the external `fleet-monitor` sender, looks in the target's store for a record with the same `from_name` and `text` that is waiting and was created, or was delivered, within the last 60 seconds.
   A dead record never matches, and neither does a message shorter than 20 characters after the header, so a second short reply such as `OK` or `done` is sent.
   A waiting match saves no new copy, and the command waits for delivery of that message as if it were its own; a delivered match sends nothing, reports the result `sent`, and exits `0`.
   `--again` skips this match and sends the prompt.
@@ -408,6 +409,29 @@ Argument errors are usage errors that keep exit code `1`:
 
 An error about the log's state, such as an unknown letter or a card that is not open, is not a usage error.
 
+### `work_log.py`
+
+The [Work Log](work-log.md#commands) tool.
+
+Tool-wide synonyms:
+
+- `--dir` resolves to `--root`.
+
+Command synonyms:
+
+- `add` and `append`: `--type` resolves to `--kind`.
+- `append`: `--message` and `--note` resolve to `--text`.
+- `list` and `export`: `--query` resolves to `--search`, `--since` to `--from`, `--until` to `--to`, and `--day` to `--date`.
+- `show` and `delete`: `--day` resolves to `--date`.
+
+Free-text switches: the `TITLE` of `add`, `--body`, and `--text`.
+
+Derived defaults: `--to` of `list` and `export` is today in the root's zone when `--from` is given without it, and the `agent` of `add` and the `by` of `append` are the agent whose home holds the working directory.
+
+`--force` of `delete` and `timezone` is never derived; [Work Log](work-log.md#commands) says why.
+
+`refresh_timezone_codes.py` uses the shared rules alone.
+
 ### `herdr_send.py`
 
 Tool-wide synonyms: none.
@@ -417,12 +441,13 @@ Command synonyms:
 - `check`, `prompt`, and `run`: `--profile` resolves to `--tui`.
 - `prompt` and `run`: `--message` and `--msg` resolve to `--text`, and `--text-file` to `--file`.
 - `check` and `prompt`: `--kind` resolves to `--expect-kind`, and `--timeout` to `--wait`.
-- `prompt`, `pending list`, and `pending drop`: `--role` resolves to `--from-role`.
+- `prompt`, `pending list`, and `pending drop`: `--sender` and `--name` resolve to `--from`.
 
 Letter arguments: none.
 Free-text switches: `--text`.
 A line break in the text follows the delivery path, as [Safe-Send Integration](agent-fleet.md#safe-send-integration) defines: tier 1 accepts it for claude, pi, and codex, every other kind and every raw path folds it as [Single-Line Text](#single-line-text) orders, a carriage return becomes a line feed, and a later line that imitates a header is a usage error with exit code `2`.
-Derived defaults: none; the sender's role is not in the environment, so `--from-role` stays explicit.
+Derived default: `--from` uses the caller pane's unique configured agent name and workspace fleet identity; an external caller still supplies it.
+The removed `--from-role` and `--role` flags are usage errors.
 The `-` token that reads standard input is a positional and is never treated as a switch.
 Usage errors keep the exit code `2`.
 
@@ -502,6 +527,20 @@ Letter arguments: none.
 Free-text switches: `--body`.
 Argument errors, each a usage error with exit code `1`: an empty or over-long title or body, and a link that is neither an existing local path nor an `https://` URL.
 An error the parser itself reports, and any problem in a document, keeps exit code `2`.
+
+### `agent_mail.py`
+
+`agent_mail.py` adds no tool-wide synonym and no derived default beyond the sender and inbox owner of [Agent Mail](agent-mail.md#sender-identity).
+
+Command synonyms:
+
+- `send`: `--body`, `--message`, and `--msg` resolve to `--text`; `--text-file` to `--file`; and `--title` to `--subject`.
+  `--to` is a switch that gives the positional `AGENT`; giving both with different agents is a usage error.
+
+Letter arguments: none.
+Free-text switches: `--text`, read as [Escaped Line Breaks](#escaped-line-breaks) orders.
+Agent names are folded to their `agents` map key, with a `Note:` line, as [Naming Agents](agent-mail.md#naming-agents) says.
+Usage errors keep exit code `2`; a refused name or a missing id exits `1`.
 
 ## Traceability
 

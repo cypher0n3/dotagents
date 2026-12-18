@@ -2,7 +2,7 @@
 
 ## Overview
 
-These requirements let a fleet lead or coordinator send the operator a desktop note through the fleet notifier, and make every fleet notification carry real detail instead of only pointing to a card.
+These requirements let a fleet captain, quartermaster, or admiral send the operator a desktop note through the fleet notifier, and make every fleet notification carry real detail instead of only pointing to a card.
 The [Agent Notes](fleet-notifications.md#agent-notes) section of the Desktop Notifications specification describes how each requirement is met.
 
 ## Requirements
@@ -29,10 +29,10 @@ A value of another type SHALL be read as its text, and piped plain text SHALL be
 
 ### R-FLEET-164: Who May Send a Note
 
-Only the fleet's lead and its coordinator SHALL send a note.
-A coder seat SHALL send one only while the daemon reports its lead missing or hung, and the note SHALL then name the lead's state.
+Only the fleet's captain, quartermaster, and admiral SHALL send a note.
+A coder seat SHALL send one only while the daemon reports its captain missing or hung, and the note SHALL then name the captain's state.
 Any other caller SHALL be refused with a usage error, and no card SHALL be written.
-The sender SHALL be the live herdr seat whose pane is the caller's `HERDR_PANE_ID`, and an open `lead-missing` or `no-idle` card for the coder's lead SHALL count as the daemon reporting that lead missing or hung.
+The sender SHALL be the live herdr seat whose pane is the caller's `HERDR_PANE_ID`, and an open `captain-missing` or `no-idle` card for the coder's captain SHALL count as the daemon reporting that captain missing or hung.
 
 Rationale: The operator's attention is scarce, so only the agents that answer for a fleet speak for it, and a coder speaks only when they cannot.
 
@@ -76,7 +76,7 @@ A note that was not shown SHALL NOT be reported as delivered, and the tool SHALL
 
 Every daemon and watchdog notification SHALL use the note's title, body, and link format, and SHALL state what is wrong and what the operator can do, not only where the card is.
 Each SHALL keep its triggers, episode handling, quiet-hours exceptions, and the policy's `notify.urgency`.
-A hung lead's notification SHALL carry the last lines of its pane's output when herdr returns them within about one second, and SHALL leave them out otherwise.
+A hung captain's notification SHALL carry the last lines of its pane's output when herdr returns them within about one second, and SHALL leave them out otherwise.
 That excerpt SHALL be short enough to keep the action and the card's place in the notification, SHALL mask anything that looks like a secret, and SHALL be turned off by the policy's `notify.hung_excerpt`.
 Text sent to a notifier that renders markup SHALL have its markup characters escaped.
 
