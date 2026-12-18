@@ -78,8 +78,8 @@ def _group_problems(config, members: dict, known: dict, *, allow_missing_root: b
     for lane, peers in members.items():
         if lane.casefold() in known:
             errors.append(f"lane {lane!r} conflicts with agent {known[lane.casefold()]!r}")
-        for key in ("lead", "role"):
-            values = {str(entry.get(key, "")).casefold() if key == "lead" else entry.get(key) for entry in peers}
+        for key in ("captain", "role"):
+            values = {str(entry.get(key, "")).casefold() if key == "captain" else entry.get(key) for entry in peers}
             if len(values) > 1:
                 errors.append(f"lane {lane!r}: peers must share the same {key}")
     return errors

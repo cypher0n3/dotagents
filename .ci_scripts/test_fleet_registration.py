@@ -42,7 +42,7 @@ class RegistrationTests(ReaderCase):
         self.assertNotIn("role", entry)
         inbox = self.work / "agents" / "juniper" / "_inbox"
         self.assertTrue((inbox / "read").is_dir())
-        self.assertEqual((inbox / ".gitignore").read_text(), "*")
+        self.assertEqual((inbox / ".gitignore").read_text(), "*\n")
         self.assertIn("Juniper", config.entries)
         self.assertIn("Note: added detected agent Juniper", self.notes.getvalue())
 
@@ -56,7 +56,7 @@ class RegistrationTests(ReaderCase):
         config = self.register([detected()])
         inbox = self.work / "agents" / "team" / "juniper" / "_inbox"
         self.assertTrue((inbox / "read").is_dir())
-        self.assertEqual((inbox / ".gitignore").read_text(), "*")
+        self.assertEqual((inbox / ".gitignore").read_text(), "*\n")
         self.assertEqual(config.root, "agents/team")
 
     def test_non_directory_custom_root_is_refused_before_map_write(self):
@@ -92,7 +92,7 @@ class RegistrationTests(ReaderCase):
             self.assertFalse((self.work / "agents" / "+builders").exists())
 
     def test_uncreated_declared_lane_still_checks_dispatcher_and_role_groups(self):
-        for key, first, second in (("lead", "captain", "other"), ("role", "builder", "reviewer")):
+        for key, first, second in (("captain", "captain", "other"), ("role", "builder", "reviewer")):
             with self.subTest(key=key):
                 self.path.write_text(yaml_lite.dumps({"agents": {
                     "peer": {"purpose": "Builds.", "kind": "codex", "lane": "builders", key: first},
@@ -314,13 +314,13 @@ class CheckRegistrationTests(ReaderCase):
 
 
 class DaemonRegistrationTests(DaemonCase):
-    def test_daemon_returned_lead_matching_ignores_case(self):
-        context = SimpleNamespace(seats=lib("herdr").seats([agent("w1:p1", "LEAD")], {}))
-        self.assertTrue(lib("daemon")._lead_returned(context, self.policy["leads"][0]))
+    def test_daemon_returned_captain_matching_ignores_case(self):
+        context = SimpleNamespace(seats=lib("herdr").seats([agent("w1:p1", "CAPTAIN")], {}))
+        self.assertTrue(lib("daemon")._captain_returned(context, self.policy["captains"][0]))
 
     def test_daemon_registers_named_agent_in_its_workspace(self):
         path = self.root / "agents" / "fleet-config.yaml"
-        path.write_text("agents:\n  lead:\n    purpose: Leads.\n    kind: pi\n"
+        path.write_text("agents:\n  captain:\n    purpose: Captains.\n    kind: pi\n"
                         "  coder:\n    purpose: Builds.\n    kind: pi\n", encoding="utf-8")
         self.world.agents.append(agent("w1:p3", "Juniper", "codex"))
         code, err = self.run_ticks()

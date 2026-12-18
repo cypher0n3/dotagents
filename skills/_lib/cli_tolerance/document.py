@@ -127,6 +127,9 @@ def _add(context: _Context, path: list[TolerantParser], commands: list[str], opt
         if action is None:
             result.problem(operation, f"key {key}: unknown option")
             continue
+        if action.dest in positionals:
+            result.problem(operation, f"key {key}: {action.metavar or action.dest} is already given")
+            continue
         positionals[action.dest] = _texts(operation, result, str(key), value) or []
     order = [action.dest for action in path[-1].positionals()]
     words = [word for dest in order for word in positionals.get(dest, [])]

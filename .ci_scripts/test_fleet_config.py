@@ -79,9 +79,9 @@ class PlaceholderTests(ReaderCase):
                    'root: agents/data\nlayout:\n  agents_file: "agents/{Name}/AGENTS.md"\n'
                    '  inbox: "{root}/in/{name}/"\n')
         config = self.load()
-        self.assertEqual(config.agents_file_path("FleetLead"), self.work / "agents" / "FleetLead" / "AGENTS.md")
-        self.assertEqual(config.home("FleetLead"), self.work / "agents" / "FleetLead")
-        self.assertEqual(config.inbox_dir("FleetLead"), self.work / "agents" / "data" / "in" / "fleetlead")
+        self.assertEqual(config.agents_file_path("FleetCaptain"), self.work / "agents" / "FleetCaptain" / "AGENTS.md")
+        self.assertEqual(config.home("FleetCaptain"), self.work / "agents" / "FleetCaptain")
+        self.assertEqual(config.inbox_dir("FleetCaptain"), self.work / "agents" / "data" / "in" / "fleetcaptain")
         self.assertEqual(config.root_dir(), self.work / "agents" / "data")
 
     def test_unknown_placeholder_names_the_template_and_token(self) -> None:
@@ -140,11 +140,11 @@ class SchemaTests(ReaderCase):
 
 class CaseTests(ReaderCase):
     def test_resolution_uses_the_folder_as_found(self) -> None:
-        (self.work / "Agents" / "FleetLead").mkdir(parents=True)
+        (self.work / "Agents" / "FleetCaptain").mkdir(parents=True)
         self.write(self.work / "Agents" / "fleet-config.yaml", 'layout:\n  agents_file: "agents/{name}/AGENTS.md"\n')
         config = self.load()
-        self.assertEqual(config.home("FLEETLEAD"), self.work / "Agents" / "FleetLead")
-        self.assertEqual(config.canonical_name("fleetlead"), "FleetLead")
+        self.assertEqual(config.home("FLEETCAPTAIN"), self.work / "Agents" / "FleetCaptain")
+        self.assertEqual(config.canonical_name("fleetcaptain"), "FleetCaptain")
         self.assertEqual(config.canonical_name("newbie"), "newbie")
 
     @NEEDS_CASE_SENSITIVE
@@ -164,14 +164,14 @@ class InferenceTests(ReaderCase):
         super().setUp()
         self.write(self.work / "agents" / "fleet-config.yaml",
                    'layout:\n  agents_file: "agents/{Name}/AGENTS.md"\n  inbox: "agents/{name}/_inbox/"\n')
-        (self.work / "agents" / "Lead" / "notes" / "deep").mkdir(parents=True)
+        (self.work / "agents" / "Captain" / "notes" / "deep").mkdir(parents=True)
         (self.work / "agents" / "_shared").mkdir()
         (self.work / "repos" / "app").mkdir(parents=True)
         self.config = self.load()
 
     def test_cwd_and_its_ancestors_match_in_any_case(self) -> None:
-        self.assertEqual(self.config.infer_agent(self.work / "agents" / "Lead"), "Lead")
-        self.assertEqual(self.config.infer_agent(self.work / "agents" / "Lead" / "notes" / "deep"), "Lead")
+        self.assertEqual(self.config.infer_agent(self.work / "agents" / "Captain"), "Captain")
+        self.assertEqual(self.config.infer_agent(self.work / "agents" / "Captain" / "notes" / "deep"), "Captain")
 
     def test_non_homes_match_nothing(self) -> None:
         for cwd in (self.work, self.work / "agents", self.work / "agents" / "_shared", self.work / "repos" / "app",
@@ -186,18 +186,18 @@ class InferenceTests(ReaderCase):
     def test_discovery_skips_underscore_names(self) -> None:
         (self.work / "agents" / "coder").mkdir()
         (self.work / "agents" / "file.txt").write_text("", encoding="utf-8")
-        self.assertEqual([name for name, _ in self.config.agents()], ["Lead", "coder"])
+        self.assertEqual([name for name, _ in self.config.agents()], ["Captain", "coder"])
         self.assertEqual(dict(self.config.agents())["coder"], self.work / "agents" / "coder")
 
     @NEEDS_CASE_SENSITIVE
     def test_underscore_names_differing_in_case_are_skipped_not_an_error(self) -> None:
         (self.work / "agents" / "_X").mkdir()
         (self.work / "agents" / "_x").mkdir()
-        self.assertEqual([name for name, _ in self.config.agents()], ["Lead"])
-        (self.work / "agents" / "lead" / "_inbox").mkdir(parents=True)
-        (self.work / "agents" / "lead" / "_Inbox").mkdir()
+        self.assertEqual([name for name, _ in self.config.agents()], ["Captain"])
+        (self.work / "agents" / "captain" / "_inbox").mkdir(parents=True)
+        (self.work / "agents" / "captain" / "_Inbox").mkdir()
         with self.assertRaisesRegex(FleetConfigError, "differ only in case"):
-            self.config.inbox_dir("lead")
+            self.config.inbox_dir("captain")
 
     def test_discovery_with_a_missing_directory_finds_nothing(self) -> None:
         self.write(self.work / "agents" / "fleet-config.yaml", 'layout:\n  agents_file: "none/{Name}/AGENTS.md"\n')

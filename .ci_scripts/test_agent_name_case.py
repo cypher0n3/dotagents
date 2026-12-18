@@ -27,7 +27,7 @@ class AgentNameCaseTests(ReaderCase):
         self.captain.mkdir()
         self.write(self.work / "agents" / "fleet-config.yaml",
                    "agents:\n  Juniper:\n    purpose: Builds.\n    kind: codex\n"
-                   "    lane: BUILDERS\n    lead: CAPTAIN\n"
+                   "    lane: BUILDERS\n    captain: CAPTAIN\n"
                    "  Captain:\n    purpose: Dispatches.\n    kind: codex\n")
 
     def entry(self, *argv):
@@ -96,7 +96,7 @@ class AgentNameCaseTests(ReaderCase):
         oak = self.peer.parent / "Oak"
         oak.mkdir()
         path = self.work / "agents" / "fleet-config.yaml"
-        path.write_text(path.read_text() + "  Oak:\n    purpose: Builds.\n    kind: codex\n    lead: Captain\n")
+        path.write_text(path.read_text() + "  Oak:\n    purpose: Builds.\n    kind: codex\n    captain: Captain\n")
         config = self.load()
         layout = lib("setup_layout").layout_for(self.work, config)
         self.assertEqual(set(layout.lanes), {"builders"})
@@ -117,22 +117,22 @@ class AgentNameCaseTests(ReaderCase):
 
 class SenderNameCaseTests(HerdrSendTestCase):
     def test_pending_sender_filter_ignores_name_case(self):
-        message_id = self.save_old("saved", from_role="Juniper")
+        message_id = self.save_old("saved", from_name="Juniper")
         result, code = self.run_cmd(FakeHerdr(), "pending", "list", "--target", "coder",
-                                    "--from-role", "jUNIPER")
+                                    "--from", "jUNIPER")
         self.assertEqual(code, 0)
         self.assertEqual([item["message_id"] for item in result["panes"][0]["waiting"]], [message_id])
 
     def test_retry_matches_sender_case_without_changing_body_case(self):
         body = "A complete request with meaningful case"
-        saved = f"[agent Juniper@w1:p9, not operator] {body}"
-        message_id = self.save_old(saved, age=1, from_role="Juniper")
+        saved = f"[agent Juniper@test@w1:p9, not operator] {body}"
+        message_id = self.save_old(saved, age=1, from_name="Juniper")
         store = self.store()
-        found = store.recent(f"[agent jUNIPER@w1:p9, not operator] {body}", "jUNIPER", self.clock.now)
+        found = store.recent(f"[agent jUNIPER@test@w1:p9, not operator] {body}", "jUNIPER@test", self.clock.now)
         self.assertIsNotNone(found)
         self.assertEqual(found["message_id"], message_id)
-        self.assertIsNone(store.recent(f"[agent jUNIPER@w1:p9, not operator] {body.lower()}",
-                                       "jUNIPER", self.clock.now))
+        self.assertIsNone(store.recent(f"[agent jUNIPER@test@w1:p9, not operator] {body.lower()}",
+                                       "jUNIPER@test", self.clock.now))
 
 
 class RuntimeNameCaseTests(unittest.TestCase):
@@ -143,19 +143,19 @@ class RuntimeNameCaseTests(unittest.TestCase):
         self.assertIn("Juniper", str(caught.exception))
         self.assertIn("JUNIPER", str(caught.exception))
 
-    def test_note_sender_matches_lead_state_without_case(self):
-        policy = {"leads": [{"name": "Captain", "worker_workspace_id": "w1"}]}
+    def test_note_sender_matches_captain_state_without_case(self):
+        policy = {"captains": [{"name": "Captain", "worker_workspace_id": "w1"}]}
         seat = SimpleNamespace(pane="w1:p1", name="worker", workspace="w1")
         who = lib("note_sender").identify(
-            "w1:p1", [seat], policy, None, lambda _lead: {"lead-missing:CAPTAIN:1"})
+            "w1:p1", [seat], policy, None, lambda _captain: {"captain-missing:CAPTAIN:1"})
         self.assertEqual(who.role, "coder")
-        self.assertEqual(who.lead_line, "Lead: Captain is missing")
+        self.assertEqual(who.captain_line, "Captain: Captain is missing")
 
-    def test_coordinator_escalation_matches_the_live_kind_without_case(self):
+    def test_admiral_escalation_matches_the_live_kind_without_case(self):
         gate = mock.Mock()
         gate.prompt.return_value = SimpleNamespace(code=0, outcome="delivered", kept=False, tier=1)
         ctx = SimpleNamespace(seats=[SimpleNamespace(name="CoOrD", kind="codex")],
                               kinds={"codex": {"delivery": {"mode": "prompt"}}},
                               fleet="demo", time="2026-12-18T00:00:00Z", now=1, gate=gate)
-        lib("noidle_lead")._alert_coordinator(ctx, {"name": "Captain", "coordinator": "coord"}, "review", 2)
+        lib("noidle_captain")._alert_admiral(ctx, {"name": "Captain", "admiral": "coord"}, "review", 2)
         self.assertEqual(gate.prompt.call_args.args[2]["name"], "codex")

@@ -13,7 +13,7 @@ from typing import TextIO
 
 from . import lanes, names
 from .layout import FleetConfigError
-from .loader import FleetConfig, check_document, load
+from .loader import FleetConfig, check_document, fleet_terms, load
 
 locked_file = importlib.import_module("locked_file")
 yaml_lite = importlib.import_module("yaml_lite")
@@ -86,6 +86,7 @@ def _write_additions(config: FleetConfig, found: dict[str, dict]) -> list[str]:
     container = yaml_lite.load(path)
     if container is None:
         container = yaml_lite.CommentedMap()
+    fleet_terms.config(container)
     document = container["fleets"][config.fleet_name] if config.fleet_name else container
     entries = document.setdefault("agents", {})
     known = {name.casefold() for name in entries}
@@ -100,7 +101,7 @@ def _write_additions(config: FleetConfig, found: dict[str, dict]) -> list[str]:
 
 def _validate_additions(config: FleetConfig, entries: dict, added: list[str]) -> None:
     """Run identical map, lane, and path validation for dry runs and actual additions."""
-    check_document(config.project_path, {"agents": entries})
+    check_document(config.project_path, {"agents": entries, "roles": config.roles}, config.work_root)
     planned = replace(config, entries=entries)
     problems = lanes.problems(planned, entries, check_folders=False, allow_missing_root=True)
     if problems:
