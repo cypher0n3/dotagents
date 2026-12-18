@@ -8,7 +8,7 @@ Any project or agent can use it, not only fleets.
 The [Decision Log](../../../docs/specs/decision-log.md) specification is the authority for the card schema, status values, and command options.
 This document is fleet usage guidance only: it shows the card fields the fleet relies on and how the lead uses them.
 
-A fleet keeps its decision log at `{root}/lead/decisions.yaml`, which is `agent_files/lead/decisions.yaml` unless `fleet-config.yaml` sets another `root`.
+A fleet keeps its decision log at `{root}/_data/decisions.yaml`, which is `agents/_data/decisions.yaml` unless `fleet-config.yaml` sets another `root`.
 The CLI finds that file on its own from anywhere under the work root, or from `AGENT_WORK_ROOT`; a caller outside the work root sets `AGENT_WORK_ROOT`, passes `--file`, or sets `DECISION_LOG_FILE`.
 The fleet-monitor daemon opens its keyed cards, such as `decision_log.py add --fleet ... --key fleet-monitor:<fleet>:<lead>:stuck-input:<hash>`, and closes them with `close --fleet --key <key>`, with `AGENT_WORK_ROOT` set to the lead's work area, so it never falls back to the per-user log.
 Fleet agents and the fleet-monitor daemon run in strict mode (`--fleet` or `DECISION_LOG_FLEET=1`), so a missing work root is an error rather than a write to a per-user log.

@@ -41,7 +41,7 @@ properties:
       properties:
         name:
           type: string
-          description: Lead agent name, matching [a-z][a-z0-9_-]{0,31}.
+          description: Lead agent name, matching [a-z][a-z0-9_-]{0,31} without regard to case.
         work_area:
           type: string
           description: Absolute path to this lead's project work root containing the configured agent root (default agent_files/), where fleet-config.yaml is looked up.
@@ -215,7 +215,7 @@ properties:
     properties:
       name:
         type: string
-        description: Coordinator agent name, matching [a-z][a-z0-9_-]{0,31}.
+        description: Coordinator agent name, matching [a-z][a-z0-9_-]{0,31} without regard to case.
       inbox:
         type: string
         description: Absolute path of the coordinator's inbox, where duty wake files are written.

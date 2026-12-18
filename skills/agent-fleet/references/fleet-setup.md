@@ -18,42 +18,43 @@ Choose a work root directory and create the fleet structure:
 
 ```bash
 export FLEET_ROOT=/path/to/your/project
-mkdir -p "$FLEET_ROOT"/{repos,agent_files/{lead,_todos,_inbox,_bin}}
+mkdir -p "$FLEET_ROOT"/{repos,agents/{lead/_inbox/read,_data,_bin}}
 ```
 
 The layout is:
 
 - `repos/<name>/`: declared repository checkouts, each a sibling worktree and never nested inside another checkout (add one per repository)
-- `agent_files/`: fleet coordination area
-- `agent_files/lead/`: lead agent home and dispatch protocol
-- `agent_files/_todos/`: shared task board
-- `agent_files/_inbox/`: inbox directories per agent
-- `agent_files/_bin/`: optional shared scripts
-- `agent_files/fleet-config.yaml` (or `fleet-config.yaml` in the work root): optional fleet configuration, described below
+- `agents/`: fleet coordination area
+- `agents/lead/`: lead agent home and dispatch protocol
+- `agents/_data/`: shared task board, decision log, and work-log folder
+- `agents/<name>/_inbox/`: each agent's inbox; peers use `agents/+<lane>/<name>/_inbox/`
+- `agents/_bin/`: optional shared scripts
+- `agents/fleet-config.yaml` or `agents/fleets.yaml`: optional tracked configuration for one or several fleets, never both
 
-The decision log is kept by the `decision-log` skill at `agent_files/lead/decisions.yaml`, as the [Decision Log](../../../docs/specs/decision-log.md#storage) specification defines.
-The work root is `AGENT_WORK_ROOT` when set, else the first directory above the working directory that holds `fleet-config.yaml` or `agent_files/fleet-config.yaml`, else the nearest `agent_files/`, which also works from inside a `repos/<name>/` checkout.
+The decision log is kept by the `decision-log` skill at `agents/_data/decisions.yaml`, as the [Decision Log](../../../docs/specs/decision-log.md#storage) specification defines.
+Work-root discovery and configuration selection follow [Fleet Configuration and Agent File Layout](../../../docs/specs/fleet-config.md#discovery-and-precedence).
+Prefer the per-user configuration directory, especially for several fleets; a selected file wins whole.
+Never create one configuration filename when the other exists.
+There is no old-layout fallback or move tool.
 
-The paths above are the built-in defaults, and `fleet-config.yaml` changes them:
+The default templates are:
 
 ```yaml
-root: agent_files
+root: agents
 layout:
-  agents_file: "agents/{Name}/AGENTS.md"
-  inbox: "agent_files/_inbox/{name}/"
+  agents_file: "{root}/{name}/AGENTS.md"
+  inbox: "{root}/{name}/_inbox/"
 kinds: {}
 ```
 
-- `root`: the agent root, relative to the work root (default `agent_files`).
-- `layout.agents_file`: where an agent's `AGENTS.md` lives, relative to the work root (default `{root}/{Name}/AGENTS.md`); the agent home is its directory.
-- `layout.inbox`: an agent's inbox, relative to the work root (default `{root}/_inbox/{name}/`); `read/` stays a fixed subfolder.
-- `kinds`: the agent-kinds map, merged key by key over `references/agent-kinds.yaml`.
-- Placeholders are `{Name}` (the name as written, case-sensitive), `{name}` (lowercase), and `{root}`; any other placeholder is a configuration error.
-- Folder lookups match case-insensitively, and two folders that differ only in case are a hard error naming both.
-- `--config <path>` and `AGENT_FLEET_CONFIG` name the file directly, and `${XDG_CONFIG_HOME:-~/.config}/agent-fleet/fleet-config.yaml` is a user-wide base layer that the project file merges over key by key.
-- The task board path is not part of the layout; it defaults to `{root}/_todos/todos.yaml`, and the policy's `work.todos` overrides it.
-- A legacy `agent-kinds.yaml` still works with a deprecation warning; move its map into `kinds`, because a work root holding both files is an error.
+The [canonical layout contract](../../../docs/specs/fleet-config.md#agent-folders-and-lanes) defines template validation, case matching, lane folders, map entries, and inbox creation.
+Use `agents/+builders/builder1/` and `agents/+builders/builder2/` for two peers, with shared instructions at `agents/+builders/AGENTS.md` and optional individual instructions in each home.
+Give each peer its own map entry; set `lane: builders` or let the reader derive it from the folder.
+A supplied lane must match that folder; moving a peer requires moving its folder.
+Match agent names and lane values to `[a-z][a-z0-9_-]{0,31}` case-insensitively; a lane name cannot equal an agent name.
+Create an inbox only inside an existing, configured agent folder, and refuse resolved paths outside `agents/`.
 
+Before launch, add each named agent to the selected file's `agents` map with its purpose and kind, and optional lane and runtime settings.
 The `mkdir` commands in this guide use the default layout, so adjust them to a configured one.
 
 When the project has a meta repository, declare it as one of the checkouts; it records cross-repo landings with pinned SHAs.
@@ -73,7 +74,7 @@ Follow [Safe-Send Integration](~/.agents/docs/specs/agent-fleet.md#safe-send-int
 
 ## Task Board Hygiene
 
-Update the board (`agent_files/_todos/todos.yaml`) with the `todos.py` CLI at task pickup and completion.
+Update the board (`agents/_data/todos.yaml`) with the `todos.py` CLI at task pickup and completion.
 A stale board causes missed wakes and false alarms.
 
 ## Persistence
@@ -95,20 +96,21 @@ Full CI only at workstream end.
 
 ## Kickoff Ritual
 
-Run `python3 ~/.agents/skills/agent-fleet/scripts/kickoff.py` at the start of every task and after any compaction.
+Run `python3 ~/.agents/skills/agent-fleet/scripts/kickoff.py` from your agent folder at task start and after compaction.
+Read the printed instruction paths in order: user-wide, repo root, shared agents, lane when present, then your own; later files win.
 ```
 
 ## Step 3: Create Per-Agent Homes
 
-For each agent, create a home directory with its own AGENTS.md:
+For each agent, create a home directory with an inbox and an optional AGENTS.md:
 
 ```bash
-mkdir -p "$FLEET_ROOT/agent_files/implementer"
-mkdir -p "$FLEET_ROOT/agent_files/reviewer"
-mkdir -p "$FLEET_ROOT/agent_files/tester"
+mkdir -p "$FLEET_ROOT/agents/implementer"
+mkdir -p "$FLEET_ROOT/agents/reviewer"
+mkdir -p "$FLEET_ROOT/agents/tester"
 ```
 
-Create `$FLEET_ROOT/agent_files/lead/AGENTS.md`:
+Create `$FLEET_ROOT/agents/lead/AGENTS.md`:
 
 ```markdown
 # Lead Agent
@@ -156,10 +158,10 @@ Give each worker agent a similar AGENTS.md with role-specific instructions.
 Create inbox directories for each agent:
 
 ```bash
-mkdir -p "$FLEET_ROOT/agent_files/_inbox/lead/read"
-mkdir -p "$FLEET_ROOT/agent_files/_inbox/implementer/read"
-mkdir -p "$FLEET_ROOT/agent_files/_inbox/reviewer/read"
-mkdir -p "$FLEET_ROOT/agent_files/_inbox/tester/read"
+mkdir -p "$FLEET_ROOT/agents/lead/_inbox/read"
+mkdir -p "$FLEET_ROOT/agents/implementer/_inbox/read"
+mkdir -p "$FLEET_ROOT/agents/reviewer/_inbox/read"
+mkdir -p "$FLEET_ROOT/agents/tester/_inbox/read"
 ```
 
 ## Step 5: Initialize Task Board
@@ -167,7 +169,7 @@ mkdir -p "$FLEET_ROOT/agent_files/_inbox/tester/read"
 Initialize the todos board:
 
 ```bash
-cd "$FLEET_ROOT/agent_files/_todos"
+cd "$FLEET_ROOT/agents/_data"
 python3 ~/.agents/skills/task-management/scripts/todos.py init --title "Project Tasks" --file todos.yaml
 ```
 
@@ -196,7 +198,7 @@ Start a new lead with its work area, then set the other keys:
 ```bash
 export FLEET_MONITOR_FLEET=<fleet>
 python3 ~/.agents/skills/agent-fleet/scripts/fleet_monitor_policy.py set leads.0.work_area "$FLEET_ROOT"
-python3 ~/.agents/skills/agent-fleet/scripts/fleet_monitor_policy.py set work.todos agent_files/_todos/todos.yaml
+python3 ~/.agents/skills/agent-fleet/scripts/fleet_monitor_policy.py set work.todos agents/_data/todos.yaml
 python3 ~/.agents/skills/agent-fleet/scripts/fleet_monitor_policy.py set gates.min_other_agents_working 1
 python3 ~/.agents/skills/agent-fleet/scripts/fleet_monitor_policy.py set tick_seconds 600
 ```
@@ -222,7 +224,7 @@ Launch each agent in herdr with its home as cwd:
 
 ```bash
 # Lead agent (pi kind)
-herdr tab create --workspace w1 --cwd "$FLEET_ROOT/agent_files/lead" --label lead --no-focus
+herdr tab create --workspace w1 --cwd "$FLEET_ROOT/agents/lead" --label lead --no-focus
 # Note the pane ID, e.g., w1:p1
 herdr agent start lead --pane w1:p1 --kind pi
 # Wait for pi to start, then name the session per agent-kinds.yaml
@@ -230,12 +232,12 @@ herdr agent start lead --pane w1:p1 --kind pi
 python3 ~/.agents/skills/herdr/scripts/herdr_send.py prompt w1:p1 --text "/name lead" --no-header
 
 # Implementer agent (pi kind)
-herdr tab create --workspace w1 --cwd "$FLEET_ROOT/agent_files/implementer" --label implementer --no-focus
+herdr tab create --workspace w1 --cwd "$FLEET_ROOT/agents/implementer" --label implementer --no-focus
 herdr agent start implementer --pane w1:p2 --kind pi
 python3 ~/.agents/skills/herdr/scripts/herdr_send.py prompt w1:p2 --text "/name implementer" --no-header
 
 # Reviewer agent (pi kind)
-herdr tab create --workspace w1 --cwd "$FLEET_ROOT/agent_files/reviewer" --label reviewer --no-focus
+herdr tab create --workspace w1 --cwd "$FLEET_ROOT/agents/reviewer" --label reviewer --no-focus
 herdr agent start reviewer --pane w1:p3 --kind pi
 python3 ~/.agents/skills/herdr/scripts/herdr_send.py prompt w1:p3 --text "/name reviewer" --no-header
 ```
@@ -296,7 +298,7 @@ These examples are pre-authorized, ungated pool tasks, and the daemon warns when
 
 ## Task Board Tracking
 
-The task board at `agent_files/_todos/todos.yaml` tracks work through these fields:
+The task board at `agents/_data/todos.yaml` tracks work through these fields:
 
 - `status`: `pending`, `in_progress`, `blocked`, `done`, or `cancelled`
 - `assignee.agent_type`: the fleet agent's name, for an agent assignee
@@ -312,32 +314,32 @@ The task board at `agent_files/_todos/todos.yaml` tracks work through these fiel
 1. **Pending**: Task exists, not started.
    Actionable work for the daemon.
 2. **In Progress**: Agent picked up task.
-   Run `python3 ~/.agents/skills/task-management/scripts/todos.py start TASK_ID --file "$FLEET_ROOT/agent_files/_todos/todos.yaml"`.
+   Run `python3 ~/.agents/skills/task-management/scripts/todos.py start TASK_ID --file "$FLEET_ROOT/agents/_data/todos.yaml"`.
 3. **Blocked**: Task cannot proceed.
    Add blocker reason.
-   Run `python3 ~/.agents/skills/task-management/scripts/todos.py update TASK_ID --blocked-reason "reason text" --file "$FLEET_ROOT/agent_files/_todos/todos.yaml"`.
+   Run `python3 ~/.agents/skills/task-management/scripts/todos.py update TASK_ID --blocked-reason "reason text" --file "$FLEET_ROOT/agents/_data/todos.yaml"`.
 4. **Done**: Task completed.
-   Run `python3 ~/.agents/skills/task-management/scripts/todos.py done TASK_ID --file "$FLEET_ROOT/agent_files/_todos/todos.yaml"`.
+   Run `python3 ~/.agents/skills/task-management/scripts/todos.py done TASK_ID --file "$FLEET_ROOT/agents/_data/todos.yaml"`.
 
 ### Reading the Board
 
 The lead and daemon read actionable work:
 
 ```bash
-python3 ~/.agents/skills/task-management/scripts/todos.py list all --file "$FLEET_ROOT/agent_files/_todos/todos.yaml"
+python3 ~/.agents/skills/task-management/scripts/todos.py list all --file "$FLEET_ROOT/agents/_data/todos.yaml"
 ```
 
 Filtered views:
 
 ```bash
 # Pending tasks only
-python3 ~/.agents/skills/task-management/scripts/todos.py list all --status pending --file "$FLEET_ROOT/agent_files/_todos/todos.yaml"
+python3 ~/.agents/skills/task-management/scripts/todos.py list all --status pending --file "$FLEET_ROOT/agents/_data/todos.yaml"
 
 # Blocked tasks
-python3 ~/.agents/skills/task-management/scripts/todos.py list all --status blocked --file "$FLEET_ROOT/agent_files/_todos/todos.yaml"
+python3 ~/.agents/skills/task-management/scripts/todos.py list all --status blocked --file "$FLEET_ROOT/agents/_data/todos.yaml"
 
 # Agent tasks only
-python3 ~/.agents/skills/task-management/scripts/todos.py list agent --file "$FLEET_ROOT/agent_files/_todos/todos.yaml"
+python3 ~/.agents/skills/task-management/scripts/todos.py list agent --file "$FLEET_ROOT/agents/_data/todos.yaml"
 ```
 
 The daemon evaluates wake reasons based on:
@@ -352,6 +354,57 @@ The daemon evaluates wake reasons based on:
 The operator decision queue is kept with the `decision-log` skill, not in a file under `lead/`.
 [`decision-log-card-reference.md`](./decision-log-card-reference.md) lists the card fields and examples, and the [Decision Log](../../../docs/specs/decision-log.md) specification defines the schema and commands.
 When an answer lands, the lead runs the staleness scan in that reference.
+
+## Launch, Relaunch, and Stop Details
+
+These rules describe what `fleet_agents.py agent` does; agents act on the short rules in `SKILL.md`.
+
+Relaunch resumes the session by default, and `--fresh` omits the session arguments.
+Do not hand-edit a relaunch command.
+If a resume has no session value and the kind's session comes only from herdr, stop with an `Error:` line and ask the operator; don't start fresh on your own.
+That error names the agent, says nothing was closed, and names `--session ID` and `--fresh`, and the exit is not sent.
+agy does not take a session from the quit line.
+When the kind's `quit_line` names the resume line, a missing herdr session is taken only from pane output printed after the exit, and a dry run shows the session as `from the exit line`.
+That text is not a session id.
+The event log records the relaunch as pending, then stores the id from the quit line after the start succeeds, or unknown when the line has none.
+When that line is missing, the tool stops and reports the pane, the pane's last lines, and both `agent relaunch NAME --session ID` and `agent relaunch NAME --fresh`.
+A kind with `quit_line.herdr: false` does not resume herdr's agent_session, including after `--wait`.
+The quit line is the resume line after the last shell echo of the start command this tool ran in that pane.
+That echo is the command this tool ran, quoted the same way as the start, and the last such line is the anchor even when it is also a quit line.
+A quit id is a match after that anchor.
+A resume line before that echo does not count, and no echo means that exit has no resume line.
+When the log's last start for that pane is a resume of an id, that id stays unless a quit line after its echo names a different id.
+When that start is fresh, a quit line after the fresh echo is required, and none means no session.
+The text-only anchor applies only when the log has no start for that pane.
+An up relaunch takes herdr's id when the kind trusts herdr and herdr has one, otherwise the quit line, and it does not start when that line has none.
+A later relaunch does not resume pending, unknown, or `from the exit line`.
+`agent stop` logs herdr's session when the kind trusts herdr and herdr has one.
+Otherwise it logs the quit line this exit printed, when the kind has one, and otherwise it carries the last logged id forward.
+`unknown` is that field only when the log holds no id, as after `--fresh` or a fresh launch.
+A kind that does not trust herdr does not log herdr's id.
+`--fresh`, and a launch whose id is not known yet, log `unknown` before the start, which replaces the older id.
+A `--fresh` relaunch that stops before the start finishes, including needs_trust, leaves unknown, and the next down relaunch has no session.
+The ready wait requires a verified empty input box for every kind.
+Every exit, including an up relaunch and `--fresh`, waits for that same box, then sends the exit once more with `--again` if the text was not typed while the agent is still the foreground.
+That resend does not rely on `/quit` or `/exit` being shorter than 20 characters.
+A second miss reports the pane's last lines and the remaining command, and the exit is not typed once the shell is the foreground.
+Herdr reporting the seat idle is not enough, including when a trust record means the tool does not wait on dialog chrome.
+The herdr_send tool accepts one empty frame and can report sent before that frame keeps the text, so the naming line is sent once more when it does not take.
+A line already on the pane before that send does not count as the rename.
+When that launch reaches ready and herdr has a session the kind trusts, the log appends that id.
+A launch that does not reach ready leaves `unknown` as the last session.
+A relaunch records its session only after the start succeeds.
+A failed start records that it failed and does not replace the last good session.
+A down relaunch still reads only the last record.
+Reuse its tab, pane, name, and home, and set its thread name again with `session_naming`.
+
+### Ready Wait and Naming
+
+While a `prompt_per_folder` record is absent, idle alone is not ready: wait for the dialog or for the ready screen, and a timeout names the pane and its last lines.
+The naming send passes `--no-handoff` and `--again`, and only a delivered `result: sent` counts.
+A refused or queued send fails at once with herdr_send's result.
+The title check uses the kind's `title` rule, and a codex title matches `{name} | *`.
+A naming send that does not take, so the title stays the default, is a failed step and the error includes that command.
 
 ## Verification Checklist
 
