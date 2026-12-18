@@ -322,7 +322,7 @@ The script uses `AGENT_WORK_ROOT` when it is set; otherwise it discovers the wor
 A legacy kinds file is refused with the migration diagnostic of R-FLEET-071; it never supplies identities.
 Work-root discovery works inside repository checkouts, but kickoff identity requires running from the agent's own folder.
 When a fleet is named with `--fleet` or `FLEET_MONITOR_FLEET` and one of its captains has the work root as its `work_area`, the script takes the captain name and the board path, the policy's `work.todos`, from that fleet's policy; a work root no captain of the fleet uses keeps the defaults, and a missing or invalid policy is an `Error:` line, with the defaults applied.
-The top-level keys are `kickoff`, `liveness`, `todos`, `inbox`, `rules` (which also holds `gates` and `task_start_ritual`), `repos`, `evergreen` for the captain, `decision_log` only when `agents/_data/decisions.yaml` is missing, and `done`.
+The top-level keys are `kickoff`, `liveness`, `todos`, `inbox`, `rules` (which also holds `gates` and `task_start_ritual`), `repos`, `evergreen` for the captain, `decision_log` only when `agents/_data/decisions.yaml` is missing, `done`, and the summary line of [Agent-Friendly Output](cli-tolerance.md#agent-friendly-output), which parses as the key `Summary`.
 Liveness is skipped with a note outside herdr (`HERDR_ENV` not `1`), and the script exits 1 when any section failed, still printing the YAML.
 Kickoff reads live state, with truncation and explicit "read the file" pointers; its only layout repair is the shared [known-agent inbox creation](fleet-config.md#missing-inboxes).
 
