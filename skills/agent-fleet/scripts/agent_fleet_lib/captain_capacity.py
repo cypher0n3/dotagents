@@ -6,14 +6,14 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
-from . import backends, lead_tick
+from . import backends, captain_tick
 from .degraded import record_change
 from .errors import FleetError
 from .herdr import Seat
 from .reasons import Found
 
 if TYPE_CHECKING:
-    from .lead_tick import Context
+    from .captain_tick import Context
 
 LOW_WORK = frozenset({"work-pending", "backlog-review"})
 
@@ -27,10 +27,10 @@ class Capacity:
 
 
 def fleet_seats(ctx: Context) -> list[backends.SeatView]:
-    """Return every lead's agents once each, excluding lead seats."""
+    """Return every captain's agents once each, excluding captain seats."""
     seen: dict[str, Seat] = {}
-    for lead in ctx.policy["leads"]:
-        seen.update((seat.pane, seat) for seat in lead_tick.scope(ctx, lead))
+    for captain in ctx.policy["captains"]:
+        seen.update((seat.pane, seat) for seat in captain_tick.scope(ctx, captain))
     return [backends.SeatView(name=seat.name, kind=seat.kind, state=seat.state) for seat in seen.values()]
 
 
@@ -39,15 +39,15 @@ def _entry_assignments(ctx: Context) -> tuple[dict[str, str], list[str], bool]:
     assigned: dict[str, str] = {}
     errors: list[str] = []
     scoped: list[tuple[dict, dict[str, str]]] = []
-    leads = {name.casefold() for name in ctx.reserved}
+    captains = {name.casefold() for name in ctx.reserved}
     unassigned = False
-    for lead in ctx.policy["leads"]:
-        entries, error = backends.work_area_entries(ctx.env, str(lead["work_area"]))
+    for captain in ctx.policy["captains"]:
+        entries, error = backends.work_area_entries(ctx.env, str(captain["work_area"]))
         mapping = {}
         if error:
             errors.append(error)
         for name, entry in entries.items():
-            if name.casefold() in leads:
+            if name.casefold() in captains:
                 continue
             backend = backends.entry_backend(entry)
             if backend is None:
@@ -55,9 +55,9 @@ def _entry_assignments(ctx: Context) -> tuple[dict[str, str], list[str], bool]:
             else:
                 mapping[name.casefold()] = backend
                 assigned.setdefault(name.casefold(), backend)
-        scoped.append((lead, mapping))
-    for lead, mapping in scoped:
-        for seat in lead_tick.scope(ctx, lead):
+        scoped.append((captain, mapping))
+    for captain, mapping in scoped:
+        for seat in captain_tick.scope(ctx, captain):
             backend = mapping.get(seat.name.casefold())
             if backend:
                 assigned[seat.name.casefold()] = backend

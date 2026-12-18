@@ -13,8 +13,8 @@ from pathlib import Path
 
 from agent_fleet_test_support import NO_XDG_ENV, RULE, FakeNotifyHost, agent, lib
 from test_agent_fleet_daemon import DaemonCase
-from test_agent_fleet_lead_missing import LeadCase
-from test_agent_fleet_noidle import WINDOW, CoordinatorLadderTests, LeadLadderTests
+from test_agent_fleet_captain_missing import CaptainCase
+from test_agent_fleet_noidle import WINDOW, QuartermasterLadderTests, CaptainLadderTests
 
 wallclock = lib("wallclock")
 notify = lib("notify")
@@ -46,7 +46,7 @@ class NotifierCase(unittest.TestCase):
         return notify.Notifier(policy, self.fake.host(), self.write, degraded.DegradedStates(self.log_path, self.write))
 
     def send(self, notifier, urgent: bool = False) -> str:
-        return notifier.notify("no-idle:lead", "alpha: lead missing outcomes", "lead: body", 0.0, urgent)
+        return notifier.notify("no-idle:captain", "alpha: captain missing outcomes", "captain: body", 0.0, urgent)
 
 
 class ResolveTests(unittest.TestCase):
@@ -103,18 +103,18 @@ class CommandTests(unittest.TestCase):
         self.assertNotIn("rm -rf", notify.TOAST_SCRIPT)
 
     def test_message_says_what_is_wrong_and_what_to_do(self) -> None:
-        notice = notify.Notice("lead not responding", "lead has not responded for 20 min",
-                               "Check its pane, or run fleet_agents.py agent relaunch lead")
-        self.assertEqual(notify.message("alpha", notice, "/work/log.yaml", "no-idle:lead"), (
-            "alpha: lead not responding",
-            "lead has not responded for 20 min. Check its pane, or run fleet_agents.py agent relaunch lead. "
-            "Card no-idle:lead in /work/log.yaml."))
+        notice = notify.Notice("captain not responding", "captain has not responded for 20 min",
+                               "Check its pane, or run fleet_agents.py agent relaunch captain")
+        self.assertEqual(notify.message("alpha", notice, "/work/log.yaml", "no-idle:captain"), (
+            "alpha: captain not responding",
+            "captain has not responded for 20 min. Check its pane, or run fleet_agents.py agent relaunch captain. "
+            "Card no-idle:captain in /work/log.yaml."))
 
     def test_message_is_one_line_and_capped(self) -> None:
-        notice = notify.Notice("stuck\n" + INJECTION, "lead\nx: " + INJECTION * 40, INJECTION)
+        notice = notify.Notice("stuck\n" + INJECTION, "captain\nx: " + INJECTION * 40, INJECTION)
         title, body = notify.message("alpha", notice, "/log", "key\r")
         self.assertTrue(title.startswith("alpha: stuck\\n"))
-        self.assertTrue(body.startswith("lead\\nx: "))
+        self.assertTrue(body.startswith("captain\\nx: "))
         for text in (title, body):
             self.assertNotIn("\n", text)
             self.assertNotIn("\x1b", text)
@@ -125,15 +125,15 @@ class CommandTests(unittest.TestCase):
 class NotifierTests(NotifierCase):
     def test_sent_records_notify_line_and_runs_no_shell(self) -> None:
         self.assertEqual(self.send(self.notifier(urgency="low")), "sent")
-        self.assertEqual(self.lines, ["NOTIFY no-idle:lead sent"])
+        self.assertEqual(self.lines, ["NOTIFY no-idle:captain sent"])
         self.assertEqual(self.fake.runs, [["notify-send", "--urgency", "low", "--",
-                                           "alpha: lead missing outcomes", "lead: body"]])
+                                           "alpha: captain missing outcomes", "captain: body"]])
 
     def test_a_call_may_set_its_own_urgency(self) -> None:
         notifier = self.notifier(urgency="low")
-        self.assertEqual(notifier.notify("note:alpha:lead:1", "alpha: t", "b", 0.0, urgency="critical"), "sent")
+        self.assertEqual(notifier.notify("note:alpha:captain:1", "alpha: t", "b", 0.0, urgency="critical"), "sent")
         self.assertEqual(self.fake.runs[-1][:3], ["notify-send", "--urgency", "critical"])
-        notifier.notify("note:alpha:lead:2", "alpha: t", "b", 0.0)
+        notifier.notify("note:alpha:captain:2", "alpha: t", "b", 0.0)
         self.assertEqual(self.fake.runs[-1][:3], ["notify-send", "--urgency", "low"])
 
     def test_a_call_may_set_a_larger_body_cap(self) -> None:
@@ -190,7 +190,7 @@ class NotifierTests(NotifierCase):
         self.assertEqual([line for line in self.lines if line.startswith(("DEGRADED", "RECOVERED"))],
                          ["DEGRADED notifier: notify-send; notify-send exited 2: boom\\nline",
                           "RECOVERED notifier: notify-send"])
-        self.assertTrue(self.lines[1].startswith("NOTIFY no-idle:lead failed: "))
+        self.assertTrue(self.lines[1].startswith("NOTIFY no-idle:captain failed: "))
 
     def test_quiet_hours_skip_except_urgent(self) -> None:
         notifier = self.notifier(quiet_hours={"start": "22:00", "end": "07:00"})
@@ -232,7 +232,7 @@ class NotifierTests(NotifierCase):
 
 class PolicyTests(unittest.TestCase):
     def policy(self, value: object) -> list[str]:
-        policy = dict(policy_mod.DEFAULT_POLICY, leads=[policy_mod.new_lead("work_area", "/srv/x", NO_XDG_ENV)],
+        policy = dict(policy_mod.DEFAULT_POLICY, captains=[policy_mod.new_captain("work_area", "/srv/x", NO_XDG_ENV)],
                       notify=value)
         return policy_mod.policy_errors(policy)
 
@@ -258,7 +258,7 @@ def enable(case: DaemonCase) -> None:
     case.notify.bus = True
 
 
-class MissingLeadNotifyTests(LeadCase):
+class MissingCaptainNotifyTests(CaptainCase):
     def setUp(self) -> None:
         super().setUp()
         enable(self)
@@ -268,19 +268,20 @@ class MissingLeadNotifyTests(LeadCase):
         self.tick()
         for _ in range(5):
             self.tick(WINDOW / 5)
-        self.assertEqual(notify_lines(self), ["NOTIFY lead-missing:lead sent"])
-        self.assertEqual(self.notify.runs[0][-2], "alpha: lead missing")
-        self.assertIn("lead has been missing for one outcome window: herdr agent name lead not found",
+        self.assertEqual(notify_lines(self), ["NOTIFY captain-missing:captain sent"])
+        self.assertEqual(self.notify.runs[0][-2], "alpha: captain missing")
+        self.assertIn("captain has been missing for one outcome window: herdr agent name captain not found",
                       self.notify.runs[0][-1])
-        self.assertIn("Rename lead's herdr pane, or update leads[].name in the policy. Card lead-missing:lead in ",
+        self.assertIn("Rename captain's herdr pane, or update captains[].name in the policy. "
+                      "Card captain-missing:captain in ",
                       self.notify.runs[0][-1])
         self.tick(4 * 3600)
-        self.assertEqual(notify_lines(self)[-1], "NOTIFY lead-missing:lead:1 sent")
-        self.world.agents.insert(0, agent("w1:p1", "lead"))
+        self.assertEqual(notify_lines(self)[-1], "NOTIFY captain-missing:captain:1 sent")
+        self.world.agents.insert(0, agent("w1:p1", "captain"))
         self.tick(60)
-        self.assertEqual(notify_lines(self)[-1], "NOTIFY lead-missing:lead sent")
-        self.assertEqual(self.notify.runs[-1][-2], "alpha: lead found again")
-        self.assertIn("the daemon found lead again. No action is needed.", self.notify.runs[-1][-1])
+        self.assertEqual(notify_lines(self)[-1], "NOTIFY captain-missing:captain sent")
+        self.assertEqual(self.notify.runs[-1][-2], "alpha: captain found again")
+        self.assertIn("the daemon found captain again. No action is needed.", self.notify.runs[-1][-1])
         self.assertEqual(len(self.notify.runs), 3)
 
 
@@ -291,26 +292,26 @@ class StuckInputNotifyTests(DaemonCase):
         self.run_ticks(4)
         lines = notify_lines(self)
         self.assertEqual(len(lines), 1)
-        self.assertRegex(lines[0], r"^NOTIFY fleet-monitor:alpha:lead:stuck-input:\S+ sent$")
-        self.assertEqual(self.notify.runs[0][-2], "alpha: lead input stuck")
-        self.assertIn("lead's input box has held the same unsubmitted draft for several ticks. "
-                      "Clear or submit the draft in lead's pane.", self.notify.runs[0][-1])
+        self.assertRegex(lines[0], r"^NOTIFY fleet-monitor:alpha:captain:stuck-input:\S+ sent$")
+        self.assertEqual(self.notify.runs[0][-2], "alpha: captain input stuck")
+        self.assertIn("captain's input box has held the same unsubmitted draft for several ticks. "
+                      "Clear or submit the draft in captain's pane.", self.notify.runs[0][-1])
 
 
-class NoIdleNotifyTests(LeadLadderTests):
+class NoIdleNotifyTests(CaptainLadderTests):
     def test_operator_rung_notifies_once_per_episode(self) -> None:
         enable(self)
         self.tick()
         for _ in range(4):
             self.tick(WINDOW)
-        self.assertEqual(notify_lines(self), ["NOTIFY no-idle:lead sent"])
-        self.assertEqual(self.notify.runs[0][-2], "alpha: lead missing outcomes")
-        self.assertIn("lead missed 2 no-idle outcome windows", self.notify.runs[0][-1])
-        self.assertIn("Inspect lead's pane, then steer or restart it.", self.notify.runs[0][-1])
+        self.assertEqual(notify_lines(self), ["NOTIFY no-idle:captain sent"])
+        self.assertEqual(self.notify.runs[0][-2], "alpha: captain missing outcomes")
+        self.assertIn("captain missed 2 no-idle outcome windows", self.notify.runs[0][-1])
+        self.assertIn("Inspect captain's pane, then steer or restart it.", self.notify.runs[0][-1])
 
 
-class CoordinatorNotifyTests(CoordinatorLadderTests):
-    def test_coordinator_alert_notifies_with_its_key(self) -> None:
+class QuartermasterNotifyTests(QuartermasterLadderTests):
+    def test_quartermaster_alert_notifies_with_its_key(self) -> None:
         enable(self)
         self.tick()
         self.outcome("none-needed")
@@ -319,13 +320,13 @@ class CoordinatorNotifyTests(CoordinatorLadderTests):
         self.tick(WINDOW)
         lines = notify_lines(self)
         self.assertEqual(len(lines), 1)
-        self.assertRegex(lines[0], r"^NOTIFY coordinator-alert:coord:\d{8}T\d{6}Z sent$")
+        self.assertRegex(lines[0], r"^NOTIFY quartermaster-alert:coord:\d{8}T\d{6}Z sent$")
         self.assertIn(str(self.operator_inbox), self.notify.runs[0][-1])
-        self.assertEqual(self.notify.runs[0][-2], "alpha: coordinator missing outcomes")
-        self.assertIn("coordinator coord missed 2 outcome windows; last duty wake ", self.notify.runs[0][-1])
+        self.assertEqual(self.notify.runs[0][-2], "alpha: quartermaster missing outcomes")
+        self.assertIn("quartermaster coord missed 2 outcome windows; last duty wake ", self.notify.runs[0][-1])
         self.assertIn("Inspect coord's pane, then steer or restart it.", self.notify.runs[0][-1])
 
-    def test_quiet_hours_suppress_the_coordinator_alert(self) -> None:
+    def test_quiet_hours_suppress_the_quartermaster_alert(self) -> None:
         enable(self)
         self.policy["notify"] = {"quiet_hours": {"start": "00:00", "end": "23:59"}}
         self.write_policy()
@@ -362,9 +363,9 @@ class StatusNotifyTests(DaemonCase):
     def test_notes_sent_and_held_in_the_last_day_are_counted(self) -> None:
         self.state.mkdir(parents=True)
         log = self.state / eventlog.EVENT_LOG
-        for ago, text in ((90_000, "NOTIFY note:alpha:lead:1 sent"), (3600, "NOTIFY note:alpha:lead:2 sent"),
+        for ago, text in ((90_000, "NOTIFY note:alpha:captain:1 sent"), (3600, "NOTIFY note:alpha:captain:2 sent"),
                           (1800, "NOTIFY note:alpha:coord:3 skipped: rate limit"),
-                          (600, "NOTIFY note:alpha:lead:4 skipped: quiet hours")):
+                          (600, "NOTIFY note:alpha:captain:4 skipped: quiet hours")):
             eventlog.append(log, text, self.world.clock - ago, eventlog.Limits())
         self.assertEqual(self.status()["notes"], {"sent": 1, "held": 2})
         (self.state / eventlog.EVENT_LOG).unlink()
@@ -375,7 +376,7 @@ class StatusNotifyTests(DaemonCase):
         log = self.state / eventlog.EVENT_LOG
         rotated = datetime.fromtimestamp(self.world.clock - 3600, timezone.utc)
         backup = log.with_name(f"{log.name}.bak-{rotated:%Y%m%dT%H%M%S}-000000-rotate")
-        line = f"{eventlog.stamp(self.world.clock - 7200)} NOTIFY note:alpha:lead:1 sent"
+        line = f"{eventlog.stamp(self.world.clock - 7200)} NOTIFY note:alpha:captain:1 sent"
         backup.write_text(eventlog.quoted_line(line), encoding="utf-8")
         eventlog.append(log, "after rotation", self.world.clock, eventlog.Limits())
         self.assertEqual(self.status()["notes"], {"sent": 1, "held": 0})

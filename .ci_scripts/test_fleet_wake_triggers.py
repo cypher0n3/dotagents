@@ -23,7 +23,7 @@ class TriggerTests(unittest.TestCase):
         snap = reasons.Snapshot(now, list(tasks), running, state, [], [], **kwargs)
         return reasons.evaluate(snap, self.policy, self.clock, True)
 
-    def test_low_work_requires_idle_lead(self):
+    def test_low_work_requires_idle_captain(self):
         for tasks in ([], [PENDING_TASK]):
             self.assertEqual(self.evaluate(tasks, state="working").reasons, [])
 
@@ -51,13 +51,13 @@ class TriggerTests(unittest.TestCase):
         self.assertTrue(found.backlog_review)
         self.assertTrue(found.running_review)
 
-    def test_hangs_reach_working_lead(self):
+    def test_hangs_reach_working_captain(self):
         snap = reasons.Snapshot(10001, [PENDING_TASK], 3, "working", [("coder", ["stuck"])], ["test"])
         self.assertEqual(reasons.evaluate(snap, self.policy, self.clock, True).reasons,
                          ["stall-likely:coder", "blocked:test"])
 
     def test_removed_settings_are_accepted_and_named_as_ignored(self):
-        self.policy["leads"] = [policy.new_lead("work_area", str(Path.cwd()), {})]
+        self.policy["captains"] = [policy.new_captain("work_area", str(Path.cwd()), {})]
         for section, key in (("prompting", "backlog_review_seconds"), ("prompting", "review_seconds"),
                              ("gates", "running_review_max_agents")):
             self.assertNotIn(key, policy.DEFAULT_POLICY[section])
@@ -79,13 +79,13 @@ class OutcomeWindowTests(DaemonCase):
     def test_work_pending_opens_window_only_below_minimum(self):
         daemon = self.live_daemon()
         daemon.tick()
-        self.assertIn("lead", daemon.state["outcome_checks"])
+        self.assertIn("captain", daemon.state["outcome_checks"])
         self.world.agents[1] = agent("w1:p2", "coder", status="working")
         self.policy["gates"]["min_other_agents_working"] = 1
         self.write_policy()
         self.world.advance(700)
         daemon.tick()
-        self.assertNotIn("lead", daemon.state["outcome_checks"])
+        self.assertNotIn("captain", daemon.state["outcome_checks"])
 
     def test_reminder_waits_for_next_wake_and_second_window_starts_on_delivery(self):
         self.board([])
@@ -93,7 +93,7 @@ class OutcomeWindowTests(DaemonCase):
         daemon.tick()
         self.world.advance(601)
         daemon.tick()
-        check = daemon.state["outcome_checks"]["lead"]
+        check = daemon.state["outcome_checks"]["captain"]
         self.assertTrue(check["violation"])
         self.assertEqual(len(self.world.prompts()), 1)
         self.world.advance(601)

@@ -98,9 +98,9 @@ def _send(io: Io, fleet: str, policy: dict, level: str, content: notes.Content) 
         raise FleetError(f"the sender name {who.name!r} has no letter, digit, '.', '_', or '-' to key its note by")
     config_dir(io.env, io.home, fleet, adopt=True)
     key = notes.note_key(fleet, who.name, now)
-    _write_card(decisions, who, key, notes.card_context(content.body, level, content.link, who.lead_line),
+    _write_card(decisions, who, key, notes.card_context(content.body, level, content.link, who.captain_line),
                 content.title)
-    note = notes.Recorded(key, now, level, who.name, content.title, content.body, content.link, who.lead_line, "")
+    note = notes.Recorded(key, now, level, who.name, content.title, content.body, content.link, who.captain_line, "")
     outcome = note_send.deliver(_fleet(io, fleet, policy, decisions), note, now)
     shown = outcome == "sent"
     io.out.write(yaml_lite.dumps({"key": key, "level": level, "outcome": outcome, "shown": shown}))
@@ -117,17 +117,17 @@ def _sender(io: Io, policy: dict, decisions: sender.DecisionLog) -> note_sender.
     except HerdrUnavailable as error:
         raise FleetError(f"{note_sender.REFUSED}; herdr cannot list its seats: {error}") from error
 
-    def open_keys(lead: dict) -> set[str]:
-        cards = notes.log_cards(decisions.fleet_log(lead["work_area"]))
+    def open_keys(captain: dict) -> set[str]:
+        cards = notes.log_cards(decisions.fleet_log(captain["work_area"]))
         return {str(card.get("key")) for card in cards if card.get("status") == "open"}
 
-    coordinator = agent_permit.named_coordinator(policy, io.env, io.home)
-    return note_sender.identify(io.env.get("HERDR_PANE_ID") or "", found, policy, coordinator, open_keys)
+    quartermaster = agent_permit.named_quartermaster(policy, io.env, io.home)
+    return note_sender.identify(io.env.get("HERDR_PANE_ID") or "", found, policy, quartermaster, open_keys)
 
 
 def _write_card(decisions: sender.DecisionLog, who: note_sender.Sender, key: str, context: str, title: str) -> None:
-    """Write the note's card in its lead's fleet log, creating the log when it is missing; raise when it fails."""
-    work_area = who.lead["work_area"]
+    """Write the note's card in its captain's fleet log, creating the log when it is missing; raise when it fails."""
+    work_area = who.captain["work_area"]
     if not decisions.fleet_log(work_area).is_file():
         code, _, err = decisions.init_log(work_area)
         if code:
@@ -145,7 +145,7 @@ def _fleet(io: Io, fleet: str, policy: dict, decisions: sender.DecisionLog) -> n
 
     notifier = notify.Notifier(policy, io.notify_host or notify.real_host(io.env), event,
                                DegradedStates(event_log, event))
-    logs = [decisions.fleet_log(lead["work_area"]) for lead in policy["leads"]]
+    logs = [decisions.fleet_log(captain["work_area"]) for captain in policy["captains"]]
     return note_send.Fleet(fleet, policy, logs, event_log, notifier)
 
 

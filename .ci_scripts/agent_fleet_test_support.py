@@ -50,13 +50,13 @@ def script(name: str):
     return importlib.import_module(name)
 
 
-def make_work_root(base: Path, agents: tuple[str, ...] = ("lead", "coder")) -> Path:
+def make_work_root(base: Path, agents: tuple[str, ...] = ("captain", "coder")) -> Path:
     """Create a work root with agent homes, inboxes, and an empty board under base."""
     root = base / "work"
     for name in agents:
         (root / "agents" / name).mkdir(parents=True)
         (root / "agents" / name / "_inbox" / "read").mkdir(parents=True)
-        (root / "agents" / name / "_inbox" / ".gitignore").write_text("*", encoding="utf-8")
+        (root / "agents" / name / "_inbox" / ".gitignore").write_text("*\n", encoding="utf-8")
     (root / "agents" / "_data").mkdir(parents=True)
     (root / "agents" / "_data" / "todos.yaml").write_text("todos: []\n", encoding="utf-8")
     (root / "repos").mkdir()

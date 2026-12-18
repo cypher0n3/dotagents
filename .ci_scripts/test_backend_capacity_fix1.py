@@ -91,7 +91,7 @@ class Fix1UsageAndOpsTests(unittest.TestCase):
             }),
             encoding="utf-8",
         )
-        self.panes = {"lead-alpha": "ws-a:p0"}
+        self.panes = {"captain-alpha": "ws-a:p0"}
         # Real herdr agent list payload uses `agent` and `agent_status` (NOT `kind`/`status`).
         self.live_agents = [
             {
@@ -109,11 +109,11 @@ class Fix1UsageAndOpsTests(unittest.TestCase):
     def _write_fleet(self, fleet: str, work_area: Path, ws: str, registry: str | None = None) -> Path:
         data = base_policy(pool_entry())
         data["work"].pop("todos", None)
-        lead = policy.new_lead("work_area", str(work_area), NO_XDG_ENV)
-        lead["name"] = f"lead-{fleet}"
-        lead["workspace_id"] = ws
-        lead["worker_workspace_id"] = ws
-        data["leads"] = [lead]
+        captain = policy.new_captain("work_area", str(work_area), NO_XDG_ENV)
+        captain["name"] = f"captain-{fleet}"
+        captain["workspace_id"] = ws
+        captain["worker_workspace_id"] = ws
+        data["captains"] = [captain]
         if registry is not None:
             data["backends"] = {"registry": registry}
         path = self.cfg / "agent-fleet" / "fleets" / fleet / "policy.yaml"
@@ -166,7 +166,15 @@ class Fix1UsageAndOpsTests(unittest.TestCase):
 
     def test_finding_3_non_operator_needs_ruling_for_endpoint_models_type_load_and_unset_load(self) -> None:
         pane = "ws-a:p0"
-        self.live_agents.append({"name": "lead-alpha", "pane_id": pane})
+        self.live_agents.append({"name": "quartermaster-alpha", "pane_id": pane})
+        policy_path = self.cfg / "agent-fleet" / "fleets" / "alpha" / "policy.yaml"
+        configured = yamlio.plain(yamlio.load_yaml(policy_path))
+        configured["quartermaster"] = {
+            "name": "quartermaster-alpha", "inbox": str(self.home / "quartermaster-inbox"),
+            "operator_inbox": str(self.home / "operator-inbox"), "urgent_push": [],
+            "hygiene": {"branch_cap": 20, "worktree_cap": 20},
+        }
+        policy_path.write_text(yamlio.dump_yaml(configured), encoding="utf-8")
         for argv in (
             ("set", "gpu-a", "endpoint", "http://other.example:8080"),
             ("set", "gpu-a", "models", "--model", "m2"),
@@ -178,7 +186,7 @@ class Fix1UsageAndOpsTests(unittest.TestCase):
                 code, _, err = self._backends_cli(*argv, pane=pane)
                 self.assertEqual(code, 1, f"expected ruling refusal for {argv}")
                 self.assertIn("--ruling", err)
-        # With --ruling, coordinator-role caller is allowed.
+        # With --ruling, quartermaster-role caller is allowed.
         code, _, err = self._backends_cli(
             "set", "gpu-a", "endpoint", "http://other.example:8080", "--ruling", "log:9", pane=pane,
         )
@@ -204,7 +212,7 @@ class Fix1UsageAndOpsTests(unittest.TestCase):
     def test_finding_8_remove_refuses_when_a_configured_fleet_policy_is_invalid(self) -> None:
         beta_policy = self.cfg / "agent-fleet" / "fleets" / "beta" / "policy.yaml"
         beta_policy.parent.mkdir(parents=True, exist_ok=True)
-        beta_policy.write_text("leads: []\n", encoding="utf-8")
+        beta_policy.write_text("captains: []\n", encoding="utf-8")
         before = self.custom_reg.read_text(encoding="utf-8")
         code, _, err = self._backends_cli("remove", "gpu-a")
         self.assertEqual(code, 1)
@@ -253,7 +261,7 @@ class Fix1AllUnassignedWakeTests(DaemonCase):
             yamlio.dump_yaml({"agents": {"coder": {"purpose": "code", "kind": "pi"}}}),
             encoding="utf-8",
         )
-        self.world.agents = [agent("w1:p1", "lead", status="idle"), agent("w1:p2", "coder", status="working")]
+        self.world.agents = [agent("w1:p1", "captain", status="idle"), agent("w1:p2", "coder", status="working")]
         self.world.tails["w1:p2"] = "busy\n"
         self.run_ticks()
         text = self.wake_text()
@@ -262,20 +270,20 @@ class Fix1AllUnassignedWakeTests(DaemonCase):
         self.assertNotIn("backend registry unreadable", text)
 
 
-class Fix1AgentToolCoordinatorRoleTests(unittest.TestCase):
-    def test_finding_5_fleet_agents_accepts_single_fleet_coordinator_lead(self) -> None:
+class Fix1AgentToolQuartermasterRoleTests(unittest.TestCase):
+    def test_finding_5_fleet_agents_accepts_single_fleet_quartermaster_captain(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             cfg = root / "cfg"
             data = copy.deepcopy(policy.DEFAULT_POLICY)
-            lead_a = policy.new_lead("work_area", str(root), NO_XDG_ENV)
-            lead_a["name"] = "lead-a"
-            lead_a["worker_workspace_id"] = "ws-a"
-            lead_b = policy.new_lead("work_area", str(root), NO_XDG_ENV)
-            lead_b["name"] = "lead-b"
-            lead_b["worker_workspace_id"] = "ws-b"
-            data["leads"] = [lead_a, lead_b]
-            data["coordinator_lead"] = "lead-a"
+            captain_a = policy.new_captain("work_area", str(root), NO_XDG_ENV)
+            captain_a["name"] = "captain-a"
+            captain_a["worker_workspace_id"] = "ws-a"
+            captain_b = policy.new_captain("work_area", str(root), NO_XDG_ENV)
+            captain_b["name"] = "captain-b"
+            captain_b["worker_workspace_id"] = "ws-b"
+            data["captains"] = [captain_a, captain_b]
+            data["quartermaster_captain"] = "captain-a"
             pol_path = cfg / "agent-fleet" / "fleets" / "alpha" / "policy.yaml"
             pol_path.parent.mkdir(parents=True)
             pol_path.write_text(yamlio.dump_yaml(data), encoding="utf-8")
@@ -283,20 +291,20 @@ class Fix1AgentToolCoordinatorRoleTests(unittest.TestCase):
             env = {"XDG_CONFIG_HOME": str(cfg), "HOME": str(root), "HERDR_PANE_ID": "ws-a:p0"}
             io = fleet_agents.Io(env=env, cwd=root, home=root, now=lambda: 1.0, out=None, err=None)
             entries = {
-                "lead-a": {"purpose": "lead a", "kind": "pi"},
-                "lead-b": {"purpose": "lead b", "kind": "pi"},
-                "coder": {"purpose": "code", "kind": "pi", "lead": "lead-b"},
+                "captain-a": {"purpose": "captain a", "kind": "pi"},
+                "captain-b": {"purpose": "captain b", "kind": "pi"},
+                "coder": {"purpose": "code", "kind": "pi", "captain": "captain-b"},
             }
             live = [
-                herdr.Seat(pane="ws-a:p0", name="lead-a", kind="pi", state="idle", workspace="ws-a", session=""),
-                herdr.Seat(pane="ws-b:p0", name="lead-b", kind="pi", state="idle", workspace="ws-b", session=""),
+                herdr.Seat(pane="ws-a:p0", name="captain-a", kind="pi", state="idle", workspace="ws-a", session=""),
+                herdr.Seat(pane="ws-b:p0", name="captain-b", kind="pi", state="idle", workspace="ws-b", session=""),
                 herdr.Seat(pane="ws-b:p1", name="coder", kind="pi", state="idle", workspace="ws-b", session=""),
             ]
             target_coder = agent_live.Target(None, {}, "coder", entries["coder"], {}, root / "coder")
-            target_lead_b = agent_live.Target(None, {}, "lead-b", entries["lead-b"], {}, root / "lead-b")
-            # lead-a (coordinator_lead on single-fleet host) may act on coder (lead-b's worker) and on lead-b.
-            self.assertEqual(agent_live.allow(io, target_coder, entries, live, "alpha", action="stop"), "lead-a")
-            self.assertEqual(agent_live.allow(io, target_lead_b, entries, live, "alpha", action="stop"), "lead-a")
+            target_captain_b = agent_live.Target(None, {}, "captain-b", entries["captain-b"], {}, root / "captain-b")
+            # captain-a (single-fleet quartermaster) may act on coder (captain-b's worker) and on captain-b.
+            self.assertEqual(agent_live.allow(io, target_coder, entries, live, "alpha", action="stop"), "captain-a")
+            self.assertEqual(agent_live.allow(io, target_captain_b, entries, live, "alpha", action="stop"), "captain-a")
 
 
 class Fix1OneFunctionAndRelayTests(unittest.TestCase):
@@ -341,7 +349,7 @@ class Fix1OneFunctionAndRelayTests(unittest.TestCase):
         r039_start = reqs.index("### R-FLEET-039:")
         r040_start = reqs.index("### R-FLEET-040:")
         self.assertNotIn("cross-host relay", reqs[r039_start:r040_start].lower())
-        interfaces = (SKILL / "references" / "coordinator-interfaces.md").read_text(encoding="utf-8")
+        interfaces = (SKILL / "references" / "quartermaster-interfaces.md").read_text(encoding="utf-8")
         self.assertNotIn("cross-host relay", interfaces.lower())
         skill_text = (SKILL / "SKILL.md").read_text(encoding="utf-8")
         self.assertNotIn("cross-host relay", skill_text.lower())

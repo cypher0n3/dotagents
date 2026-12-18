@@ -132,7 +132,7 @@ class EntryReadTests(unittest.TestCase):
         self.tmp = tempfile.TemporaryDirectory()
         self.root = Path(self.tmp.name)
         self.env = dict(NO_XDG_ENV)
-        self.policy = {"leads": [{"work_area": str(self.root)}]}
+        self.policy = {"captains": [{"work_area": str(self.root)}]}
 
     def tearDown(self) -> None:
         self.tmp.cleanup()
@@ -356,7 +356,7 @@ class SectionTests(unittest.TestCase):
 class PolicyTests(unittest.TestCase):
     def base(self, **extra: object) -> dict:
         data = copy.deepcopy(policy.DEFAULT_POLICY)
-        data["leads"] = [policy.new_lead("work_area", "/w", NO_XDG_ENV)]
+        data["captains"] = [policy.new_captain("work_area", "/w", NO_XDG_ENV)]
         data.update(extra)
         return data
 
@@ -378,7 +378,7 @@ class CliCase(unittest.TestCase):
         self.home = Path(self.tmp.name)
         self.env = {"XDG_CONFIG_HOME": str(self.home / "cfg"), "FLEET_MONITOR_FLEET": "alpha"}
         self.dir = self.home / "cfg" / "agent-fleet" / "fleets" / "alpha"
-        self.assertEqual(self.cli("set", "leads.0.work_area", str(self.home))[0], 0)
+        self.assertEqual(self.cli("set", "captains.0.work_area", str(self.home))[0], 0)
 
     def tearDown(self) -> None:
         self.tmp.cleanup()

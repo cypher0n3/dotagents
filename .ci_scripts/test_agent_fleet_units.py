@@ -51,7 +51,7 @@ class UnitTemplateTests(unittest.TestCase):
         self.assertNotIn("HERDR_ENV", (UNITS / "fleet-monitor@.service").read_text(encoding="utf-8"))
 
     def test_hygiene_unit_treats_over_cap_as_success(self) -> None:
-        unit = parse(UNITS / "coordinator-hygiene@.service")
+        unit = parse(UNITS / "quartermaster-hygiene@.service")
         self.assertEqual(unit["Service"]["SuccessExitStatus"], "3")
 
     def test_templates_say_they_are_not_installed(self) -> None:
@@ -94,8 +94,8 @@ class SkillUsesTheToolTest(unittest.TestCase):
 
     def test_the_skill_directs_the_agent_tool_and_checks_at_kickoff(self) -> None:
         text = (SKILL / "SKILL.md").read_text(encoding="utf-8")
-        self.assertIn("Launch, relaunch, and stop agents only with `fleet_agents.py agent`; "
-                      "never hand-edit its commands.", text)
+        self.assertIn("Launch, relaunch, and stop configured persistent and on-call agents only with "
+                      "`fleet_agents.py agent`; never hand-edit its commands.", text)
         kickoff = text.split("## Kickoff", 1)[1].split("## ", 1)[0]
         self.assertIn("fleet_agents.py agent check", kickoff)
         self.assertIn("- Intended setup: the `agents` map in `fleet-config.yaml`; it is not a live roster.", text)
@@ -104,7 +104,7 @@ class SkillUsesTheToolTest(unittest.TestCase):
 class NoIdleSingleHomeTest(unittest.TestCase):
     """R-FLEET-047: the full "No idleness" wording lives once, in the skill; everything else carries the short form."""
 
-    RULE_LINE = "A lead or coordinator never ends a wake with nothing in motion"
+    RULE_LINE = "A captain, quartermaster, or admiral never ends a wake with nothing in motion"
 
     def test_full_rule_lives_once_in_the_skill(self) -> None:
         repo = SKILL.parent.parent

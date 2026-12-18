@@ -94,14 +94,14 @@ class DaemonHeartbeatTests(DaemonCase):
 
     def test_tick_stopped_mid_run_writes_no_heartbeat(self) -> None:
         daemon = self.live_daemon()
-        real = daemon._lead_entries
+        real = daemon._captain_entries
 
-        def stop_after_lead(lead, agents):
-            entries = real(lead, agents)
+        def stop_after_captain(captain, agents):
+            entries = real(captain, agents)
             daemon.deps.stop.request("SIGTERM")
             return entries
 
-        daemon._lead_entries = stop_after_lead
+        daemon._captain_entries = stop_after_captain
         daemon.tick()
         self.assertTrue((self.state / "state.yaml").is_file())
         self.assertNotIn("heartbeat", self.state_yaml())

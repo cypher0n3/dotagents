@@ -51,7 +51,7 @@ class StopSignalTests(DaemonCase):
         self.assertEqual(signal.getsignal(signal.SIGTERM), previous)
         self.assertEqual(self.log()[-1]["skip_reason"], "stopping: SIGTERM")
         state = yamlio.plain(yamlio.load_mapping(self.state / "state.yaml"))
-        self.assertIn("last_wake", state["leads"]["lead"])
+        self.assertIn("last_wake", state["captains"]["captain"])
 
     def test_sigint_before_start_saves_nothing(self) -> None:
         daemon = fleet_monitor.build_daemon("alpha", self.io())
@@ -75,12 +75,12 @@ class StopSignalTests(DaemonCase):
         stops = [e for e in self.log() if e.get("skip_reason", "").startswith("stopping")]
         self.assertEqual([e["skip_reason"] for e in stops], ["stopping: SIGTERM"])
 
-    def test_signal_during_a_send_lets_it_finish_and_skips_the_next_lead(self) -> None:
+    def test_signal_during_a_send_lets_it_finish_and_skips_the_next_captain(self) -> None:
         other = make_work_root(Path(self.tmp.name) / "two", agents=("boss",))
-        second = policy_mod.new_lead("work_area", str(other), NO_XDG_ENV)
+        second = policy_mod.new_captain("work_area", str(other), NO_XDG_ENV)
         second.update(name="boss", inbox=str(other / "agents" / "boss" / "_inbox"), workspace_id="w2",
                       worker_workspace_id="w2")
-        self.policy["leads"].append(second)
+        self.policy["captains"].append(second)
         self.write_policy()
         self.world.agents.append(agent("w2:p1", "boss"))
         self.world.tails["w2:p1"] = "boss"
@@ -93,8 +93,8 @@ class StopSignalTests(DaemonCase):
 
         self.world.proc = proc
         self.assertEqual(fleet_monitor.main(["--fleet", "alpha"], self.io()), 0)
-        self.assertEqual([p[3] for p in self.world.prompts()], ["lead"])
-        self.assertEqual(self.last("lead")["decision"], "wake")
+        self.assertEqual([p[3] for p in self.world.prompts()], ["captain"])
+        self.assertEqual(self.last("captain")["decision"], "wake")
         self.assertEqual(self.decisions("boss"), [])
         self.assertEqual(self.log()[-1]["skip_reason"], "stopping: SIGTERM")
 

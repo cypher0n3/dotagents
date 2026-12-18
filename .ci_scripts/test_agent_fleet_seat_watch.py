@@ -31,7 +31,7 @@ class Fleet:
         self.config = base / "cfg" / "agent-fleet" / "fleets" / "alpha"
         self.log = base / "st" / "fleet-monitor" / "alpha" / "event_log.yaml"
         self.policy = copy.deepcopy(policy_mod.DEFAULT_POLICY)
-        self.policy["leads"] = [policy_mod.new_lead("work_area", str(make_work_root(base)), NO_XDG_ENV)]
+        self.policy["captains"] = [policy_mod.new_captain("work_area", str(make_work_root(base)), NO_XDG_ENV)]
         self.write_policy()
         self.listings: list[list[dict]] = []
         self.clock = 1_800_000_000.0
@@ -112,32 +112,32 @@ class SeatWatchTests(unittest.TestCase):
         return code, streams
 
     def test_reconcile_adds_unwatched_seats_in_worker_workspaces(self) -> None:
-        self.fleet.listings = [[agent("w1:p1", "lead"), agent("w1:p2", "coder"), agent("w9:p1", "other"),
+        self.fleet.listings = [[agent("w1:p1", "captain"), agent("w1:p2", "coder"), agent("w9:p1", "other"),
                                 agent("w1:p3", "")]]
         code, streams = self.run_watch()
         self.assertEqual(code, 0)
-        self.assertEqual(self.fleet.watch(), {"lead": ["coder"]})
+        self.assertEqual(self.fleet.watch(), {"captain": ["coder"]})
         self.assertEqual(len(self.fleet.events()), 1)
-        self.assertIn("seat-new coder in w1: watch add under lead", self.fleet.events()[0])
+        self.assertIn("seat-new coder in w1: watch add under captain", self.fleet.events()[0])
         self.assertIn("seat-new coder", streams.out.getvalue())
 
     def test_new_and_gone_seats_during_the_lease(self) -> None:
-        base = [agent("w1:p1", "lead")]
+        base = [agent("w1:p1", "captain")]
         self.fleet.listings = [base, [*base, agent("w1:p2", "coder"), agent("w9:p1", "stray")], base]
         code, _ = self.run_watch(["--fleet", "alpha", "--lease-minutes", "2", "--poll-seconds", "20"])
         self.assertEqual(code, 0)
         self.assertEqual(self.fleet.watch(), {})
         events = self.fleet.events()
         self.assertEqual([e.split(" ", 1)[1] for e in events], [
-            "seat-new coder in w1: watch add under lead",
-            "seat-new stray in w9: no lead has this worker workspace; not watched",
-            "seat-gone coder: watch remove under lead",
-            "seat-gone stray: watch remove under no lead"])
+            "seat-new coder in w1: watch add under captain",
+            "seat-new stray in w9: no captain has this worker workspace; not watched",
+            "seat-gone coder: watch remove under captain",
+            "seat-gone stray: watch remove under no captain"])
         self.assertEqual(self.fleet.events()[2].split(" ", 1)[0], eventlog.stamp(1_800_000_000.0 + 80))
         self.assertEqual(self.fleet.clock, 1_800_000_000.0 + 120)
 
     def test_seat_is_gone_only_after_miss_ticks_consecutive_misses(self) -> None:
-        base, coder = [agent("w1:p1", "lead")], agent("w1:p2", "coder")
+        base, coder = [agent("w1:p1", "captain")], agent("w1:p2", "coder")
         self.fleet.listings = [[*base, coder], base, [*base, coder], base, base, base]
         code, _ = self.run_watch(["--fleet", "alpha", "--lease-minutes", "2", "--poll-seconds", "20"])
         self.assertEqual(code, 0)
@@ -146,8 +146,8 @@ class SeatWatchTests(unittest.TestCase):
                                   [eventlog.stamp(1_800_000_000.0 + 100), "seat-gone"]])
         self.assertEqual(self.fleet.watch(), {})
 
-    def test_coordinator_seat_is_never_watched(self) -> None:
-        self.fleet.policy["coordinator"] = {
+    def test_quartermaster_seat_is_never_watched(self) -> None:
+        self.fleet.policy["quartermaster"] = {
             "name": "coord", "inbox": "/c", "operator_inbox": "/c", "urgent_push": [],
             "budget": {"over_pace_percent": 1, "behind_pace_percent": 1, "small_adjustment_max_percent": 1},
             "hygiene": {"branch_cap": 20, "worktree_cap": 20}}
@@ -158,16 +158,16 @@ class SeatWatchTests(unittest.TestCase):
 
     def test_herdr_outage_keeps_the_watch_running(self) -> None:
         down = herdr_mod.HerdrUnavailable("herdr agent list failed: server_not_running")
-        base, coder, tester = [agent("w1:p1", "lead")], agent("w1:p2", "coder"), agent("w1:p3", "tester")
+        base, coder, tester = [agent("w1:p1", "captain")], agent("w1:p2", "coder"), agent("w1:p3", "tester")
         self.fleet.policy["hang_watch"]["miss_ticks"] = 2
         self.fleet.write_policy()
         self.fleet.listings = [down, [*base, coder], down, down, down, [*base, tester]]
         code, streams = self.run_watch(["--fleet", "alpha", "--lease-minutes", "2", "--poll-seconds", "20"])
         self.assertEqual(code, 0)
         self.assertEqual([e.split(" ", 1)[1] for e in self.fleet.events()], [
-            "seat-new coder in w1: watch add under lead",
-            "seat-new tester in w1: watch add under lead",
-            "seat-gone coder: watch remove under lead"])
+            "seat-new coder in w1: watch add under captain",
+            "seat-new tester in w1: watch add under captain",
+            "seat-gone coder: watch remove under captain"])
         notes = streams.out.getvalue()
         self.assertEqual(notes.count("seat-watch: herdr listing unavailable; keeping the last known seats"), 2)
         self.assertEqual(notes.count("seat-watch: herdr listing is back"), 2)
@@ -184,7 +184,7 @@ class SeatWatchTests(unittest.TestCase):
 
     def test_second_watcher_exits_3_without_watching(self) -> None:
         """R-FLEET-032: a watcher started while another holds the fleet's lock logs nothing and says why."""
-        self.fleet.listings = [[agent("w1:p1", "lead"), agent("w1:p2", "coder")]]
+        self.fleet.listings = [[agent("w1:p1", "captain"), agent("w1:p2", "coder")]]
         lock = self.fleet.base / "st" / "fleet-monitor" / "alpha" / "seat-watch"
         lock.parent.mkdir(parents=True)
         with lib("lockfile").locked_file.locked(lock, timeout=0):
@@ -213,7 +213,7 @@ class SeatEventTests(unittest.TestCase):
     def setUp(self) -> None:
         self.tmp = tempfile.TemporaryDirectory()
         self.fleet = Fleet(Path(self.tmp.name))
-        self.base = [agent("w1:p1", "lead")]
+        self.base = [agent("w1:p1", "captain")]
         self.fleet.listings = [self.base]
 
     def tearDown(self) -> None:
@@ -236,8 +236,8 @@ class SeatEventTests(unittest.TestCase):
         self.fleet.streams = [[self.listing(coder), event("pane_created", pane_id="w1:p2", workspace_id="w1"),
                                self.listing(), event("pane_closed", pane_id="w1:p2", workspace_id="w1"), None]]
         self.run_watch()
-        self.assertEqual(self.lines(), ["seat-new coder in w1: watch add under lead",
-                                        "seat-gone coder: watch remove under lead; reason closed"])
+        self.assertEqual(self.lines(), ["seat-new coder in w1: watch add under captain",
+                                        "seat-gone coder: watch remove under captain; reason closed"])
         self.assertEqual(self.fleet.watch(), {})
 
     def test_exited_is_distinct_from_closed(self) -> None:
@@ -248,17 +248,17 @@ class SeatEventTests(unittest.TestCase):
                                event("pane_closed", pane_id="w1:p3", workspace_id="w1"),
                                event("workspace_closed", workspace_id="w2"), self.listing(), None]]
         self.run_watch()
-        self.assertEqual(self.lines()[2:], ["seat-gone coder: watch remove under lead; reason exited",
-                                            "seat-gone tester: watch remove under lead; reason closed",
-                                            "seat-gone stray: watch remove under no lead; reason closed"])
+        self.assertEqual(self.lines()[2:], ["seat-gone coder: watch remove under captain; reason exited",
+                                            "seat-gone tester: watch remove under captain; reason closed",
+                                            "seat-gone stray: watch remove under no captain; reason closed"])
 
     def test_seat_that_opens_and_closes_between_polls_is_logged(self) -> None:
         coder = agent("w1:p2", "coder")
         self.fleet.streams = [[self.listing(coder), event("pane_agent_detected", pane_id="w1:p2", workspace_id="w1"),
                                self.listing(), event("pane_exited", pane_id="w1:p2", workspace_id="w1"), None]]
         self.run_watch("--reconcile-seconds", "30")
-        self.assertEqual(self.lines(), ["seat-new coder in w1: watch add under lead",
-                                        "seat-gone coder: watch remove under lead; reason exited"])
+        self.assertEqual(self.lines(), ["seat-new coder in w1: watch add under captain",
+                                        "seat-gone coder: watch remove under captain; reason exited"])
         self.assertEqual(self.fleet.clock, 1_800_000_000.0 + 60)
 
     def test_stream_drop_falls_back_to_polling_then_resubscribes(self) -> None:
@@ -272,8 +272,8 @@ class SeatEventTests(unittest.TestCase):
         self.assertIn("seat-watch: event stream dropped (herdr closed the event stream)", notes)
         self.assertIn("seat-watch: polling every 10 s; retrying events in 10 s (herdr restarting)", notes)
         self.assertIn("seat-watch: resubscribed to herdr events", notes)
-        self.assertEqual(self.lines(), ["seat-new coder in w1: watch add under lead",
-                                        "seat-new tester in w1: watch add under lead"])
+        self.assertEqual(self.lines(), ["seat-new coder in w1: watch add under captain",
+                                        "seat-new tester in w1: watch add under captain"])
 
     def test_event_stream_errors_from_the_herdr_client_mean_polling(self) -> None:
         stream_error = seat_watch.herdr_events.EventStreamError
@@ -292,8 +292,8 @@ class SeatEventTests(unittest.TestCase):
                                event("pane_exited", pane_id="w1:p2", workspace_id="w1"), self.listing(), None]]
         self.run_watch()
         self.assertEqual(self.lines(), [
-            "seat-new coder in w1: watch add under lead",
-            "seat-gone coder: watch remove under lead; reason released (final status idle)"])
+            "seat-new coder in w1: watch add under captain",
+            "seat-gone coder: watch remove under captain; reason released (final status idle)"])
 
     def test_released_agent_in_a_live_pane_is_gone_before_herdr_drops_it(self) -> None:
         coder = agent("w1:p2", "coder")
@@ -301,8 +301,8 @@ class SeatEventTests(unittest.TestCase):
         self.fleet.streams = [[event("pane_agent_detected", pane_id="w1:p2", workspace_id="w1", released=True),
                                event("pane_created", pane_id="w1:p9", workspace_id="w1"), None, self.listing(), None]]
         self.run_watch("--reconcile-seconds", "10")
-        self.assertEqual(self.lines(), ["seat-new coder in w1: watch add under lead",
-                                        "seat-gone coder: watch remove under lead; reason released"])
+        self.assertEqual(self.lines(), ["seat-new coder in w1: watch add under captain",
+                                        "seat-gone coder: watch remove under captain; reason released"])
         self.assertEqual(self.fleet.events()[1].split(" ", 1)[0], eventlog.stamp(1_800_000_000.0))
 
     def test_reconcile_catches_a_missed_event_without_a_duplicate(self) -> None:
@@ -311,7 +311,7 @@ class SeatEventTests(unittest.TestCase):
                                event("pane_created", pane_id="w1:p2", workspace_id="w1"), None]]
         self.run_watch("--reconcile-seconds", "20")
         self.assertEqual(self.fleet.events(), [f"{eventlog.stamp(1_800_000_000.0 + 20)} seat-new coder in w1: "
-                                               "watch add under lead"])
+                                               "watch add under captain"])
 
 
 class EventLogTests(unittest.TestCase):
@@ -375,7 +375,7 @@ class EventLogTests(unittest.TestCase):
 
     def test_limits_from_policy(self) -> None:
         self.assertEqual(eventlog.limits(None), eventlog.Limits(2000, 10))
-        policy = {"coordinator": {"event_log": {"max_entries": 5}}, "backups": {"keep": 2}}
+        policy = {"quartermaster": {"event_log": {"max_entries": 5}}, "backups": {"keep": 2}}
         self.assertEqual(eventlog.limits(policy), eventlog.Limits(5, 2))
 
 

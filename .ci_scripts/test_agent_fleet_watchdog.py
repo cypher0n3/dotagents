@@ -57,10 +57,10 @@ class WatchdogCase(DaemonCase):
     def beat(self, age: float) -> None:
         self.state.mkdir(parents=True, exist_ok=True)
         (self.state / "state.yaml").write_text(
-            yamlio.dump_yaml({"heartbeat": wakefile.utc_iso(self.world.clock - age), "leads": {}}), encoding="utf-8")
+            yamlio.dump_yaml({"heartbeat": wakefile.utc_iso(self.world.clock - age), "captains": {}}), encoding="utf-8")
 
     def herdr_skips(self, since: float) -> None:
-        entries = [{"time": wakefile.utc_iso(self.world.clock - since), "decision": "wake", "lead": "lead"}]
+        entries = [{"time": wakefile.utc_iso(self.world.clock - since), "decision": "wake", "captain": "captain"}]
         for back in range(int(since), -1, -120):
             entries.append({"time": wakefile.utc_iso(self.world.clock - back), "decision": "skip",
                             "skip_reason": "herdr-unreachable: refused; next try in 600s"})
@@ -157,7 +157,7 @@ class EpisodeTests(WatchdogCase):
         self.check()
         self.assertEqual(len(self.alerts()), 1)
         entries = yamlio.plain(yamlio.load_yaml(self.state / "wake_log.yaml"))
-        entries.append({"time": wakefile.utc_iso(self.world.clock), "decision": "wake", "lead": "lead"})
+        entries.append({"time": wakefile.utc_iso(self.world.clock), "decision": "wake", "captain": "captain"})
         (self.state / "wake_log.yaml").write_text(yamlio.dump_yaml(entries), encoding="utf-8")
         code, report = self.check()
         self.assertEqual((code, report["actions"]), (0, ["closed herdr-unreachable:alpha"]))
@@ -187,7 +187,7 @@ class EpisodeTests(WatchdogCase):
         self.state.mkdir(parents=True, exist_ok=True)
         (self.state / "state.yaml").write_text(yamlio.dump_yaml({
             "heartbeat": wakefile.utc_iso(self.world.clock - 32),
-            "next_tick_due": wakefile.utc_iso(self.world.clock + 8), "leads": {}}), encoding="utf-8")
+            "next_tick_due": wakefile.utc_iso(self.world.clock + 8), "captains": {}}), encoding="utf-8")
         self.herdr_skips(600)
         code, report = self.check()
         self.assertEqual((code, report["actions"]), (3, ["opened herdr-unreachable:alpha"]))
@@ -271,7 +271,7 @@ class ReviewFixTests(WatchdogCase):
         self.herdr_skips(600)
         self.check()
         entries = yamlio.plain(yamlio.load_yaml(self.state / "wake_log.yaml"))
-        entries.append({"time": wakefile.utc_iso(self.world.clock), "decision": "wake", "lead": "lead"})
+        entries.append({"time": wakefile.utc_iso(self.world.clock), "decision": "wake", "captain": "captain"})
         (self.state / "wake_log.yaml").write_text(yamlio.dump_yaml(entries), encoding="utf-8")
         self.check()
         self.assertEqual(self.lines()[-1], "NOTIFY herdr-unreachable:alpha sent")
@@ -312,18 +312,18 @@ class FallbackTests(WatchdogCase):
         path.write_text(yamlio.dump_yaml({"open": [{"letter": "A", "key": key, "status": "open"} for key in keys]}),
                         encoding="utf-8")
 
-    def test_coordinator_operator_inbox_serves(self) -> None:
-        self.policy["coordinator"] = {"name": "coord", "inbox": str(self.inbox), "operator_inbox": str(self.inbox),
-                                      "urgent_push": [], "budget": {"over_pace_percent": 10,
-                                                                    "behind_pace_percent": 10,
-                                                                    "small_adjustment_max_percent": 5},
-                                      "hygiene": {"branch_cap": 20, "worktree_cap": 20}}
+    def test_quartermaster_operator_inbox_serves(self) -> None:
+        self.policy["quartermaster"] = {"name": "coord", "inbox": str(self.inbox), "operator_inbox": str(self.inbox),
+                                        "urgent_push": [], "budget": {"over_pace_percent": 10,
+                                                                      "behind_pace_percent": 10,
+                                                                      "small_adjustment_max_percent": 5},
+                                        "hygiene": {"branch_cap": 20, "worktree_cap": 20}}
         self.write_policy()
         self.beat(5 * TICK)
         self.check()
         self.assertEqual(len(self.alerts()), 1)
 
-    def test_first_lead_decision_log_card_opens_and_closes(self) -> None:
+    def test_first_captain_decision_log_card_opens_and_closes(self) -> None:
         self.beat(5 * TICK)
         self.assertEqual(self.check()[1]["actions"], ["opened daemon-stale:alpha"])
         add = self.world.calls[-1]
@@ -413,7 +413,7 @@ class ScriptTests(unittest.TestCase):
         self.assertEqual(units.real_runner(["/nonexistent/systemctl-missing"])[0], 127)
 
     def test_policy_operator_inbox_must_be_absolute(self) -> None:
-        policy = dict(policy_mod.DEFAULT_POLICY, leads=[policy_mod.new_lead("work_area", "/srv/x", NO_XDG_ENV)],
+        policy = dict(policy_mod.DEFAULT_POLICY, captains=[policy_mod.new_captain("work_area", "/srv/x", NO_XDG_ENV)],
                       operator_inbox="relative")
         self.assertTrue(policy_mod.policy_errors(policy))
 

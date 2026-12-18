@@ -24,24 +24,25 @@ from .yamlio import dump_yaml
 MAX_ITEMS = 20
 MAX_STATUS_LINES = 10
 TODOS_CLI = "python3 ~/.agents/skills/task-management/scripts/todos.py"
+MAIL_CLI = "python3 ~/.agents/skills/agent-fleet/scripts/agent_mail.py"
 FLEET_LOG_INIT = "python3 ~/.agents/skills/decision-log/scripts/decision_log.py init --fleet"
 
 RULES = {
     "sources_of_truth": (
         "Liveness: herdr agent list (liveness key). Work: the todo board (todos key), pool tasks included.\n"
         "Standing rules: the work-area AGENTS.md and your home AGENTS.md.\n"
-        "Dispatch mechanics: lead/dispatch-protocol.md under the agent root.\n"
+        "Dispatch mechanics: captain/dispatch-protocol.md under the agent root.\n"
         "No fleet.yaml or other status mirror exists: a second copy of state is a stale copy.\n"),
     "submitted_only": "Every message lands submitted, through the wrapper's submitting send for the target kind.\n",
     "safe_send_gate": (
-        "Follow ~/.agents/docs/specs/agent-fleet.md#safe-send-integration for routing, content placement, "
-        "headers, delivery outcomes, and documented exceptions.\n"),
+        "Follow ~/.agents/skills/agent-fleet/references/fleet-rules.md#safe-send-integration "
+        "for routing, content placement, headers, delivery outcomes, and documented exceptions.\n"),
     "persistence": "Durable artifacts land in their final location incrementally; never stage them in scratch.\n",
     "commit_style": "Imperative one-sentence subject, explicit pathspec (never git add -A), no trailers.\n",
     "gates": "Run the narrowest gate covering the touched file types before every commit.\n",
 }
 
-LEAD_PROCEDURE = (
+CAPTAIN_PROCEDURE = (
     "1. Mine the board, blocked items and pool tasks included, FIRST.\n"
     "2. Dispatch ungated work within backend limits this wake; give the top pool unit to an eligible idle agent.\n"
     "3. Ledger each remaining item with a specific existing blocker (a decision-log letter checked with\n"
@@ -60,7 +61,7 @@ class Context:
     work_root: Path
     agent: str
     identity_from: str
-    lead_name: str
+    captain_name: str
     herdr: Herdr
     git: hygiene.GitRunner
     env: Mapping[str, str]
@@ -142,10 +143,11 @@ def inbox_section(ctx: Context) -> dict:
     """Return the caller's inbox path, its drain convention, and the unread file names."""
     inbox = ctx.config.inbox_dir(ctx.agent)
     relative = _relative(ctx, inbox) + "/"
-    section: dict = {"path": relative, "convention": f"move drained items to {relative}read/"}
+    section: dict = {"path": relative,
+                     "convention": f"drain with {MAIL_CLI} drain, which moves each printed item to {relative}read/"}
     try:
         ctx.config.ensure_inbox(ctx.agent, ctx.notes)
-        unread = sorted(path.name for path in inbox.iterdir() if path.is_file() and path.name != ".gitignore")
+        unread = sorted(path.name for path in inbox.iterdir() if path.is_file() and not path.name.startswith("."))
     except (OSError, fleet_config.FleetConfigError) as error:
         ctx.errors.append(f"inbox unreadable: {inbox}: {error}")
         section["error"] = f"unreadable: {error}"
@@ -198,9 +200,9 @@ def repos_section(ctx: Context, tasks: list[dict] | None) -> list[dict]:
 
 
 def evergreen_section(ctx: Context, tasks: list[dict] | None) -> dict:
-    """Return the lead's procedure, the pool command and count, and the raw-herdr audit; the lead only."""
+    """Return the captain's procedure, the pool command and count, and the raw-herdr audit; the captain only."""
     pool = [task for task in tasks or [] if board.is_unstarted_pool(task)]
-    return {"procedure": LEAD_PROCEDURE, "pool": f"{TODOS_CLI} list unassigned --tag pool --file {ctx.board}",
+    return {"procedure": CAPTAIN_PROCEDURE, "pool": f"{TODOS_CLI} list unassigned --tag pool --file {ctx.board}",
             "pool_unstarted": len(pool), "audit": raw_herdr_hits(ctx.config, ctx.event_log)}
 
 
@@ -227,7 +229,7 @@ def build(ctx: Context) -> dict:
     document = {"kickoff": identity_section(ctx), "liveness": liveness_section(ctx),
                 "todos": todos_section(ctx, tasks), "inbox": inbox_section(ctx), "rules": rules_section(ctx),
                 "repos": repos_section(ctx, tasks)}
-    if ctx.agent.casefold() == ctx.lead_name.casefold():
+    if ctx.agent.casefold() == ctx.captain_name.casefold():
         document["evergreen"] = evergreen_section(ctx, tasks)
     missing_log = decision_log_section(ctx)
     if missing_log:
@@ -242,33 +244,33 @@ def build_parser() -> cli_tolerance.TolerantParser:
         input_example=INPUT_EXAMPLE, prog="kickoff.py", description="Print live fleet state as YAML.", synonyms={
             **FLEET_SYNONYMS, "--fleet-config": "--config"})
     parser.add_argument("--config", help="Project fleet-config.yaml (default: $AGENT_FLEET_CONFIG, else discovered)")
-    parser.add_argument("--lead-name",
-                        help="Name of the lead agent (default: the fleet policy's lead for this work root, else lead)")
-    parser.add_argument("--fleet", help="Fleet whose policy names the lead and the board (default: "
+    parser.add_argument("--captain-name", "--lead-name",
+                        help="Captain name (default: fleet policy for this work root, else captain)")
+    parser.add_argument("--fleet", help="Fleet whose policy names the captain and the board (default: "
                                         "$FLEET_MONITOR_FLEET; without either, the defaults apply)")
     return parser
 
 
 @dataclass(frozen=True)
 class FleetSettings:
-    """What the fleet policy says about one work root: its lead's name and the board path."""
+    """What the fleet policy says about one work root: its captain's name and the board path."""
 
-    lead_name: str = "lead"
+    captain_name: str = "captain"
     board: str = ""
 
 
 def fleet_settings(fleet: str | None, env: Mapping[str, str], work_root: Path) -> FleetSettings:
-    """Return the lead and board for work_root from the fleet policy, else the defaults.
+    """Return the captain and board for work_root from the fleet policy, else the defaults.
 
-    The defaults apply when no fleet is named or no lead of the fleet works there; an unusable policy raises
+    The defaults apply when no fleet is named or no captain of the fleet works there; an unusable policy raises
     FleetError.
     """
     if not fleet and not env.get("FLEET_MONITOR_FLEET"):
         return FleetSettings()
     policy = PolicyStore(config_dir(env, _home(env), require_fleet(fleet, env))).load_valid()
-    for lead in policy["leads"]:
-        if Path(lead["work_area"]).resolve() == work_root.resolve():
-            return FleetSettings(lead_name=lead["name"], board=policy["work"].get("todos", ""))
+    for captain in policy["captains"]:
+        if Path(captain["work_area"]).resolve() == work_root.resolve():
+            return FleetSettings(captain_name=captain["name"], board=policy["work"].get("todos", ""))
     return FleetSettings()
 
 
@@ -329,7 +331,7 @@ def main(argv: list[str], io: Io) -> int:
         settings = FleetSettings()
     event_log = state_dir(io.env, _home(io.env), args.fleet) / eventlog.EVENT_LOG if args.fleet else None
     ctx = Context(config=config, work_root=work_root, agent=agent, identity_from="cwd",
-                  lead_name=args.lead_name or settings.lead_name, herdr=io.herdr, git=io.git, env=io.env,
+                  captain_name=args.captain_name or settings.captain_name, herdr=io.herdr, git=io.git, env=io.env,
                   now=io.now, kinds=kinds, board=settings.board or f"{config.root}/_data/todos.yaml", errors=errors,
                   event_log=event_log, notes=io.err)
     try:

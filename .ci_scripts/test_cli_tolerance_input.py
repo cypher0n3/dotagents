@@ -216,6 +216,20 @@ class DocumentShapeTests(InputCase):
         self.assertEqual(code, 2)
         self.assertIn("Error: operation 1 add: key status: --status is already given as state", err)
 
+    def test_positional_aliases_reject_duplicates_with_the_canonical_metavar(self) -> None:
+        def aliased() -> TolerantParser:
+            parser = TolerantParser(prog="aliased.py")
+            parser.add_argument("lead", metavar="captain")
+            return parser
+
+        for first, second in (("lead", "captain"), ("captain", "lead")):
+            with self.subTest(first=first):
+                tool = Tool(aliased)
+                code, _out, err = run(tool, "--input", self.doc({first: "one", second: "two"}))
+                self.assertEqual(code, 2)
+                self.assertIn(f"key {second}: captain is already given", err)
+                self.assertEqual(tool.parsed, [])
+
     def test_input_is_in_the_help_but_never_a_document_key(self) -> None:
         out = io.StringIO()
         with contextlib.redirect_stdout(out), self.assertRaises(SystemExit):
@@ -500,7 +514,7 @@ def sender() -> TolerantParser:
     commands = root.add_subparsers(dest="command", required=True)
     prompt = commands.add_parser("prompt", synonyms={"--msg": "--text", "--message": "--text"})
     prompt.add_argument("target")
-    prompt.add_argument("--from-role")
+    prompt.add_argument("--from", dest="from_name")
     group = prompt.add_mutually_exclusive_group(required=True)
     group.add_argument("--text")
     group.add_argument("--file")
@@ -517,7 +531,7 @@ class Sender:
     def __call__(self, argv: list[str]) -> int:
         args = cli_tolerance.parse(sender(), argv)
         text = cli_tolerance.stdin_message() if args.stdin else args.text
-        self.sent.append((args.target, text, args.from_role))
+        self.sent.append((args.target, text, args.from_name))
         print(f"sent {text}")
         return 0
 
@@ -548,12 +562,12 @@ class MessageTests(InputCase):
         for key in ("msg", "message", "text"):
             with self.subTest(key=key):
                 tool, code, out, err = self.send("prompt", "coder",
-                                                 stdin=self.pipe(f"{key}: hi\nfrom-role: lead\n".encode()))
+                                                 stdin=self.pipe(f"{key}: hi\nfrom: lead\n".encode()))
                 self.assertEqual((code, tool.sent, err), (0, [("coder", "hi", "lead")], ""))
                 self.assertEqual(self.result(out)[0]["op"], "1 prompt")
 
     def test_a_mapping_without_the_message_or_with_unknown_keys_is_the_message(self) -> None:
-        for text in ("from-role: lead\n", "msg: hi\ncolour: red\n", "- msg: hi\n"):
+        for text in ("from: lead\n", "msg: hi\ncolour: red\n", "- msg: hi\n"):
             with self.subTest(text=text):
                 tool, code, _, err = self.send("prompt", "coder", stdin=self.pipe(text.encode()))
                 self.assertEqual((code, tool.sent), (0, [("coder", text, None)]))

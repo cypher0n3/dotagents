@@ -1,4 +1,4 @@
-"""A hung lead's pane excerpt for its notification: its last real lines, with anything that looks like a secret
+"""A hung captain's pane excerpt for its notification: its last real lines, with anything that looks like a secret
 masked, short enough to leave room for the rest.
 
 Spec: Desktop Notifications, Notifications Carry Detail (R-FLEET-170).

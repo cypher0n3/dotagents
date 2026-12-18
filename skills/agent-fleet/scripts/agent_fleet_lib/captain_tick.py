@@ -1,6 +1,6 @@
-"""One lead's tick: track its agents, evaluate reasons, check preconditions, and maybe deliver one wake.
+"""One captain's tick: track its agents, evaluate reasons, check preconditions, and maybe deliver one wake.
 
-Spec: Fleet Monitor Daemon and Escalation Ladder. The operator cards a tick raises live in lead_cards.
+Spec: Fleet Monitor Daemon and Escalation Ladder. The operator cards a tick raises live in captain_cards.
 """
 
 from __future__ import annotations
@@ -11,14 +11,14 @@ from dataclasses import dataclass, field, replace
 from datetime import datetime
 from pathlib import Path
 
-from . import (backends, board, coordinator_role, lead_capacity, lead_cards, lead_lookup, noidle,
+from . import (backends, board, quartermaster_role, captain_capacity, captain_cards, captain_lookup, lifetimes, noidle,
                notify, sender, wake_delivery)
 from .degraded import DegradedStates
 from .errors import ConfigFatal, FleetError
 from .herdr import Herdr, HerdrUnavailable, Seat
 from .kinds import ignore_patterns
-from .lead_cards import read_board, stuck_input
-from .lead_find import find_lead, tab_labels
+from .captain_cards import read_board, stuck_input
+from .captain_find import find_captain, tab_labels
 from .policy import backups_keep, miss_ticks
 from .reasons import HANG_REASONS, READY, WORKING, Found, Snapshot, evaluate, hang_window_open, stamp_cadence
 from .screen import InputBox, is_compacting, read_input_box
@@ -28,26 +28,26 @@ from .wakefile import WakeBody, one_line
 from .wakelog import Entry
 from .watchlist import WatchEdit, edit_watch, entries_for, entry_key
 
-# The card helpers moved to lead_cards stay importable from here for existing callers.
-BOARD_DEGRADED = lead_cards.BOARD_DEGRADED
-BOARD_SKIP = lead_cards.BOARD_SKIP
-BOARD_RECOVERED = lead_cards.BOARD_RECOVERED
-board_card_key = lead_cards.board_card_key
-ensure_fleet_log = lead_cards.ensure_fleet_log
-notify_alert = lead_cards.notify_alert
-notify_card = lead_cards.notify_card
+# The card helpers moved to captain_cards stay importable from here for existing callers.
+BOARD_DEGRADED = captain_cards.BOARD_DEGRADED
+BOARD_SKIP = captain_cards.BOARD_SKIP
+BOARD_RECOVERED = captain_cards.BOARD_RECOVERED
+board_card_key = captain_cards.board_card_key
+ensure_fleet_log = captain_cards.ensure_fleet_log
+notify_alert = captain_cards.notify_alert
+notify_card = captain_cards.notify_card
 
 HOUR = 3600
-# A working lead is woken too: every supported agent queues or steers a message it gets while working.
+# A working captain is woken too: every supported agent queues or steers a message it gets while working.
 WAKEABLE = READY | {WORKING}
-# A lookup miss and a delivery miss back off apart: finding the lead clears only the lookup backoff.
+# A lookup miss and a delivery miss back off apart: finding the captain clears only the lookup backoff.
 LOOKUP_BACKOFF = ("missing_delay", "missing_until")
 SEND_BACKOFF = ("send_missing_delay", "send_missing_until")
 
 
 @dataclass
 class Context:
-    """Everything one lead's tick reads and writes besides its own state record."""
+    """Everything one captain's tick reads and writes besides its own state record."""
 
     fleet: str
     policy: dict
@@ -69,8 +69,8 @@ class Context:
     noted: set[str] = field(default_factory=set)
     outcome_checks: dict = field(default_factory=dict)
     pane_bad: dict[str, float] = field(default_factory=dict)
-    lead_missing: dict[str, dict] = field(default_factory=dict)
-    tabs: lead_lookup.TabLabels | None = None
+    captain_missing: dict[str, dict] = field(default_factory=dict)
+    tabs: captain_lookup.TabLabels | None = None
     anchors: dict[str, dict] = field(default_factory=dict)
     rename_ok: bool = True
     instance: Instance | None = None
@@ -84,7 +84,9 @@ class Context:
     pending_wakes: dict[str, dict] = field(default_factory=dict)
     board: Path | None = None
     unresolved_wakes: list[str] = field(default_factory=list)
-    capacity: lead_capacity.Capacity | None = None
+    capacity: captain_capacity.Capacity | None = None
+    agent_entries: dict = field(default_factory=dict)
+    duty_role: str = ""
 
 
 @dataclass
@@ -102,26 +104,27 @@ def pane_entry(seat: Seat) -> str:
     return f"pane:{seat.pane}"
 
 
-def scope(ctx: Context, lead: dict) -> list[Seat]:
-    """Return the lead's agents: seats in its worker workspace plus its watched names and panes, never a lead.
+def scope(ctx: Context, captain: dict) -> list[Seat]:
+    """Return the captain's agents: seats in its worker workspace plus its watched names and panes, never a captain.
 
-    A seat found as a lead by the fallback lookup is a lead too, so it is never tracked as a worker.
+    A seat found as a captain by the fallback lookup is a captain too, so it is never tracked as a worker.
     """
-    watched = {entry_key(name) for name in entries_for(ctx.watch, lead["name"])}
+    watched = {entry_key(name) for name in entries_for(ctx.watch, captain["name"])}
     reserved = {name.casefold() for name in ctx.reserved}
-    leads = {found.seat.pane for found in (find_lead(ctx, item) for item in ctx.policy["leads"]) if found.seat}
-    return [seat for seat in ctx.seats if seat.name.casefold() not in reserved and seat.pane not in leads
-            and (seat.workspace == lead["worker_workspace_id"] or entry_key(seat.name) in watched
+    captains = {found.seat.pane for found in (find_captain(ctx, item) for item in ctx.policy["captains"]) if found.seat}
+    return [seat for seat in ctx.seats if seat.name.casefold() not in reserved and seat.pane not in captains
+            and (seat.workspace == captain["worker_workspace_id"] or entry_key(seat.name) in watched
                  or pane_entry(seat) in watched)]
 
 
-def watch_misses(ctx: Context, lead: dict, record: dict) -> list[str]:
+def watch_misses(ctx: Context, captain: dict, record: dict) -> list[str]:
     """Count consecutive misses of watched names in the live listing and drop a name after miss_ticks."""
     live = {entry_key(seat.name) for seat in ctx.seats} | {pane_entry(seat) for seat in ctx.seats}
     misses = record.setdefault("misses", {})
     warnings = []
     limit = miss_ticks(ctx.policy)
-    for name in entries_for(ctx.watch, lead["name"]):
+    watched = lifetimes.watch_names(ctx.agent_entries, entries_for(ctx.watch, captain["name"]), captain["name"])
+    for name in watched:
         key = next((key for key in misses if entry_key(key) == entry_key(name)), name)
         if entry_key(name) in live:
             misses.pop(key, None)
@@ -130,7 +133,7 @@ def watch_misses(ctx: Context, lead: dict, record: dict) -> list[str]:
         warnings.append(f"watch-miss: {name} ({misses[key]}/{limit})")
         warnings.append(rename_fix(ctx, name))
         if misses[key] >= limit:
-            drop = WatchEdit("remove", lead["name"], name, datetime.fromtimestamp(ctx.now), backups_keep(ctx.policy))
+            drop = WatchEdit("remove", captain["name"], name, datetime.fromtimestamp(ctx.now), backups_keep(ctx.policy))
             try:
                 edit_watch(ctx.watch_path, drop)
             except FleetError as error:
@@ -144,9 +147,9 @@ def watch_misses(ctx: Context, lead: dict, record: dict) -> list[str]:
 def rename_fix(ctx: Context, name: str) -> str:
     """Return the herdr rename fix for a watched entry missing by name; it never adds a pane to the watch list."""
     if name.startswith("pane:"):
-        return lead_lookup.rename_fix(name, lead_lookup.Match("", []), ctx.rename_ok)
-    found = lead_lookup.match(ctx.seats, name, lead_lookup.WATCH_SOURCES, tab_labels(ctx))
-    return lead_lookup.rename_fix(name, found, ctx.rename_ok)
+        return captain_lookup.rename_fix(name, captain_lookup.Match("", []), ctx.rename_ok)
+    found = captain_lookup.match(ctx.seats, name, captain_lookup.WATCH_SOURCES, tab_labels(ctx))
+    return captain_lookup.rename_fix(name, found, ctx.rename_ok)
 
 
 def _stalled(ctx: Context, record: dict, agents: list[Tracked], warnings: list[str]) -> list[tuple[str, list[str]]]:
@@ -183,14 +186,15 @@ def reads_blocked(ctx: Context, agent: Tracked) -> bool:
     return any(re.search(pattern, line) for line in screen)
 
 
-def snapshot(ctx: Context, lead: dict, record: dict, lead_seat: Seat, warnings: list[str], *,
+def snapshot(ctx: Context, captain: dict, record: dict, captain_seat: Seat, warnings: list[str], *,
              tasks: list[dict]) -> Snapshot:
-    """Read the lead's agents into a Snapshot beside the board's tasks."""
-    seats = scope(ctx, lead)
+    """Read the captain's agents into a Snapshot beside the board's tasks."""
+    seats = scope(ctx, captain)
     elsewhere = {seat.pane for seat in ctx.seats} - {seat.pane for seat in seats}
     record["agents"], agents = track(record.get("agents") or {}, seats, ctx.herdr.panes, elsewhere)
     agents = [replace(agent, state="blocked") if reads_blocked(ctx, agent) else agent for agent in agents]
-    return Snapshot(now=ctx.now, tasks=tasks, lead_state=lead_seat.state,
+    agents = lifetimes.hang_agents(ctx.agent_entries, agents, tasks)
+    return Snapshot(now=ctx.now, tasks=tasks, captain_state=captain_seat.state,
                     workers_running=sum(1 for agent in agents if agent.state == WORKING and not agent.fallback),
                     stalled=_stalled(ctx, record, agents, warnings),
                     blocked_agents=[label(a.key, a.pane) for a in agents if a.state == "blocked"])
@@ -204,7 +208,7 @@ def pool_warning(ctx: Context, tasks: list[dict]) -> list[str]:
 
 
 def input_box(ctx: Context, seat: Seat) -> InputBox:
-    """Read the lead's visible screen and classify its input box with the kind's TUI profile."""
+    """Read the captain's visible screen and classify its input box with the kind's TUI profile."""
     delivery = (ctx.kinds.get(seat.kind) or {}).get("delivery") or {}
     profile = ctx.profiles.get(delivery.get("tui") or seat.kind)
     return read_input_box(ctx.herdr.visible(seat.pane), profile)
@@ -212,9 +216,9 @@ def input_box(ctx: Context, seat: Seat) -> InputBox:
 
 def precondition_skip(ctx: Context, seat: Seat, box: InputBox, found: Found, *, record: dict,
                       warnings: list[str]) -> str:
-    """Return why the lead may not be woken now, or an empty string when every precondition holds."""
+    """Return why the captain may not be woken now, or an empty string when every precondition holds."""
     if seat.state not in WAKEABLE:
-        return f"lead-{seat.state}"
+        return f"captain-{seat.state}"
     if not box.empty:
         return f"input-unverified:{box.unverified}" if box.unverified else "input-not-empty"
     kind = ctx.kinds.get(seat.kind) or {}
@@ -243,16 +247,16 @@ def _pacing_skip(ctx: Context, record: dict, found: Found) -> str:
     return ""
 
 
-def deliver(ctx: Context, lead: dict, record: dict, seat: Seat, wake: Wake) -> Entry:
+def deliver(ctx: Context, captain: dict, record: dict, seat: Seat, wake: Wake) -> Entry:
     """Deliver one wake, recording cooldown and backoff only from its classified outcome."""
-    entry, result = wake_delivery.deliver(ctx, lead, record, seat, wake)
+    entry, result = wake_delivery.deliver(ctx, captain, record, seat, wake)
     if result.outcome == sender.DELIVERED:
         _record_delivery(record, wake, ctx.now)
-        if lead["name"] in ctx.lead_missing:
-            ctx.lead_missing[lead["name"]]["found"] = True
-    elif result.outcome == sender.LEAD_MISSING:
+        if captain["name"] in ctx.captain_missing:
+            ctx.captain_missing[captain["name"]]["found"] = True
+    elif result.outcome == sender.CAPTAIN_MISSING:
         _back_off(record, ctx, SEND_BACKOFF)
-        note_missing(ctx, lead, [f"send-lead-missing: {one_line(result.detail)}"], send=True)
+        note_missing(ctx, captain, [f"send-captain-missing: {one_line(result.detail)}"], send=True)
     return entry
 
 
@@ -268,7 +272,7 @@ def _record_delivery(record: dict, wake: Wake, now: float) -> None:
 
 
 def _back_off(record: dict, ctx: Context, keys: tuple[str, str]) -> None:
-    """Back off from an unreachable lead: start at tick_seconds and double up to an hour or the outcome window."""
+    """Back off from an unreachable captain: start at tick_seconds and double up to an hour or the outcome window."""
     delay = min(max(float(record.get(keys[0], 0)) * 2, ctx.policy["tick_seconds"]), HOUR, noidle.window(ctx.policy))
     record.update({keys[0]: delay, keys[1]: ctx.now + delay})
 
@@ -292,21 +296,22 @@ def under_dispatch(record: dict, found: Found, running: int) -> str:
     return ""
 
 
-def missing_reason(ctx: Context, lead: dict) -> str:
-    """Return the lead-missing skip reason, naming the cause and the remedy."""
-    name = lead["name"]
-    workspace = lead.get("workspace_label") or lead["workspace_id"]
-    remedy = (f"run herdr agent rename <pane> {name} on the lead's pane" if ctx.rename_ok
-              else f"restart the lead's agent under the name {name}")
-    return f"lead-missing: herdr agent name {name} not found in workspace {workspace}; {remedy}, or update leads[].name"
+def missing_reason(ctx: Context, captain: dict) -> str:
+    """Return the captain-missing skip reason, naming the cause and the remedy."""
+    name = captain["name"]
+    workspace = captain.get("workspace_label") or captain["workspace_id"]
+    remedy = (f"run herdr agent rename <pane> {name} on the captain's pane" if ctx.rename_ok
+              else f"restart the captain's agent under the name {name}")
+    return (f"captain-missing: herdr agent name {name} not found in workspace {workspace}; "
+            f"{remedy}, or update captains[].name")
 
 
-def note_missing(ctx: Context, lead: dict, warnings: list[str], send: bool = False) -> None:
-    """Start or continue the lead's missing episode in memory, keeping this miss's warnings.
+def note_missing(ctx: Context, captain: dict, warnings: list[str], send: bool = False) -> None:
+    """Start or continue the captain's missing episode in memory, keeping this miss's warnings.
 
     A send miss marks the episode so that only a delivered wake, not a lookup, ends it.
     """
-    episode = ctx.lead_missing.setdefault(lead["name"], {"since": ctx.now})
+    episode = ctx.captain_missing.setdefault(captain["name"], {"since": ctx.now})
     episode.update(found=False, warnings=warnings, send=send)
 
 
@@ -315,79 +320,82 @@ def tab_warnings(ctx: Context) -> list[str]:
     return [f"degraded: herdr tab list unreadable: {ctx.tabs.error}"] if ctx.tabs and ctx.tabs.error else []
 
 
-def run_lead(ctx: Context, lead: dict, record: dict) -> list[Entry]:
-    """Run one lead's tick and return its log entries; the lookup runs every tick, backoff spaces only wakes."""
-    lookup = find_lead(ctx, lead)
+def run_captain(ctx: Context, captain: dict, record: dict) -> list[Entry]:
+    """Run one captain's tick and return its log entries; the lookup runs every tick, backoff spaces only wakes."""
+    lookup = find_captain(ctx, captain)
     seat = lookup.seat
-    noidle.note_pane(ctx, lead["name"], seat is not None and seat.state not in noidle.HUNG_STATES)
+    noidle.note_pane(ctx, captain["name"], seat is not None and seat.state not in noidle.HUNG_STATES)
     if seat is None:
         warnings = lookup.warnings + tab_warnings(ctx)
-        note_missing(ctx, lead, warnings)
+        note_missing(ctx, captain, warnings)
         if _backing_off(record, ctx, LOOKUP_BACKOFF):
-            return [Entry(time=ctx.time, decision="skip", lead=lead["name"], skip_reason="lead-missing (backoff)",
+            return [Entry(time=ctx.time, decision="skip", captain=captain["name"],
+                          skip_reason="captain-missing (backoff)",
                           warnings=warnings)]
         _back_off(record, ctx, LOOKUP_BACKOFF)
-        return [Entry(time=ctx.time, decision="skip", lead=lead["name"], skip_reason=missing_reason(ctx, lead),
+        return [Entry(time=ctx.time, decision="skip", captain=captain["name"], skip_reason=missing_reason(ctx, captain),
                       warnings=warnings)]
     if lookup.anchor is not None:
-        ctx.anchors[lead["name"]] = lookup.anchor
+        ctx.anchors[captain["name"]] = lookup.anchor
     _clear_backoff(record, LOOKUP_BACKOFF)
     if _backing_off(record, ctx, SEND_BACKOFF):
-        return [Entry(time=ctx.time, decision="skip", lead=lead["name"], skip_reason="send-lead-missing (backoff)")]
-    # Finding the lead ends a lookup-miss episode; a send-miss episode waits for a delivered wake (note_missing).
-    if not (ctx.lead_missing.get(lead["name"]) or {}).get("send", True):
-        ctx.lead_missing[lead["name"]]["found"] = True
-    warnings = lookup.warnings + watch_misses(ctx, lead, record)
+        return [Entry(time=ctx.time, decision="skip", captain=captain["name"],
+                      skip_reason="send-captain-missing (backoff)")]
+    # Finding the captain ends a lookup-miss episode; a send-miss episode waits for a delivered wake (note_missing).
+    if not (ctx.captain_missing.get(captain["name"]) or {}).get("send", True):
+        ctx.captain_missing[captain["name"]]["found"] = True
+    warnings = lookup.warnings + watch_misses(ctx, captain, record)
     warnings += tab_warnings(ctx)
     try:
-        return _assess_and_wake(ctx, lead, record, seat, warnings)
+        return _assess_and_wake(ctx, captain, record, seat, warnings)
     except FleetError as error:
         if isinstance(error, ConfigFatal):
             raise
         if isinstance(error, HerdrUnavailable):
-            noidle.note_pane(ctx, lead["name"], False)
-        return [Entry(time=ctx.time, decision="error", lead=lead["name"], skip_reason=str(error), warnings=warnings)]
+            noidle.note_pane(ctx, captain["name"], False)
+        return [Entry(time=ctx.time, decision="error", captain=captain["name"],
+                      skip_reason=str(error), warnings=warnings)]
 
 
-def _assess_and_wake(ctx: Context, lead: dict, record: dict, seat: Seat, warnings: list[str]) -> list[Entry]:
-    """Read the lead's world, check the preconditions, and deliver a wake; a read failure raises FleetError."""
-    tasks, entries = read_board(ctx, lead, record, warnings)
+def _assess_and_wake(ctx: Context, captain: dict, record: dict, seat: Seat, warnings: list[str]) -> list[Entry]:
+    """Read the captain's world, check the preconditions, and deliver a wake; a read failure raises FleetError."""
+    tasks, entries = read_board(ctx, captain, record, warnings)
     if tasks is None:
         return entries
-    snap = snapshot(ctx, lead, record, seat, warnings, tasks=tasks)
+    snap = snapshot(ctx, captain, record, seat, warnings, tasks=tasks)
     warnings += pool_warning(ctx, snap.tasks) + board.malformed_tag_warnings(snap.tasks) + ctx.degraded_warnings
     clock = record.setdefault("clock", {})
     hang_open = hang_window_open(clock, ctx.now, ctx.policy["hang_watch"]["min_minutes_between_wakes"])
     if not hang_open and (snap.stalled or snap.blocked_agents):
         warnings.append("hang-batched: stall and blocked reasons wait for hang_watch.min_minutes_between_wakes")
-    ctx.capacity = lead_capacity.read(ctx, warnings)
+    ctx.capacity = captain_capacity.read(ctx, warnings)
     snap = replace(snap, full=ctx.capacity.full)
     found = evaluate(snap, ctx.policy, clock, hang_open)
-    lead_capacity.hold(ctx.capacity, found, record, warnings)
-    check = ctx.outcome_checks.get(lead["name"]) or {}
+    captain_capacity.hold(ctx.capacity, found, record, warnings)
+    check = ctx.outcome_checks.get(captain["name"]) or {}
     if check.get("violation"):
         found.evidence.append(f"Missed outcome: {check['reason']}")
     box = input_box(ctx, seat)
-    entries += stuck_input(ctx, lead, record, box)
+    entries += stuck_input(ctx, captain, record, box)
     skip = precondition_skip(ctx, seat, box, found, record=record, warnings=warnings)
     if skip:
-        return [*entries, Entry(time=ctx.time, decision="skip", lead=lead["name"], reasons=found.reasons,
+        return [*entries, Entry(time=ctx.time, decision="skip", captain=captain["name"], reasons=found.reasons,
                                 skip_reason=skip, warnings=warnings, focused=seat.focused)]
     alarm = "" if ctx.capacity.full else under_dispatch(record, found, snap.workers_running)
-    section = lead_capacity.section(ctx, found, warnings, snap.workers_running)
+    section = captain_capacity.section(ctx, found, warnings, snap.workers_running)
     home = Path(ctx.env["HOME"]) if ctx.env.get("HOME") else Path.home()
-    role_holder = coordinator_role.single_fleet_lead(ctx.policy, ctx.env, home)
-    coord_label = lead["name"] if (role_holder or "").casefold() == lead["name"].casefold() else ""
+    role_holder = quartermaster_role.single_fleet_captain(ctx.policy, ctx.env, home)
+    coord_label = captain["name"] if (role_holder or "").casefold() == captain["name"].casefold() else ""
     body = WakeBody(reasons=found.reasons, evidence=found.evidence, board_blocked=found.board_blocked,
                     duties=found.duties, running_review=found.running_review, warnings=warnings, alarm=alarm,
-                    backends=section, coordinator_role=coord_label)
+                    backends=section, quartermaster_role=coord_label)
     body.backlog_review = found.backlog_review
     body.no_idle_reminder = bool(check.get("violation"))
     wake = Wake(found, body, snap.workers_running)
-    entry = deliver(ctx, lead, record, seat, wake)
+    entry = deliver(ctx, captain, record, seat, wake)
     if entry.decision == "wake":
-        entries += noidle.record_lead_wake(ctx, lead["name"], found.reasons, entry.wake_id, snap.tasks,
-                                           retry_id=wake.retry_id, eligible=not ctx.capacity.full and
-                                           snap.workers_running <
-                                           ctx.policy["gates"]["min_other_agents_working"])
+        entries += noidle.record_captain_wake(
+            ctx, captain["name"], found.reasons, entry.wake_id, snap.tasks,
+            retry_id=wake.retry_id, eligible=not ctx.capacity.full and
+            snap.workers_running < ctx.policy["gates"]["min_other_agents_working"])
     return [*entries, entry]

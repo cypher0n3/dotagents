@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Tests for fleet-monitor-policy grant add, list, and remove, and the coordinator guard (docs/specs/agent-fleet.md,
+"""Tests for fleet-monitor-policy grant add, list, and remove, and the quartermaster guard (docs/specs/agent-fleet.md,
 Budget Allowance Policy)."""
 
 from __future__ import annotations
@@ -20,11 +20,11 @@ policy = lib("policy")
 file_repair = policy.file_repair
 
 NOW = datetime(2026, 12, 12, 12, 0, 0, tzinfo=timezone.utc)
-REFUSED = "Error: budget decisions belong to the coordinator (boss)\n"
+REFUSED = "Error: budget decisions belong to the quartermaster (boss)\n"
 
 
 class FakeHerdr:
-    """Lists the coordinator's live agent row, or fails like an unreachable server."""
+    """Lists the quartermaster's live agent row, or fails like an unreachable server."""
 
     def __init__(self, pane: str | None = "w9:p1", reachable: bool = True) -> None:
         self.pane = pane
@@ -44,8 +44,8 @@ class GrantCliTests(unittest.TestCase):
         self.addCleanup(self.tmp.cleanup)
         self.home = Path(self.tmp.name)
         data = base_policy(pool_entry(), {**pool_entry(), "name": "cash", "money": True})
-        data["leads"][0]["coordinator"] = "boss"
-        data["leads"][0]["coordinator_inbox"] = "/w/coord"
+        data["captains"][0]["quartermaster"] = "boss"
+        data["captains"][0]["quartermaster_inbox"] = "/w/coord"
         self.policy_path = self.home / "cfg" / "agent-fleet" / "fleets" / "alpha" / "policy.yaml"
         self.policy_path.parent.mkdir(parents=True)
         self.policy_path.write_text(yamlio.dump_yaml(file_repair.schema_order(data, policy.policy_schema())),
@@ -85,12 +85,12 @@ class GrantCliTests(unittest.TestCase):
             "2026-12-12T12:00:00Z GRANT-REMOVE pro-20261212T120000Z by operator"])
         self.assertEqual(self.run_cli("list")[1], "[]\n")
 
-    def test_until_takes_a_timestamp_and_the_coordinator_pane_may_grant(self) -> None:
+    def test_until_takes_a_timestamp_and_the_quartermaster_pane_may_grant(self) -> None:
         code, _, err = self.run_cli("add", "pro", "5", "--until", "2026-12-12 13:00-05:00", pane="w9:p1")
         self.assertEqual(code, 0, err)
         grant = self.grants()[0]
         self.assertEqual((grant["until"], grant["granted_by"]),
-                         ("2026-12-12T18:00:00Z", {"role": "coordinator", "name": "boss", "pane": "w9:p1"}))
+                         ("2026-12-12T18:00:00Z", {"role": "quartermaster", "name": "boss", "pane": "w9:p1"}))
         self.assertEqual(self.herdr.calls, [["agent", "list"]])
         self.assertIn("by boss", self.events()[0])
 
@@ -105,16 +105,16 @@ class GrantCliTests(unittest.TestCase):
         self.herdr = FakeHerdr()
         self.assertEqual(self.run_cli("add", "cash", "5", "--until", "1h", pane="")[0], 0)
 
-    def test_without_one_coordinator_name_no_pane_caller_is_allowed(self) -> None:
+    def test_without_one_quartermaster_name_no_pane_caller_is_allowed(self) -> None:
         data = yamlio.load_yaml(self.policy_path)
-        del data["leads"][0]["coordinator"], data["leads"][0]["coordinator_inbox"]
+        del data["captains"][0]["quartermaster"], data["captains"][0]["quartermaster_inbox"]
         self.policy_path.write_text(yamlio.dump_yaml(data), encoding="utf-8")
-        # Add a second configured fleet so the single-fleet coordinator rule (R-FLEET-146) does not apply.
+        # Add a second configured fleet so the single-fleet quartermaster rule (R-FLEET-146) does not apply.
         beta_policy = self.home / "cfg" / "agent-fleet" / "fleets" / "beta" / "policy.yaml"
         beta_policy.parent.mkdir(parents=True)
         beta_policy.write_text(yamlio.dump_yaml(data), encoding="utf-8")
         self.assertEqual(self.run_cli("add", "pro", "5", "--until", "1h", pane="w9:p1"),
-                         (1, "", "Error: budget decisions belong to the coordinator (the operator)\n"))
+                         (1, "", "Error: budget decisions belong to the quartermaster (the operator)\n"))
 
     def test_remove_is_guarded_and_names_an_unknown_id(self) -> None:
         self.run_cli("add", "cash", "5", "--until", "1h")

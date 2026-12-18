@@ -1,6 +1,6 @@
 """The agent areas of the fleet setup check: herdr, agent command line tools, names, daemon, and envoy.
 
-Spec: docs/draft_specs/fleet-setup-check.md (Areas items 1 to 3, 11, and 13).
+Spec: docs/specs/fleet-setup-check.md (Areas items 1 to 3, 11, and 13).
 """
 
 from __future__ import annotations
@@ -8,17 +8,15 @@ from __future__ import annotations
 import io
 from collections.abc import Callable, Mapping
 
-from . import detected_agents, units
+from . import detected_agents, lifetimes, units
 from .errors import FleetError
 from .herdr import Herdr, Runner, workspace_of
 from .kinds import load_kinds
+from .roles import load_roles
 from .setup_config import Settings
 from .setup_report import INFO, MISSING, PRESENT, WRONG, Report, step
 
 Which = Callable[[str], "str | None"]
-# The shipped role list of docs/draft_specs/fleet-roles.md (The Role List), until references/roles.yaml exists.
-SHIPPED_ROLES = ("captain", "envoy", "quartermaster", "admiral", "watcher", "builder", "reviewer", "tester",
-                 "writer", "spec-author", "feature-author", "planner", "researcher")
 
 
 def check_herdr(run: Runner, which: Which, settings: Settings, report: Report,
@@ -48,8 +46,13 @@ def check_herdr(run: Runner, which: Which, settings: Settings, report: Report,
     for seat in seats:
         name = str(seat.get("name") or "")
         if name and name.casefold() not in known:
-            report.add("herdr", f"seat-{name}", INFO, f"unconfigured seat {name}: pane {seat.get('pane_id', '?')}, "
-                                                      f"workspace {workspace_of(seat)}")
+            kind = str(seat.get("agent") or (seat.get("agent_session") or {}).get("agent") or "")
+            ephemeral = lifetimes.ephemeral_seat(settings.agents, name, kind)
+            lifetime = "ephemeral" if ephemeral else "unconfigured persistent"
+            detail = (f"{lifetime} seat {name}: pane {seat.get('pane_id', '?')}, "
+                      f"workspace {workspace_of(seat)}, fleet {settings.fleet or 'unknown'}")
+            for area in ("herdr", "agent-homes"):
+                report.add(area, f"seat-{name}", INFO, detail)
 
 
 def check_agent_clis(which: Which, settings: Settings, report: Report) -> None:
@@ -84,23 +87,36 @@ def _find_role(settings: Settings, role: str, default: str) -> str | None:
     return next((name for name in settings.agents if name.casefold() == default.casefold()), None)
 
 
+def _role_step(roles: dict, name: str, default: str = "builder") -> dict:
+    """Offer every role with its purpose, then ask for the agent's own name."""
+    options = [f"{role}: {spec['purpose']}" for role, spec in roles.items()]
+    recommended = chr(ord("A") + list(roles).index(default)) if default in roles else "A"
+    question = step("Unique names help you tell agents apart and make the fleet more fun to work with.",
+                    f"Which role should the agent named {name} have?", *options, recommended=recommended)
+    question.update(name_question="What should this agent be called?", suggested_name=name)
+    return question
+
+
 def check_names(settings: Settings, report: Report) -> None:
     """Report a role outside the merged role list, and the captain."""
-    roles = set(SHIPPED_ROLES) | set(settings.roles)
+    try:
+        roles = load_roles(settings.roles, settings.paths.work_root if settings.paths else None)
+    except FleetError as error:
+        report.add("names", "roles", WRONG, str(error))
+        return
     for name, entry in settings.agents.items():
-        if entry.get("lifetime") == "persistent" and "role" not in entry:
-            report.add("names", f"role-{name}", MISSING, f"{name}: detected persistent agent needs a role",
-                       step("A detected agent has no assigned fleet role.", f"Which role does {name} have?",
-                            *SHIPPED_ROLES[:4]))
+        fallback = not any("role" in item for item in settings.agents.values()) and name.casefold() in (
+            "captain", "envoy")
+        if "role" not in entry and not fallback:
+            report.add("names", f"role-{name}", MISSING, f"{name}: persistent or on-call agent needs a role",
+                       _role_step(roles, name))
         if "role" in entry and entry["role"] not in roles:
             report.add("names", f"role-{name}", WRONG, f"{name}: role {entry['role']!r} is not in the role list",
-                       step("Tools find the captain and the envoy by role.", f"Which role does {name} have?",
-                            *SHIPPED_ROLES[:4]))
+                       _role_step(roles, name))
     captain = _find_role(settings, "captain", "captain")
     if captain is None:
         report.add("names", "captain", MISSING, "no agent has role captain, or is named captain",
-                   step("Unique names make agents easy to tell apart, and more fun to work with; the captain "
-                        "dispatches the work.", "What should the captain be called?", "captain", "Another name"))
+                   _role_step(roles, "captain", "captain"))
     else:
         report.add("names", "captain", PRESENT, f"captain is {captain}")
 

@@ -1,10 +1,11 @@
 """The config area of the fleet setup check: which file is used, and what it holds.
 
-Spec: docs/draft_specs/fleet-setup-check.md (The Script, Areas item 4).
+Spec: docs/specs/fleet-setup-check.md (The Script, Areas item 4).
 """
 
 from __future__ import annotations
 
+import io
 from collections.abc import Mapping
 from dataclasses import dataclass, field, replace
 from pathlib import Path
@@ -97,11 +98,11 @@ def _safe_agents(agents: dict, path: Path, report: Report) -> dict:
     return {name: entry for name, entry in agents.items() if str(name) not in unsafe}
 
 
-def _settings(data: dict, path: Path, fleet: str | None, report: Report) -> Settings:
+def _settings(data: dict, path: Path, fleet: str | None, report: Report, project: Path) -> Settings:
     """Return the settings of data, reporting unknown keys, a bad agents map, and another fleet's name."""
     problems = []
     try:
-        fleet_config.check_document(path, data)
+        fleet_config.check_document(path, data, project)
     except fleet_config.FleetConfigError as error:
         problems.append(str(error))
     agents = data.get("agents") or {}
@@ -126,8 +127,27 @@ def _settings(data: dict, path: Path, fleet: str | None, report: Report) -> Sett
                     mapping("setup"), mapping("kinds"), "meta" in data)
 
 
+def _repair_names(path: Path, report: Report, dry_run: bool) -> bool:
+    """Collect a refused safe repair and retain proposed changes as dry-run findings."""
+    repairs = io.StringIO()
+    try:
+        fleet_config.repair_names(path, repairs, dry_run=dry_run)
+    except fleet_config.FleetConfigError as error:
+        report.add(AREA, "name-repair", WRONG, str(error),
+                   step("Names must stay unique when @ becomes _.", "Resolve the name collision now?",
+                        "Yes, choose distinct names", "No, not now"))
+        return False
+    notes = repairs.getvalue().splitlines()
+    report.notes.extend(notes)
+    if dry_run and notes:
+        report.add(AREA, "name-repair", WRONG, "agent or fleet names need the repairs listed in notes",
+                   step("A dry run never writes the replacement names.", "Apply these safe name repairs?",
+                        "Rerun without --dry-run", "Keep the dry-run report"))
+    return not dry_run
+
+
 def check_config(env: Mapping[str, str], work_root: Path, *, named: Path | None, fleet: str | None, report: Report,
-                 err: TextIO) -> Settings:
+                 err: TextIO, dry_run: bool = False) -> Settings:
     """Report the config area and return the chosen file's settings; an unreadable file raises FleetError."""
     fleet_config.check_legacy(work_root)
     places = config_places(env, work_root)
@@ -140,17 +160,29 @@ def check_config(env: Mapping[str, str], work_root: Path, *, named: Path | None,
                         f"Per-user, in {user_config_dir(env)}", f"Tracked, in {work_root / 'agents'}"))
         return Settings(fleet)
     fleet_config.check_config_path(path)
+    repaired = _repair_names(path, report, dry_run)
+    if fleet is not None and repaired:
+        fleet = fleet.replace("@", "_")
     data = load_mapping(path)
     if path.name == FLEETS_NAME:
         data, fleet = _select_fleet(data, path, fleet, err)
     report.add(AREA, "config-file", PRESENT, f"using {path}")
-    settings = _settings(data, path, fleet, report)
+    settings = _settings(data, path, fleet, report, work_root)
     if not any(item["id"] == "schema" for item in report.items):
         defaults = fleet_config.FleetConfig(work_root)
+        try:
+            meta = fleet_config.meta.parse(path, data.get("meta"))
+        except fleet_config.FleetConfigError as error:
+            report.add(AREA, "meta", WRONG, str(error),
+                       step("Tools refuse a meta block they cannot read.", "Fix the meta block now?",
+                            "Yes, show the change first", "No, not now"))
+            meta = None
         settings.paths = replace(defaults, root=data.get("root", defaults.root),
                                  agents_file=data.get("layout", {}).get("agents_file", defaults.agents_file),
                                  inbox=data.get("layout", {}).get("inbox", defaults.inbox), entries=settings.agents,
-                                 project_path=path, fleet_name=fleet if path.name == FLEETS_NAME else None)
+                                 project_path=path, fleet_name=fleet if path.name == FLEETS_NAME else None,
+                                 fleet=data.get("fleet"), roles=settings.roles, setup=settings.setup,
+                                 meta=meta, mail=data.get("mail") or {})
         settings.paths.validate_layout(path)
         fleet_config.check_legacy(work_root, settings.paths.root)
     return settings

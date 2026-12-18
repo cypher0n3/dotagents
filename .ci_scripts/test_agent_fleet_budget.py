@@ -41,8 +41,8 @@ def pool_entry(**extra: object) -> dict:
 
 def base_policy(*pools: dict, **budget_keys: object) -> dict:
     data = copy.deepcopy(policy.DEFAULT_POLICY)
-    data["leads"] = [{"name": "lead", "work_area": "/w", "inbox": "/w/i", "workspace_id": "w1",
-                      "worker_workspace_id": "w1"}]
+    data["captains"] = [{"name": "captain", "work_area": "/w", "inbox": "/w/i", "workspace_id": "w1",
+                         "worker_workspace_id": "w1"}]
     data["work"]["todos"] = "t.yaml"
     data["budget"] = {"pools": list(pools or [pool_entry()]), **budget_keys}
     return data
@@ -93,7 +93,7 @@ class BudgetPolicyTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             store = policy.PolicyStore(Path(tmp))
             data = base_policy()
-            data["leads"][0].update(work_area=tmp, inbox=tmp)
+            data["captains"][0].update(work_area=tmp, inbox=tmp)
             (Path(tmp) / "policy.yaml").write_text(yamlio.dump_yaml(data), encoding="utf-8")
             with self.assertRaises(errors.FleetError):
                 store.update("budget.pools.0.fleet_override.reserve_percent", 5, NO_XDG_ENV)
@@ -249,7 +249,7 @@ def local_policy(data: dict, names: object, directory: Path) -> dict:
     if names is None:
         return data
     result = copy.deepcopy(data)
-    result["leads"][0]["work_area"] = str(directory)
+    result["captains"][0]["work_area"] = str(directory)
     entries = {str(name): {"purpose": "Tests local classification.", "kind": "pi", "backend": "test-local"}
                for name in names}
     (directory / "agents").mkdir(exist_ok=True)
@@ -332,7 +332,7 @@ class GateRuleTests(unittest.TestCase):
                 "backends": [{"name": "gpu-a", "type": "local", "endpoint": "http://gpu-a.example:8080",
                               "models": ["m1"], "lanes": 2, "status": "available"}]}), encoding="utf-8")
             data = base_policy()
-            data["leads"][0]["work_area"] = str(root)
+            data["captains"][0]["work_area"] = str(root)
             fake = FakeGate(data, env=NO_XDG_ENV, registry_path=reg)
             self.assertEqual(fake.decide(seat="coder", pool=None).reason, "local seat")
             self.assertEqual(fake.log, [])
@@ -469,7 +469,7 @@ class CliTests(unittest.TestCase):
         self.meter.write_text(f"print({GOOD!r})\n", encoding="utf-8")
         data = base_policy(pool_entry(meter={"command": [sys.executable, str(self.meter)]},
                                       allowance={"cheap_models": CHEAP, "reserve_percent": 0}))
-        data["leads"][0].update(work_area=str(self.work), inbox=str(self.work / "i"))
+        data["captains"][0].update(work_area=str(self.work), inbox=str(self.work / "i"))
         directory = self.home / "cfg" / "agent-fleet" / "fleets" / "alpha"
         directory.mkdir(parents=True)
         (directory / "policy.yaml").write_text(yamlio.dump_yaml(data), encoding="utf-8")

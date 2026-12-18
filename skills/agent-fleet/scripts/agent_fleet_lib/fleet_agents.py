@@ -16,9 +16,10 @@ from .errors import EXIT_ERROR, EXIT_USAGE, FleetError
 from .names import FLEET_SYNONYMS, require_fleet
 from .paths import config_dir, state_dir
 from .lockfile import locked
-from .policy import PolicyStore
+from .policy import PolicyStore, fleet_terms
 
-STRING_KEYS = ("purpose", "kind", "model", "effort", "backend", "lead", "seat_dir", "lane", "role")
+VALUE_KEYS = ("purpose", "kind", "model", "effort", "backend", "captain", "seat_dir", "lane", "role",
+              "lifetime", "specializations")
 SETTINGS = ("model", "effort", "backend")
 LIST_KEY = "args"
 _OPTIONS_WITH_VALUE = {"--fleet", "--fleet-name"}
@@ -51,6 +52,13 @@ def main(argv: list[str], io: Io) -> int:
     """Run one entry or agent command."""
     prepared, rejected = _prepare_argv(list(argv))
     args = cli_tolerance.parse(_parser(), prepared)
+    if args.group == "entry":
+        if hasattr(args, "key"):
+            args.key = fleet_terms.key(args.key)
+        if hasattr(args, "role"):
+            args.role = fleet_terms.role(args.role)
+        if args.entry_command == "set" and args.key == "role":
+            args.value = fleet_terms.role(args.value)
     _check_arguments(io, args, rejected)
     cli_tolerance.arguments_checked()
     try:
@@ -84,7 +92,7 @@ def _check_set(io: Io, args) -> None:
             _usage(io, f"a positional value for args is ambiguous; use entry set {args.name} args --arg VALUE")
         if not args.arg:
             _usage(io, f"entry set {args.name} args needs --arg VALUE; entry unset {args.name} args removes the list")
-    elif args.key in STRING_KEYS and args.value is None:
+    elif args.key in VALUE_KEYS and args.value is None:
         _usage(io, f"entry set {args.name} {args.key} needs a VALUE")
 
 
@@ -180,7 +188,7 @@ def _parser():
     _agent_parser(groups.add_parser("agent", help="Launch, relaunch, stop, or check agents"))
     commands = entry.add_subparsers(dest="entry_command", required=True)
     listing = _fleet(commands.add_parser("list", help="List entries"))
-    listing.add_argument("--lead", help="Only entries dispatched by this lead")
+    listing.add_argument("--captain", "--lead", help="Only entries dispatched by this captain")
     _fleet(commands.add_parser("show", help="Show one entry")).add_argument("name")
     add = _fleet(commands.add_parser("add", help="Add an entry"))
     add.add_argument("name")
@@ -189,13 +197,15 @@ def _parser():
     add.add_argument("--model")
     add.add_argument("--effort")
     add.add_argument("--backend")
-    add.add_argument("--lead")
+    add.add_argument("--captain", "--lead")
     add.add_argument("--seat-dir")
     add.add_argument("--lane")
     add.add_argument("--role")
+    add.add_argument("--lifetime", choices=("persistent", "on-call"))
+    add.add_argument("--specializations", help="Informational text or a YAML flow list of strings")
     add.add_argument("--arg", action="append", default=None,
                      help="One extra launch argument; repeat to build the list")
-    change = _fleet(commands.add_parser("set", help="Set one string key or replace args"))
+    change = _fleet(commands.add_parser("set", help="Set one value or replace args"))
     change.add_argument("name")
     change.add_argument("key")
     change.add_argument("value", nargs="?")
@@ -238,9 +248,9 @@ def _fleet(command):
 def _list(io: Io, args, _fleet: str) -> None:
     config, _path, document = _loaded(io)
     entries = _entries(document)
-    if args.lead:
+    if args.captain:
         entries = {name: entry for name, entry in entries.items()
-                   if str(entry.get("lead", "")).casefold() == args.lead.casefold()}
+                   if str(entry.get("captain", "")).casefold() == args.captain.casefold()}
     _emit(io, {name: _view(config, name, entry) for name, entry in entries.items()})
 
 
@@ -253,9 +263,9 @@ def _show(io: Io, args, _fleet: str) -> None:
 
 def _add(io: Io, args, fleet: str) -> None:
     fields = {"purpose": args.purpose, "kind": args.kind}
-    for key in ("model", "effort", "backend", "lead", "seat_dir", "lane", "role"):
+    for key in ("model", "effort", "backend", "captain", "seat_dir", "lane", "role", "lifetime", "specializations"):
         if getattr(args, key):
-            fields[key] = getattr(args, key)
+            fields[key] = _metadata_value(key, getattr(args, key))
     if args.arg:
         fields[LIST_KEY] = list(args.arg)
 
@@ -273,9 +283,19 @@ def _set(io: Io, args, fleet: str) -> None:
     if args.key == LIST_KEY:
         _assign(io, fleet, args, list(args.arg))
         return
-    if args.key not in STRING_KEYS:
+    if args.key not in VALUE_KEYS:
         raise FleetError(f"unknown key {args.key!r}")
-    _assign(io, fleet, args, args.value)
+    _assign(io, fleet, args, _metadata_value(args.key, args.value))
+
+
+def _metadata_value(key: str, value: str) -> object:
+    """Read a specialization list without interpreting its contents or changing launch settings."""
+    if key != "specializations" or not value.startswith("["):
+        return value
+    try:
+        return yaml_lite.loads("value: " + value)["value"]
+    except yaml_lite.YamlLiteError as error:
+        raise FleetError(f"invalid specializations list: {error}") from error
 
 
 def _assign(io: Io, fleet: str, args, value: object) -> None:
@@ -291,7 +311,7 @@ def _assign(io: Io, fleet: str, args, value: object) -> None:
 
 
 def _unset(io: Io, args, fleet: str) -> None:
-    if args.key not in (*STRING_KEYS, LIST_KEY):
+    if args.key not in (*VALUE_KEYS, LIST_KEY):
         raise FleetError(f"unknown key {args.key!r}")
 
     def change(entries: dict) -> tuple[object, object]:
@@ -313,6 +333,7 @@ def _remove(io: Io, args, fleet: str) -> None:
 
 
 def _validate(io: Io, _args, fleet: str) -> None:
+    fleet_config.load(io.env, io.cwd, notes=io.err)
     config, path, document = _loaded(io)
     config.ensure_agents(io.err)
     problems = _problems(config, _entries(document), io, fleet)
@@ -331,6 +352,7 @@ def _loaded(io: Io) -> tuple[object, Path, dict]:
         raise FleetError(f"{path} must hold a YAML mapping")
     if config.fleet_name is not None:
         document = document["fleets"][config.fleet_name]
+    fleet_terms.config(document)
     return config, path, document
 
 
@@ -346,7 +368,7 @@ def _commit(io: Io, fleet: str, action: str, name: str, change: Callable[[dict],
         config, path, document = _loaded(io)
         entries = _agents(document)
         old, new = change(entries)
-        fleet_config.check_document(path, document)
+        fleet_config.check_document(path, document, config.work_root)
         problems = _problems(config, _plain_entries(entries), io, fleet)
         if problems:
             raise FleetError("; ".join(problems))
@@ -356,6 +378,7 @@ def _commit(io: Io, fleet: str, action: str, name: str, change: Callable[[dict],
             container["fleets"][config.fleet_name] = document
         else:
             container = document
+        fleet_terms.config(container)
         yaml_lite.dump_checked(container, path)
         subject = f"{action} {name}" + (f" {key}" if key else "")
         _append(io, fleet, f"agents {subject} old={_span(old)} new={_span(new)}")
@@ -418,9 +441,9 @@ def _entry_problems(entries: dict, merged: dict, registry: list[dict] | None) ->
         if spec is None:
             problems.append(f"{name}: kind {entry.get('kind')} does not exist")
             continue
-        lead = entry.get("lead")
-        if lead and str(lead).casefold() not in folded:
-            problems.append(f"{name}: lead {lead} does not exist")
+        captain = entry.get("captain")
+        if captain and str(captain).casefold() not in folded:
+            problems.append(f"{name}: captain {captain} does not exist")
         templates = spec.get("setting_args") or {}
         for setting in SETTINGS:
             if not entry.get(setting) or templates.get(setting):

@@ -51,7 +51,7 @@ class KindLifecycleTests(RealRunCase):
         new = self.config_home / 'agent-fleet' / 'fleets' / 'alpha'
         old.mkdir(parents=True)
         policy = copy.deepcopy(lib('policy').DEFAULT_POLICY)
-        policy['leads'] = [lib('policy').new_lead('work_area', str(self.work), self.env)]
+        policy['captains'] = [lib('policy').new_captain('work_area', str(self.work), self.env)]
         contents = ('# preserve operator formatting\n' + lib('yamlio').dump_yaml(policy)).encode()
         (old / 'policy.yaml').write_bytes(contents)
         peer = old.parent / 'beta'

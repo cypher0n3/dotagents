@@ -90,7 +90,7 @@ class RealSendTests(RealRunCase):
                             self.assertNotIn("--external-caller", command)
                         else:
                             self.assertIn("--external-caller", command)
-                            self.assertIn("--from-role fleet-agents", command)
+                            self.assertIn("--from fleet-agents", command)
                         if label == "exit":
                             for flag in ("--no-handoff", "--wait 0", "--disable-working"):
                                 self.assertIn(flag, command)

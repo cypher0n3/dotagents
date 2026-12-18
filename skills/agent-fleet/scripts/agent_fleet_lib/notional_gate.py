@@ -14,7 +14,7 @@ from .noidle_outcome import NOTIONAL_TAG
 
 @dataclass(frozen=True)
 class Facts:
-    """The seat facts the lead declares at gate time; the gate reads them from nothing else."""
+    """The seat facts the captain declares at gate time; the gate reads them from nothing else."""
 
     seat: str
     kind: str
@@ -57,7 +57,7 @@ class Denied(cli_tolerance.ToolError):
 
 
 def grant_request(pool: str) -> str:
-    """Return the grant command a coordinator would run for pool, for the lead to fill in and ask for."""
+    """Return the grant command a quartermaster would run for pool, for the captain to fill in and ask for."""
     return f"fleet-monitor-policy grant add {pool} <AMOUNT> --until <TIME>"
 
 

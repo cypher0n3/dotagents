@@ -23,7 +23,7 @@ def printed(state):
 class LaunchdTemplateTests(unittest.TestCase):
     def test_all_jobs_have_literal_environment_and_fleet_logs(self):
         directory = SKILL / "references" / "launchd"
-        names = ("fleet-monitor", "fleet-monitor-watchdog", "coordinator-hygiene", "coordinator-seat-watch")
+        names = ("fleet-monitor", "fleet-monitor-watchdog", "quartermaster-hygiene", "quartermaster-seat-watch")
         for name in names:
             with self.subTest(job=name):
                 job = plistlib.loads((directory / f"{name}.plist").read_bytes())
@@ -55,7 +55,7 @@ class LaunchdTemplateTests(unittest.TestCase):
         watchdog = job("fleet-monitor-watchdog")
         self.assertEqual(watchdog["StartInterval"], 300)
         self.assertTrue(watchdog["RunAtLoad"])
-        hygiene, watcher = job("coordinator-hygiene"), job("coordinator-seat-watch")
+        hygiene, watcher = job("quartermaster-hygiene"), job("quartermaster-seat-watch")
         self.assertEqual(hygiene["StartCalendarInterval"], {"Minute": 0})
         self.assertEqual(hygiene["ProgramArguments"][-2:], ["--result", "fleet-monitor/@FLEET@/hygiene.yaml"])
         self.assertEqual(watcher["StartCalendarInterval"], [{"Minute": 0}, {"Minute": 30}])

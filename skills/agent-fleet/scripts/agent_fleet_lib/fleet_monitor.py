@@ -53,7 +53,7 @@ def build_daemon(fleet: str, io: Io, root: Path | None = None) -> Daemon:
     tools = agents_root(io.env, io.home, root)
     herdr_send = resolve_tool(tools, *HERDR_SEND)
     decision_log = resolve_tool(tools, *DECISION_LOG)
-    deps = Deps(herdr=Herdr(io.herdr_run), gate=sender.Gate(herdr_send, io.proc),
+    deps = Deps(herdr=Herdr(io.herdr_run), gate=sender.Gate(herdr_send, io.proc, fleet),
                 decisions=sender.DecisionLog(decision_log, io.proc, io.env), profiles=load_profiles(herdr_send),
                 now=io.now, sleep=io.sleep, env=io.env, stop=io.stop, notify_host=io.notify_host)
     directory = config_dir(io.env, io.home, fleet, adopt=True)
@@ -93,7 +93,7 @@ def serve(daemon: Daemon, max_ticks: int | None) -> None:
 def build_parser() -> cli_tolerance.TolerantParser:
     """Return the fleet-monitor command-line parser."""
     parser = cli_tolerance.TolerantParser(
-        input_example=INPUT_EXAMPLE, prog="fleet_monitor.py", description="Wake the fleet's leads when they "
+        input_example=INPUT_EXAMPLE, prog="fleet_monitor.py", description="Wake the fleet's captains when they "
                                           "should act.", synonyms={**FLEET_SYNONYMS, "--agents-dir": "--agents-root"},
                                           checks_after_parse=True)
     parser.add_argument("command", nargs="?", choices=("status",),

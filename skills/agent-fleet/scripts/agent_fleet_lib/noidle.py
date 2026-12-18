@@ -15,7 +15,7 @@ from .reasons import Found
 from .wakelog import Entry
 
 if TYPE_CHECKING:
-    from .lead_tick import Context
+    from .captain_tick import Context
 
 VIOLATION = "no-idle-violation"
 HUNG_STATES = frozenset({"blocked", "unknown"})
@@ -43,7 +43,7 @@ def hung(ctx: Context, name: str) -> bool:
 
 def _not_written(ctx: Context, name: str, error: FleetError) -> list[Entry]:
     """Return the error entry for a ladder line the event log refused."""
-    return [Entry(time=ctx.time, decision="error", lead=name, skip_reason=f"no-idle line not written: {error}")]
+    return [Entry(time=ctx.time, decision="error", captain=name, skip_reason=f"no-idle line not written: {error}")]
 
 
 def event(ctx: Context, name: str, text: str) -> list[Entry]:
@@ -68,7 +68,7 @@ def ladder_event(ctx: Context, name: str, decide: Callable[[list[str]], str | No
     return line, []
 
 
-def hung_unwoken_miss(ctx: Context, name: str) -> tuple[int, list[Entry]]:
+def hung_unwoken_miss(ctx: Context, name: str, *, reason: str = HUNG_UNWOKEN) -> tuple[int, list[Entry]]:
     """Write the operator-rung MISS for a pane hung one window before any delivered wake, once per episode.
 
     Return the miss count written, 0 when nothing was written, and any error entry. The line counts like any MISS,
@@ -79,10 +79,10 @@ def hung_unwoken_miss(ctx: Context, name: str) -> tuple[int, list[Entry]]:
     written = {"count": 0}
 
     def choose(lines: list[str]) -> str | None:
-        if noidle_log.decided_since(lines, name, since):
+        if noidle_log.decided_since(lines, name, since, reason):
             return None
-        written["count"] = noidle_log.miss_count(lines, name) + 1
-        return noidle_log.miss(written["count"], name, HUNG_UNWOKEN, "operator")
+        written["count"] = noidle_log.miss_count(lines, name, reason) + 1
+        return noidle_log.miss(written["count"], name, reason, "operator")
 
     line, entries = ladder_event(ctx, name, choose)
     return (written["count"] if line else 0), entries
@@ -98,8 +98,8 @@ def new_check(ctx: Context, reason: str, digest: str = "") -> dict:
     return {"reason": reason, "wake": ctx.now, "due": ctx.now + window(ctx.policy), "digest": digest}
 
 
-def record_lead_wake(ctx: Context, name: str, reasons: list[str], wake_file: str, tasks: list[dict], *,
-                     retry_id: str = "", eligible: bool = True) -> list[Entry]:
+def record_captain_wake(ctx: Context, name: str, reasons: list[str], wake_file: str, tasks: list[dict], *,
+                        retry_id: str = "", eligible: bool = True) -> list[Entry]:
     """Open a check for an eligible delivered wake, or start the second window on reminder delivery.
 
     Reminder content shares the open ladder; a retried wake id writes REVIEW-RETRY instead, so a wake

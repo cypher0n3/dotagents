@@ -1,4 +1,4 @@
-"""Keyed operator alert files (spec: Escalation Ladder, coordinator ladder; Daemon Liveness, Outside Watchdog)."""
+"""Keyed operator alert files (spec: Escalation Ladder, quartermaster ladder; Daemon Liveness, Outside Watchdog)."""
 
 from __future__ import annotations
 

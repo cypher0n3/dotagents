@@ -105,10 +105,11 @@ class DaemonDegradedTests(DaemonCase):
         self.run_ticks(4)
         self.assertEqual([call[2] for call in self.world.calls].count("init"), 3)
         self.assertEqual(self.events(),
-                         ["DEGRADED fleet-monitor: fleet decision log init failed for lead lead; exit 1"])
+                         ["DEGRADED fleet-monitor: fleet decision log init failed for captain captain; exit 1"])
         self.world.proc_codes["init"] = 0
         self.run_ticks()
-        self.assertEqual(self.events()[1:], ["RECOVERED fleet-monitor: fleet decision log init failed for lead lead"])
+        self.assertEqual(self.events()[1:],
+                         ["RECOVERED fleet-monitor: fleet decision log init failed for captain captain"])
 
     def test_active_states_are_warnings_in_the_next_wake_file(self) -> None:
         log = self.state / "event_log.yaml"
@@ -159,7 +160,7 @@ class SeatWatchDegradedTests(unittest.TestCase):
 
     def test_lost_listing_and_lost_events_are_logged_once_each_way(self) -> None:
         down = herdr_mod.HerdrUnavailable("server_not_running")
-        base = [agent("w1:p1", "lead")]
+        base = [agent("w1:p1", "captain")]
         self.fleet.listings = [down, down, down, base]
         self.fleet.streams = [down, down, [None, None, None]]
         notes = self.run_watch()

@@ -48,9 +48,9 @@ class DecisionLogTableTests(unittest.TestCase):
                         ([*base, "--why", "w"], "reason", "w"), ([*base, "--recommendation", "b"], "recommend", "b"),
                         ([*base, "--silent-default", "d"], "default", "d"),
                         ([*base, "--due", "24h"], "deadline", "24h")])
-        self.check([(["add", "Q", "--asker", "lead"], "requester", "lead")])
+        self.check([(["add", "Q", "--asker", "captain"], "requester", "captain")])
         with self.assertRaises(SystemExit):
-            parsed(cli.build_parser(), ["promote", "a", "--asker", "lead"])
+            parsed(cli.build_parser(), ["promote", "a", "--asker", "captain"])
 
     def test_answer_synonyms(self) -> None:
         base = ["answer", "a", "--evidence", "e"]
@@ -179,10 +179,10 @@ class HerdrTableTests(unittest.TestCase):
                     (["prompt", "coder", "--text", "x", "--timeout", "5"], "wait", 5.0),
                     (["check", "coder", "--kind", "pi"], "expect_kind", "pi"),
                     (["prompt", "coder", "--text", "x", "--kind", "pi"], "expect_kind", "pi"),
-                    (["prompt", "coder", "--text", "x", "--role", "lead"], "from_role", "lead"),
-                    (["pending", "list", "--role", "lead"], "from_role", "lead"),
-                    (["pending", "drop", "--target", "t", "--role", "lead"], "from_role", "lead"),
-                    (["--role", "lead", "PENDING", "List"], "from_role", "lead")])
+                    (["prompt", "coder", "--text", "x", "--sender", "lead"], "from_name", "lead"),
+                    (["pending", "list", "--name", "lead"], "from_name", "lead"),
+                    (["pending", "drop", "--target", "t", "--sender", "lead"], "from_name", "lead"),
+                    (["--name", "lead", "PENDING", "List"], "from_name", "lead")])
         for argv in (["run", "w1:p1", "--text", "x", "--timeout", "5"], ["check", "coder", "--role", "lead"],
                      ["check", "coder", "--message", "hi"]):
             with self.subTest(argv=argv), self.assertRaises(SystemExit):

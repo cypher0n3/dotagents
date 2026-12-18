@@ -68,7 +68,7 @@ class NotionalGateClassificationTests(unittest.TestCase):
         self.root = Path(self.tmp.name)
         self.env = dict(NO_XDG_ENV)
         self.policy = copy.deepcopy(policy.DEFAULT_POLICY)
-        self.policy["leads"] = [policy.new_lead("work_area", str(self.root), NO_XDG_ENV)]
+        self.policy["captains"] = [policy.new_captain("work_area", str(self.root), NO_XDG_ENV)]
         (self.root / "agents").mkdir(parents=True, exist_ok=True)
         (self.root / "agents" / "fleet-config.yaml").write_text(
             yamlio.dump_yaml({
@@ -146,14 +146,14 @@ class CloudBackendLaunchRuleTests(unittest.TestCase):
             (root / "agents").mkdir(parents=True, exist_ok=True)
             (root / "agents" / "fleet-config.yaml").write_text(
                 "kinds:\n  claude:\n    setting_args:\n      model: [--model, '{model}']\n"
-                "agents:\n  FleetLead:\n    purpose: Lead.\n    kind: claude\n",
+                "agents:\n  FleetCaptain:\n    purpose: Captain.\n    kind: claude\n",
                 encoding="utf-8",
             )
             env = {"XDG_CONFIG_HOME": str(cfg), "XDG_STATE_HOME": str(root / "state"), "FLEET_MONITOR_FLEET": "alpha"}
             code, _, err = call_main(
                 fleet_agents.main,
                 ["entry", "add", "Reviewer", "--purpose", "Reviews code.", "--kind", "claude",
-                 "--backend", "example-cloud", "--lead", "FleetLead"],
+                 "--backend", "example-cloud", "--captain", "FleetCaptain"],
                 lambda out, err: fleet_agents.Io(env=env, cwd=root, home=root, now=lambda: 1.0, out=out, err=err),
             )
             self.assertEqual(code, 0, err)
@@ -161,7 +161,7 @@ class CloudBackendLaunchRuleTests(unittest.TestCase):
             code, _, err = call_main(
                 fleet_agents.main,
                 ["entry", "add", "LocalBot", "--purpose", "Local.", "--kind", "claude",
-                 "--backend", "gpu-a", "--lead", "FleetLead"],
+                 "--backend", "gpu-a", "--captain", "FleetCaptain"],
                 lambda out, err: fleet_agents.Io(env=env, cwd=root, home=root, now=lambda: 1.0, out=out, err=err),
             )
             self.assertEqual(code, 1)

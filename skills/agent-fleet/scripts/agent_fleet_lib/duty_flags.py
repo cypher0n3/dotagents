@@ -1,4 +1,4 @@
-"""Duty-wake flags read from the timed tools' result files and the tick's lead entries, never from a claim.
+"""Duty-wake flags read from the timed tools' result files and the tick's captain entries, never from a claim.
 
 Spec: No-Idle Protocol, Outcome Checks (R-FLEET-050). Anything unknown or malformed counts as a flag.
 """
@@ -49,8 +49,8 @@ def result_flagged(path: Path) -> bool:
     return _list_flagged(data, "pools", _pool_flagged) or _list_flagged(data, "repos", _repo_flagged)
 
 
-def leads_flagged(entries: list[Entry]) -> bool:
-    """Return whether a lead entry carries a stall-likely or blocked reason, or a watch-miss or hang-batched warning."""
+def captains_flagged(entries: list[Entry]) -> bool:
+    """Find stall-likely or blocked reasons and watch-miss or hang-batched warnings in captain entries."""
     for entry in entries:
         if any(reason.startswith(HANG_PREFIXES) for reason in entry.reasons):
             return True

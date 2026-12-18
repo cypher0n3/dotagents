@@ -16,7 +16,7 @@ policy_mod = lib("policy")
 
 
 def policy_with(notes_value: object) -> dict:
-    return dict(policy_mod.DEFAULT_POLICY, leads=[policy_mod.new_lead("work_area", "/srv/x", NO_XDG_ENV)],
+    return dict(policy_mod.DEFAULT_POLICY, captains=[policy_mod.new_captain("work_area", "/srv/x", NO_XDG_ENV)],
                 notify={"notes": notes_value})
 
 
@@ -125,14 +125,14 @@ class ContentTests(unittest.TestCase):
             self.assertIn("is neither an existing local path nor an https:// URL", str(caught.exception))
 
 
-def past(at: float, level: str = "fyi", sender: str = "lead", *, shown: bool = True, held: bool = False):
+def past(at: float, level: str = "fyi", sender: str = "captain", *, shown: bool = True, held: bool = False):
     return notes.Past(at=at, level=level, sender=sender, shown=shown, held=held)
 
 
 class GateTests(unittest.TestCase):
     limits = notes.settings({})
 
-    def gate(self, level: str, history: list, *, sender: str = "lead", now: float = 10_000.0, quiet: bool = False,
+    def gate(self, level: str, history: list, *, sender: str = "captain", now: float = 10_000.0, quiet: bool = False,
              limits: dict | None = None):
         return notes.gate(level, sender, now, quiet=quiet, history=history, limits=limits or self.limits)
 
@@ -141,7 +141,7 @@ class GateTests(unittest.TestCase):
             self.assertEqual(self.gate(level, []), notes.Gate(True))
 
     def test_urgent_limit_is_per_sender_for_15_minutes(self) -> None:
-        history = [past(10_000.0 - 899, "urgent", "Lead")]
+        history = [past(10_000.0 - 899, "urgent", "Captain")]
         self.assertEqual(self.gate("urgent", history), notes.Gate(False, "rate limit", held=True))
         self.assertEqual(self.gate("urgent", history, sender="coord"), notes.Gate(True))
         self.assertEqual(self.gate("urgent", [past(10_000.0 - 900, "urgent")]), notes.Gate(True))
@@ -222,12 +222,12 @@ class ShownBodyTests(unittest.TestCase):
 
     def test_parts_in_order_with_the_link_last(self) -> None:
         held = "+2 more since 14:05; see the decision log"
-        self.assertEqual(notes.shown_body("body\nmore", "Lead: lead is missing", held, "https://x.example"),
-                         f"body\nmore\nLead: lead is missing\n{held}\nhttps://x.example")
+        self.assertEqual(notes.shown_body("body\nmore", "Captain: captain is missing", held, "https://x.example"),
+                         f"body\nmore\nCaptain: captain is missing\n{held}\nhttps://x.example")
         self.assertEqual(notes.shown_body("body", "", "", ""), "body")
 
     def test_the_longest_allowed_note_fits_the_cap(self) -> None:
-        longest = notes.shown_body("b" * 400, "Lead: " + "l" * 32 + " is missing",
+        longest = notes.shown_body("b" * 400, "Captain: " + "l" * 32 + " is missing",
                                    "+999999 more since 23:59; see the decision log", "h" * notes.LINK_MAX)
         self.assertLessEqual(len(longest), notes.NOTE_BODY_CAP)
 
@@ -235,26 +235,26 @@ class ShownBodyTests(unittest.TestCase):
 class RecordTests(unittest.TestCase):
     def card(self, **fields: object) -> dict:
         context = notes.card_context("CI fails.\n\nPlease approve.", "urgent", "https://ci.example/1",
-                                     "Lead: lead is hung")
+                                     "Captain: captain is hung")
         return {"letter": "A", "type": "question", "key": "note:alpha:coder:20261216T140500000000Z",
                 "question": "alpha: push blocked", "context": context, "owner": "operator", "status": "open",
                 "requester": "coder", "created": "2026-12-16T14:05:00Z", **fields}
 
     def test_key_names_fleet_sender_and_send_time(self) -> None:
-        self.assertEqual(notes.note_key("alpha", "lead", 1_800_000_000.25),
-                         "note:alpha:lead:20270115T080000250000Z")
+        self.assertEqual(notes.note_key("alpha", "captain", 1_800_000_000.25),
+                         "note:alpha:captain:20270115T080000250000Z")
 
     def test_a_sender_name_is_slugged_in_the_key_so_its_notify_line_still_parses(self) -> None:
         key = notes.note_key("alpha", " my  coder:2 ", 1_800_000_000.25)
         self.assertEqual(key, "note:alpha:my-coder-2:20270115T080000250000Z")
         self.assertEqual(notes.outcomes([f"2026-12-16T14:05:00Z NOTIFY {key} sent"]), {key: "sent"})
-        self.assertEqual(notes.sender_slug("lead_1.a-b"), "lead_1.a-b")
+        self.assertEqual(notes.sender_slug("captain_1.a-b"), "captain_1.a-b")
         self.assertEqual(notes.sender_slug("★★"), "")
 
-    def test_context_holds_body_then_level_link_and_lead_line(self) -> None:
+    def test_context_holds_body_then_level_link_and_captain_line(self) -> None:
         self.assertEqual(notes.card_context("b", "fyi", "", ""), "b\n\nLevel: fyi")
-        self.assertEqual(notes.card_context("b", "urgent", "https://x", "Lead: lead is missing"),
-                         "b\n\nLevel: urgent\nLink: https://x\nLead: lead is missing")
+        self.assertEqual(notes.card_context("b", "urgent", "https://x", "Captain: captain is missing"),
+                         "b\n\nLevel: urgent\nLink: https://x\nCaptain: captain is missing")
 
     def test_a_card_reads_back_as_the_note_it_holds(self) -> None:
         recorded = notes.read_card(self.card(), "alpha", {"note:alpha:coder:20261216T140500000000Z": "sent"},
@@ -262,8 +262,14 @@ class RecordTests(unittest.TestCase):
         self.assertEqual(recorded, notes.Recorded(
             key="note:alpha:coder:20261216T140500000000Z", at=1_797_429_900.0, level="urgent", sender="coder",
             title="alpha: push blocked", body="CI fails.\n\nPlease approve.", link="https://ci.example/1",
-            lead_line="Lead: lead is hung", outcome="sent", outcome_at=1_797_429_960.0))
+            captain_line="Captain: captain is hung", outcome="sent", outcome_at=1_797_429_960.0))
         self.assertEqual(recorded.past(), notes.Past(1_797_429_960.0, "urgent", "coder", shown=True, held=False))
+
+    def test_legacy_captain_label_reads_with_canonical_output(self) -> None:
+        card = self.card()
+        card["context"] = card["context"].replace("Captain: ", "Lead: ")
+        recorded = notes.read_card(card, "alpha", {})
+        self.assertEqual(recorded.captain_line, "Captain: captain is hung")
 
     def test_held_outcomes_count_as_held_and_others_do_not(self) -> None:
         for outcome, held in (("skipped: quiet hours", True), ("skipped: rate limit", True),
@@ -282,44 +288,44 @@ class RecordTests(unittest.TestCase):
         self.assertIsNone(notes.read_card(self.card(created="yesterday"), "alpha", {}))
 
     def test_outcome_times_are_each_note_s_last_notify_line(self) -> None:
-        lines = ["2026-12-16T14:05:00Z NOTIFY note:alpha:lead:1 sent",
-                 "2026-12-16T15:00:00Z NOTIFY note:alpha:lead:1 sent",
-                 "2026-12-16T15:30:00Z NOTIFY note:alpha:lead:2 skipped: rate limit",
+        lines = ["2026-12-16T14:05:00Z NOTIFY note:alpha:captain:1 sent",
+                 "2026-12-16T15:00:00Z NOTIFY note:alpha:captain:1 sent",
+                 "2026-12-16T15:30:00Z NOTIFY note:alpha:captain:2 skipped: rate limit",
                  "history survives"]
-        expected = {"note:alpha:lead:1": 1_797_433_200.0, "note:alpha:lead:2": 1_797_435_000.0}
+        expected = {"note:alpha:captain:1": 1_797_433_200.0, "note:alpha:captain:2": 1_797_435_000.0}
         self.assertEqual(notes.outcome_times(lines), expected)
 
     def test_a_damaged_card_is_not_read_as_a_note(self) -> None:
-        damaged = [self.card(key="note:alpha:manual"), self.card(key="note:alpha:lead:yesterday"),
+        damaged = [self.card(key="note:alpha:manual"), self.card(key="note:alpha:captain:yesterday"),
                    self.card(context="no level here"), self.card(context=notes.card_context("b", "loud", "", ""))]
         for card in damaged:
             with self.subTest(key=card["key"], context=card["context"]):
                 self.assertIsNone(notes.read_card(card, "alpha", {}))
 
     def test_other_cards_are_not_notes(self) -> None:
-        for key in ("note:beta:coder:1", "no-idle:lead", ""):
+        for key in ("note:beta:coder:1", "no-idle:captain", ""):
             self.assertIsNone(notes.read_card(self.card(key=key), "alpha", {}))
 
     def test_outcomes_keep_the_last_notify_line_of_each_note(self) -> None:
-        lines = ["2026-12-16T14:05:00Z NOTIFY note:alpha:lead:1 skipped: quiet hours",
-                 "2026-12-16T14:06:00Z NOTIFY no-idle:lead sent",
-                 "2026-12-16T14:07:00Z NOTIFY note:alpha:lead:2 failed: notify-send exited 1: x y",
-                 "2026-12-16T22:00:00Z NOTIFY note:alpha:lead:1 sent"]
-        self.assertEqual(notes.outcomes(lines), {"note:alpha:lead:1": "sent",
-                                                 "note:alpha:lead:2": "failed: notify-send exited 1: x y"})
+        lines = ["2026-12-16T14:05:00Z NOTIFY note:alpha:captain:1 skipped: quiet hours",
+                 "2026-12-16T14:06:00Z NOTIFY no-idle:captain sent",
+                 "2026-12-16T14:07:00Z NOTIFY note:alpha:captain:2 failed: notify-send exited 1: x y",
+                 "2026-12-16T22:00:00Z NOTIFY note:alpha:captain:1 sent"]
+        self.assertEqual(notes.outcomes(lines), {"note:alpha:captain:1": "sent",
+                                                 "note:alpha:captain:2": "failed: notify-send exited 1: x y"})
 
     def test_counts_take_each_note_s_last_line_in_the_last_24_hours(self) -> None:
         now = 1_797_429_900.0  # 2026-12-16T14:05:00Z
-        lines = ["2026-12-15T14:04:59Z NOTIFY note:alpha:lead:1 sent",
-                 "2026-12-15T14:05:01Z NOTIFY note:alpha:lead:2 skipped: quiet hours",
-                 "2026-12-15T22:00:00Z NOTIFY note:alpha:lead:3 skipped: rate limit",
-                 "2026-12-16T07:00:00Z NOTIFY note:alpha:lead:2 sent",
-                 "2026-12-16T08:00:00Z NOTIFY note:alpha:lead:4 skipped: quiet hours, dropped",
-                 "2026-12-16T09:00:00Z NOTIFY note:alpha:lead:5 failed: notify-send exited 1: x",
-                 "2026-12-16T10:00:00Z NOTIFY no-idle:lead sent"]
+        lines = ["2026-12-15T14:04:59Z NOTIFY note:alpha:captain:1 sent",
+                 "2026-12-15T14:05:01Z NOTIFY note:alpha:captain:2 skipped: quiet hours",
+                 "2026-12-15T22:00:00Z NOTIFY note:alpha:captain:3 skipped: rate limit",
+                 "2026-12-16T07:00:00Z NOTIFY note:alpha:captain:2 sent",
+                 "2026-12-16T08:00:00Z NOTIFY note:alpha:captain:4 skipped: quiet hours, dropped",
+                 "2026-12-16T09:00:00Z NOTIFY note:alpha:captain:5 failed: notify-send exited 1: x",
+                 "2026-12-16T10:00:00Z NOTIFY no-idle:captain sent"]
         self.assertEqual(notes.counts(lines, now), {"sent": 1, "held": 1})
         self.assertEqual(notes.counts([], now), {"sent": 0, "held": 0})
-        unstamped = ["history survives", "NOTIFY note:alpha:lead:9 sent"]
+        unstamped = ["history survives", "NOTIFY note:alpha:captain:9 sent"]
         self.assertEqual(notes.counts(unstamped, now), {"sent": 0, "held": 0})
 
     def test_log_cards_reads_open_and_archived_cards(self) -> None:

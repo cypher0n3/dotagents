@@ -1,4 +1,4 @@
-"""Shared host-scoped coordinator role resolution (R-FLEET-030, R-FLEET-098, R-FLEET-143, R-FLEET-146)."""
+"""Shared host-scoped quartermaster role resolution (R-FLEET-030, R-FLEET-098, R-FLEET-143, R-FLEET-146)."""
 
 from __future__ import annotations
 
@@ -6,6 +6,7 @@ from collections.abc import Mapping
 from dataclasses import dataclass
 from pathlib import Path
 
+from . import admiral_role
 from .errors import FleetError
 from .herdr import Herdr, HerdrUnavailable
 from .paths import configured_fleets
@@ -36,35 +37,32 @@ def named_pane(herdr: Herdr, name: str) -> str | None:
     return found[0]["pane_id"] if found else None
 
 
-def policy_coordinator_name(policy: dict) -> str | None:
-    """Return coordinator.name, else the one coordinator name every lead shares, else None."""
-    name = (policy.get("coordinator") or {}).get("name")
+def policy_quartermaster_name(policy: dict) -> str | None:
+    """Return quartermaster.name, else the one quartermaster name every captain shares, else None."""
+    name = (policy.get("quartermaster") or {}).get("name")
     if name:
         return str(name)
-    names = [lead.get("coordinator") for lead in policy.get("leads") or [] if isinstance(lead, dict)]
+    names = [captain.get("quartermaster") for captain in policy.get("captains") or [] if isinstance(captain, dict)]
     return _shared_name(names)
 
 
-def single_fleet_lead(policy: dict, env: Mapping[str, str], home: Path) -> str | None:
-    """Return the lead holding the coordinator role on a single-fleet host with no coordinator, else None."""
-    if policy_coordinator_name(policy) is not None:
+def single_fleet_captain(policy: dict, env: Mapping[str, str], home: Path) -> str | None:
+    """Resolve an explicit legacy resource-holder designation, without assigning it implicitly."""
+    if policy_quartermaster_name(policy) is not None:
         return None
     if len(configured_fleets(env, home, adopt=False)) != 1:
         return None
-    leads = [lead for lead in policy.get("leads") or [] if isinstance(lead, dict)]
-    if len(leads) == 1:
-        return str(leads[0]["name"])
-    coord_lead = policy.get("coordinator_lead")
-    return str(coord_lead) if coord_lead else None
+    value = policy.get("quartermaster_captain")
+    return str(value) if value else None
 
 
 def resolve_role_holder(policy: dict, env: Mapping[str, str], home: Path) -> str | None:
-    """Return the explicit coordinator name, else the single-fleet coordinator lead, else None."""
-    return policy_coordinator_name(policy) or single_fleet_lead(policy, env, home)
+    """Return the resource holder: quartermaster, covering admiral, or explicit legacy designation."""
+    return policy_quartermaster_name(policy) or admiral_role.name(policy) or single_fleet_captain(policy, env, home)
 
 
-def host_coordinator_name(env: Mapping[str, str], home: Path) -> str | None:
-    """Return the host's coordinator role holder across configured fleets, or None."""
+def host_quartermaster_name(env: Mapping[str, str], home: Path) -> str | None:
+    """Return the host's quartermaster role holder across configured fleets, or None."""
     fleets = configured_fleets(env, home, adopt=False)
     names: list[str] = []
     policies: list[dict] = []
@@ -74,27 +72,28 @@ def host_coordinator_name(env: Mapping[str, str], home: Path) -> str | None:
         except FleetError:
             continue
         policies.append(pol)
-        name = policy_coordinator_name(pol)
+        name = resolve_role_holder(pol, env, home)
         if name:
             names.append(name)
     shared = _shared_name(names)
     if shared is not None:
         return shared
     if not names and len(fleets) == 1 and len(policies) == 1:
-        return single_fleet_lead(policies[0], env, home)
+        return single_fleet_captain(policies[0], env, home)
     return None
 
 
 def check_notes(policy: dict, env: Mapping[str, str], home: Path) -> list[str]:
-    """Return coordinator-role warnings for `fleet_monitor_policy.py check` (R-FLEET-146)."""
-    if policy_coordinator_name(policy) is not None:
+    """Return quartermaster-role warnings for `fleet_monitor_policy.py check` (R-FLEET-146)."""
+    if resolve_role_holder(policy, env, home) is not None:
         return []
     fleets = configured_fleets(env, home, adopt=False)
-    leads = [lead for lead in policy.get("leads") or [] if isinstance(lead, dict)]
-    if len(fleets) == 1 and len(leads) > 1 and not policy.get("coordinator_lead"):
-        return ["Warning: multiple leads and no coordinator_lead set; no lead holds the coordinator role"]
+    captains = [captain for captain in policy.get("captains") or [] if isinstance(captain, dict)]
+    if len(fleets) == 1 and len(captains) > 1 and not policy.get("quartermaster_captain"):
+        return ["Warning: multiple captains and no quartermaster_captain set; "
+                "no quartermaster or admiral is configured"]
     if len(fleets) >= 2:
-        return ["Warning: multiple fleets configured without a coordinator; a coordinator is needed"]
+        return ["Warning: multiple fleets configured without a quartermaster or admiral; a quartermaster is needed"]
     return []
 
 
@@ -113,4 +112,4 @@ def check_pane_caller(env: Mapping[str, str], herdr: Herdr, role_holder: str | N
         raise refusal from error
     if seat_pane != pane:
         raise refusal
-    return Caller(role="coordinator", name=role_holder, pane=pane)
+    return Caller(role="quartermaster", name=role_holder, pane=pane)

@@ -52,12 +52,12 @@ class WakeBody:
     alarm: str = ""
     backends: list[str] = field(default_factory=list)
     wake_id: str = ""
-    coordinator_role: str = ""
+    quartermaster_role: str = ""
     backlog_review: bool = False
     no_idle_reminder: bool = False
 
 
-# The fixed instructions live in the lead's AGENTS.md; a wake file names only what varies per wake.
+# The fixed instructions live in the captain's AGENTS.md; a wake file names only what varies per wake.
 POINTER = 'see AGENTS.md "Handling a WAKE".'
 
 # The short form of the agent-fleet skill's "No idleness" rule, which holds the full wording (R-FLEET-047).
@@ -83,8 +83,8 @@ def render(body: WakeBody, prompt: dict) -> str:
     parts = [*([Trusted(header)] if header else []), f"WAKE: {reasons}"]
     if body.wake_id:
         parts.append(f"Wake id: {body.wake_id}")
-    if body.coordinator_role:
-        parts.append(f"Coordinator role: {body.coordinator_role} (single-fleet host)")
+    if body.quartermaster_role:
+        parts.append(f"Quartermaster role: {body.quartermaster_role} (single-fleet host)")
     parts += _section("Verify before acting", prompt.get("verify_line", ""), [])[1:]
     if body.alarm:
         parts += ["", f"ALARM: {body.alarm}"]
@@ -181,7 +181,7 @@ def tidy_inbox(inbox: Path, now: float, ttl_seconds: int, retention_days: int, s
     for path in sorted(inbox.glob(f"*{SUFFIX}")):
         if path.name.removesuffix(SUFFIX) in protected:
             continue
-        with contextlib.suppress(FileNotFoundError):  # the lead moved or removed it meanwhile
+        with contextlib.suppress(FileNotFoundError):  # the captain moved or removed it meanwhile
             if superseded or now - path.stat().st_mtime > ttl_seconds:
                 read.mkdir(parents=True, exist_ok=True)
                 path.replace(read / path.name)

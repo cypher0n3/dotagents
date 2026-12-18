@@ -123,10 +123,11 @@ class UnitMoveCase(unittest.TestCase):
         self.old = self.cfg / "fleet-monitor" / FLEET
         self.new = self.cfg / "agent-fleet" / "fleets" / FLEET
         (self.old / "launchd").mkdir(parents=True)
-        (self.old / "policy.yaml").write_text("leads: []\n", encoding="utf-8")
+        (self.old / "policy.yaml").write_text("captains: []\n", encoding="utf-8")
         self.launchctl = Launchctl({})
         for job, state in (("fleet-monitor", Job(True, True)), ("fleet-monitor-watchdog", Job(False, False, True)),
-                           ("coordinator-hygiene", Job(False, False)), ("coordinator-seat-watch", Job(False, False))):
+                           ("quartermaster-hygiene", Job(False, False)), ("quartermaster-seat-watch",
+                                                                          Job(False, False))):
             label = f"{job}.{FLEET}"
             plist = self.old / "launchd" / f"{label}.plist"
             plist.write_text(f"<plist><string>{self.old}/logs</string><string>{label}</string></plist>\n",
@@ -495,7 +496,7 @@ class OwnJobTests(HandoverCase):
         self.assertFalse(spawned[0].exists())
 
     def test_a_periodic_job_doing_the_move_hands_only_itself_to_the_helper(self) -> None:
-        hygiene = f"coordinator-hygiene.{FLEET}"
+        hygiene = f"quartermaster-hygiene.{FLEET}"
         self.launchctl.jobs[hygiene].loaded = self.launchctl.jobs[hygiene].running = True
         self.before = self.launchctl.states()
         _, _, spawned = self.hand_over(hygiene)
@@ -505,8 +506,8 @@ class OwnJobTests(HandoverCase):
         self.assertEqual(self.launchctl.states(), self.before)
 
     def test_a_helper_that_cannot_start_leaves_everything_as_it_was(self) -> None:
-        self.launchctl.jobs[f"coordinator-hygiene.{FLEET}"].loaded = True
-        self.launchctl.jobs[f"coordinator-hygiene.{FLEET}"].running = True
+        self.launchctl.jobs[f"quartermaster-hygiene.{FLEET}"].loaded = True
+        self.launchctl.jobs[f"quartermaster-hygiene.{FLEET}"].running = True
         self.before = self.launchctl.states()
         notes: list[str] = []
 

@@ -25,6 +25,12 @@ class LayoutSecurityTests(ReaderCase):
             self.load().ensure_inbox("absent")
         self.assertFalse((self.work / "agents" / "absent").exists())
 
+    def test_missing_home_of_a_known_agent_is_created(self):
+        self.write(self.work / "agents" / "fleet-config.yaml",
+                   "agents:\n  absent:\n    purpose: Builds.\n    kind: codex\n")
+        self.load().ensure_inbox("absent", io.StringIO())
+        self.assertTrue((self.work / "agents" / "absent" / "_inbox" / "read").is_dir())
+
     def test_inbox_parts_symlinks_are_checked_before_any_creation(self):
         self.write(self.work / "agents" / "fleet-config.yaml",
                    "agents:\n  peer:\n    purpose: Builds.\n    kind: codex\n")

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Tests for a hung lead's pane excerpt (R-FLEET-170)."""
+"""Tests for a hung captain's pane excerpt (R-FLEET-170)."""
 
 from __future__ import annotations
 

@@ -1,4 +1,4 @@
-"""A lead's visible outcomes after a review wake, read live and never from the lead's claim (R-FLEET-048)."""
+"""A captain's visible outcomes after a review wake, read live and never from the captain's claim (R-FLEET-048)."""
 
 from __future__ import annotations
 
@@ -49,14 +49,14 @@ def fleet_cards(path: Path) -> list[dict]:
     return [card for card in cards if isinstance(card, dict)]
 
 
-def blocked_card_since(cards: list[dict], lead: str, since: float) -> bool:
-    """Return whether the lead opened a blocked: need direction card at or after since."""
+def blocked_card_since(cards: list[dict], captain: str, since: float) -> bool:
+    """Return whether the captain opened a blocked: need direction card at or after since."""
     return any(str(card.get("question", "")).startswith(BLOCKED_PREFIX)
-               and str(card.get("requester") or "").casefold() == lead.casefold()
+               and str(card.get("requester") or "").casefold() == captain.casefold()
                and _after(card.get("created"), since) for card in cards)
 
 
-def lead_outcome(check: dict, tasks: list[dict], cards: list[dict], lead: str, working: int) -> str:
+def captain_outcome(check: dict, tasks: list[dict], cards: list[dict], captain: str, working: int) -> str:
     """Return the first visible outcome for an open check, or an empty string for none.
 
     Work in motion counts only for running-review: a backlog-review wake had no actionable work.
@@ -65,7 +65,7 @@ def lead_outcome(check: dict, tasks: list[dict], cards: list[dict], lead: str, w
         return "board"
     if notional_since(tasks, check["wake"]):
         return "notional"
-    if blocked_card_since(cards, lead, check["wake"]):
+    if blocked_card_since(cards, captain, check["wake"]):
         return "blocked-card"
     if check["reason"] == "running-review" and working:
         return "motion"

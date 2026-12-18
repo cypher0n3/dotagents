@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Tests for the lead lookup order (R-FLEET-064) and the missing-lead card amendments (R-FLEET-049)."""
+"""Tests for the captain lookup order (R-FLEET-064) and the missing-captain card amendments (R-FLEET-049)."""
 
 from __future__ import annotations
 
@@ -10,11 +10,11 @@ from unittest import mock
 
 from agent_fleet_test_support import agent, lib
 from test_agent_fleet_daemon import DaemonCase
-from test_agent_fleet_lead_missing import LeadCase, tab, unnamed
+from test_agent_fleet_captain_missing import CaptainCase, tab, unnamed
 
 herdr_mod = lib("herdr")
 kinds_mod = lib("kinds")
-lead_lookup = lib("lead_lookup")
+captain_lookup = lib("captain_lookup")
 policy_mod = lib("policy")
 server_instance = lib("server_instance")
 
@@ -22,13 +22,13 @@ WINDOW = 600
 INSTANCE = "4242:99"
 
 
-def anchored(pane: str, name: str = "lead", session: str = "s1", **extra: object) -> dict:
+def anchored(pane: str, name: str = "captain", session: str = "s1", **extra: object) -> dict:
     """Return a herdr agent record with the anchor fields: terminal, cwd, and session."""
     fields = {"terminal_id": "term_1", "cwd": "/work", "agent_session": {"value": session}, **extra}
     return agent(pane, name, kind="claude", **fields)
 
 
-class InstanceCase(LeadCase):
+class InstanceCase(CaptainCase):
     def setUp(self) -> None:
         super().setUp()
         self.instance = INSTANCE
@@ -40,32 +40,32 @@ class InstanceCase(LeadCase):
 
 class WorkspaceLabelTests(InstanceCase):
     def test_label_resolves_the_workspace_case_insensitively(self) -> None:
-        self.policy["leads"][0]["workspace_label"] = "main"
+        self.policy["captains"][0]["workspace_label"] = "main"
         self.write_policy()
         self.world.workspaces = [{"workspace_id": "w7", "label": "Main"}, {"workspace_id": "w1", "label": "other"}]
-        self.world.agents = [agent("w7:p1", "lead"), agent("w1:p1", "lead"), agent("w1:p2", "coder")]
+        self.world.agents = [agent("w7:p1", "captain"), agent("w1:p1", "captain"), agent("w1:p2", "coder")]
         self.world.tails["w7:p1"] = "out\n"
         self.tick()
         self.assertEqual(self.last()["decision"], "wake")
-        self.assertEqual(self.daemon.state["lead_anchor"]["lead"]["pane_id"], "w7:p1")
+        self.assertEqual(self.daemon.state["captain_anchor"]["captain"]["pane_id"], "w7:p1")
 
     def test_an_unknown_label_is_missing(self) -> None:
-        self.policy["leads"][0]["workspace_label"] = "gone"
+        self.policy["captains"][0]["workspace_label"] = "gone"
         self.write_policy()
         self.world.workspaces = [{"workspace_id": "w1", "label": "main"}]
         self.tick()
         self.assertIn("not found in workspace gone", self.last()["skip_reason"])
         self.assertIn("degraded: workspace label gone not in herdr workspace list", self.last()["warnings"])
         self.tick(WINDOW)
-        card = " ".join(next(call for call in self.world.calls if "lead-missing:lead" in call))
+        card = " ".join(next(call for call in self.world.calls if "captain-missing:captain" in call))
         self.assertIn("degraded: workspace label gone not in herdr workspace list", card)
 
     def test_an_unreadable_workspace_list_is_missing_with_a_warning(self) -> None:
-        self.policy["leads"][0]["workspace_label"] = "main"
+        self.policy["captains"][0]["workspace_label"] = "main"
         self.write_policy()
         self.world.workspaces = None
         self.tick()
-        self.assertTrue(self.last()["skip_reason"].startswith("lead-missing:"))
+        self.assertTrue(self.last()["skip_reason"].startswith("captain-missing:"))
         self.assertIn("degraded: herdr workspace list unreadable: workspace list refused", self.last()["warnings"])
 
 
@@ -79,29 +79,29 @@ class AnchorTests(InstanceCase):
 
     def test_a_name_match_records_the_anchor(self) -> None:
         self.tick()
-        self.assertEqual(self.daemon.state["lead_anchor"]["lead"],
+        self.assertEqual(self.daemon.state["captain_anchor"]["captain"],
                          {"server_instance": INSTANCE, "pane_id": "w1:p1", "terminal_id": "term_1", "kind": "claude",
                           "cwd": "/work", "session": "s1"})
 
-    def test_a_stable_named_lead_reads_the_server_instance_once(self) -> None:
+    def test_a_stable_named_captain_reads_the_server_instance_once(self) -> None:
         for _ in range(4):
             self.tick(4000)
         self.assertEqual(server_instance.instance.call_count, 1)
         self.world.agents[0] = anchored("w1:p1", session="s2")
         self.tick(4000)
         self.assertEqual(server_instance.instance.call_count, 1)
-        self.assertEqual(self.daemon.state["lead_anchor"]["lead"]["session"], "s2")
+        self.assertEqual(self.daemon.state["captain_anchor"]["captain"]["session"], "s2")
         self.world.agents[0] = anchored("w1:p1", cwd="/moved")
         self.tick(4000)
         self.assertEqual(server_instance.instance.call_count, 2)
-        self.assertEqual(self.daemon.state["lead_anchor"]["lead"]["cwd"], "/moved")
+        self.assertEqual(self.daemon.state["captain_anchor"]["captain"]["cwd"], "/moved")
 
     def test_an_anchor_without_an_instance_retries_once_per_window(self) -> None:
         self.instance = ""
         self.tick()
-        self.assertEqual(set(self.daemon.state["lead_anchor"]["lead"]),
+        self.assertEqual(set(self.daemon.state["captain_anchor"]["captain"]),
                          {"server_instance", "pane_id", "terminal_id", "kind", "cwd", "session"})
-        self.assertEqual(self.daemon.state["lead_anchor"]["lead"]["server_instance"], "")
+        self.assertEqual(self.daemon.state["captain_anchor"]["captain"]["server_instance"], "")
         restarted = self.live_daemon()
         restarted.tick()
         self.assertEqual(server_instance.instance.call_count, 2)
@@ -112,20 +112,21 @@ class AnchorTests(InstanceCase):
         self.instance = INSTANCE
         self.tick(WINDOW)
         self.assertEqual(server_instance.instance.call_count, 4)
-        self.assertEqual(self.daemon.state["lead_anchor"]["lead"]["server_instance"], INSTANCE)
+        self.assertEqual(self.daemon.state["captain_anchor"]["captain"]["server_instance"], INSTANCE)
         self.tick(WINDOW)
         self.assertEqual(server_instance.instance.call_count, 4)
         self.drop_name()
         self.tick(4000)
         self.assertEqual(self.world.prompts()[-1][3], "w1:p1")
 
-    def test_the_anchor_finds_a_lead_whose_name_was_dropped(self) -> None:
+    def test_the_anchor_finds_a_captain_whose_name_was_dropped(self) -> None:
         self.tick()
         self.drop_name()
         self.tick(4000)
         self.assertEqual(self.last()["decision"], "wake")
         self.assertEqual(self.world.prompts()[-1][3], "w1:p1")
-        self.assertIn("lead found by its anchor, not exact agent name; run herdr agent rename w1:p1 lead in this wake",
+        self.assertIn("captain found by its anchor, not exact agent name; run herdr agent "
+                      "rename w1:p1 captain in this wake",
                       self.wake_text())
 
     def test_an_anchor_with_the_name_intact_writes_no_rename_line(self) -> None:
@@ -135,27 +136,27 @@ class AnchorTests(InstanceCase):
         self.assertEqual(self.last()["decision"], "wake")
         self.assertNotIn("herdr agent rename", self.wake_text())
 
-    def test_a_new_session_on_the_anchor_is_the_same_lead_and_logged(self) -> None:
+    def test_a_new_session_on_the_anchor_is_the_same_captain_and_logged(self) -> None:
         self.tick()
         self.drop_name(session="s2")
         self.tick(4000)
         self.assertEqual(self.last()["decision"], "wake")
-        self.assertIn("lead-session-changed: lead: s1 -> s2", self.last()["warnings"])
-        self.assertEqual(self.daemon.state["lead_anchor"]["lead"]["session"], "s2")
+        self.assertIn("captain-session-changed: captain: s1 -> s2", self.last()["warnings"])
+        self.assertEqual(self.daemon.state["captain_anchor"]["captain"]["session"], "s2")
 
     def test_a_server_change_voids_the_anchor(self) -> None:
         self.tick()
         self.instance = "5151:7"
         self.drop_name()
         self.tick(4000)
-        self.assertTrue(self.last()["skip_reason"].startswith("lead-missing:"))
+        self.assertTrue(self.last()["skip_reason"].startswith("captain-missing:"))
 
     def test_an_unknown_server_instance_voids_the_anchor_with_a_note(self) -> None:
         self.instance = ""
         self.tick()
         self.drop_name()
         self.tick(4000)
-        self.assertTrue(self.last()["skip_reason"].startswith("lead-missing:"))
+        self.assertTrue(self.last()["skip_reason"].startswith("captain-missing:"))
         self.assertIn("anchor-unverified: no server", self.last()["warnings"])
 
     def test_any_differing_anchor_field_voids_it(self) -> None:
@@ -166,16 +167,16 @@ class AnchorTests(InstanceCase):
                 self.drop_name(**change)
                 self.tick(4000)
                 entries = [entry for entry in self.decisions() if entry["time"] == self.last()["time"]]
-                self.assertTrue(any(entry.get("skip_reason", "").startswith("lead-missing:") for entry in entries))
+                self.assertTrue(any(entry.get("skip_reason", "").startswith("captain-missing:") for entry in entries))
 
 
 class WorkerKindTests(InstanceCase):
     def test_fallback_skips_worker_only_kinds(self) -> None:
         self.kinds_override({"pi": {"worker_only": True}})
-        self.world.agents = [unnamed("w1:p1", "w1:t1", "lead", kind="pi"), agent("w1:p2", "coder")]
+        self.world.agents = [unnamed("w1:p1", "w1:t1", "captain", kind="pi"), agent("w1:p2", "coder")]
         self.tick()
-        self.assertTrue(self.last()["skip_reason"].startswith("lead-missing:"))
-        self.world.agents[0] = unnamed("w1:p1", "w1:t1", "lead", kind="claude")
+        self.assertTrue(self.last()["skip_reason"].startswith("captain-missing:"))
+        self.world.agents[0] = unnamed("w1:p1", "w1:t1", "captain", kind="claude")
         self.world.tails["w1:p1"] = "out\n"
         self.tick(4000)
         self.assertEqual(self.last()["decision"], "wake")
@@ -189,17 +190,17 @@ class WorkerKindTests(InstanceCase):
 
 class TitleStripTests(unittest.TestCase):
     def test_strips_controls_and_leading_spinner_glyphs(self) -> None:
-        cases = {"⠋ lead": "lead", "✳ lead": "lead", "· ◐ lead": "lead",
-                 "\x1b[0mlead": "[0mlead", "lead\x07": "lead", "✢✽  lead ✳": "lead ✳",
+        cases = {"⠋ captain": "captain", "✳ captain": "captain", "· ◐ captain": "captain",
+                 "\x1b[0mcaptain": "[0mcaptain", "captain\x07": "captain", "✢✽  captain ✳": "captain ✳",
                  "plain": "plain"}
         for title, stripped in cases.items():
             with self.subTest(title=title):
-                self.assertEqual(lead_lookup.strip_title(title), stripped)
+                self.assertEqual(captain_lookup.strip_title(title), stripped)
 
     def test_title_values_use_the_stripped_title(self) -> None:
         seat = herdr_mod.Seat(pane="p", name="", kind="claude", state="idle", workspace="w1", session="",
-                              title="⠄ lead")
-        self.assertEqual(lead_lookup.title_values(seat), {"lead"})
+                              title="⠄ captain")
+        self.assertEqual(captain_lookup.title_values(seat), {"captain"})
 
 
 class ServerInstanceTests(unittest.TestCase):
@@ -279,29 +280,29 @@ class RefireTests(InstanceCase):
         self.write_policy()
         for _ in range(6):
             self.tick(700)
-        self.assertLessEqual(self.daemon.state["leads"]["lead"]["missing_delay"], WINDOW)
+        self.assertLessEqual(self.daemon.state["captains"]["captain"]["missing_delay"], WINDOW)
 
     def test_a_card_refires_every_four_hours_and_all_close_on_recovery(self) -> None:
         self.tick()
         self.tick(WINDOW)
-        self.assertEqual(self.keyed("add", "lead-missing:lead"), 1)
+        self.assertEqual(self.keyed("add", "captain-missing:captain"), 1)
         for _ in range(7):
             self.tick(1800)
-        self.assertEqual(self.keyed("add", "lead-missing:lead:1"), 0)
+        self.assertEqual(self.keyed("add", "captain-missing:captain:1"), 0)
         self.tick(1800)
-        self.assertEqual(self.keyed("add", "lead-missing:lead:1"), 1)
-        self.world.agents.insert(0, agent("w1:p1", "lead"))
+        self.assertEqual(self.keyed("add", "captain-missing:captain:1"), 1)
+        self.world.agents.insert(0, agent("w1:p1", "captain"))
         self.tick(60)
-        self.assertEqual(self.keyed("close", "lead-missing:lead"), 1)
-        self.assertEqual(self.keyed("close", "lead-missing:lead:1"), 1)
+        self.assertEqual(self.keyed("close", "captain-missing:captain"), 1)
+        self.assertEqual(self.keyed("close", "captain-missing:captain:1"), 1)
 
     def test_refire_hours_come_from_policy(self) -> None:
-        self.policy.setdefault("no_idle", {})["missing_lead_refire_hours"] = 1
+        self.policy.setdefault("no_idle", {})["missing_captain_refire_hours"] = 1
         self.write_policy()
         self.tick()
         self.tick(WINDOW)
         self.tick(3600)
-        self.assertEqual(self.keyed("add", "lead-missing:lead:1"), 1)
+        self.assertEqual(self.keyed("add", "captain-missing:captain:1"), 1)
 
 
 class RenameAvailabilityTests(InstanceCase):
@@ -310,15 +311,15 @@ class RenameAvailabilityTests(InstanceCase):
         self.world.agents = [unnamed("w1:p1", "w1:t1", "x"), agent("w1:p2", "coder")]
         self.world.tails["w1:p1"] = "out\n"
         self.tick()
-        self.assertIn("restart the lead's agent under the name lead", self.last()["skip_reason"])
+        self.assertIn("restart the captain's agent under the name captain", self.last()["skip_reason"])
         self.assertNotIn("herdr agent rename", self.last()["skip_reason"])
         self.tick(WINDOW)
-        card = " ".join(next(call for call in self.world.calls if "lead-missing:lead" in call))
-        self.assertIn("restart the lead's agent under the name lead", card)
-        self.world.tabs = [tab("w1:t1", "lead")]
+        card = " ".join(next(call for call in self.world.calls if "captain-missing:captain" in call))
+        self.assertIn("restart the captain's agent under the name captain", card)
+        self.world.tabs = [tab("w1:t1", "captain")]
         self.tick(4000)
         text = self.wake_text()
-        self.assertIn("restart the agent in pane w1:p1 under the name lead in this wake", text)
+        self.assertIn("restart the agent in pane w1:p1 under the name captain in this wake", text)
         self.assertNotIn("herdr agent rename", text)
 
     def test_rename_is_checked_once_at_start(self) -> None:
@@ -330,10 +331,10 @@ class RenameAvailabilityTests(InstanceCase):
 
 class PolicySchemaTests(DaemonCase):
     def test_new_policy_keys_validate(self) -> None:
-        self.policy["leads"][0]["workspace_label"] = "main"
-        self.policy["no_idle"] = {"missing_lead_refire_hours": 2}
+        self.policy["captains"][0]["workspace_label"] = "main"
+        self.policy["no_idle"] = {"missing_captain_refire_hours": 2}
         policy_mod.require_valid(self.policy, "policy.yaml")
-        self.policy["no_idle"] = {"missing_lead_refire_hours": 0}
+        self.policy["no_idle"] = {"missing_captain_refire_hours": 0}
         with self.assertRaises(lib("errors").FleetError):
             policy_mod.require_valid(self.policy, "policy.yaml")
 

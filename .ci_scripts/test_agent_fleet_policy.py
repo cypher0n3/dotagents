@@ -43,14 +43,14 @@ class CliCase(unittest.TestCase):
         return code, out, err.removeprefix(note)
 
     def seed(self) -> None:
-        self.assertEqual(self.cli("set", "leads.0.work_area", str(self.home))[0], 0)
+        self.assertEqual(self.cli("set", "captains.0.work_area", str(self.home))[0], 0)
 
 
 class PolicyCliTests(CliCase):
     def test_first_set_must_make_a_valid_policy(self) -> None:
         code, _, err = self.cli("set", "tick_seconds", "300")
         self.assertEqual(code, 1)
-        self.assertIn("leads", err)
+        self.assertIn("captains", err)
         self.assertFalse((self.dir / "policy.yaml").exists())
 
     def test_seed_writes_policy_and_schema(self) -> None:
@@ -66,44 +66,44 @@ class PolicyCliTests(CliCase):
         self.assertEqual(self.cli("get", "prompting.cooldown_seconds")[1], "120\n")
         self.assertEqual(self.cli("set", "work.statuses", "pending, in_progress,")[0], 0)
         self.assertEqual(self.cli("get", "work.statuses")[1], "- pending\n- in_progress\n")
-        self.assertEqual(self.cli("set", "leads.0.name", "boss")[0], 0)
-        self.assertIn("name: boss", self.cli("get", "leads.0")[1])
+        self.assertEqual(self.cli("set", "captains.0.name", "boss")[0], 0)
+        self.assertIn("name: boss", self.cli("get", "captains.0")[1])
 
-    def test_renaming_a_lead_moves_a_default_inbox_and_keeps_a_chosen_one(self) -> None:
+    def test_renaming_a_captain_moves_a_default_inbox_and_keeps_a_chosen_one(self) -> None:
         self.seed()
-        self.assertEqual(self.cli("set", "leads.0.name", "boss")[0], 0)
+        self.assertEqual(self.cli("set", "captains.0.name", "boss")[0], 0)
         # The work area resolves, so a symlinked temp directory, such as macOS /var, reads as its real path.
-        self.assertEqual(self.cli("get", "leads.0.inbox")[1], f"{self.home.resolve()}/agents/boss/_inbox\n")
-        self.cli("set", "leads.0.inbox", "/srv/mail")
-        self.cli("set", "leads.0.name", "chief")
-        self.assertEqual(self.cli("get", "leads.0.inbox")[1], "/srv/mail\n")
+        self.assertEqual(self.cli("get", "captains.0.inbox")[1], f"{self.home.resolve()}/agents/boss/_inbox\n")
+        self.cli("set", "captains.0.inbox", "/srv/mail")
+        self.cli("set", "captains.0.name", "chief")
+        self.assertEqual(self.cli("get", "captains.0.inbox")[1], "/srv/mail\n")
 
-    def test_leads_are_addressed_by_index(self) -> None:
+    def test_captains_are_addressed_by_index(self) -> None:
         self.seed()
-        self.assertIn("starts from its work_area", self.cli("set", "leads.1.name", "two")[2])
-        self.assertIn("past the end", self.cli("set", "leads.5.work_area", "/x")[2])
-        self.assertEqual(self.cli("set", "leads.1.work_area", "/srv/two")[0], 0)
-        self.assertEqual(self.cli("get", "leads.1.work_area")[1], "/srv/two\n")
-        self.assertIn("is a section", self.cli("set", "leads.0", "x")[2])
-        self.assertIn("no value", self.cli("get", "leads.7.name")[2])
-        self.assertIn("unknown policy key", self.cli("get", "leads.0.colour")[2])
+        self.assertIn("starts from its work_area", self.cli("set", "captains.1.name", "two")[2])
+        self.assertIn("past the end", self.cli("set", "captains.5.work_area", "/x")[2])
+        self.assertEqual(self.cli("set", "captains.1.work_area", "/srv/two")[0], 0)
+        self.assertEqual(self.cli("get", "captains.1.work_area")[1], "/srv/two\n")
+        self.assertIn("is a section", self.cli("set", "captains.0", "x")[2])
+        self.assertIn("no value", self.cli("get", "captains.7.name")[2])
+        self.assertIn("unknown policy key", self.cli("get", "captains.0.colour")[2])
 
-    def test_a_new_lead_is_seeded_with_an_unused_name_and_workspace(self) -> None:
+    def test_a_new_captain_is_seeded_with_an_unused_name_and_workspace(self) -> None:
         self.seed()
-        self.cli("set", "leads.0.worker_workspace_id", "w2")
-        self.assertEqual(self.cli("set", "leads.1.work_area", "/srv/two")[0], 0)
-        second = self.cli("get", "leads.1")[1]
-        for line in ("name: lead2", "inbox: /srv/two/agents/lead2/_inbox", "workspace_id: w3",
+        self.cli("set", "captains.0.worker_workspace_id", "w2")
+        self.assertEqual(self.cli("set", "captains.1.work_area", "/srv/two")[0], 0)
+        second = self.cli("get", "captains.1")[1]
+        for line in ("name: captain2", "inbox: /srv/two/agents/captain2/_inbox", "workspace_id: w3",
                      "worker_workspace_id: w3"):
             self.assertIn(line, second)
-        code, _, err = self.cli("set", "leads.1.worker_workspace_id", "w2")
+        code, _, err = self.cli("set", "captains.1.worker_workspace_id", "w2")
         self.assertEqual(code, 1)
         self.assertIn("worker_workspace_id values must be unique", err)
 
     def test_set_refuses_invalid_values(self) -> None:
         self.seed()
-        for key, value in (("stall.seconds", "5"), ("tick_seconds", "abc"), ("leads.0.name", "Bad Name"),
-                           ("leads.0.work_area", "relative/path"), ("leads.0.inbox", "rel"),
+        for key, value in (("stall.seconds", "5"), ("tick_seconds", "abc"), ("captains.0.name", "Bad Name"),
+                           ("captains.0.work_area", "relative/path"), ("captains.0.inbox", "rel"),
                            ("hang_watch.file", "../x.yaml"),
                            ("nope", "1"), ("gates", "x"), ("tick_seconds", "[1")):
             code, _, err = self.cli("set", key, value)
@@ -123,26 +123,27 @@ class PolicyCliTests(CliCase):
         code, _, _ = self.cli("set", "tick_seconds", "--file", str(text))
         self.assertEqual(code, 1)
 
-    def test_coordinator_pair_is_set_together(self) -> None:
-        """Self-Coordinating Lead: one set call writes both keys and validates once."""
+    def test_quartermaster_pair_is_set_together(self) -> None:
+        """Self-Coordinating Captain: one set call writes both keys and validates once."""
         self.seed()
-        code, out, err = self.cli("set", "leads.0.coordinator", "coord", "leads.0.coordinator_inbox", "/srv/coord")
+        code, out, err = self.cli("set", "captains.0.quartermaster", "coord",
+                                  "captains.0.quartermaster_inbox", "/srv/coord")
         self.assertEqual((code, err), (0, ""))
-        self.assertIn("set leads.0.coordinator ", out)
-        self.assertIn("set leads.0.coordinator_inbox ", out)
-        self.assertEqual(self.cli("get", "leads.0.coordinator")[1], "coord\n")
-        self.assertEqual(self.cli("get", "leads.0.coordinator_inbox")[1], "/srv/coord\n")
+        self.assertIn("set captains.0.quartermaster ", out)
+        self.assertIn("set captains.0.quartermaster_inbox ", out)
+        self.assertEqual(self.cli("get", "captains.0.quartermaster")[1], "coord\n")
+        self.assertEqual(self.cli("get", "captains.0.quartermaster_inbox")[1], "/srv/coord\n")
         self.assertEqual(self.cli("check")[0], 0)
 
-    def test_either_coordinator_key_alone_prints_the_pair_command_and_writes_nothing(self) -> None:
+    def test_either_quartermaster_key_alone_prints_the_pair_command_and_writes_nothing(self) -> None:
         self.seed()
         path = self.dir / "policy.yaml"
         before = path.read_text(encoding="utf-8")
-        command = "set leads.0.coordinator NAME leads.0.coordinator_inbox PATH"
-        for argv in (("leads.0.coordinator", "coord"), ("leads.0.coordinator_inbox", "/srv/coord")):
+        command = "set captains.0.quartermaster NAME captains.0.quartermaster_inbox PATH"
+        for argv in (("captains.0.quartermaster", "coord"), ("captains.0.quartermaster_inbox", "/srv/coord")):
             code, _, err = self.cli("set", *argv)
             self.assertEqual(code, 1, argv)
-            self.assertIn("coordinator and coordinator_inbox must be set together", err)
+            self.assertIn("quartermaster and quartermaster_inbox must be set together", err)
             self.assertIn(command, err)
             self.assertEqual(path.read_text(encoding="utf-8"), before)
 
@@ -150,7 +151,7 @@ class PolicyCliTests(CliCase):
         self.seed()
         path = self.dir / "policy.yaml"
         before = path.read_text(encoding="utf-8")
-        code, _, err = self.cli("set", "tick_seconds", "120", "leads.0.name")
+        code, _, err = self.cli("set", "tick_seconds", "120", "captains.0.name")
         self.assertEqual(code, 1)
         self.assertIn("error: set takes KEY VALUE pairs", err)
         self.assertEqual(path.read_text(encoding="utf-8"), before)
@@ -160,7 +161,7 @@ class PolicyCliTests(CliCase):
         self.seed()
         path = self.dir / "policy.yaml"
         before = path.read_text(encoding="utf-8")
-        code, _, err = self.cli("set", "tick_seconds", "120", "leads.0.coordinator", "coord")
+        code, _, err = self.cli("set", "tick_seconds", "120", "captains.0.quartermaster", "coord")
         self.assertEqual(code, 1)
         self.assertIn("must be set together", err)
         self.assertEqual(path.read_text(encoding="utf-8"), before)
@@ -169,7 +170,7 @@ class PolicyCliTests(CliCase):
     def test_show_prompt_and_missing_policy(self) -> None:
         code, _, err = self.cli("show")
         self.assertEqual(code, 1)
-        self.assertIn("set leads.0.work_area", err)
+        self.assertIn("set captains.0.work_area", err)
         self.seed()
         self.assertIn("tick_seconds: 600", self.cli("show")[1])
         sample = self.cli("prompt")[1]
@@ -206,7 +207,7 @@ class PolicyCliTests(CliCase):
         self.assertIn("the following arguments are required: --fleet", err)
         self.assertIn("Example: fleet_monitor_policy.py show --fleet <FLEET>", err)
         self.assertEqual(self.cli("--fleet", "Bad!", "show")[0], 1)
-        self.assertEqual(self.cli("--fleet", "beta", "set", "leads.0.work_area", str(self.home))[0], 0)
+        self.assertEqual(self.cli("--fleet", "beta", "set", "captains.0.work_area", str(self.home))[0], 0)
         self.assertTrue((self.home / "cfg" / "agent-fleet" / "fleets" / "beta" / "policy.yaml").is_file())
 
     def test_default_xdg_location(self) -> None:
@@ -221,53 +222,53 @@ class WatchCliTests(CliCase):
 
     def test_add_remove_show_with_backups(self) -> None:
         self.assertEqual(self.cli("watch", "show")[1], "{}\n")
-        self.assertEqual(self.cli("watch", "add", "lead", "coder")[0], 0)
+        self.assertEqual(self.cli("watch", "add", "captain", "coder")[0], 0)
         self.assertEqual(list(self.dir.glob("hang_watch.yaml.bak-*")), [])
-        self.cli("watch", "add", "lead", "coder")
-        self.cli("watch", "add", "lead", "reviewer")
-        self.cli("watch", "add", "lead-b", "builder")
+        self.cli("watch", "add", "captain", "coder")
+        self.cli("watch", "add", "captain", "reviewer")
+        self.cli("watch", "add", "captain-b", "builder")
         self.assertEqual(yamlio.plain(yamlio.load_mapping(self.watch_file())),
-                         {"lead": ["coder", "reviewer"], "lead-b": ["builder"]})
+                         {"captain": ["coder", "reviewer"], "captain-b": ["builder"]})
         backups = sorted(path.name for path in self.dir.glob("hang_watch.yaml.bak-*"))
-        self.assertEqual(backups, ["hang_watch.yaml.bak-20261211T093015Z-add-lead-b-builder",
-                                   "hang_watch.yaml.bak-20261211T093015Z-add-lead-reviewer"])
-        self.cli("watch", "remove", "lead-b", "builder")
+        self.assertEqual(backups, ["hang_watch.yaml.bak-20261211T093015Z-add-captain-b-builder",
+                                   "hang_watch.yaml.bak-20261211T093015Z-add-captain-reviewer"])
+        self.cli("watch", "remove", "captain-b", "builder")
         before = sorted(self.dir.glob("hang_watch.yaml.bak-*"))
-        self.assertEqual(self.cli("watch", "remove", "lead-b", "ghost")[0], 0)
-        self.assertEqual(self.cli("watch", "remove", "lead", "ghost")[0], 0)
+        self.assertEqual(self.cli("watch", "remove", "captain-b", "ghost")[0], 0)
+        self.assertEqual(self.cli("watch", "remove", "captain", "ghost")[0], 0)
         self.assertEqual(sorted(self.dir.glob("hang_watch.yaml.bak-*")), before)
-        self.assertEqual(self.cli("watch", "show")[1], "lead:\n  - coder\n  - reviewer\n")
+        self.assertEqual(self.cli("watch", "show")[1], "captain:\n  - coder\n  - reviewer\n")
         self.assertFalse(list(self.dir.glob("*.lock")) == [])
 
     def test_backups_are_pruned_to_keep(self) -> None:
         self.seed()
         self.cli("set", "backups.keep", "2")
         for index in range(5):
-            self.cli("watch", "add", "lead", f"a{index}")
+            self.cli("watch", "add", "captain", f"a{index}")
         self.assertEqual(len(list(self.dir.glob("hang_watch.yaml.bak-*"))), 2)
 
-    def test_watch_lead_must_be_in_the_policy(self) -> None:
+    def test_watch_captain_must_be_in_the_policy(self) -> None:
         self.seed()
         code, _, err = self.cli("watch", "add", "stranger", "coder")
         self.assertEqual(code, 1)
         self.assertIn("not in the policy", err)
 
     def test_last_removal_leaves_an_empty_file_that_still_loads(self) -> None:
-        self.cli("watch", "add", "lead", "coder")
-        self.cli("watch", "remove", "lead", "coder")
+        self.cli("watch", "add", "captain", "coder")
+        self.cli("watch", "remove", "captain", "coder")
         self.assertEqual(self.watch_file().read_text(encoding="utf-8"), "")
-        self.assertEqual(self.cli("watch", "add", "lead", "coder")[0], 0)
-        self.assertEqual(self.cli("watch", "show")[1], "lead:\n  - coder\n")
+        self.assertEqual(self.cli("watch", "add", "captain", "coder")[0], 0)
+        self.assertEqual(self.cli("watch", "show")[1], "captain:\n  - coder\n")
 
     def test_pane_entries_are_watched_by_pane_id(self) -> None:
         self.seed()
-        self.assertEqual(self.cli("watch", "add", "lead", "pane:wJ:p6")[0], 0)
-        self.assertEqual(self.cli("watch", "show")[1], "lead:\n  - pane:wJ:p6\n")
-        self.assertEqual(self.cli("watch", "remove", "lead", "pane:wJ:p6")[0], 0)
+        self.assertEqual(self.cli("watch", "add", "captain", "pane:wJ:p6")[0], 0)
+        self.assertEqual(self.cli("watch", "show")[1], "captain:\n  - pane:wJ:p6\n")
+        self.assertEqual(self.cli("watch", "remove", "captain", "pane:wJ:p6")[0], 0)
         self.assertEqual(sorted(path.name for path in self.dir.glob("hang_watch.yaml.bak-*")),
-                         ["hang_watch.yaml.bak-20261211T093015Z-remove-lead-pane_wJ_p6"])
-        self.assertIn("pane:<pane id>", self.cli("watch", "add", "lead", "pane:")[2])
-        self.assertEqual(self.cli("watch", "add", "lead", "pane:w1;rm")[0], 1)
+                         ["hang_watch.yaml.bak-20261211T093015Z-remove-captain-pane_wJ_p6"])
+        self.assertIn("pane:<pane id>", self.cli("watch", "add", "captain", "pane:")[2])
+        self.assertEqual(self.cli("watch", "add", "captain", "pane:w1;rm")[0], 1)
 
     def test_backup_names_use_utc(self) -> None:
         self.watch_file().parent.mkdir(parents=True)
@@ -276,19 +277,19 @@ class WatchCliTests(CliCase):
         self.assertEqual(watchlist.backup(self.watch_file(), local, "t").name, "hang_watch.yaml.bak-20261211T093015Z-t")
 
     def test_bad_names_and_bad_file_are_refused(self) -> None:
-        self.assertEqual(self.cli("watch", "add", "../Lead", "coder")[0], 1)
-        self.assertEqual(self.cli("watch", "add", "lead", "bad name")[0], 1)
+        self.assertEqual(self.cli("watch", "add", "../Captain", "coder")[0], 1)
+        self.assertEqual(self.cli("watch", "add", "captain", "bad name")[0], 1)
         self.dir.mkdir(parents=True)
-        self.watch_file().write_text("lead: coder\n", encoding="utf-8")
-        code, _, err = self.cli("watch", "add", "lead", "x")
+        self.watch_file().write_text("captain: coder\n", encoding="utf-8")
+        code, _, err = self.cli("watch", "add", "captain", "x")
         self.assertEqual(code, 1)
         self.assertIn("invalid hang watch list", err)
-        self.assertEqual(self.watch_file().read_text(encoding="utf-8"), "lead: coder\n")
+        self.assertEqual(self.watch_file().read_text(encoding="utf-8"), "captain: coder\n")
 
     def test_watch_file_follows_the_policy(self) -> None:
         self.seed()
         self.cli("set", "hang_watch.file", "watch.yaml")
-        self.cli("watch", "add", "lead", "coder")
+        self.cli("watch", "add", "captain", "coder")
         self.assertTrue((self.dir / "watch.yaml").is_file())
         self.watch_file().write_text("- x\n", encoding="utf-8")
         self.assertEqual(self.cli("check")[0], 0)
@@ -298,49 +299,50 @@ class WatchCliTests(CliCase):
 
 class WatchListTests(unittest.TestCase):
     def test_validation_messages(self) -> None:
-        self.assertEqual(watchlist.watch_errors({"lead": ["a", "b"]}), [])
+        self.assertEqual(watchlist.watch_errors({"captain": ["a", "b"]}), [])
         self.assertEqual(len(watchlist.watch_errors(["x"])), 1)
-        self.assertIn("unique", watchlist.watch_errors({"lead": ["a", "a"]})[0])
-        self.assertIn("lead", watchlist.watch_errors({"../Lead": []})[0])
-        self.assertIn("list of entries", watchlist.watch_errors({"lead": [1]})[0])
+        self.assertIn("unique", watchlist.watch_errors({"captain": ["a", "a"]})[0])
+        self.assertIn("captain", watchlist.watch_errors({"../Captain": []})[0])
+        self.assertIn("list of entries", watchlist.watch_errors({"captain": [1]})[0])
 
     def test_refused_edit_leaves_the_file(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             path = Path(tmp) / "w.yaml"
             with self.assertRaises(errors.FleetError):
-                watchlist.edit_watch(path, watchlist.WatchEdit("add", "../Lead", "x", NOW))
+                watchlist.edit_watch(path, watchlist.WatchEdit("add", "../Captain", "x", NOW))
             self.assertFalse(path.exists())
             self.assertIsNone(watchlist.backup(path, NOW, "t"))
 
 
 class PolicyFunctionTests(unittest.TestCase):
     def valid(self, **changes: object) -> dict:
-        return {**policy.DEFAULT_POLICY, "leads": [policy.new_lead("work_area", "/srv/work", NO_XDG_ENV)], **changes}
+        return {**policy.DEFAULT_POLICY, "captains": [policy.new_captain("work_area", "/srv/work",
+                                                                         NO_XDG_ENV)], **changes}
 
-    def test_default_policy_is_valid_once_a_lead_exists(self) -> None:
+    def test_default_policy_is_valid_once_a_captain_exists(self) -> None:
         self.assertEqual(policy.policy_errors(self.valid()), [])
-        self.assertIn("at least one lead", policy.policy_errors(policy.DEFAULT_POLICY)[0])
+        self.assertIn("at least one captain", policy.policy_errors(policy.DEFAULT_POLICY)[0])
 
-    def test_coordinator_and_schedule_rules(self) -> None:
-        coordinator = {"name": "coord", "inbox": "/i", "operator_inbox": "/o", "urgent_push": [],
-                       "budget": {"over_pace_percent": 10, "behind_pace_percent": 20,
-                                  "small_adjustment_max_percent": 5},
-                       "hygiene": {"branch_cap": 20, "worktree_cap": 20}}
+    def test_quartermaster_and_schedule_rules(self) -> None:
+        quartermaster = {"name": "coord", "inbox": "/i", "operator_inbox": "/o", "urgent_push": [],
+                         "budget": {"over_pace_percent": 10, "behind_pace_percent": 20,
+                                    "small_adjustment_max_percent": 5},
+                         "hygiene": {"branch_cap": 20, "worktree_cap": 20}}
         schedule = {"quiet_hours": {"start": "22:00", "end": "07:00"},
                     "duties": [{"name": "hygiene-count", "every_minutes": 60, "result_file": "h.yaml",
                                 "max_age_minutes": 90},
                                {"name": "status-note", "at": ["09:00", "13:00", "18:00"], "result_file": "s.yaml",
                                 "max_age_minutes": 600}]}
-        self.assertEqual(policy.policy_errors(self.valid(coordinator=coordinator, schedule=schedule)), [])
-        no_budget = {**coordinator}
+        self.assertEqual(policy.policy_errors(self.valid(quartermaster=quartermaster, schedule=schedule)), [])
+        no_budget = {**quartermaster}
         del no_budget["budget"]
-        self.assertEqual(policy.policy_errors(self.valid(coordinator=no_budget)), [])
-        partial = {**coordinator, "budget": {"behind_pace_percent": 30}}
-        self.assertEqual(policy.policy_errors(self.valid(coordinator=partial)), [])
-        negative = {**coordinator, "budget": {"over_pace_percent": -1}}
-        self.assertTrue(policy.policy_errors(self.valid(coordinator=negative)))
-        bad = {**coordinator, "name": "bad coord", "inbox": "rel"}
-        self.assertEqual(len(policy.policy_errors(self.valid(coordinator=bad))), 2)
+        self.assertEqual(policy.policy_errors(self.valid(quartermaster=no_budget)), [])
+        partial = {**quartermaster, "budget": {"behind_pace_percent": 30}}
+        self.assertEqual(policy.policy_errors(self.valid(quartermaster=partial)), [])
+        negative = {**quartermaster, "budget": {"over_pace_percent": -1}}
+        self.assertTrue(policy.policy_errors(self.valid(quartermaster=negative)))
+        bad = {**quartermaster, "name": "bad coord", "inbox": "rel"}
+        self.assertEqual(len(policy.policy_errors(self.valid(quartermaster=bad))), 2)
         bad_schedule = {"quiet_hours": {"start": "25:00", "end": "07:00"},
                         "duties": [{"name": "x", "result_file": "r", "max_age_minutes": 1, "at": ["9am"]},
                                    {"name": "y", "result_file": "r", "max_age_minutes": 1}]}
@@ -370,12 +372,12 @@ class PolicyFunctionTests(unittest.TestCase):
 
     def test_set_key_creates_sections_and_lists(self) -> None:
         self.assertEqual(policy.set_key({"stall": 1}, "stall.seconds", 60, NO_XDG_ENV), {"stall": {"seconds": 60}})
-        created = policy.set_key({"leads": "x"}, "leads.0.work_area", "/w", NO_XDG_ENV)
-        self.assertEqual(created["leads"][0]["work_area"], "/w")
+        created = policy.set_key({"captains": "x"}, "captains.0.work_area", "/w", NO_XDG_ENV)
+        self.assertEqual(created["captains"][0]["work_area"], "/w")
         with self.assertRaises(errors.FleetError):
-            policy.new_lead("work_area", 5, NO_XDG_ENV)
+            policy.new_captain("work_area", 5, NO_XDG_ENV)
         with self.assertRaises(errors.FleetError):
-            policy.set_key({}, "leads.0", {"name": "x"}, NO_XDG_ENV)
+            policy.set_key({}, "captains.0", {"name": "x"}, NO_XDG_ENV)
 
 
 class LockTests(unittest.TestCase):

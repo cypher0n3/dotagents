@@ -34,7 +34,7 @@ class AgentsPathsTests(ReaderCase):
         inbox = config.ensure_inbox("coder", notes)
         self.assertTrue(inbox.parent.is_dir())
         self.assertTrue((inbox / "read").is_dir())
-        self.assertEqual((inbox / ".gitignore").read_text(), "*")
+        self.assertEqual((inbox / ".gitignore").read_text(), "*\n")
         expected = [inbox.parent, inbox, inbox / "read", inbox / ".gitignore"]
         self.assertEqual(notes.getvalue().splitlines(), [f"Note: created {path}" for path in expected])
         notes.seek(0)
@@ -48,7 +48,7 @@ class AgentsPathsTests(ReaderCase):
         notes = io.StringIO()
         self.load().ensure_inbox("coder", notes)
         self.assertTrue((inbox / "read").is_dir())
-        self.assertEqual((inbox / ".gitignore").read_text(), "*")
+        self.assertEqual((inbox / ".gitignore").read_text(), "*\n")
         self.assertEqual(notes.getvalue().splitlines(),
                          [f"Note: created {path}" for path in (inbox / "read", inbox / ".gitignore")])
 
@@ -64,7 +64,7 @@ class AgentsPathsTests(ReaderCase):
         self.assertEqual(inbox, self.work / "agents" / "+builders" / "coder" / "instructions" / "_inbox")
         notes = io.StringIO()
         self.assertEqual(config.ensure_inbox("coder", notes), inbox)
-        self.assertEqual((inbox / ".gitignore").read_text(), "*")
+        self.assertEqual((inbox / ".gitignore").read_text(), "*\n")
         (inbox / ".gitignore").write_text("keep my rules\n")
         config.ensure_inbox("coder", io.StringIO())
         self.assertEqual((inbox / ".gitignore").read_text(), "keep my rules\n")

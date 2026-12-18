@@ -30,7 +30,7 @@ class ManualReplacementTests(unittest.TestCase):
         old_config.mkdir(parents=True)
         old_state.mkdir(parents=True)
         policy = copy.deepcopy(lib('policy').DEFAULT_POLICY)
-        policy['leads'] = [lib('policy').new_lead('work_area', str(work), NO_XDG_ENV)]
+        policy['captains'] = [lib('policy').new_captain('work_area', str(work), NO_XDG_ENV)]
         (old_config / 'policy.yaml').write_text(lib('yamlio').dump_yaml(policy))
         (old_state / 'state.yaml').write_text(lib('yamlio').dump_yaml(
             {'heartbeat': lib('wakefile').utc_iso(time.time())}))
@@ -51,7 +51,7 @@ class ManualReplacementTests(unittest.TestCase):
             (config / 'agent-fleet/fleets/example').mkdir(parents=True)
         commands = REFERENCE.read_text().split('```bash\n', 1)[1].split('```', 1)[0]
         commands = commands.replace("'<path-key>' '<new-path>'",
-                                    "'leads.0.inbox' " + shlex.quote(str(work / 'agents/lead/_inbox')))
+                                    "'captains.0.inbox' " + shlex.quote(str(work / 'agents/captain/_inbox')))
         with scrubbed_os_environ():
             env = {**os.environ, 'HOME': str(home), 'XDG_CONFIG_HOME': str(config), 'XDG_STATE_HOME': str(state),
                    'PATH': str(binaries) + os.pathsep + os.environ['PATH']}

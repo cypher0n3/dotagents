@@ -44,15 +44,15 @@ class SendCase(unittest.TestCase):
                                    degraded.DegradedStates(self.event_log, event))
         return note_send.Fleet("alpha", self.policy, [self.log, self.log], self.event_log, notifier)
 
-    def add(self, at: float, level: str = "fyi", sender: str = "lead", outcome: str = "", *, body: str = "body",
-            link: str = "", lead_line: str = "", key_at: float | None = None) -> object:
+    def add(self, at: float, level: str = "fyi", sender: str = "captain", outcome: str = "", *, body: str = "body",
+            link: str = "", captain_line: str = "", key_at: float | None = None) -> object:
         key = notes.note_key("alpha", sender, at if key_at is None else key_at)
         self.cards.append({"letter": "A", "type": "question", "key": key, "question": f"alpha: {key}",
-                           "context": notes.card_context(body, level, link, lead_line), "owner": "operator",
+                           "context": notes.card_context(body, level, link, captain_line), "owner": "operator",
                            "status": "open", "requester": sender, "created": eventlog.stamp(at)})
         if outcome:
             eventlog.append(self.event_log, f"NOTIFY {key} {outcome}", at, eventlog.Limits())
-        return notes.Recorded(key, at, level, sender, f"alpha: {key}", body, link, lead_line, outcome)
+        return notes.Recorded(key, at, level, sender, f"alpha: {key}", body, link, captain_line, outcome)
 
     def lines(self) -> list[str]:
         return [line.split(" ", 1)[1] for line in eventlog.entries(self.event_log.read_text(encoding="utf-8"))]
@@ -61,10 +61,10 @@ class SendCase(unittest.TestCase):
 class DeliverTests(SendCase):
     def test_an_urgent_note_is_critical_with_the_link_last(self) -> None:
         note = self.add(NOW, "urgent", body="CI fails.\nApprove?", link="https://ci.example/1",
-                        lead_line="Lead: lead is hung")
+                        captain_line="Captain: captain is hung")
         self.assertEqual(note_send.deliver(self.fleet(), note, NOW), "sent")
         self.assertEqual(self.host.runs, [["notify-send", "--urgency", "critical", "--", note.title,
-                                           "CI fails.\nApprove?\nLead: lead is hung\nhttps://ci.example/1"]])
+                                           "CI fails.\nApprove?\nCaptain: captain is hung\nhttps://ci.example/1"]])
         self.assertEqual(self.lines()[-1], f"NOTIFY {note.key} sent")
 
     def test_an_fyi_note_is_normal(self) -> None:

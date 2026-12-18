@@ -11,7 +11,7 @@ from io import StringIO
 from pathlib import Path
 from typing import TextIO
 
-from . import cli_tolerance, coordinator_role, eventlog, file_repair, grant_cli, meter_cli, repair_kinds
+from . import cli_tolerance, quartermaster_role, eventlog, file_repair, grant_cli, meter_cli, repair_kinds
 from .errors import EXIT_ERROR, FleetError
 from .herdr import Herdr, Runner, subprocess_runner
 from .names import FLEET_SYNONYMS, default_fleet, require_fleet, require_name
@@ -38,7 +38,7 @@ class Io:
 INPUT_EXAMPLE = """watch:
   add:
     fleet: "alpha"
-    lead: "Lead"
+    captain: "Captain"
     name: "Coder"
 """
 
@@ -64,8 +64,9 @@ def build_parser() -> cli_tolerance.TolerantParser:
     watch = sub.add_parser("watch", help="Show or edit the hang watch list")
     actions = watch.add_subparsers(dest="watch_command", required=True)
     for action in ("add", "remove"):
-        edit = actions.add_parser(action, help=f"{action.capitalize()} one agent under one lead")
-        edit.add_argument("lead")
+        edit = actions.add_parser(action, help=f"{action.capitalize()} one agent under one captain")
+        # The legacy destination remains a document input alias; help uses the canonical metavar.
+        edit.add_argument("lead", metavar="captain")
         edit.add_argument("name", help="An agent name, or pane:<pane id> for a seat herdr shows without a name")
     actions.add_parser("show", help="Print the hang watch list")
     gate = sub.add_parser("notional-gate", synonyms={"--reasoning-effort": "--effort", "--budget-pool": "--pool"},
@@ -133,16 +134,16 @@ def _apply_pairs(policy: dict, pairs: list[tuple[str, object]], env: Mapping[str
 
 
 def _check(store: PolicyStore, env: Mapping[str, str], home: Path) -> str:
-    """Validate the policy and hang watch list and report coordinator-role notes."""
+    """Validate the policy and hang watch list and report quartermaster-role notes."""
     loaded = require_valid(store.load(), str(store.policy_path))
     load_watch(store.hang_watch_path())
-    notes = coordinator_role.check_notes(loaded, env, home) + ignored_settings(loaded)
+    notes = quartermaster_role.check_notes(loaded, env, home) + ignored_settings(loaded)
     extra = "".join(f"{note}\n" for note in notes)
     return f"policy OK: {store.policy_path}\n{extra}"
 
 
 def _watch(store: PolicyStore, args: argparse.Namespace, now: datetime, stream: TextIO) -> str:
-    """Print the hang watch list, or add or remove one entry; an edit names only a lead the policy has."""
+    """Print the hang watch list, or add or remove one entry; an edit names only a captain the policy has."""
     path = store.hang_watch_path()
     if args.watch_command == "show":
         reader = partial(file_repair.load_repaired, kind=repair_kinds.WATCH, tool="fleet_monitor_policy",
@@ -150,9 +151,9 @@ def _watch(store: PolicyStore, args: argparse.Namespace, now: datetime, stream: 
         watch = load_watch(path, reader=reader)
     else:
         policy = store.load_valid() if store.exists() else None
-        known = frozenset(lead["name"] for lead in policy["leads"]) if policy else None
+        known = frozenset(captain["name"] for captain in policy["captains"]) if policy else None
         keep = backups_keep(policy)
-        watch = edit_watch(path, WatchEdit(args.watch_command, require_name("lead", args.lead.lower()),
+        watch = edit_watch(path, WatchEdit(args.watch_command, require_name("captain", args.lead.lower()),
                                            require_watch_entry(args.name), now, keep, known))
     return dump_yaml(watch) if watch else "{}\n"
 

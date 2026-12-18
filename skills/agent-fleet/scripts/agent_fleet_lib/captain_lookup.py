@@ -1,6 +1,6 @@
 """Find a seat whose herdr agent name is gone by a case-insensitive name, tab label, or terminal title.
 
-Spec: Escalation Ladder, Lead Lookup Fallback (R-FLEET-049).
+Spec: Escalation Ladder, Captain Lookup Fallback (R-FLEET-049).
 """
 
 from __future__ import annotations
@@ -13,7 +13,7 @@ from .herdr import Herdr, HerdrUnavailable, Seat
 AGENT_NAME = "agent name ignoring case"
 TAB_LABEL = "tab label"
 TERMINAL_TITLE = "terminal title"
-LEAD_SOURCES = (AGENT_NAME, TAB_LABEL, TERMINAL_TITLE)
+CAPTAIN_SOURCES = (AGENT_NAME, TAB_LABEL, TERMINAL_TITLE)
 WATCH_SOURCES = (TAB_LABEL, TERMINAL_TITLE)
 # pi titles a named session `<app title> - <session name> - <cwd basename>`.
 PI_SEPARATOR = " - "

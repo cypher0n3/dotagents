@@ -22,7 +22,7 @@ LEVELS = ("urgent", "fyi")
 HTTPS = "https://"
 CONTROL = ("Cc", "Zl", "Zp")
 LINK_MAX = 1000
-# Fits the longest body_max, a coder's lead line, the held line, and the longest link, so no note is cut.
+# Fits the longest body_max, a coder's captain line, the held line, and the longest link, so no note is cut.
 NOTE_BODY_CAP = 1600
 QUIET = "quiet hours"
 RATE = "rate limit"
@@ -32,7 +32,7 @@ SLUG_OUTSIDE = re.compile(r"[^A-Za-z0-9_.-]+")
 DAY_SECONDS = 24 * 3600
 LEVEL_LABEL = "Level: "
 LINK_LABEL = "Link: "
-LEAD_LABEL = "Lead: "
+CAPTAIN_LABEL = "Captain: "
 DEFAULTS: dict = {
     "title_max": 60,
     "body_max": 300,
@@ -112,9 +112,9 @@ def _url(link: str) -> str:
     raise NoteError(f"argument --link: {one_line(link)!r} is neither an existing local path nor an https:// URL")
 
 
-def shown_body(body: str, lead_line: str, held: str, link: str) -> str:
-    """Return the notification body: the note's body, a coder's lead line, the held line, then the link last."""
-    return "\n".join(part for part in (body, lead_line, held, link) if part)
+def shown_body(body: str, captain_line: str, held: str, link: str) -> str:
+    """Return the notification body: the note's body, a coder's captain line, the held line, then the link last."""
+    return "\n".join(part for part in (body, captain_line, held, link) if part)
 
 
 @dataclass(frozen=True)
@@ -179,9 +179,10 @@ def sender_slug(sender: str) -> str:
     return SLUG_OUTSIDE.sub("-", sender).strip("-")
 
 
-def card_context(body: str, level: str, link: str, lead_line: str) -> str:
-    """Return the card's context: the body, a blank line, then the level, the link, and a coder's lead line."""
-    lines = [f"{LEVEL_LABEL}{level}", *([f"{LINK_LABEL}{link}"] if link else []), *([lead_line] if lead_line else [])]
+def card_context(body: str, level: str, link: str, captain_line: str) -> str:
+    """Return the card's context: the body, a blank line, then the level, the link, and a coder's captain line."""
+    lines = [f"{LEVEL_LABEL}{level}", *([f"{LINK_LABEL}{link}"] if link else []),
+             *([captain_line] if captain_line else [])]
     return body + "\n\n" + "\n".join(lines)
 
 
@@ -200,7 +201,7 @@ class Recorded:
     title: str
     body: str
     link: str
-    lead_line: str
+    captain_line: str
     outcome: str
     outcome_at: float = float("-inf")
 
@@ -229,12 +230,12 @@ def read_card(card: dict, fleet: str, outcome_of: dict[str, str],
     def field(label: str) -> str:
         return next((line.removeprefix(label) for line in lines if line.startswith(label)), "")
 
-    lead = field(LEAD_LABEL)
+    captain = field(CAPTAIN_LABEL) or field("Lead: ")
     if field(LEVEL_LABEL) not in LEVELS:
         return None
     return Recorded(key=key, at=at, level=field(LEVEL_LABEL), sender=str(card.get("requester") or ""),
                     title=str(card.get("question") or ""), body=body, link=field(LINK_LABEL),
-                    lead_line=f"{LEAD_LABEL}{lead}" if lead else "", outcome=outcome_of.get(key, ""),
+                    captain_line=f"{CAPTAIN_LABEL}{captain}" if captain else "", outcome=outcome_of.get(key, ""),
                     outcome_at=(outcome_at or {}).get(key, float("-inf")))
 
 

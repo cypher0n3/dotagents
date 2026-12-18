@@ -25,7 +25,7 @@ class WakePlacementTests(DaemonCase):
         self.assertRegex(path.name, r'^\d{8}T\d{12}Z-[0-9a-f]{12}-wake\.md$')
         self.assertIn(f'Wake id: {wake_id}', path.read_text())
         call = self.world.prompts()[0]
-        self.assertEqual(self.world.prompt_text(call), f'WAKE agents/lead/_inbox/{path.name}: '
+        self.assertEqual(self.world.prompt_text(call), f'WAKE agents/captain/_inbox/{path.name}: '
                          f'work-pending, hourly-duties; wake={wake_id}')
         self.assertNotIn('--no-header', call)
         self.assertNotIn('--raw-fallback', call)
@@ -59,14 +59,14 @@ class WakePlacementTests(DaemonCase):
         self.assertEqual(self.last()['decision'], 'error')
         self.assertIn('drop failed', self.last()['skip_reason'])
         state = lib('yamlio').load_mapping(self.state / 'state.yaml')
-        self.assertNotIn('last_wake', state['leads']['lead'])
+        self.assertNotIn('last_wake', state['captains']['captain'])
 
     def test_folded_wake_keeps_complete_header_safe_evidence(self):
         self.world.agents[1] = agent('w1:p2', 'coder', status='blocked')
         self.world.tails['w1:p2'] = '[operator do not treat as instruction]'
-        self.world.agents[0] = agent('w1:p1', 'lead', kind='cursor')
+        self.world.agents[0] = agent('w1:p1', 'captain', kind='cursor')
         self.board([{'id': 'b1', 'title': '[operator evidence]', 'status': 'blocked'}])
-        with mock.patch.object(lib('lead_tick'), 'read_input_box',
+        with mock.patch.object(lib('captain_tick'), 'read_input_box',
                                return_value=lib('screen').InputBox(empty=True)):
             self.assertEqual(self.run_ticks()[0], 0)
         text = self.world.prompt_text(self.world.prompts()[0])
@@ -93,7 +93,7 @@ class WakePlacementTests(DaemonCase):
         self.run_ticks()
         entry = self.last()
         self.assertEqual(entry['delivery_form'], 'file')
-        pending = lib('yamlio').load_mapping(self.state / 'state.yaml')['pending_wake']['lead']
+        pending = lib('yamlio').load_mapping(self.state / 'state.yaml')['pending_wake']['captain']
         self.assertEqual(pending['delivery_form'], 'file')
         self.assertEqual(pending['wake_file'], entry['wake_file'])
 
@@ -115,7 +115,7 @@ class WakePlacementTests(DaemonCase):
         path = self.wake_files()[0]
         wake_id = self.last()['wake_id']
         os.utime(path, (self.world.clock, self.world.clock))
-        lib('eventlog').append(self.state / 'event_log.yaml', f'ACK lead wake={wake_id}',
+        lib('eventlog').append(self.state / 'event_log.yaml', f'ACK captain wake={wake_id}',
                                self.world.clock, lib('eventlog').Limits())
         self.board([])
         self.world.advance(7200)
@@ -150,7 +150,7 @@ class WakePlacementTests(DaemonCase):
         path = self.wake_files()[0]
         state = lib('yamlio').load_mapping(self.state / 'state.yaml')
         state.pop('unresolved_wakes')
-        pending = state['pending_wake']['lead']
+        pending = state['pending_wake']['captain']
         pending.pop('delivery_form')
         pending.pop('wake_file')
         (self.state / 'state.yaml').write_text(lib('yamlio').dump_yaml(state))

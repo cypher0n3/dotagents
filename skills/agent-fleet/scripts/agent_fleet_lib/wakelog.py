@@ -1,4 +1,4 @@
-"""The daemon's decision log, wake_log.yaml: one entry per lead per tick, rotated at log.max_entries."""
+"""The daemon's decision log, wake_log.yaml: one entry per captain per tick, rotated at log.max_entries."""
 
 from __future__ import annotations
 
@@ -6,6 +6,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 from .errors import FleetError
+from .policy import fleet_terms
 from .lockfile import locked
 from .yamlio import atomic_write, dump_yaml, load_yaml, plain
 
@@ -19,7 +20,7 @@ class Entry:
 
     time: str
     decision: str
-    lead: str = ""
+    captain: str = ""
     reasons: list[str] = field(default_factory=list)
     skip_reason: str = ""
     send: dict = field(default_factory=dict)
@@ -28,12 +29,12 @@ class Entry:
     delivery_form: str = ""
     warnings: list[str] = field(default_factory=list)
     alarm: str = ""
-    # herdr's focused flag for the lead's pane, logged for information only (spec: Deferral and Inert Wakes).
+    # herdr's focused flag for the captain's pane, logged for information only (spec: Deferral and Inert Wakes).
     focused: bool | None = None
 
     def as_dict(self) -> dict:
         """Return the entry with empty optional keys left out."""
-        full = {"time": self.time, "decision": self.decision, "lead": self.lead, "reasons": self.reasons,
+        full = {"time": self.time, "decision": self.decision, "captain": self.captain, "reasons": self.reasons,
                 "skip_reason": self.skip_reason, "send": self.send, "wake_file": self.wake_file,
                 "wake_id": self.wake_id, "delivery_form": self.delivery_form,
                 "warnings": self.warnings, "alarm": self.alarm, "focused": self.focused}
@@ -57,7 +58,7 @@ class WakeLog:
             return []
         if not isinstance(data, list):
             raise FleetError(f"{self.path} must hold a YAML list")
-        return data
+        return [fleet_terms.fields(entry) if isinstance(entry, dict) else entry for entry in data]
 
     def append(self, entry: Entry) -> None:
         """Append one entry, first rotating the file to wake_log.1.yaml when it is full.

@@ -16,7 +16,7 @@ from . import herdr_checks, herdr_errors
 
 @dataclass(frozen=True)
 class InputBox:
-    """What the lead's input box holds: empty, a draft, or unverifiable (with the reason)."""
+    """What the captain's input box holds: empty, a draft, or unverifiable (with the reason)."""
 
     empty: bool
     draft: str = ""

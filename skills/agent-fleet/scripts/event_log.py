@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Append one event to a fleet's coordinator event log; the log's only writer."""
+"""Append one event to a fleet's quartermaster event log; the log's only writer."""
 
 from __future__ import annotations
 

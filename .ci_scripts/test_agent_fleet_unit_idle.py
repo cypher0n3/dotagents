@@ -73,7 +73,7 @@ class IdleDefinitionTests(moves.UnitMoveCase):
         self.launchctl.jobs[self.watchdog] = moves.Job(
             loaded=True, running=False, disabled=False,
             plist=str(self.old / "launchd" / f"{self.watchdog}.plist"))
-        self.launchctl.jobs[f"coordinator-hygiene.{moves.FLEET}"] = moves.Job(False, False, True)
+        self.launchctl.jobs[f"quartermaster-hygiene.{moves.FLEET}"] = moves.Job(False, False, True)
         self.before = self.launchctl.states()
         self.launchctl = RunAtLoadLaunchctl(self.launchctl.jobs, self.watchdog)
         source = moves.SKILL / "references" / "launchd" / "fleet-monitor-watchdog.plist"
@@ -213,26 +213,26 @@ class StatePreservedTests(moves.UnitMoveCase):
                                  f"moved {self.old} to {self.new}"])
 
     def test_a_disabled_job_and_a_loaded_stopped_job_stay_as_they_were(self) -> None:
-        hygiene = self.launchctl.jobs[f"coordinator-hygiene.{moves.FLEET}"]
+        hygiene = self.launchctl.jobs[f"quartermaster-hygiene.{moves.FLEET}"]
         hygiene.loaded = True
-        hygiene.plist = str(self.old / "launchd" / f"coordinator-hygiene.{moves.FLEET}.plist")
+        hygiene.plist = str(self.old / "launchd" / f"quartermaster-hygiene.{moves.FLEET}.plist")
         self.before = self.launchctl.states()
-        Path(hygiene.plist).write_bytes(plistlib.dumps({"Label": f"coordinator-hygiene.{moves.FLEET}",
+        Path(hygiene.plist).write_bytes(plistlib.dumps({"Label": f"quartermaster-hygiene.{moves.FLEET}",
                                                        "RunAtLoad": True, "StartInterval": 300}))
-        self.launchctl.idle_labels.add(f"coordinator-hygiene.{moves.FLEET}")
+        self.launchctl.idle_labels.add(f"quartermaster-hygiene.{moves.FLEET}")
         path, _notes = self.move()
         self.assertEqual(path, self.new)
-        self.assertEqual(hygiene.plist, str(self.new / "launchd" / f"coordinator-hygiene.{moves.FLEET}.plist"))
+        self.assertEqual(hygiene.plist, str(self.new / "launchd" / f"quartermaster-hygiene.{moves.FLEET}.plist"))
         self.assertEqual(self.launchctl.states(), self.before)
         self.assertEqual(self.launchctl.states()[f"fleet-monitor-watchdog.{moves.FLEET}"], (False, False, True))
-        self.assertEqual(self.launchctl.states()[f"coordinator-hygiene.{moves.FLEET}"], (True, False, False))
+        self.assertEqual(self.launchctl.states()[f"quartermaster-hygiene.{moves.FLEET}"], (True, False, False))
         self.assertFalse(any(moves.FLEET in call[-1] and "watchdog" in call[-1] for call in self.launchctl.verbs(
             "bootout", "bootstrap")))
         self.assertFalse(any("enable" in call for call in self.launchctl.calls))
 
     def test_plists_move_and_their_old_folder_text_is_rewritten(self) -> None:
         self.move()
-        text = (self.new / "launchd" / f"coordinator-hygiene.{moves.FLEET}.plist").read_text(encoding="utf-8")
+        text = (self.new / "launchd" / f"quartermaster-hygiene.{moves.FLEET}.plist").read_text(encoding="utf-8")
         self.assertIn(f"{self.new}/logs", text)
         self.assertNotIn(str(self.old), text)
 

@@ -7,7 +7,7 @@ from collections.abc import Mapping
 from pathlib import Path
 from typing import TextIO
 
-from . import cli_tolerance
+from . import admiral_role, cli_tolerance
 from .errors import FleetError
 from .hygiene import GitRunner, hygiene_report
 from .lockfile import locked
@@ -48,21 +48,21 @@ def parse_args(argv: list[str]) -> argparse.Namespace:
     parser.add_argument("--branch-cap", type=_cap, help=f"Branch cap (default: policy, else {DEFAULT_BRANCH_CAP})")
     parser.add_argument("--worktree-cap", type=_cap,
                         help=f"Worktree cap (default: policy, else {DEFAULT_WORKTREE_CAP})")
-    parser.add_argument("--fleet", help="Count every lead's work area from this fleet's policy")
+    parser.add_argument("--fleet", help="Count every captain's work area from this fleet's policy")
     parser.add_argument("--result", help="Also write the YAML here; a relative path is under $XDG_STATE_HOME")
     return cli_tolerance.parse(parser, argv)
 
 
 def fleet_report(args: argparse.Namespace, env: Mapping[str, str], home: Path, git: GitRunner) -> dict:
-    """Count the repositories of every lead in the fleet policy, with caps from coordinator.hygiene."""
+    """Count the repositories of every captain in the fleet policy, with caps from quartermaster.hygiene."""
     policy = PolicyStore(config_dir(env, home, require_name("fleet", args.fleet))).load_valid()
-    caps = (policy.get("coordinator") or {}).get("hygiene") or {}
+    caps = admiral_role.infrastructure(policy).get("hygiene") or {}
     branch_cap = caps.get("branch_cap", DEFAULT_BRANCH_CAP) if args.branch_cap is None else args.branch_cap
     worktree_cap = caps.get("worktree_cap", DEFAULT_WORKTREE_CAP) if args.worktree_cap is None else args.worktree_cap
     repos = []
-    for lead in policy["leads"]:
-        for entry in hygiene_report(Path(lead["work_area"]), git, branch_cap, worktree_cap)["repos"]:
-            repos.append({"lead": lead["name"], **entry})
+    for captain in policy["captains"]:
+        for entry in hygiene_report(Path(captain["work_area"]), git, branch_cap, worktree_cap)["repos"]:
+            repos.append({"captain": captain["name"], **entry})
     return {"repos": repos}
 
 
@@ -76,7 +76,7 @@ def build_report(args: argparse.Namespace, env: Mapping[str, str], cwd: Path, gi
 
 
 def write_result(text: str, result: str, env: Mapping[str, str]) -> None:
-    """Write the result file the coordinator wake instance reads, under the lock."""
+    """Write the result file the quartermaster wake instance reads, under the lock."""
     path = Path(result)
     if not path.is_absolute():
         path = state_home(env, Path(env.get("HOME") or Path.home())) / path

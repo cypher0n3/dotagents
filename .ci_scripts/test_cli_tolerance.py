@@ -36,9 +36,9 @@ def build() -> TolerantParser:
     listing.add_argument("--count", type=int)
     group = commands.add_parser("watch")
     actions = group.add_subparsers(dest="watch_command", required=True)
-    add = actions.add_parser("add", synonyms={"--role": "--from-role"})
+    add = actions.add_parser("add", synonyms={"--sender": "--from"})
     add.add_argument("name")
-    add.add_argument("--from-role")
+    add.add_argument("--from", dest="from_name")
     add.add_argument("--count", action="store_true")
     return root
 
@@ -106,8 +106,8 @@ class RewriteTests(unittest.TestCase):
         args = self.assert_vector(["--path", "f", "answer", "a", "--evidence", "e"],
                                   ["answer", "--file", "f", "a", "--evidence", "e"])
         self.assertEqual(args.file, "f")
-        args = self.assert_vector(["--role", "lead", "watch", "add", "x"], ["watch", "add", "--from-role", "lead", "x"])
-        self.assertEqual(args.from_role, "lead")
+        args = self.assert_vector(["--sender", "lead", "watch", "add", "x"], ["watch", "add", "--from", "lead", "x"])
+        self.assertEqual(args.from_name, "lead")
 
     def test_switch_declared_at_two_levels_stays(self) -> None:
         args = self.assert_vector(["--fleet", "a", "list", "--fleet", "b"], ["--fleet", "a", "list", "--fleet", "b"])
@@ -202,8 +202,8 @@ class NoteTests(unittest.TestCase):
                          ["Note: moved --verbose to the start"])
         self.assertEqual(self.notes(["answer", "C", "--verbose", "--evidence", "e", "--verbose"]),
                          ["Note: collapsed repeated --verbose into one", "Note: moved --verbose to the start"])
-        self.assertEqual(self.notes(["watch", "--role", "r", "add", "n"]),
-                         ["Note: read --role as --from-role", "Note: moved --from-role to after add"])
+        self.assertEqual(self.notes(["watch", "--sender", "r", "add", "n"]),
+                         ["Note: read --sender as --from", "Note: moved --from to after add"])
         self.assertEqual(self.notes(["list", "--state", "OPEN"]),
                          ["Note: read --state as --status", "Note: read OPEN as open"])
 
@@ -280,8 +280,8 @@ class ExampleTests(unittest.TestCase):
         self.assertTrue(err.endswith("Example: tool.py answer a --evidence e\n"), err)
 
     def test_missing_positional_and_quoting(self) -> None:
-        err = self.stopped(["watch", "add", "--role", "it's"])
-        self.assertTrue(err.endswith("Example: tool.py watch add --from-role 'it'\"'\"'s' <NAME>\n"), err)
+        err = self.stopped(["watch", "add", "--sender", "it's"])
+        self.assertTrue(err.endswith("Example: tool.py watch add --from 'it'\"'\"'s' <NAME>\n"), err)
 
     def test_invalid_positional_value(self) -> None:
         parser = TolerantParser(prog="p")

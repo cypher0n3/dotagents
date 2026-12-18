@@ -7,7 +7,7 @@ import copy
 import re
 from pathlib import Path
 
-from . import backends, coordinator_role
+from . import backends, quartermaster_role
 from .errors import FleetError
 from .lockfile import locked
 from .paths import config_dir, configured_fleets
@@ -65,7 +65,7 @@ def sanitize_for_log(entry: dict) -> dict:
     return {k: v for k, v in plain_mapping(entry).items() if k != "endpoint"}
 
 
-def add_entry(path: Path, args: argparse.Namespace, caller: coordinator_role.Caller) -> tuple[str, str]:
+def add_entry(path: Path, args: argparse.Namespace, caller: quartermaster_role.Caller) -> tuple[str, str]:
     """Add a new entry to the registry; return (output, event_text)."""
     ruling = require_ruling(args.ruling, caller.role != "operator", "add")
     with locked(path):
@@ -131,7 +131,7 @@ def _check_limit(args: argparse.Namespace) -> None:
         raise FleetError("--move must be at least 1")
 
 
-def _apply_set(entry: dict, args: argparse.Namespace, caller: coordinator_role.Caller) -> tuple[str, str]:
+def _apply_set(entry: dict, args: argparse.Namespace, caller: quartermaster_role.Caller) -> tuple[str, str]:
     key = args.key
     old_val = copy.deepcopy(sanitize_for_log(entry).get(key))
     if key not in ("status", "notes"):
@@ -151,7 +151,7 @@ def _apply_set(entry: dict, args: argparse.Namespace, caller: coordinator_role.C
     return old_log, new_log
 
 
-def set_entry(path: Path, args: argparse.Namespace, caller: coordinator_role.Caller) -> tuple[str, str]:
+def set_entry(path: Path, args: argparse.Namespace, caller: quartermaster_role.Caller) -> tuple[str, str]:
     """Update one setting on a backend entry; return (output, event_text)."""
     with locked(path):
         doc = load_doc_for_edit(path)
@@ -163,7 +163,7 @@ def set_entry(path: Path, args: argparse.Namespace, caller: coordinator_role.Cal
     return f"updated {args.name}.{args.key} in {path}\n", event
 
 
-def unset_entry(path: Path, args: argparse.Namespace, caller: coordinator_role.Caller) -> tuple[str, str]:
+def unset_entry(path: Path, args: argparse.Namespace, caller: quartermaster_role.Caller) -> tuple[str, str]:
     """Clear an optional key on a backend entry; return (output, event_text)."""
     if args.key not in UNSETTABLE_KEYS:
         raise FleetError(f"cannot unset {args.key!r}; unsettable keys: {', '.join(UNSETTABLE_KEYS)}")
@@ -228,7 +228,7 @@ def _apply_limit_edit(entry: dict, args: argparse.Namespace) -> str:
     return f"BACKEND-LIMIT-SET {args.name} {args.fleet_holder} old={old_lanes} new={args.lanes} ruling={ruling}"
 
 
-def edit_limit(path: Path, args: argparse.Namespace, caller: coordinator_role.Caller) -> tuple[str, str]:
+def edit_limit(path: Path, args: argparse.Namespace, caller: quartermaster_role.Caller) -> tuple[str, str]:
     """Set, remove, or move per-fleet lane limits atomically; return (output, event_text)."""
     with locked(path):
         doc = load_doc_for_edit(path)
@@ -246,10 +246,10 @@ def referencing_agents(backend_name: str, env, home: Path) -> list[str]:
             pol = PolicyStore(directory).load_valid()
         except FleetError as error:
             raise FleetError(f"cannot check backend references for fleet {fleet_name}: {error}") from error
-        for lead in pol.get("leads") or []:
-            if not isinstance(lead, dict):
+        for captain in pol.get("captains") or []:
+            if not isinstance(captain, dict):
                 continue
-            entries, error = backends.work_area_entries(env, str(lead.get("work_area", "")))
+            entries, error = backends.work_area_entries(env, str(captain.get("work_area", "")))
             if error:
                 continue
             for agent_name, agent_entry in entries.items():
@@ -259,7 +259,7 @@ def referencing_agents(backend_name: str, env, home: Path) -> list[str]:
 
 
 def remove_entry(path: Path, args: argparse.Namespace, env, home: Path,
-                 caller: coordinator_role.Caller) -> tuple[str, str]:
+                 caller: quartermaster_role.Caller) -> tuple[str, str]:
     """Delete a backend entry if unreferenced by any agent entry; return (output, event_text)."""
     ruling = require_ruling(args.ruling, caller.role != "operator", "remove")
     refs = referencing_agents(args.name, env, home)
