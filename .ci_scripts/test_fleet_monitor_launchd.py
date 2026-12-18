@@ -103,7 +103,8 @@ class DarwinStateTests(unittest.TestCase):
             return units.daemon_state("Darwin", run, "alpha")
 
     def test_running_and_loaded_stopped(self):
-        for state, running in (("running", True), ("waiting", False), ("not running", False)):
+        for state, running in (("running", True), ("waiting", False), ("not running", False),
+                               ("SIGTERMed", False), ("xpcproxy", False), ("new state", False)):
             with self.subTest(state=state):
                 found = self.state((0, printed(state), ""))
                 self.assertEqual((found.enabled, found.running), (True, running))
@@ -113,9 +114,8 @@ class DarwinStateTests(unittest.TestCase):
         self.assertEqual((found.enabled, found.running), (False, False))
         self.assertIn("heartbeat-only", units.daemon_check_note("Darwin", found))
 
-    def test_unreadable_and_unfamiliar_answers_never_mean_down(self):
+    def test_unreadable_or_malformed_answers_never_mean_down(self):
         answers = [(1, "", "permission denied"), (0, "unrecognized", ""),
-                   (0, printed("new state"), ""), (0, printed("xpcproxy"), ""),
                    (0, printed("waiting").replace(TARGET, "other"), ""),
                    (0, f"{TARGET} = {{\n environment = {{\n state = waiting\n }}\n}}", ""),
                    subprocess.TimeoutExpired("launchctl", 10), OSError("unavailable")]
@@ -139,25 +139,25 @@ CAPTURED = {
     "print_hygiene_calendar.txt": ("not running", True, False),
     "print_watchdog_interval.txt": ("not running", True, False),
     "print_spawn_scheduled_throttled.txt": ("spawn scheduled", True, False),
-    "print_xpcproxy.txt": ("xpcproxy", False, False),
+    "print_xpcproxy.txt": ("xpcproxy", True, False),
 }
 
 
 class LaunchctlCaptureTests(unittest.TestCase):
     def test_print_captures_keep_the_outer_state(self):
-        """Real launchctl print text: one outer state, and xpcproxy stays unknown."""
+        """Real launchctl print text has one outer state; a found service remains loaded."""
         launchd = lib("launchd")
         for name, (state, enabled, running) in CAPTURED.items():
             with self.subTest(name=name):
                 text = (CAPTURES / name).read_text(encoding="utf-8")
                 target = text.split(" = {", 1)[0].strip()
-                found = launchd._state(text, target)
+                found = launchd.service_state(text, target)
                 self.assertEqual(found, state)
-                loaded = found == "running" or found in launchd.STOPPED
+                loaded = bool(found)
                 self.assertEqual((loaded, found == "running"), (enabled, running))
 
-    def test_catalog_matches_the_tabbed_prints_and_xpcproxy_stays_unknown(self) -> None:
-        """captures.yaml decodes to the tabbed print files, and xpcproxy is not a known state."""
+    def test_catalog_matches_the_tabbed_prints_and_xpcproxy_stays_loaded(self) -> None:
+        """captures.yaml decodes to the tabbed print files; xpcproxy still identifies a loaded service."""
         launchd = lib("launchd")
         catalog = lib("yamlio").load_yaml(CAPTURES / "captures.yaml")
         self.assertEqual(len(catalog), 11)
@@ -167,9 +167,9 @@ class LaunchctlCaptureTests(unittest.TestCase):
             self.assertEqual(text, (CAPTURES / f"{name}.txt").read_text(encoding="utf-8"), name)
         body = next(str(item["text"]) for item in catalog if item["name"] == "print_xpcproxy")
         target = body.split(" = {", 1)[0].strip()
-        found = launchd._state(body, target)
+        found = launchd.service_state(body, target)
         self.assertEqual(found, "xpcproxy")
-        self.assertFalse(found == "running" or found in launchd.STOPPED)
+        self.assertTrue(found)
 
     def test_not_loaded_capture_stays_heartbeat_only(self):
         launchd = lib("launchd")

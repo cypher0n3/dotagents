@@ -34,11 +34,11 @@ class MacReplacementTests(unittest.TestCase):
         for binary in binaries.iterdir():
             binary.chmod(0o755)
         if collision:
-            (config / 'fleet-monitor/example').mkdir(parents=True)
+            (config / 'agent-fleet/fleets/example').mkdir(parents=True)
         if missing_state:
             (state / 'leader-wake/example/event_log.yaml').unlink()
             (state / 'leader-wake/example').rmdir()
-        commands = re.split(r'## Manual `macOS` Replacement\n', REFERENCE.read_text(),
+        commands = re.split(r'## Manual macOS Replacement\n', REFERENCE.read_text(),
                             maxsplit=1, flags=re.IGNORECASE)[1]
         commands = commands.split('```bash\n', 1)[1].split('```', 1)[0]
         with scrubbed_os_environ():
@@ -50,10 +50,10 @@ class MacReplacementTests(unittest.TestCase):
     def test_mac_moves_preserve_history_and_remove_old_login_job(self):
         result, root = self.run_commands()
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
-        for base in ('config', 'state'):
+        for base, moved in (('config', 'agent-fleet/fleets/example'), ('state', 'fleet-monitor/example')):
             self.assertFalse((root / base / 'leader-wake/example').exists())
-            self.assertTrue((root / base / 'fleet-monitor/example').is_dir())
-        self.assertEqual((root / 'config/fleet-monitor/example/policy.yaml').read_text(), 'policy survives\n')
+            self.assertTrue((root / base / moved).is_dir())
+        self.assertEqual((root / 'config/agent-fleet/fleets/example/policy.yaml').read_text(), 'policy survives\n')
         self.assertEqual((root / 'state/fleet-monitor/example/event_log.yaml').read_text(), 'history survives\n')
         self.assertFalse((root / 'home/Library/LaunchAgents/leader-wake-watchdog.example.plist').exists())
         self.assertRegex((root / 'home/scheduler.log').read_text(),
@@ -63,7 +63,7 @@ class MacReplacementTests(unittest.TestCase):
         result, root = self.run_commands(collision=True)
         self.assertNotEqual(result.returncode, 0)
         self.assertTrue((root / 'config/leader-wake/example/policy.yaml').is_file())
-        self.assertFalse((root / 'config/fleet-monitor/example/example').exists())
+        self.assertFalse((root / 'config/agent-fleet/fleets/example/example').exists())
         self.assertTrue((root / 'home/Library/LaunchAgents/leader-wake-watchdog.example.plist').exists())
 
     def test_missing_old_state_stops_before_config_move(self):

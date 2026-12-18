@@ -1,6 +1,6 @@
 gui/<UID>/coordinator-seat-watch.example = {
 	active count = 1
-	path = <root>/xdg/config/fleet-monitor/example/launchd/coordinator-seat-watch.example.plist
+	path = <root>/xdg/config/agent-fleet/fleets/example/launchd/coordinator-seat-watch.example.plist
 	type = LaunchAgent
 	state = running
 

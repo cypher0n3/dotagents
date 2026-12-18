@@ -192,7 +192,7 @@ class CopyTests(HelperCase):
 
 
 class DecisionLogKindTests(LogTestCase):
-    def test_a_read_only_command_repairs_case_timestamp_and_last_ruling(self) -> None:
+    def test_a_read_only_command_normalises_its_view_without_rewriting(self) -> None:
         text = VALID.replace("status: open", "status: Open").replace("last_ruling: 1", "last_ruling: 0")
         text = text.replace("created: '2026-12-11T10:00:00Z'\n  last_ruling",
                             "created: 2026-12-11 05:00-05:00\n  last_ruling")
@@ -202,9 +202,18 @@ class DecisionLogKindTests(LogTestCase):
         self.assertIn("read open[0].status Open as open", err)
         self.assertIn("set meta.last_ruling to 1", err)
         self.assertIn("read meta.created 2026-12-11 05:00-05:00 as 2026-12-11T10:00:00Z", err)
+        self.assertEqual(self.path.read_text(encoding="utf-8"), text)
+        data = self.data()
+        self.assertEqual((data["meta"]["last_ruling"], data["open"][0]["status"]), (0, "Open"))
+        self.assertIn("would repair", self.run_cli("list")[2])
+
+    def test_an_explicit_log_mutation_still_repairs_the_original(self) -> None:
+        text = VALID.replace("status: open", "status: Open").replace("last_ruling: 1", "last_ruling: 0")
+        self.path.write_text(text, encoding="utf-8")
+        self.add("A further choice?")
         data = self.data()
         self.assertEqual((data["meta"]["last_ruling"], data["open"][0]["status"]), (1, "open"))
-        self.assertEqual(self.run_cli("list")[2], "")
+        self.assertNotEqual(self.path.read_text(encoding="utf-8"), text)
 
     def test_a_reference_to_a_missing_card_is_refused(self) -> None:
         self.path.write_text(VALID.replace("    key: k\n", "    key: k\n    follows: Q\n", 1).replace(
