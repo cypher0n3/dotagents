@@ -7,6 +7,7 @@ import json
 import os
 import runpy
 import sys
+import tempfile
 from pathlib import Path
 from unittest import mock
 
@@ -37,6 +38,19 @@ def _dry_run_fixture(name, run):
             fake = support.FakeHerdr()
             fake.send = _forbidden
             stack.enter_context(mock.patch.dict(run.__globals__, {"HerdrRunner": lambda: fake}))
+        elif name == "fleet_setup_check.py":
+            support = importlib.import_module("test_agent_fleet_setup_check")
+            setup = importlib.import_module("agent_fleet_lib.setup_check")
+            base = Path(stack.enter_context(tempfile.TemporaryDirectory()))
+            world = support.World(base)
+            io_type = setup.Io
+
+            def setup_io(**edges):
+                return io_type(env=world.env, cwd=world.root, herdr_run=world.herdr,
+                               which=lambda tool: f"/bin/{tool}" if tool in world.on_path else None,
+                               unit_run=world.unit_run, system="Linux", out=edges["out"], err=edges["err"])
+
+            stack.enter_context(mock.patch.object(setup, "Io", setup_io))
         elif name == "fleet_agents.py":
             herdr = importlib.import_module("agent_fleet_lib.herdr")
             lifecycle = importlib.import_module("agent_fleet_lib.agent_run")
@@ -52,15 +66,6 @@ def _dry_run_fixture(name, run):
 
             stack.enter_context(mock.patch.object(lifecycle, "config_dir", read_config))
             stack.enter_context(mock.patch.object(frontend, "_append", _forbidden))
-        elif name == "fleet_setup_check.py":
-            setup = importlib.import_module("agent_fleet_lib.setup_check")
-
-            def parsed_only(args, _io):
-                if not args.dry_run:
-                    _forbidden()
-                return 0
-
-            stack.enter_context(mock.patch.object(setup, "run", parsed_only))
         else:
             raise AssertionError(f"new dry-run tool needs a safe dependency fixture: {name}")
         yield

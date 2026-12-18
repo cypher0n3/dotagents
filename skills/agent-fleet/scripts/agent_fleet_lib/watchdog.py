@@ -179,7 +179,7 @@ class InboxTarget:
             text = (f"Episode: {finding.episode}\n{finding.reason}.\n"
                     f"From: fleet-monitor-watchdog of fleet {dog.fleet}. "
                     "Recommendation: inspect and restart the daemon; the watchdog keeps checking.\n")
-            path = alerts.write_alert(self.inbox, finding.key, dog.io.now(), text)
+            path = alerts.write_alert(self.inbox, finding.key, dog.io.now(), text, dog.io.env)
             dog.notify(finding.key, alert_notice(finding), str(path), urgent=finding.urgent)
             return f"opened {finding.key}"
         if current is None:

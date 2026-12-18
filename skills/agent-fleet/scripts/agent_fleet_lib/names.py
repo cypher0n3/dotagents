@@ -3,17 +3,16 @@
 from __future__ import annotations
 
 import argparse
-import re
 from collections.abc import Mapping
 from typing import TextIO
 
-from . import cli_tolerance
+from . import cli_tolerance, fleet_config
 from .errors import FleetError
 
 # The tool-wide synonym every fleet tool accepts (docs/specs/cli-tolerance.md).
 FLEET_SYNONYMS = {"--fleet-name": "--fleet"}
 
-NAME_PATTERN = re.compile(r"[a-z][a-z0-9_-]{0,31}")
+NAME_PATTERN = fleet_config.names.NAME_PATTERN
 
 
 def is_safe_name(name: str) -> bool:

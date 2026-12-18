@@ -142,7 +142,7 @@ class RefusedExitTests(RealRunCase):
 
 class XorcTests(RealRunCase):
     def test_xorc_without_a_launch_template_is_refused_before_any_send(self) -> None:
-        self.write_config("root: agent_files\nagents:\n  Implementer:\n    purpose: Runs xorc.\n    kind: xorc\n")
+        self.write_config("root: agents\nagents:\n  Implementer:\n    purpose: Runs xorc.\n    kind: xorc\n")
         for argv in (("agent", "launch", "Implementer", "--dry-run"), ("agent", "launch", "Implementer")):
             code, _out, err = self.command(*argv)
             self.assertEqual(code, 1)
@@ -211,7 +211,7 @@ class ShellTests(RealRunCase):
         wait_for(lambda: not any(row.get("agent") == "pi" for row in self.rows("agent")),
                  "previous inert agent did not exit")
         self.session.command(["pane", "close", active])
-        self.write_config("root: agent_files\nkinds:\n  cursor:\n    delivery:\n      mode: run\n"
+        self.write_config("root: agents\nkinds:\n  cursor:\n    delivery:\n      mode: run\n"
                           "      tui: cursor\nagents:\n  Implementer:\n    purpose: Writes code.\n    kind: cursor\n")
         self.configure_stub("cursor", after_quit_sleep=30, quit_delay=0.3)
         self.start("cursor")
@@ -240,7 +240,7 @@ class FailedStartTests(RealRunCase):
 
 class SendHangTests(RealRunCase):
     def test_a_send_that_hangs_past_the_bound_reports_the_last_step(self) -> None:
-        self.write_config("root: agent_files\nagents:\n  Implementer:\n    purpose: Writes code.\n    kind: cursor\n")
+        self.write_config("root: agents\nagents:\n  Implementer:\n    purpose: Writes code.\n    kind: cursor\n")
         self.start("cursor", session="sess-1")
         actual = agent_live.run_bounded
 

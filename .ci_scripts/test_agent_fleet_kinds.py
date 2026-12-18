@@ -190,7 +190,7 @@ class OverrideTests(unittest.TestCase):
     def setUp(self) -> None:
         self.tmp = tempfile.TemporaryDirectory()
         self.root = make_work_root(Path(self.tmp.name))
-        self.override = self.root / "agent_files" / "agent-kinds.yaml"
+        self.override = self.root / "agents" / "fleet-config.yaml"
 
     def tearDown(self) -> None:
         self.tmp.cleanup()
@@ -199,29 +199,29 @@ class OverrideTests(unittest.TestCase):
         return kinds.load_kinds(workroot.config_for(NO_XDG_ENV, self.root, work_root=self.root).kinds)
 
     def test_override_replaces_one_key_and_keeps_the_rest(self) -> None:
-        self.override.write_text("agent_kinds:\n  claude:\n    compacting: 'Compacting'\n", encoding="utf-8")
+        self.override.write_text("kinds:\n  claude:\n    compacting: 'Compacting'\n", encoding="utf-8")
         loaded = self.load()
         self.assertEqual(loaded["claude"]["compacting"], "Compacting")
         self.assertEqual(loaded["claude"]["state_field"], "agent_status")
         self.assertEqual(loaded["pi"], kinds.load_kinds(None)["pi"])
 
     def test_override_adds_a_new_kind(self) -> None:
-        text = yamlio.dump_yaml({"agent_kinds": {"mine": valid_kind()}})
+        text = yamlio.dump_yaml({"kinds": {"mine": valid_kind()}})
         self.override.write_text(text, encoding="utf-8")
         self.assertIn("mine", self.load())
 
     def test_override_that_breaks_a_rule_fails(self) -> None:
-        self.override.write_text("agent_kinds:\n  codex:\n    stall_ignore: []\n", encoding="utf-8")
+        self.override.write_text("kinds:\n  codex:\n    stall_ignore: []\n", encoding="utf-8")
         with self.assertRaises(errors.FleetError):
             self.load()
 
     def test_override_kind_must_be_a_mapping(self) -> None:
-        self.override.write_text("agent_kinds:\n  codex: plain\n", encoding="utf-8")
+        self.override.write_text("kinds:\n  codex: plain\n", encoding="utf-8")
         with self.assertRaises(errors.FleetError):
             self.load()
 
     def test_override_section_must_be_a_mapping(self) -> None:
-        self.override.write_text("agent_kinds:\n  - codex\n", encoding="utf-8")
+        self.override.write_text("kinds:\n  - codex\n", encoding="utf-8")
         with self.assertRaises(errors.FleetError):
             self.load()
 
@@ -240,24 +240,24 @@ class WorkRootTests(unittest.TestCase):
     def test_env_wins_over_walk_up(self) -> None:
         other = make_work_root(Path(self.tmp.name) / "other")
         found = workroot.resolve_work_root({**NO_XDG_ENV, "AGENT_WORK_ROOT": str(other)},
-                                           self.root / "agent_files" / "coder")
+                                           self.root / "agents" / "coder")
         self.assertEqual(found, other.resolve())
 
-    def test_env_without_agent_files_fails(self) -> None:
+    def test_env_without_agents_fails(self) -> None:
         with self.assertRaises(errors.FleetError):
             workroot.resolve_work_root({**NO_XDG_ENV, "AGENT_WORK_ROOT": self.tmp.name}, self.root)
 
     def test_walk_up_from_home_and_from_repo_checkout(self) -> None:
         checkout = self.root / "repos" / "app" / "src"
         checkout.mkdir(parents=True)
-        for start in (self.root / "agent_files" / "coder", checkout):
+        for start in (self.root / "agents" / "coder", checkout):
             self.assertEqual(workroot.resolve_work_root(NO_XDG_ENV, start), self.root.resolve())
 
     def test_failure_names_both_sources(self) -> None:
         with self.assertRaises(errors.FleetError) as caught:
             workroot.resolve_work_root(NO_XDG_ENV, Path(self.tmp.name))
         self.assertIn("AGENT_WORK_ROOT", str(caught.exception))
-        self.assertIn("agent_files/", str(caught.exception))
+        self.assertIn("agents/", str(caught.exception))
 
 
 class PathAndNameTests(unittest.TestCase):

@@ -33,7 +33,7 @@ kinds:
 """
 MAP = f"""\
 # fleet agents
-root: agent_files
+root: agents
 {KINDS}
 agents:
   FleetLead:
@@ -50,7 +50,7 @@ agents:
 
 
 XORC = """\
-root: agent_files
+root: agents
 kinds:
   xorc:
     session_args: ["-r", "{session_uuid}"]
@@ -84,11 +84,11 @@ class RealRunCase(unittest.TestCase):
         temporary = resources.enter_context(tempfile.TemporaryDirectory(prefix='q9-'))
         self.base = Path(temporary).resolve()
         self.work = make_work_root(self.base, ('Implementer', 'FleetLead'))
-        self.path = self.work / 'fleet-config.yaml'
+        self.path = self.work / 'agents' / 'fleet-config.yaml'
         self.home = self.base / 'home'
         self.config_home = self.base / 'cfg'
         self.state = self.base / 'state'
-        self.home_path = str(self.work / 'agent_files' / 'Implementer')
+        self.home_path = str(self.work / 'agents' / 'Implementer')
         self.herdr_root = self.base / 'herdr'
         binary = self.herdr_root / 'bin'
         binary.mkdir(parents=True)
@@ -149,7 +149,8 @@ class RealRunCase(unittest.TestCase):
         if screen is not None:
             values['screen'] = screen
         self.configure_stub(kind, **values)
-        directory = cwd or self.work / 'agent_files' / name
+        config = lib('workroot').config_for(self.env, self.work, work_root=self.work)
+        directory = cwd or config.home(name)
         directory.mkdir(parents=True, exist_ok=True)
         before = {row['pane_id'] for row in self.rows('pane')}
         self.session.command(['tab', 'create', '--workspace', self.session.workspace,

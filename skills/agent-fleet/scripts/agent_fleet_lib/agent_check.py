@@ -1,10 +1,10 @@
-"""Read-only agent differences (docs/specs/fleet-config.md, Agent Tool)."""
+"""Live agent checks and registration (docs/specs/fleet-config.md, Agent Tool and Detected Agents)."""
 
 from __future__ import annotations
 
 from pathlib import Path
 
-from . import agent_live, kinds
+from . import agent_live, detected_agents, herdr, kinds
 from .agent_target import Api
 from .errors import FleetError
 from .herdr import Seat
@@ -16,10 +16,18 @@ def run(io, fleet: str, api: Api) -> int:
     config, _path, document = api.loaded(io)
     entries = api.entries(document)
     merged = kinds.load_kinds(config.kinds)
+    client = herdr.Herdr(io.herdr_run or herdr.subprocess_runner)
+    raw = client.agents()
+    config = detected_agents.sync(config, raw, env=io.env, fleet=fleet, herdr=client, notes=io.err)
+    found = agent_live.seats(io, merged, reported=raw)
+    if config.entries != entries:
+        entries = config.entries
+    config.ensure_agents(io.err)
     problems = api.problems(config, entries, io, fleet)
+    problems.extend(config.lane_problems())
     if problems:
         raise FleetError("; ".join(problems))
-    rows = _differences(config, entries, agent_live.seats(io, merged))
+    rows = _differences(config, entries, found)
     api.emit(io, {"differences": rows})
     faults = {"unlisted", "wrong_kind", "wrong_home"}
     return CHECK_DIFFERS if any(row["result"] in faults for row in rows) else 0

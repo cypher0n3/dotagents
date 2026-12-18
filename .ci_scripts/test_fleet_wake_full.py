@@ -34,7 +34,8 @@ class FullFleetTests(DaemonCase):
         self.world.agents[1] = agent("w1:p2", "coder", status="working")
 
     def write_capacity(self):
-        (self.root / "fleet-config.yaml").write_text(yamlio.dump_yaml({"agents": self.entries}), encoding="utf-8")
+        (self.root / "agents" / "fleet-config.yaml").write_text(
+            yamlio.dump_yaml({"agents": self.entries}), encoding="utf-8")
         self.registry_file.write_text(yamlio.dump_yaml(self.registry), encoding="utf-8")
 
     def test_each_held_reason_releases_first_tick_without_cooldown_and_backlog_once(self):
@@ -91,7 +92,7 @@ class FullFleetTests(DaemonCase):
                 if case == "unreadable registry":
                     self.registry_file.write_text("backends: [\n", encoding="utf-8")
                 elif case == "unreadable entries":
-                    (self.root / "fleet-config.yaml").write_text("agents: [\n", encoding="utf-8")
+                    (self.root / "agents" / "fleet-config.yaml").write_text("agents: [\n", encoding="utf-8")
                 self.world.advance(4000)
                 self.run_ticks()
                 self.assertIn("work-pending", self.last()["reasons"])

@@ -25,7 +25,7 @@ class WakePlacementTests(DaemonCase):
         self.assertRegex(path.name, r'^\d{8}T\d{12}Z-[0-9a-f]{12}-wake\.md$')
         self.assertIn(f'Wake id: {wake_id}', path.read_text())
         call = self.world.prompts()[0]
-        self.assertEqual(self.world.prompt_text(call), f'WAKE agent_files/_inbox/lead/{path.name}: '
+        self.assertEqual(self.world.prompt_text(call), f'WAKE agents/lead/_inbox/{path.name}: '
                          f'work-pending, hourly-duties; wake={wake_id}')
         self.assertNotIn('--no-header', call)
         self.assertNotIn('--raw-fallback', call)

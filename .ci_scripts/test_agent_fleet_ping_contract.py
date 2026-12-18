@@ -19,14 +19,14 @@ class DaemonPingContractTests(unittest.TestCase):
     """The daemon's ping helpers and herdr's headed rule agree, so a ping is never refused with exit 2."""
 
     def test_wake_ping_passes_the_headed_rule(self) -> None:
-        for path, reasons in (("agent_files/_inbox/lead/20261213T120000-wake.md", ["idle"]),
-                              ("/home/op/My Fleets/agent_files/_inbox/lead/w.md", ["idle", "stale"])):
+        for path, reasons in (("agents/lead/_inbox/20261213T120000-wake.md", ["idle"]),
+                              ("/home/op/My Fleets/agents/lead/_inbox/w.md", ["idle", "stale"])):
             line = sender.wake_ping(path, reasons)
             with self.subTest(line=line):
                 self.assertEqual(headed(line), "[agent fleet-monitor@ext, not operator] " + line)
 
     def test_report_ping_passes_the_headed_rule(self) -> None:
-        for path in ("/srv/fleet/agent_files/_inbox/coord/no-idle-lead.md", "/home/op/My Fleets/coord inbox/r.md"):
+        for path in ("/srv/fleet/agents/coord/_inbox/no-idle-lead.md", "/home/op/My Fleets/coord inbox/r.md"):
             line = sender.report_ping(path)
             with self.subTest(line=line):
                 self.assertEqual(headed(line), "[agent fleet-monitor@ext, not operator] " + line)

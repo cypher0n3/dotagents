@@ -163,9 +163,9 @@ class LeadLookupFallbackTests(LeadCase):
 
     def test_case_insensitive_agent_name(self) -> None:
         self.use(agent("w1:p1", "LEAD"))
-        self.assertEqual(self.matched(), "w1:p1")
-        self.assertIn("lead matched by agent name ignoring case, not exact agent name;"
-                      " run herdr agent rename w1:p1 lead in this wake", self.wake_text())
+        self.assertEqual(self.matched(), "lead")
+        self.assertNotIn("lead matched by", self.wake_text())
+        self.assertNotIn("herdr agent rename", self.wake_text())
 
     def test_tab_label(self) -> None:
         self.use(unnamed("w1:p1", "w1:t1", "something else"), unnamed("w1:p9", "w1:t9", "other"))

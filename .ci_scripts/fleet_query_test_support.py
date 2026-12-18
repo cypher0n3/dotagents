@@ -24,16 +24,16 @@ class QueryFiles:
         self.resources = ExitStack()
         self.home = Path(self.resources.enter_context(tempfile.TemporaryDirectory()))
         self.work = make_work_root(self.home, ("lead", "worker"))
-        (self.work / "agent_files" / "lead" / "decisions.yaml").write_text("")
+        (self.work / "agents" / "_data" / "decisions.yaml").write_text("")
         self.cfg = self.home / "cfg"
         self.new = self.cfg / "agent-fleet" / "fleets"
         self.old = self.cfg / "fleet-monitor"
         self.env = {"HOME": str(self.home), "XDG_CONFIG_HOME": str(self.cfg),
                     "XDG_STATE_HOME": str(self.home / "state"), "FLEET_MONITOR_FLEET": "alpha",
                     "HERDR_WORKSPACE_ID": "w1"}
-        self.project = self.work / "fleet-config.yaml"
+        self.project = self.work / "agents" / "fleet-config.yaml"
         self.project.write_text(
-            "root: agent_files\nagents:\n  lead:\n    purpose: Leads work.\n    kind: pi\n"
+            "root: agents\nagents:\n  lead:\n    purpose: Leads work.\n    kind: pi\n"
             f"  worker:\n    purpose: Checks work.\n    kind: {kind}\n    backend: cloud\n    lead: lead\n")
         self.registry = self.cfg / "agent-fleet" / "backends.yaml"
         registry = ("# shared cloud only; no network request\nbackends:\n  - name: cloud\n    type: cloud\n"
@@ -71,7 +71,7 @@ class QueryFiles:
     def __enter__(self):
         return self
 
-    def __exit__(self, *args):
+    def __exit__(self, *_args):
         self.resources.close()
 
     def snapshot(self):
@@ -102,12 +102,13 @@ class QueryFiles:
         self.calls.append(list(argv))
         replies = {
             ("agent", "list"): {"agents": []},
+            ("workspace", "list"): {"workspaces": [{"workspace_id": "w1", "label": "alpha"}]},
             ("pane", "list"): {"panes": [{"pane_id": "%1", "tab_id": "t1"}]},
             ("tab", "list"): {"tabs": [{"tab_id": "t1", "label": "worker"}]},
         }
         if self.caller:
             lead = {"pane_id": "%lead", "name": "lead", "agent": "pi", "agent_status": "idle",
-                    "cwd": str(self.work / "agent_files" / "lead")}
+                    "cwd": str(self.work / "agents" / "lead")}
             replies[("agent", "list")] = {"agents": [lead]}
             replies[("pane", "list")]["panes"].append({"pane_id": "%lead", "tab_id": "t-lead"})
         if argv == ["agent", "start", "--help"]:
@@ -148,7 +149,8 @@ class QueryFiles:
     def kickoff(self, argv):
         module = lib("kickoff")
         return call_main(module.main, list(argv), lambda out, err: module.Io(
-            env=self.env, cwd=self.work, herdr=lib("herdr").Herdr(self.herdr), git=self.unexpected,
+            env=self.env, cwd=self.work / "agents" / "worker", herdr=lib("herdr").Herdr(self.herdr),
+            git=self.unexpected,
             now=lambda: NOW, out=out, err=err))
 
     def hygiene(self, argv):

@@ -78,7 +78,7 @@ class StopSignalTests(DaemonCase):
     def test_signal_during_a_send_lets_it_finish_and_skips_the_next_lead(self) -> None:
         other = make_work_root(Path(self.tmp.name) / "two", agents=("boss",))
         second = policy_mod.new_lead("work_area", str(other), NO_XDG_ENV)
-        second.update(name="boss", inbox=str(other / "agent_files" / "_inbox" / "boss"), workspace_id="w2",
+        second.update(name="boss", inbox=str(other / "agents" / "boss" / "_inbox"), workspace_id="w2",
                       worker_workspace_id="w2")
         self.policy["leads"].append(second)
         self.write_policy()
@@ -141,7 +141,7 @@ class FleetLogTests(DaemonCase):
         commands = [call[2:4] for call in self.world.calls if call[2] in ("init", "add")]
         self.assertEqual(commands, [["init", "--fleet"], ["add", "--fleet"]])
         self.assertIn("decision-log-init: created the fleet decision log", str(self.log()))
-        log = self.root / "agent_files" / "lead" / "decisions.yaml"
+        log = self.root / "agents" / "_data" / "decisions.yaml"
         log.write_text("", encoding="utf-8")
         self.world.screens["w1:p1"] = f"{RULE}\n> another draft\n{RULE}\n"
         self.run_ticks(2)

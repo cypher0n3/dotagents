@@ -88,8 +88,12 @@ class NameClearTests(RealRunCase):
 class HomeTests(RealRunCase):
     def test_launch_creates_the_agent_home_before_opening_a_tab(self) -> None:
         self.write_config()
-        home = Path(self.home_path)
-        home.rmdir()
+        previous = Path(self.home_path)
+        (previous / "_inbox" / "read").rmdir()
+        (previous / "_inbox" / ".gitignore").unlink()
+        (previous / "_inbox").rmdir()
+        previous.rmdir()
+        home = previous.with_name("implementer")
         code, _out, err = self.command("agent", "launch", "Implementer")
         self.assertEqual((code, err), (0, ""))
         self.assertTrue(home.is_dir())
@@ -97,8 +101,8 @@ class HomeTests(RealRunCase):
         self.assertEqual(flag(created, "--cwd"), str(home))
 
     def test_a_home_outside_the_agent_root_is_refused(self) -> None:
-        layout = "root: agent_files\nlayout:\n  agents_file: \"outside/{Name}/AGENTS.md\"\n"
-        self.write_config(MAP.replace("root: agent_files\n", layout, 1))
+        layout = "root: agents\nlayout:\n  agents_file: \"outside/{Name}/AGENTS.md\"\n"
+        self.write_config(MAP.replace("root: agents\n", layout, 1))
         code, _out, err = self.command("agent", "launch", "Implementer")
         self.assertEqual(code, 1)
         self.assertIn(str(self.work / "outside" / "Implementer"), err)
@@ -107,13 +111,13 @@ class HomeTests(RealRunCase):
 
     def test_launch_uses_the_on_disk_agent_root(self) -> None:
         self.write_config()
-        found = self.work / "Agent_Files"
-        (self.work / "agent_files").rename(found)
+        found = self.work / "Agents"
+        (self.work / "agents").rename(found)
         before = sorted(path.name for path in self.work.iterdir())
         code, _out, err = self.command("agent", "launch", "Implementer")
         self.assertEqual((code, err), (0, ""))
         self.assertEqual(sorted(path.name for path in self.work.iterdir()), before)
-        self.assertFalse((self.work / "agent_files").exists())
+        self.assertFalse((self.work / "agents").exists())
         created = next(call for call in self.calls() if call[:2] == ["tab", "create"])
         self.assertEqual(flag(created, "--cwd"), str(found / "Implementer"))
 
@@ -165,7 +169,7 @@ class RelaunchTests(RealRunCase):
         self.assertEqual(self.sends, [])
 
     def test_a_resume_without_session_args_fails_before_any_exit(self) -> None:
-        self.write_config("root: agent_files\nkinds:\n  pi:\n    session_args: []\n"
+        self.write_config("root: agents\nkinds:\n  pi:\n    session_args: []\n"
                           "agents:\n  Implementer:\n    purpose: Writes code.\n    kind: pi\n")
         self.start()
         code, _out, err = self.command("agent", "relaunch", "Implementer")
@@ -312,7 +316,7 @@ class StopTests(RealRunCase):
         self.assertEqual(process["shell_pid"], process["foreground_process_group_id"])
 
     def test_stop_and_relaunch_exit_the_live_kind(self) -> None:
-        self.write_config("root: agent_files\nagents:\n  Implementer:\n    purpose: Writes code.\n    kind: claude\n")
+        self.write_config("root: agents\nagents:\n  Implementer:\n    purpose: Writes code.\n    kind: claude\n")
         self.start()
         for action in ("stop", "relaunch"):
             flags = ["--fresh"] if action == "relaunch" else []
@@ -359,7 +363,7 @@ class CallerTests(RealRunCase):
         self.assertEqual((code, err), (0, ""))
 
     def test_the_single_lead_may_act_when_the_entry_omits_lead(self) -> None:
-        self.write_config("root: agent_files\nagents:\n  FleetLead:\n    purpose: Dispatches.\n    kind: pi\n"
+        self.write_config("root: agents\nagents:\n  FleetLead:\n    purpose: Dispatches.\n    kind: pi\n"
                           "  Implementer:\n    purpose: Writes code.\n    kind: pi\n")
         lead = self.start(name="FleetLead")
         directory = self.config_home / "agent-fleet" / "fleets" / FLEET

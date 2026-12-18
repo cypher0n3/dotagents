@@ -2,11 +2,12 @@
 
 from __future__ import annotations
 
+from collections.abc import Mapping
 from dataclasses import replace
 from pathlib import Path
 from typing import TYPE_CHECKING
 
-from . import content, sender
+from . import content, fleet_config, sender
 from .errors import ConfigFatal, FleetError
 from .wakefile import SUFFIX, acknowledged, new_id, render, tidy_inbox, write_wake
 from .wakelog import Entry
@@ -27,7 +28,7 @@ def deliver(ctx: Context, lead: dict, record: dict, seat: Seat, wake: Wake) -> t
     """Send one logical wake and retain uncertain references; the tick owns cooldown and missing-lead backoff."""
     pending = pending_wake(ctx, lead, record, wake.found.reasons)
     wake_id = pending["id"] if pending else new_id(ctx.now)
-    target = lead["name"] if seat.name == lead["name"] else seat.pane
+    target = lead["name"] if seat.name.casefold() == lead["name"].casefold() else seat.pane
     if ctx.gate.sweep(target) == sender.LEAD_MISSING:
         detail = "Target not found"
         result = sender.SendResult(sender.LEAD_MISSING, 13, False, "", detail)
@@ -38,7 +39,7 @@ def deliver(ctx: Context, lead: dict, record: dict, seat: Seat, wake: Wake) -> t
     _tidy(ctx, lead)
     kind = {**(ctx.kinds.get(seat.kind) or {}), "name": seat.kind}
     text = render(replace(wake.body, wake_id=wake_id), ctx.policy.get("prompt") or {})
-    line, path = _payload(lead, wake_id, wake.found.reasons, text, kind)
+    line, path = _payload(lead, wake_id, wake.found.reasons, text, kind, env=ctx.env)
     result = ctx.gate.prompt(target, line, kind)
     entry = Entry(time=ctx.time, decision="wake", lead=lead["name"], reasons=wake.found.reasons,
                   send={"exit": result.code, "kept": result.kept, "tier": result.tier},
@@ -63,16 +64,17 @@ def _tidy(ctx: Context, lead: dict) -> None:
                prompting["wake_file_retention_days"], True, protected=frozenset(ctx.unresolved_wakes))
 
 
-def _payload(lead: dict, wake_id: str, reasons: list[str], text: str, kind: dict) -> tuple[str, Path | None]:
+def _payload(lead: dict, wake_id: str, reasons: list[str], text: str, kind: dict,
+             *, env: Mapping[str, str] | None = None) -> tuple[str, Path | None]:
     """Return the line to send and the wake file path: the body inline when it fits, else a pointer to a new file."""
     line = content.inline(text, kind)
     if line is not None:
         return line, None
-    inbox = Path(lead["inbox"])
+    inbox = fleet_config.prepare_inbox(Path(lead["inbox"]), env)
     path = (inbox / f"{wake_id}{SUFFIX}").resolve()
     line = content.pointer(sender.wake_ping(ping_path(path, lead.get("work_area")), reasons) +
                            f"; wake={wake_id}", kind)
-    write_wake(inbox, wake_id, text)
+    write_wake(inbox, wake_id, text, env)
     return line, path
 
 

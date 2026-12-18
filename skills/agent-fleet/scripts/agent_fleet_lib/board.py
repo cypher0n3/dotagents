@@ -65,6 +65,8 @@ def status(task: dict) -> str:
 def assignee(task: dict) -> dict:
     """Return the task's assignee mapping, or an empty one."""
     value = task.get("assignee")
+    if isinstance(value, str):
+        return {"kind": "agent", "agent_type": value}
     return value if isinstance(value, dict) else {}
 
 

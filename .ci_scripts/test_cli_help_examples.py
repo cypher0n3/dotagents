@@ -38,8 +38,9 @@ class HelpExampleTests(ScriptCase):
         self.env["PYTHONDONTWRITEBYTECODE"] = "1"
         self.assertEqual(self.run_script(TODOS, "init").returncode, 0)
         config = self.root / "fleet-config.yaml"
-        config.write_text('root: "agent_files"\nagents:\n  Coder:\n'
+        config.write_text('root: "agents"\nagents:\n  Coder:\n'
                           '    purpose: "Fix the build"\n    kind: "pi"\n', encoding="utf-8")
+        (self.root / "agents" / "coder" / "_inbox" / "read").mkdir(parents=True)
         self.env["AGENT_FLEET_CONFIG"] = str(config)
         self.env["HERDR_WORKSPACE_ID"] = "w1"
         tools = help_tools(REPO, self.run_script)

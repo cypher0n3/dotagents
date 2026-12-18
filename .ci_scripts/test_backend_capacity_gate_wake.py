@@ -69,7 +69,8 @@ class NotionalGateClassificationTests(unittest.TestCase):
         self.env = dict(NO_XDG_ENV)
         self.policy = copy.deepcopy(policy.DEFAULT_POLICY)
         self.policy["leads"] = [policy.new_lead("work_area", str(self.root), NO_XDG_ENV)]
-        (self.root / "fleet-config.yaml").write_text(
+        (self.root / "agents").mkdir(parents=True, exist_ok=True)
+        (self.root / "agents" / "fleet-config.yaml").write_text(
             yamlio.dump_yaml({
                 "agents": {
                     "local-worker": {"purpose": "local", "kind": "pi", "backend": "gpu-a"},
@@ -142,7 +143,8 @@ class CloudBackendLaunchRuleTests(unittest.TestCase):
             reg_dir = cfg / "agent-fleet"
             reg_dir.mkdir(parents=True)
             (reg_dir / "backends.yaml").write_text(yamlio.dump_yaml({"backends": REGISTRY}), encoding="utf-8")
-            (root / "fleet-config.yaml").write_text(
+            (root / "agents").mkdir(parents=True, exist_ok=True)
+            (root / "agents" / "fleet-config.yaml").write_text(
                 "kinds:\n  claude:\n    setting_args:\n      model: [--model, '{model}']\n"
                 "agents:\n  FleetLead:\n    purpose: Lead.\n    kind: claude\n",
                 encoding="utf-8",

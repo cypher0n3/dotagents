@@ -61,6 +61,8 @@ def _coder(seat: Seat, leads: list[dict], open_keys: Callable[[dict], set[str]])
 
 def lead_state(lead: str, keys: set[str]) -> str:
     """Return missing or hung from the lead's open daemon cards, or '' when neither is open."""
+    lead = lead.casefold()
+    keys = {key.casefold() for key in keys}
     missing = f"lead-missing:{lead}"
     if any(key == missing or key.startswith(f"{missing}:") for key in keys):
         return "missing"

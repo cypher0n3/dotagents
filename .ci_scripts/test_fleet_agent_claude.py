@@ -75,7 +75,7 @@ class ClaudeHistoryTests(unittest.TestCase):
 class ClaudeSessionTests(RealRunCase):
     def home_of(self, name: str) -> Path:
         """Return the configured on-disk agent home."""
-        return (self.work / "agent_files" / name).resolve()
+        return lib("workroot").config_for(self.env, self.work, work_root=self.work).home(name).resolve()
 
     def write_claude_trust(self, folder: Path) -> None:
         """Trust only this temporary folder in the temporary Claude record."""

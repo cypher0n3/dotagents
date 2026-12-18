@@ -17,7 +17,7 @@ class KindLifecycleTests(RealRunCase):
 
     def lifecycle(self, kind: str) -> None:
         name = 'Implementer'
-        home = self.work / 'agent_files' / name
+        home = self.work / 'agents' / name
         self.write_config(_config(name, kind))
         if kind == 'claude':
             self.home.mkdir(parents=True, exist_ok=True)

@@ -11,6 +11,7 @@ from pathlib import Path
 
 from . import duty_flags, lead_tick, noidle_coordinator, paths, wallclock
 from .errors import FleetError
+from .herdr import unique_named_seat
 from .names import is_safe_name
 from .reasons import Found
 from .wakefile import WakeBody
@@ -117,7 +118,7 @@ def _wake(ctx: lead_tick.Context, record: dict, due: list[dict], lines: list[str
     """
     coordinator = ctx.policy["coordinator"]
     name = coordinator["name"]
-    seat = next((seat for seat in ctx.seats if seat.name == name), None)
+    seat = unique_named_seat(ctx.seats, name)
     if seat is None:
         return Entry(time=ctx.time, decision="skip", lead=name, skip_reason="coordinator-missing",
                      warnings=warnings), ""

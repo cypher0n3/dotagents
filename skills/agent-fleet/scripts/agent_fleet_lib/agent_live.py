@@ -34,10 +34,10 @@ NO_SESSION = ("no session to resume; --fresh needs direction to start without co
               "Ask the operator.")
 
 
-def seats(io, kinds_map: dict, *, name: str | None = None) -> list[Seat]:
+def seats(io, kinds_map: dict, *, name: str | None = None, reported: list[dict] | None = None) -> list[Seat]:
     """Return live seats, verifying only the named rows when a name is supplied."""
     client = _client(io)
-    reported = client.agents()
+    reported = client.agents() if reported is None else reported
     if name is not None:
         reported = [row for row in reported if str(row.get("name") or "").casefold() == name.casefold()]
     if not reported:
@@ -55,6 +55,8 @@ def named(found: list[Seat], name: str) -> Seat | None:
     """Return the seat whose name matches, ignoring case."""
     folded = name.casefold()
     matches = [seat for seat in found if seat.name.casefold() == folded]
+    if len(matches) > 1:
+        raise FleetError(f"ambiguous agent name {name!r}; found: {', '.join(seat.name for seat in matches)}")
     return matches[0] if matches else None
 
 

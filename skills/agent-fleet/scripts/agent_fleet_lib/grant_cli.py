@@ -75,7 +75,7 @@ def guard(policy: dict, pool: str, env: Mapping[str, str], herdr: Herdr, home: P
     if name is None or budget.find_pool(policy, pool).get("money"):
         raise refusal
     try:
-        seat_pane = herdr.agent(name).get("pane_id")
+        seat_pane = coordinator_role.named_pane(herdr, name)
     except HerdrUnavailable as error:
         raise refusal from error
     if seat_pane != pane:

@@ -73,8 +73,10 @@ class KickoffCase(unittest.TestCase):
         self.enterContext(scrubbed_os_environ())
         self.tmp = tempfile.TemporaryDirectory()
         self.root = make_work_root(Path(self.tmp.name))
-        (self.root / "agent_files" / "_todos" / "todos.yaml").write_text(BOARD, encoding="utf-8")
-        (self.root / "agent_files" / "lead" / "decisions.yaml").write_text("", encoding="utf-8")
+        (self.root / "agents" / "fleet-config.yaml").write_text(yamlio.dump_yaml({"agents": {
+            name: {"purpose": "Works.", "kind": "pi"} for name in ("lead", "coder")}}), encoding="utf-8")
+        (self.root / "agents" / "_data" / "todos.yaml").write_text(BOARD, encoding="utf-8")
+        (self.root / "agents" / "_data" / "decisions.yaml").write_text("", encoding="utf-8")
         self.run = FakeHerdrRun({("agent", "list"): agent_list_json(agent("w1:p1", "lead"),
                                                                     agent("w1:p2", "coder", status="working"))})
         self.env = {"HERDR_ENV": "1", **NO_XDG_ENV}
@@ -84,7 +86,7 @@ class KickoffCase(unittest.TestCase):
 
     def kick(self, argv: list[str], cwd: Path | None = None, git_runner=hygiene.git_runner) -> tuple[int, str, str]:
         return call_main(kickoff.main, argv, lambda out, err: kickoff.Io(
-            env=self.env, cwd=cwd or self.root / "agent_files" / "coder", herdr=herdr.Herdr(self.run), git=git_runner,
+            env=self.env, cwd=cwd or self.root / "agents" / "coder", herdr=herdr.Herdr(self.run), git=git_runner,
             now=lambda: NOW, out=out, err=err))
 
     def parsed(self, text: str) -> dict:
@@ -94,7 +96,7 @@ class KickoffCase(unittest.TestCase):
 class KickoffTests(KickoffCase):
     def test_every_section_key_is_present_for_a_worker(self) -> None:
         code, out, err = self.kick([])
-        self.assertEqual((code, err), (0, "Note: defaulted --as to coder\n"))
+        self.assertEqual((code, err), (0, ""))
         doc = self.parsed(out)
         self.assertEqual(list(doc), ["kickoff", "liveness", "todos", "inbox", "rules", "repos", "done"])
         self.assertEqual(doc["kickoff"]["agent"], "coder")
@@ -102,7 +104,7 @@ class KickoffTests(KickoffCase):
         self.assertEqual(doc["kickoff"]["when"], "2026-12-11 09:30")
 
     def test_lead_gets_evergreen_block_with_pool_and_audit(self) -> None:
-        code, out, _ = self.kick(["--as", "lead"], cwd=self.root)
+        code, out, _ = self.kick([], cwd=self.root / "agents" / "lead")
         doc = self.parsed(out)
         self.assertEqual(code, 0)
         self.assertEqual(list(doc)[-2:], ["evergreen", "done"])
@@ -113,12 +115,12 @@ class KickoffTests(KickoffCase):
         self.assertIn(lib("wakefile").NO_IDLE, doc["evergreen"]["procedure"])
 
     def test_missing_fleet_decision_log_is_reported_with_the_fix(self) -> None:
-        (self.root / "agent_files" / "lead" / "decisions.yaml").unlink()
+        (self.root / "agents" / "_data" / "decisions.yaml").unlink()
         code, out, _ = self.kick([])
         doc = self.parsed(out)
         self.assertEqual(code, 0)
         self.assertEqual(list(doc)[-2:], ["decision_log", "done"])
-        self.assertEqual(doc["decision_log"]["missing"], "agent_files/lead/decisions.yaml")
+        self.assertEqual(doc["decision_log"]["missing"], "agents/_data/decisions.yaml")
         self.assertIn("decision_log.py init --fleet", doc["decision_log"]["fix"])
 
     def test_lead_name_flag(self) -> None:
@@ -136,35 +138,44 @@ class KickoffTests(KickoffCase):
         config = base / "cfg" / "agent-fleet" / "fleets" / "alpha"
         config.mkdir(parents=True, exist_ok=True)
         (config / "policy.yaml").write_text(yamlio.dump_yaml(policy), encoding="utf-8")
+        path = self.root / "agents" / "fleet-config.yaml"
+        data = yamlio.yaml_lite.load(path)
+        data["agents"]["boss"] = {"purpose": "Dispatches.", "kind": "pi"}
+        path.write_text(yamlio.dump_yaml(data), encoding="utf-8")
         self.env.update(HOME=str(base), XDG_CONFIG_HOME=str(base / "cfg"), FLEET_MONITOR_FLEET="alpha")
 
     def test_board_and_lead_name_come_from_the_fleet_policy(self) -> None:
-        (self.root / "agent_files" / "_todos" / "todos.yaml").rename(self.root / "agent_files" / "board.yaml")
-        self.fleet_policy(todos="agent_files/board.yaml")
-        (self.root / "agent_files" / "_inbox" / "boss").mkdir(parents=True)
-        code, out, err = self.kick(["--as", "boss"], cwd=self.root)
+        (self.root / "agents" / "_data" / "todos.yaml").rename(self.root / "agents" / "board.yaml")
+        self.fleet_policy(todos="agents/board.yaml")
+        (self.root / "agents" / "boss" / "_inbox" / "read").mkdir(parents=True)
+        (self.root / "agents" / "boss" / "_inbox" / ".gitignore").write_text("*", encoding="utf-8")
+        code, out, err = self.kick([], cwd=self.root / "agents" / "boss")
         self.assertEqual((code, err), (0, "Note: defaulted --fleet to alpha\n"))
         doc = self.parsed(out)
-        self.assertEqual(doc["todos"]["source"], "agent_files/board.yaml")
+        self.assertEqual(doc["todos"]["source"], "agents/board.yaml")
         self.assertEqual(doc["evergreen"]["pool_unstarted"], 1)
-        self.assertIn("--file agent_files/board.yaml", doc["evergreen"]["pool"])
-        self.assertIn("Update agent_files/board.yaml", doc["rules"]["todo_hygiene"])
-        self.assertNotIn("evergreen", self.parsed(self.kick(["--as", "boss", "--lead-name", "lead"])[1]))
+        self.assertIn("--file agents/board.yaml", doc["evergreen"]["pool"])
+        self.assertIn("Update agents/board.yaml", doc["rules"]["todo_hygiene"])
+        code, out, _ = self.kick(["--lead-name", "lead"], cwd=self.root / "agents" / "boss")
+        self.assertEqual(code, 0)
+        self.assertNotIn("evergreen", self.parsed(out))
 
     def test_a_work_root_outside_the_fleet_or_a_bad_policy_keeps_the_defaults(self) -> None:
-        self.fleet_policy(todos="agent_files/board.yaml")
+        self.fleet_policy(todos="agents/board.yaml")
         other = make_work_root(Path(self.tmp.name) / "elsewhere")
-        (other / "agent_files" / "_todos" / "todos.yaml").write_text(BOARD, encoding="utf-8")
-        code, out, _ = self.kick(["--as", "lead"], cwd=other)
+        (other / "agents" / "fleet-config.yaml").write_text(yamlio.dump_yaml({"agents": {
+            "lead": {"purpose": "Leads.", "kind": "pi"}}}), encoding="utf-8")
+        (other / "agents" / "_data" / "todos.yaml").write_text(BOARD, encoding="utf-8")
+        code, out, _ = self.kick([], cwd=other / "agents" / "lead")
         self.assertEqual(code, 0)
-        self.assertEqual(self.parsed(out)["todos"]["source"], "agent_files/_todos/todos.yaml")
+        self.assertEqual(self.parsed(out)["todos"]["source"], "agents/_data/todos.yaml")
         self.assertIn("evergreen", self.parsed(out))
         config = Path(self.env["XDG_CONFIG_HOME"]) / "agent-fleet" / "fleets" / "alpha" / "policy.yaml"
         config.write_text("tick_seconds: 1\n", encoding="utf-8")
-        code, out, err = self.kick(["--as", "lead"], cwd=self.root)
+        code, out, err = self.kick([], cwd=self.root / "agents" / "lead")
         self.assertEqual(code, 1)
         self.assertIn("Error: fleet policy unusable", err)
-        self.assertEqual(self.parsed(out)["todos"]["source"], "agent_files/_todos/todos.yaml")
+        self.assertEqual(self.parsed(out)["todos"]["source"], "agents/_data/todos.yaml")
 
     def test_liveness_marks_you_and_skips_outside_herdr(self) -> None:
         doc = self.parsed(self.kick([])[1])
@@ -186,37 +197,54 @@ class KickoffTests(KickoffCase):
         self.assertEqual((todos["open"], todos["mine"]), (2, 3))
         self.assertEqual(todos["items"][0], {"status": "pending", "id": "t1", "title": "Mine pending",
                                              "repos": ["app"]})
-        lead = self.parsed(self.kick(["--as", "lead"])[1])["todos"]["items"][0]
+        lead = self.parsed(self.kick([], cwd=self.root / "agents" / "lead")[1])["todos"]["items"][0]
         self.assertTrue(lead["lands_together"])
 
     def test_todos_truncate_with_pointer(self) -> None:
         tasks = [{"id": f"t{i}", "title": "x", "assignee": {"kind": "agent", "agent_type": "coder"}}
                  for i in range(25)]
-        (self.root / "agent_files" / "_todos" / "todos.yaml").write_text(yamlio.dump_yaml({"todos": tasks}),
-                                                                         encoding="utf-8")
+        (self.root / "agents" / "_data" / "todos.yaml").write_text(yamlio.dump_yaml({"todos": tasks}),
+                                                                   encoding="utf-8")
         items = self.parsed(self.kick([])[1])["todos"]["items"]
         self.assertEqual(len(items), 21)
-        self.assertIn("5 more; read agent_files/_todos/todos.yaml", items[-1])
+        self.assertIn("5 more; read agents/_data/todos.yaml", items[-1])
 
     def test_missing_board_is_reported(self) -> None:
-        (self.root / "agent_files" / "_todos" / "todos.yaml").unlink()
-        code, out, err = self.kick(["--as", "lead"])
+        (self.root / "agents" / "_data" / "todos.yaml").unlink()
+        code, out, err = self.kick([], cwd=self.root / "agents" / "lead")
         self.assertEqual(code, 1)
         self.assertIn("todo board unreadable", err)
         doc = self.parsed(out)
         self.assertIn("error", doc["todos"])
         self.assertEqual(doc["evergreen"]["pool_unstarted"], 0)
 
+    def test_liveness_marks_the_caller_without_regard_to_name_case(self) -> None:
+        self.run.answers[("agent", "list")] = agent_list_json(agent("w1:p1", "lead"), agent("w1:p2", "CODER"))
+        code, out, err = self.kick([])
+        self.assertEqual(code, 0, err)
+        rows = self.parsed(out)["liveness"]["agents"]
+        self.assertTrue(next(row for row in rows if row["name"] == "CODER")["you"])
+
+    def test_lead_name_option_matches_without_regard_to_case(self) -> None:
+        code, out, err = self.kick(["--lead-name", "LEAD"], cwd=self.root / "agents" / "lead")
+        self.assertEqual(code, 0, err)
+        self.assertIn("evergreen", self.parsed(out))
+
     def test_inbox_lists_unread_only(self) -> None:
-        inbox = self.root / "agent_files" / "_inbox" / "coder"
+        inbox = self.root / "agents" / "coder" / "_inbox"
         (inbox / "2026-12-11-lead-task.md").write_text("x", encoding="utf-8")
         (inbox / "read" / "old.md").write_text("x", encoding="utf-8")
         doc = self.parsed(self.kick([])[1])["inbox"]
         self.assertEqual(doc["unread"], ["2026-12-11-lead-task.md"])
-        self.assertEqual(doc["convention"], "move drained items to agent_files/_inbox/coder/read/")
+        self.assertEqual(doc["convention"], "move drained items to agents/coder/_inbox/read/")
 
     def test_unreadable_inbox_is_reported(self) -> None:
-        code, out, err = self.kick(["--as", "ghost"], cwd=self.root)
+        inbox = self.root / "agents" / "coder" / "_inbox"
+        (inbox / "read").rmdir()
+        (inbox / ".gitignore").unlink()
+        inbox.rmdir()
+        inbox.write_text("not a directory", encoding="utf-8")
+        code, out, err = self.kick([])
         self.assertEqual(code, 1)
         self.assertIn("inbox unreadable", err)
         self.assertIn("error", self.parsed(out)["inbox"])
@@ -226,37 +254,38 @@ class KickoffTests(KickoffCase):
         self.assertIn("safe_send_gate: |", out)
         rules = self.parsed(out)["rules"]
         self.assertIn("agent-fleet.md#safe-send-integration", rules["safe_send_gate"])
-        self.assertIn("agent_files/coder/AGENTS.md", rules["task_start_ritual"])
+        self.assertIn("agents/coder/AGENTS.md", rules["task_start_ritual"])
 
     def test_identity_errors(self) -> None:
         code, _, err = self.kick([], cwd=self.root)
         self.assertEqual(code, 1)
-        self.assertIn("the following arguments are required: --as", err)
-        self.assertIn("Example: kickoff.py --as <AGENT>", err)
-        code, _, err = self.kick([], cwd=self.root / "agent_files" / "_todos")
-        self.assertIn("the following arguments are required: --as", err)
+        self.assertIn("cwd is outside a known agent folder", err)
+        code, _, err = self.kick([], cwd=self.root / "agents" / "_data")
+        self.assertIn("cwd is outside a known agent folder", err)
         code, _, err = self.kick([], cwd=Path(self.tmp.name))
         self.assertIn("no work root", err)
 
     def test_invalid_kinds_override_stops(self) -> None:
-        (self.root / "agent_files" / "agent-kinds.yaml").write_text("agent_kinds:\n  pi: x\n", encoding="utf-8")
+        path = self.root / "agents" / "fleet-config.yaml"
+        path.write_text(path.read_text(encoding="utf-8") + "kinds:\n  pi: x\n", encoding="utf-8")
         code, out, err = self.kick([])
         self.assertEqual((code, out), (1, ""))
-        self.assertIn("Error:", err)
+        self.assertIn("agent kind 'pi' in the override must be a mapping", err)
+        self.assertNotIn("both", err)
 
-    def test_work_root_from_env_runs_from_anywhere(self) -> None:
+    def test_work_root_from_env_still_requires_an_agent_folder(self) -> None:
         self.env["AGENT_WORK_ROOT"] = str(self.root)
-        code, out, _ = self.kick(["--as", "coder"], cwd=Path(self.tmp.name))
-        self.assertEqual(code, 0)
-        self.assertEqual(self.parsed(out)["kickoff"]["identity_from"], "--as")
+        code, out, err = self.kick([], cwd=Path(self.tmp.name))
+        self.assertEqual((code, out), (1, ""))
+        self.assertIn("known agent folder", err)
 
 
 class KickoffRepoTests(KickoffCase):
-    def test_per_repo_status_counts_and_collisions_from_inside_a_checkout(self) -> None:
+    def test_per_repo_status_counts_and_collisions_from_agent_home(self) -> None:
         app = make_repo(self.root / "repos" / "app", branches=3)
         make_repo(self.root / "repos" / "meta")
         (app / "new.txt").write_text("x", encoding="utf-8")
-        code, out, _ = self.kick(["--as", "coder"], cwd=app)
+        code, out, _ = self.kick([], cwd=self.root / "agents" / "coder")
         repos = self.parsed(out)["repos"]
         self.assertEqual(code, 0)
         self.assertEqual(repos[0]["name"], "app")
@@ -285,18 +314,20 @@ class AuditTests(unittest.TestCase):
     def test_clean_and_dirty_homes(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             root = make_work_root(Path(tmp))
+            (root / "agents" / "fleet-config.yaml").write_text(yamlio.dump_yaml({"agents": {
+                "coder": {"purpose": "Codes.", "kind": "pi"}}}), encoding="utf-8")
             config = lib("workroot").config_for(NO_XDG_ENV, root)
             self.assertEqual(audit.raw_herdr_hits(config), {"unexplained": [], "documented_exceptions": []})
-            home = root / "agent_files" / "coder"
+            home = root / "agents" / "coder"
             (home / "notes.md").write_text("ok\nherdr agent prompt lead hi\n"
                                            "python3 herdr_send.py prompt lead --text x\nherdr pane run w1:p1 ls\n",
                                            encoding="utf-8")
             (home / "bin.dat").write_bytes(b"\xff\xfeherdr agent prompt")
             (home / "big.txt").write_text("send-text\n" * 200_000, encoding="utf-8")
             (home / "link.md").symlink_to(home / "notes.md")
-            (root / "agent_files" / "_inbox" / "coder" / "x.md").write_text("send-text", encoding="utf-8")
+            (root / "agents" / "coder" / "_inbox" / "x.md").write_text("send-text", encoding="utf-8")
             self.assertEqual([hit["path:line"] for hit in audit.raw_herdr_hits(config)["unexplained"]],
-                             ["agent_files/coder/notes.md:2", "agent_files/coder/notes.md:4"])
+                             ["agents/coder/notes.md:2", "agents/coder/notes.md:4"])
 
 
 class BoardTests(unittest.TestCase):
@@ -306,10 +337,10 @@ class BoardTests(unittest.TestCase):
                  {"status": "blocked", "assignee": {"kind": "agent"}},
                  {"status": "pending", "assignee": {"kind": "human", "name": "op"}},
                  {"status": "done", "tags": ["pool"]}, {"tags": ["pool"]}, {"tags": ["pool"], "assignee": "x"}]
-        self.assertEqual(len(board.actionable(tasks, ["pending", "in_progress", "blocked"], ["agent"])), 3)
-        self.assertEqual(len(board.actionable(tasks, ["pending"], ["agent", "human"])), 3)
+        self.assertEqual(len(board.actionable(tasks, ["pending", "in_progress", "blocked"], ["agent"])), 4)
+        self.assertEqual(len(board.actionable(tasks, ["pending"], ["agent", "human"])), 4)
         self.assertEqual(len(board.blocked(tasks)), 1)
-        self.assertEqual(sum(board.is_unstarted_pool(t) for t in tasks), 2)
+        self.assertEqual(sum(board.is_unstarted_pool(t) for t in tasks), 1)
         self.assertEqual(board.assignee_name(tasks[4]), "op")
 
     def test_bad_boards(self) -> None:
@@ -499,8 +530,10 @@ class EntryPointTests(unittest.TestCase):
     def test_scripts_run_as_main(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             root = make_work_root(Path(tmp))
+            (root / "agents" / "fleet-config.yaml").write_text(yamlio.dump_yaml({"agents": {
+                "coder": {"purpose": "Codes.", "kind": "pi"}}}), encoding="utf-8")
             env = {"AGENT_WORK_ROOT": str(root), "PATH": os.environ.get("PATH", ""), **NO_XDG_ENV}
-            code, out, _ = run_script("kickoff.py", ["--as", "coder"], env, Path(tmp))
+            code, out, _ = run_script("kickoff.py", [], env, root / "agents" / "coder")
             self.assertEqual(code, 0)
             self.assertIn("kickoff:", out)
             code, out, _ = run_script("repo_hygiene.py", [], env, Path(tmp))

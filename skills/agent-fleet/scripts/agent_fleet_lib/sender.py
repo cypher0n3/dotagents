@@ -256,9 +256,9 @@ class DecisionLog:
         return self.run(argv, self._env(work_area))
 
     def fleet_log(self, work_area: str) -> Path:
-        """Return the fleet decision log that --fleet resolves for this work area: {root}/lead/decisions.yaml."""
+        """Return the fleet decision log that --fleet resolves for this work area: {root}/_data/decisions.yaml."""
         config = config_for(self._env(work_area), Path(work_area), work_root=Path(work_area))
-        return config.root_dir() / "lead" / "decisions.yaml"
+        return config.data_dir() / "decisions.yaml"
 
     def init_log(self, work_area: str) -> Completed:
         """Create the work area's fleet decision log."""

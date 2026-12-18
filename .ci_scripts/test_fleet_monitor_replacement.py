@@ -51,7 +51,7 @@ class ManualReplacementTests(unittest.TestCase):
             (config / 'agent-fleet/fleets/example').mkdir(parents=True)
         commands = REFERENCE.read_text().split('```bash\n', 1)[1].split('```', 1)[0]
         commands = commands.replace("'<path-key>' '<new-path>'",
-                                    "'leads.0.inbox' " + shlex.quote(str(work / 'agent_files/_inbox/lead')))
+                                    "'leads.0.inbox' " + shlex.quote(str(work / 'agents/lead/_inbox')))
         with scrubbed_os_environ():
             env = {**os.environ, 'HOME': str(home), 'XDG_CONFIG_HOME': str(config), 'XDG_STATE_HOME': str(state),
                    'PATH': str(binaries) + os.pathsep + os.environ['PATH']}

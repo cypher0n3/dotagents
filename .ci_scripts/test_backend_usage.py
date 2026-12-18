@@ -118,10 +118,11 @@ class BackendUsageTests(unittest.TestCase):
         store.policy_path.write_text(yamlio.dump_yaml(data), encoding="utf-8")
 
     def _write_agents(self, work_area: Path, agents: dict) -> None:
-        (work_area / "fleet-config.yaml").write_text(yamlio.dump_yaml({"agents": agents}), encoding="utf-8")
+        (work_area / "agents").mkdir(parents=True, exist_ok=True)
+        (work_area / "agents" / "fleet-config.yaml").write_text(yamlio.dump_yaml({"agents": agents}), encoding="utf-8")
 
     def _write_board(self, work_area: Path, todos: list[dict]) -> None:
-        todos_path = work_area / "agent_files" / "_todos" / "todos.yaml"
+        todos_path = work_area / "agents" / "_data" / "todos.yaml"
         todos_path.parent.mkdir(parents=True, exist_ok=True)
         todos_path.write_text(yamlio.dump_yaml({"todos": todos}), encoding="utf-8")
 
@@ -180,7 +181,7 @@ class BackendUsageTests(unittest.TestCase):
 
     def test_unreadable_board_herdr_and_registry_report_unknown_never_zero(self) -> None:
         # Remove beta's board.
-        (self.beta_work / "agent_files" / "_todos" / "todos.yaml").unlink()
+        (self.beta_work / "agents" / "_data" / "todos.yaml").unlink()
         code, out, err = self.run_usage()
         self.assertEqual(code, 0, err)
         data = yamlio.plain(yamlio.load_yaml(self._tmp_yaml(out)))

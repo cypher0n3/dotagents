@@ -39,16 +39,16 @@ class ReloadTests(DaemonCase):
         self.run_ticks()
         other = make_work_root(Path(self.tmp.name) / "other")
         self.policy["leads"][0]["work_area"] = str(other)
-        self.policy["leads"][0]["inbox"] = str(other / "agent_files" / "_inbox" / "lead")
+        self.policy["leads"][0]["inbox"] = str(other / "agents" / "lead" / "_inbox")
         self.write_policy()
         self.run_ticks()
         self.assertEqual(self.last()["decision"], "wake")
 
     def test_board_and_kinds_errors_are_logged(self) -> None:
-        (self.root / "agent_files" / "_todos" / "todos.yaml").unlink()
+        (self.root / "agents" / "_data" / "todos.yaml").unlink()
         self.run_ticks()
         self.assertIn("todo board unreadable", self.last()["skip_reason"])
-        (self.root / "agent_files" / "agent-kinds.yaml").write_text("agent_kinds:\n  pi: x\n", encoding="utf-8")
+        self.kinds_override({"pi": "x"})
         self.run_ticks()
         self.assertEqual(self.last()["decision"], "error")
 

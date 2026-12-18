@@ -2,9 +2,11 @@
 
 from __future__ import annotations
 
+from collections.abc import Mapping
 from datetime import datetime, timezone
 from pathlib import Path
 
+from . import fleet_config
 from .yamlio import atomic_write
 
 CLOSED = ".closed"
@@ -20,8 +22,9 @@ def file_prefix(key: str) -> str:
     return key.replace(":", "_")
 
 
-def write_alert(inbox: Path, key: str, now: float, text: str) -> Path:
+def write_alert(inbox: Path, key: str, now: float, text: str, env: Mapping[str, str] | None = None) -> Path:
     """Write `Key: <key>` then text to <key with _>_<stamp>.md in inbox and return its path."""
+    inbox = fleet_config.prepare_inbox(inbox, env)
     path = inbox / f"{file_prefix(key)}_{alert_stamp(now)}.md"
     atomic_write(path, f"Key: {key}\n{text}")
     return path

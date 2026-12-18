@@ -26,7 +26,7 @@ class HungMessageTests(unittest.TestCase):
         ctx = SimpleNamespace(pane_bad={name: 0}, now=1200, policy={})
         for extra in ("", "/" + "project/" * 14):
             where = ("/home/operator/projects/github/dotagents_fleet-batch-wip" + extra
-                     + f"/agent_files/{name}/decisions.yaml")
+                     + f"/agents/{name}/decisions.yaml")
             with self.subTest(where=where), \
                     unittest.mock.patch.object(noidle_lead, "last_output", return_value="working " * 15):
                 notice = noidle_lead.hung_notice(ctx, name)

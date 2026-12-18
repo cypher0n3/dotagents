@@ -8,6 +8,8 @@ from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field, replace
 from pathlib import Path
 
+from fleet_config.registration import register
+
 from . import (backends, coordinator_tick, degraded, eventlog, fleet_config, heartbeat, lead_find,
                lead_tick, noidle_lead, note_send, notify, sender)
 from .degraded import DegradedStates
@@ -275,16 +277,27 @@ class Daemon:
         """
         work = Path(lead["work_area"])
         try:
-            return config_for(self.deps.env, work, work_root=work)
-        except FleetError:
+            config = config_for(self.deps.env, work, work_root=work)
+            config.ensure_agents()
+            return config
+        except FleetError as error:
+            if isinstance(error.__cause__, fleet_config.FleetSelectionError):
+                raise ConfigFatal(str(error)) from error
             return fleet_config.FleetConfig(work)
 
     def _lead_entries(self, lead: dict, agents: list) -> list[Entry]:
         record = self.state["leads"].setdefault(lead["name"], {"work_area": lead["work_area"]})
-        config = self._lead_config(lead)
         try:
+            config = self._lead_config(lead)
             ctx = replace(self._context(agents, load_kinds(config.kinds)), board=board_path(self.policy, config))
-        except FleetError as error:
+            if config.project_path is not None:
+                workspace, warnings = lead_find.lead_workspace(ctx, lead)
+                scope = {workspace, str(lead.get("worker_workspace_id") or "")} - {""}
+                if not warnings:
+                    register(config, agents, scope)
+        except (FleetError, fleet_config.FleetConfigError) as error:
+            if isinstance(error, ConfigFatal):
+                raise
             return [self._entry("error", str(error), lead["name"])]
         self._retry_pending_sweeps(ctx, lead)
         return [*lead_tick.run_lead(ctx, lead, record), *noidle_lead.check_lead(ctx, lead),
@@ -356,7 +369,7 @@ def _lead_returned(ctx: lead_tick.Context, lead: dict) -> bool:
     if notes or not workspace:
         return False
     name = lead["name"]
-    return any(seat.name == name and seat.workspace == workspace for seat in ctx.seats)
+    return any(seat.name.casefold() == name.casefold() and seat.workspace == workspace for seat in ctx.seats)
 
 
 def load_profiles(herdr_send: Path) -> dict:

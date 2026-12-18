@@ -15,7 +15,7 @@ from .errors import FleetError
 from .herdr import Herdr, seats
 from .kinds import load_kinds
 from .names import FLEET_SYNONYMS, require_fleet
-from .paths import config_dir, state_dir
+from .paths import agents_root, config_dir, state_dir
 from .policy import PolicyStore
 from .wakefile import NO_IDLE
 from .workroot import resolve_config
@@ -69,10 +69,10 @@ class Context:
     board: str
     errors: list[str] = field(default_factory=list)
     event_log: Path | None = None
+    notes: TextIO | None = None
 
 
-INPUT_EXAMPLE = """as: "Coder"
-fleet: "alpha"
+INPUT_EXAMPLE = """fleet: "alpha"
 """
 
 
@@ -92,7 +92,9 @@ def identity_section(ctx: Context) -> dict:
     """Return who is running kickoff, when, how the name was found, and where its AGENTS.md is."""
     return {"agent": ctx.agent, "when": ctx.now().strftime("%Y-%m-%d %H:%M"), "identity_from": ctx.identity_from,
             "work_root": str(ctx.work_root),
-            "home_agents_md": _relative(ctx, ctx.config.agents_file_path(ctx.agent))}
+            "home_agents_md": _relative(ctx, ctx.config.agents_file_path(ctx.agent)),
+            "instructions": [str(path) for path in ctx.config.instruction_paths(
+                ctx.agent, agents_root(ctx.env, _home(ctx.env)) / "AGENTS.md")]}
 
 
 def liveness_section(ctx: Context) -> dict:
@@ -108,7 +110,7 @@ def liveness_section(ctx: Context) -> dict:
         section["error"] = str(error)
         return section
     section["agents"] = [{"pane": seat.pane, "state": seat.state, "name": seat.name,
-                          **({"you": True} if seat.name == ctx.agent else {})} for seat in found]
+                          **({"you": True} if seat.name.casefold() == ctx.agent.casefold() else {})} for seat in found]
     return section
 
 
@@ -127,7 +129,9 @@ def todos_section(ctx: Context, tasks: list[dict] | None) -> dict:
     if tasks is None:
         section["error"] = "todo board unreadable; see the Error: line"
         return section
-    mine = [task for task in tasks if board.assignee_name(task) == ctx.agent]
+    lane = ctx.config.entries.get(ctx.agent, {}).get("lane")
+    names = {ctx.agent.casefold(), str(lane or "").casefold()} - {""}
+    mine = [task for task in tasks if board.assignee_name(task).casefold() in names]
     open_mine = [task for task in mine if board.is_open(task)]
     section.update(open=len(open_mine), mine=len(mine),
                    items=_truncate([_task_item(t) for t in open_mine], ctx.board))
@@ -140,10 +144,11 @@ def inbox_section(ctx: Context) -> dict:
     relative = _relative(ctx, inbox) + "/"
     section: dict = {"path": relative, "convention": f"move drained items to {relative}read/"}
     try:
-        unread = sorted(path.name for path in inbox.iterdir() if path.is_file())
-    except OSError as error:
-        ctx.errors.append(f"inbox unreadable: {inbox}: {error.strerror}")
-        section["error"] = f"unreadable: {error.strerror}"
+        ctx.config.ensure_inbox(ctx.agent, ctx.notes)
+        unread = sorted(path.name for path in inbox.iterdir() if path.is_file() and path.name != ".gitignore")
+    except (OSError, fleet_config.FleetConfigError) as error:
+        ctx.errors.append(f"inbox unreadable: {inbox}: {error}")
+        section["error"] = f"unreadable: {error}"
         return section
     section["unread"] = _truncate(unread, relative)
     return section
@@ -201,7 +206,7 @@ def evergreen_section(ctx: Context, tasks: list[dict] | None) -> dict:
 
 def decision_log_section(ctx: Context) -> dict | None:
     """Return the missing fleet decision log and the command that creates it, or None when it exists."""
-    fleet_log = f"{ctx.config.root}/lead/decisions.yaml"
+    fleet_log = f"{ctx.config.root}/_data/decisions.yaml"
     if (ctx.work_root / fleet_log).is_file():
         return None
     return {"missing": fleet_log, "fix": f"run from the work root: {FLEET_LOG_INIT}"}
@@ -222,10 +227,8 @@ def build(ctx: Context) -> dict:
     document = {"kickoff": identity_section(ctx), "liveness": liveness_section(ctx),
                 "todos": todos_section(ctx, tasks), "inbox": inbox_section(ctx), "rules": rules_section(ctx),
                 "repos": repos_section(ctx, tasks)}
-    if ctx.agent == ctx.lead_name:
+    if ctx.agent.casefold() == ctx.lead_name.casefold():
         document["evergreen"] = evergreen_section(ctx, tasks)
-    if ctx.config.warnings:
-        document["warnings"] = list(ctx.config.warnings)
     missing_log = decision_log_section(ctx)
     if missing_log:
         document["decision_log"] = missing_log
@@ -237,9 +240,7 @@ def build_parser() -> cli_tolerance.TolerantParser:
     """Return the kickoff.py parser."""
     parser = cli_tolerance.TolerantParser(
         input_example=INPUT_EXAMPLE, prog="kickoff.py", description="Print live fleet state as YAML.", synonyms={
-            **FLEET_SYNONYMS, "--agent": "--as", "--name": "--as", "--fleet-config": "--config"})
-    parser.add_argument("--as", dest="agent",
-                        help="Agent name in any case (default: inferred from the agent home holding cwd)")
+            **FLEET_SYNONYMS, "--fleet-config": "--config"})
     parser.add_argument("--config", help="Project fleet-config.yaml (default: $AGENT_FLEET_CONFIG, else discovered)")
     parser.add_argument("--lead-name",
                         help="Name of the lead agent (default: the fleet policy's lead for this work root, else lead)")
@@ -298,20 +299,14 @@ def _default_from_env(args: argparse.Namespace, io: Io) -> None:
             cli_tolerance.note_default(io.err, switch, io.env[variable])
 
 
-def _identify(parser: cli_tolerance.TolerantParser, args: argparse.Namespace,
-              io: Io) -> tuple[fleet_config.FleetConfig, str]:
-    """Return the fleet configuration and the agent: --as in any case, else the home holding cwd."""
-    config = resolve_config(io.env, io.cwd, args.config)
-    if not args.agent:
-        agent = config.infer_agent(io.cwd)
-        if agent is None:
-            parser.error("the following arguments are required: --as", FleetError.exit_code)
-        cli_tolerance.note_default(io.err, "--as", agent)
-        return config, agent
-    try:
-        return config, config.canonical_name(args.agent)
-    except fleet_config.FleetConfigError as error:
-        raise FleetError(str(error)) from error
+def _identify(args: argparse.Namespace, io: Io) -> tuple[fleet_config.FleetConfig, str]:
+    """Return the configuration and the known agent whose folder holds cwd."""
+    env = {**io.env, **({"FLEET_MONITOR_FLEET": args.fleet} if args.fleet else {})}
+    config = resolve_config(env, io.cwd, args.config)
+    agent = config.infer_agent(io.cwd)
+    if agent is None or not any(key.casefold() == agent.casefold() for key in config.entries):
+        raise FleetError(f"cwd is outside a known agent folder; known agents: {', '.join(config.entries)}")
+    return config, config.message_agent(agent)
 
 
 def main(argv: list[str], io: Io) -> int:
@@ -320,7 +315,7 @@ def main(argv: list[str], io: Io) -> int:
     args = cli_tolerance.parse(parser, argv)
     _default_from_env(args, io)
     try:
-        config, agent = _identify(parser, args, io)
+        config, agent = _identify(args, io)
         kinds = load_kinds(config.kinds)
     except FleetError as error:
         print(f"Error: {error}", file=io.err)
@@ -333,10 +328,10 @@ def main(argv: list[str], io: Io) -> int:
         errors.append(f"fleet policy unusable, using the defaults: {error}")
         settings = FleetSettings()
     event_log = state_dir(io.env, _home(io.env), args.fleet) / eventlog.EVENT_LOG if args.fleet else None
-    ctx = Context(config=config, work_root=work_root, agent=agent, identity_from="--as" if args.agent else "cwd",
+    ctx = Context(config=config, work_root=work_root, agent=agent, identity_from="cwd",
                   lead_name=args.lead_name or settings.lead_name, herdr=io.herdr, git=io.git, env=io.env,
-                  now=io.now, kinds=kinds, board=settings.board or f"{config.root}/_todos/todos.yaml", errors=errors,
-                  event_log=event_log)
+                  now=io.now, kinds=kinds, board=settings.board or f"{config.root}/_data/todos.yaml", errors=errors,
+                  event_log=event_log, notes=io.err)
     try:
         document = build(ctx)
     except fleet_config.FleetConfigError as error:

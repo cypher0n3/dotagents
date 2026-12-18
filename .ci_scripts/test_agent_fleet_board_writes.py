@@ -19,7 +19,7 @@ KEY = "board-unparsable:lead"
 
 class BoardEpisodeCase(DaemonCase):
     def board_path(self):
-        return self.root / "agent_files" / "_todos" / "todos.yaml"
+        return self.root / "agents" / "_data" / "todos.yaml"
 
     def corrupt(self) -> None:
         self.board_path().write_text("todos: [unclosed\n", encoding="utf-8")

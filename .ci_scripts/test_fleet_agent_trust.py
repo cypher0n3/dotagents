@@ -32,7 +32,7 @@ def _slug(home: Path) -> str:
 
 def _config(name: str, kind: str) -> str:
     """Return a minimal fleet map with one lead and the named worker."""
-    return (f"root: agent_files\nagents:\n  FleetLead:\n    purpose: Dispatches the fleet.\n    kind: pi\n"
+    return (f"root: agents\nagents:\n  FleetLead:\n    purpose: Dispatches the fleet.\n    kind: pi\n"
             f"  {name}:\n    purpose: Does the work.\n    kind: {kind}\n")
 
 
@@ -43,8 +43,8 @@ class TrustRecordTests(unittest.TestCase):
         temporary = tempfile.TemporaryDirectory()
         self.addCleanup(temporary.cleanup)
         self.home = Path(temporary.name)
-        self.work = self.home / "work"
-        self.agent = self.work / "agent_files" / "Coder"
+        self.work = self.home / "work tree"
+        self.agent = self.work / "agents" / "Coder"
         self.agent.mkdir(parents=True)
         self.io = SimpleNamespace(home=self.home)
 
@@ -55,10 +55,10 @@ class TrustRecordTests(unittest.TestCase):
     def test_cursor_slug_collapses_non_ascii_letters_and_digits(self) -> None:
         root = Path("/", "tmp", "grok-faretest-clone")
         names = [(root, "tmp-grok-faretest-clone"),
-                 (root / ".scratch/live/work/agent_files/falive-cursor-e",
-                  "tmp-grok-faretest-clone-scratch-live-work-agent-files-falive-cursor-e"),
-                 (root / ".scratch/live/work/agent_files/falive-cursor-f",
-                  "tmp-grok-faretest-clone-scratch-live-work-agent-files-falive-cursor-f")]
+                 (root / ".scratch/live/work/agents/falive-cursor-e",
+                  "tmp-grok-faretest-clone-scratch-live-work-agents-falive-cursor-e"),
+                 (root / ".scratch/live/work/agents/falive-cursor-f",
+                  "tmp-grok-faretest-clone-scratch-live-work-agents-falive-cursor-f")]
         for path, expected in names:
             with self.subTest(path=path):
                 self.assertEqual(trust.cursor_slug(path), expected)
@@ -100,7 +100,7 @@ class TrustRecordTests(unittest.TestCase):
 class TrustTests(RealRunCase):
     def home_of(self, name: str) -> Path:
         """Return the configured on-disk agent home."""
-        return (self.work / "agent_files" / name).resolve()
+        return lib("workroot").config_for(self.env, self.work, work_root=self.work).home(name).resolve()
 
     def write_settings(self, home: Path, listed: bool) -> None:
         """Write an isolated Antigravity workspace trust record."""

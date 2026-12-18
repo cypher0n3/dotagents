@@ -42,10 +42,11 @@ class TableTests(unittest.TestCase):
                 self.assertEqual(getattr(parsed(build(), argv), dest), value)
 
     def test_kickoff(self) -> None:
-        self.check(kickoff.build_parser, [(["--agent", "coder"], "agent", "coder"),
-                                          (["--name", "coder"], "agent", "coder"),
-                                          (["--fleet-config", "f.yaml"], "config", "f.yaml"),
+        self.check(kickoff.build_parser, [(["--fleet-config", "f.yaml"], "config", "f.yaml"),
                                           (["--fleet-name", "alpha"], "fleet", "alpha")])
+        for option in ("--as", "--agent", "--name"):
+            with self.subTest(option=option), self.assertRaises(SystemExit):
+                parsed(kickoff.build_parser(), [option, "coder"])
 
     def test_fleet_monitor_policy(self) -> None:
         self.check(policy_cli.build_parser, [

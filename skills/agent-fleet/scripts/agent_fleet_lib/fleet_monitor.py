@@ -7,7 +7,7 @@ import platform
 import signal
 import sys
 from collections.abc import Callable, Iterator, Mapping
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import TextIO
 
@@ -49,6 +49,7 @@ command: "status"
 
 def build_daemon(fleet: str, io: Io, root: Path | None = None) -> Daemon:
     """Resolve every tool path once and build the daemon; a missing tool is configuration-fatal (R-FLEET-024)."""
+    io = replace(io, env={**io.env, "FLEET_MONITOR_FLEET": fleet})
     tools = agents_root(io.env, io.home, root)
     herdr_send = resolve_tool(tools, *HERDR_SEND)
     decision_log = resolve_tool(tools, *DECISION_LOG)

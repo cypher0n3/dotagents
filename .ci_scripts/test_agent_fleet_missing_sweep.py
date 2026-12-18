@@ -26,7 +26,7 @@ class MissingSweepTests(DaemonCase):
         self.policy["leads"].append(lead)
         self.write_policy()
         self.board([])
-        (root / "agent_files" / "_todos" / "todos.yaml").write_text("todos: []\n", encoding="utf-8")
+        (root / "agents" / "_data" / "todos.yaml").write_text("todos: []\n", encoding="utf-8")
         return Path(lead["inbox"])
 
     def drops(self, target: str | None = None) -> list[list[str]]:

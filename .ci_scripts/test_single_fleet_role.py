@@ -54,11 +54,9 @@ class SingleFleetRoleTests(unittest.TestCase):
         self.tmp.cleanup()
 
     def _herdr_run(self, argv: list[str]) -> str:
-        if argv[:2] == ["agent", "get"]:
-            name = argv[2]
-            if name in self.panes:
-                return json.dumps({"result": {"agent": {"name": name, "pane_id": self.panes[name]}}})
-            raise herdr.HerdrUnavailable("not found")
+        if argv == ["agent", "list"]:
+            rows = [{"name": name, "pane_id": pane} for name, pane in self.panes.items()]
+            return json.dumps({"result": {"agents": rows}})
         raise herdr.HerdrUnavailable("unexpected")
 
     def _write_fleet(self, fleet: str, leads: list[str], coordinator_lead: str | None = None) -> Path:

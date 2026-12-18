@@ -51,7 +51,8 @@ def fleet_cards(path: Path) -> list[dict]:
 
 def blocked_card_since(cards: list[dict], lead: str, since: float) -> bool:
     """Return whether the lead opened a blocked: need direction card at or after since."""
-    return any(str(card.get("question", "")).startswith(BLOCKED_PREFIX) and card.get("requester") == lead
+    return any(str(card.get("question", "")).startswith(BLOCKED_PREFIX)
+               and str(card.get("requester") or "").casefold() == lead.casefold()
                and _after(card.get("created"), since) for card in cards)
 
 
