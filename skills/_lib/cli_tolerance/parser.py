@@ -8,16 +8,37 @@ from collections.abc import Mapping, Sequence
 from typing import Any, NoReturn
 
 from .example import build_example
+from .mode import MODE
+from .input_help import add_input_help
 from .rewrite import rewrite, scan
 from .values import fold_choice
+
+
+INPUT_SWITCH = "--input"
+
+
+class ParserCaptured(BaseException):
+    """Raised by parse in capture mode, carrying the tool's root parser; never seen by the tool."""
+
+    def __init__(self, parser: TolerantParser) -> None:
+        super().__init__("parser captured")
+        self.parser = parser
+
+
+class ParseChecked(BaseException):
+    """Raised by parse in check mode once the vector parsed, so the tool runs nothing."""
 
 
 class TolerantParser(argparse.ArgumentParser):
     """An ArgumentParser that folds choices and reports usage errors with a corrected example."""
 
-    def __init__(self, *args: Any, synonyms: Mapping[str, str] | None = None, **kwargs: Any) -> None:
+    def __init__(self, *args: Any, synonyms: Mapping[str, str] | None = None, checks_after_parse: bool = False,
+                 input_example: str = "", **kwargs: Any) -> None:
         super().__init__(*args, **{**kwargs, "allow_abbrev": False})
         self.synonyms = dict(synonyms or {})
+        self.input_example = input_example
+        # The tool checks its arguments after parse and then calls arguments_checked, which a batch check stops at.
+        self.checks_after_parse = checks_after_parse
         # Set by parse: the root parser, and on it the rewritten vector that usage errors quote.
         self.root: TolerantParser = self
         self.vector: list[str] = []
@@ -29,6 +50,10 @@ class TolerantParser(argparse.ArgumentParser):
             if action.nargs == argparse.PARSER:
                 return dict(action.choices)
         return {}
+
+    def positionals(self) -> list[argparse.Action]:
+        """Return this parser's positional arguments in declaration order, without the command action."""
+        return [action for action in self._actions if not action.option_strings and action.nargs != argparse.PARSER]
 
     def declares(self, switch: str) -> bool:
         """Return whether this parser itself declares switch."""
@@ -104,9 +129,25 @@ def parse(parser: TolerantParser, argv: Sequence[str] | None = None) -> argparse
     """Rewrite argv as docs/specs/cli-tolerance.md orders, keep the result, and parse it."""
     tokens = list(sys.argv[1:] if argv is None else argv)
     levels = tree(parser)
+    add_input_help(parser)
+    if not parser.declares(INPUT_SWITCH):
+        # run_with_input reads it before parsing (cli-tolerance.md, Giving Input); declared so --help lists it.
+        parser.add_argument(INPUT_SWITCH, metavar="FILE",
+                            help="Read subcommands and options from a YAML or JSON file, or - for standard input")
     for level in levels:
         level.root = parser
         level.fold_choices()
+    if MODE.get() == "capture":
+        raise ParserCaptured(parser)
     end = tokens.index("--") if "--" in tokens else len(tokens)
     parser.vector = rewrite(parser, levels, tokens[:end]) + tokens[end:]
-    return parser.parse_args(parser.vector)
+    args = parser.parse_args(parser.vector)
+    if MODE.get() == "check" and not parser.checks_after_parse:
+        raise ParseChecked()
+    return args
+
+
+def arguments_checked() -> None:
+    """Mark the end of a tool's own argument checks; a batch's check pass stops the tool here, before it acts."""
+    if MODE.get() == "check":
+        raise ParseChecked()

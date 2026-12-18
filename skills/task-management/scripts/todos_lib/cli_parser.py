@@ -20,6 +20,14 @@ _FILE_SPEC = f"'PATH:OP', OP one of {'/'.join(FILE_OPS)}"
 _STATE = {"--state": "--status"}
 
 
+INPUT_EXAMPLE = """- add:
+    title: "Fix the build"
+    priority: "high"
+- add:
+    title: "Update the README"
+"""
+
+
 def _free_text(switch: str) -> Callable[[str], str]:
     """Return the type of a free-text switch, which reads an escaped line break as a line break."""
     return lambda value: cli_tolerance.read_escaped_breaks(switch, value, sys.stderr)
@@ -28,7 +36,9 @@ def _free_text(switch: str) -> Callable[[str], str]:
 def setup_arg_parser() -> cli_tolerance.TolerantParser:
     """Return the parser for every todos.py command."""
     parser = cli_tolerance.TolerantParser(
+        input_example=INPUT_EXAMPLE,
         synonyms={"--path": "--file"},
+        checks_after_parse=True,
         description="YAML todos management CLI",
         epilog="Run 'todos.py COMMAND --help' for detailed command usage.",
     )

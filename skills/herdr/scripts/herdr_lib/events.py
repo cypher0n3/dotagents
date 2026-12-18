@@ -10,6 +10,8 @@ import socket
 from collections.abc import Callable, Mapping
 from pathlib import Path
 
+from . import cli_tolerance
+
 # The seat lifecycle events herdr offers; the schema has no agent_started, so pane.agent_detected stands in.
 SEAT_EVENTS = ("pane.created", "pane.closed", "pane.exited", "pane.agent_detected", "workspace.closed")
 REQUEST_ID = "seat-watch"
@@ -18,7 +20,7 @@ ACK_TIMEOUT = 5.0
 MAX_EVENT_BYTES = 1 << 20
 
 
-class EventStreamError(Exception):
+class EventStreamError(cli_tolerance.ToolError):
     """The herdr socket refused the subscription, failed, closed, or sent something that is not an event."""
 
 

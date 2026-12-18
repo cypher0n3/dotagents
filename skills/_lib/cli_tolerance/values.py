@@ -9,6 +9,8 @@ from collections.abc import Callable, Sequence
 from datetime import datetime, timedelta, timezone
 from typing import Any, TextIO
 
+from .mode import in_check_pass
+
 _TIMESTAMP = re.compile(
     r"(\d{4})-(\d{2})-(\d{2})[Tt ](\d{2}):(\d{2})(?::(\d{2})(?:\.\d{1,9})?)?"
     r"(?:(?P<utc>[Zz])|(?P<sign>[+-])(?P<hours>\d{2}):?(?P<minutes>\d{2})|\+(?P<plus_hours>\d{2}))?")
@@ -78,14 +80,18 @@ def _offset(match: re.Match[str]) -> timedelta:
     return -offset if match["sign"] == "-" else offset
 
 
-def note_default(stream: TextIO, switch: str, value: object) -> None:
-    """Write the one line that reports a defaulted or normalised switch value."""
-    print(f"Note: defaulted {switch} to {value}", file=stream)
+def note_default(stream: TextIO, switch: str, value: object) -> bool:
+    """Write the one line that reports a defaulted or normalised switch value; return whether it was written."""
+    return note_fix(stream, f"defaulted {switch} to {value}")
 
 
-def note_fix(stream: TextIO, text: str) -> None:
-    """Write the one line that reports any other fix of the caller's input."""
+def note_fix(stream: TextIO, text: str) -> bool:
+    """Write the one line that reports any other fix of the caller's input, except in a batch's check pass, whose
+    notes the real run writes; return whether it was written."""
+    if in_check_pass():
+        return False
     print(f"Note: {text}", file=stream)
+    return True
 
 
 _ESCAPED_BREAK = re.compile(r"(?<!\\)\\n")

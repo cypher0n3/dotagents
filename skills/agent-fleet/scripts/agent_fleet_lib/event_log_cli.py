@@ -25,16 +25,24 @@ class Io:
     err: TextIO
 
 
+INPUT_EXAMPLE = """append:
+  fleet: "alpha"
+  text: "Build checks passed."
+"""
+
+
 def main(argv: list[str], io: Io) -> int:
     """Append one event line to the fleet's event log under $XDG_STATE_HOME/fleet-monitor/<fleet>/."""
-    parser = cli_tolerance.TolerantParser(prog="event_log.py", description="Write the coordinator event log.",
-                                          synonyms=FLEET_SYNONYMS)
+    parser = cli_tolerance.TolerantParser(
+        input_example=INPUT_EXAMPLE, prog="event_log.py", description="Write the coordinator event log.",
+                                          synonyms=FLEET_SYNONYMS, checks_after_parse=True)
     commands = parser.add_subparsers(dest="command", required=True)
     add = commands.add_parser("append", help="Append one event: the decision and why, on one line")
     add.add_argument("--fleet", help="Fleet name (default: $FLEET_MONITOR_FLEET)")
     add.add_argument("text")
     args = cli_tolerance.parse(parser, argv)
     default_fleet(parser, args, io.env, io.err, EXIT_ERROR)
+    cli_tolerance.arguments_checked()
     given = cli_tolerance.read_escaped_breaks("TEXT", args.text, io.err)
     text = cli_tolerance.fold_breaks(given)
     if text != given:
@@ -42,7 +50,7 @@ def main(argv: list[str], io: Io) -> int:
     now = io.now()
     try:
         fleet = require_fleet(args.fleet, io.env)
-        store = PolicyStore(config_dir(io.env, io.home, fleet))
+        store = PolicyStore(config_dir(io.env, io.home, fleet, adopt=True))
         policy = store.load_valid() if store.policy_path.is_file() else None
         log = state_dir(io.env, io.home, fleet) / eventlog.EVENT_LOG
         if log.is_file():

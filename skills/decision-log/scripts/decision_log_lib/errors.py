@@ -1,7 +1,9 @@
 """The error every decision log failure raises."""
 
+from . import cli_tolerance
 
-class DecisionLogError(Exception):
+
+class DecisionLogError(cli_tolerance.ToolError):
     """A failure the command line reports on standard error and exits 1 for."""
 
 

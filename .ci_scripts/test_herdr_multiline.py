@@ -106,7 +106,18 @@ class RetriedPromptTests(MultiLineCase):
         again, code, err = self.prompt(herdr, "--text", "hello, the build is green")
         self.assertEqual((code, again["result"], err), (EXIT_SUCCESS, "sent", RETURNED))
         self.assertEqual(again["message_id"], first["message_id"])
+        self.assertNotIn("repeated", again)
         self.assertEqual(len(herdr.sent), 1)
+
+    def test_again_sends_a_delivered_prompt_again(self) -> None:
+        herdr = FakeHerdr()
+        first, _, _ = self.prompt(herdr, "--text", "hello, the build is green")
+        self.clock.now += 10
+        again, code, err = self.prompt(herdr, "--again", "--text", "hello, the build is green")
+        self.assertEqual((code, again["result"], err), (EXIT_SUCCESS, "sent", ""))
+        self.assertNotEqual(again["message_id"], first["message_id"])
+        self.assertNotIn("repeated", again)
+        self.assertEqual(len(herdr.sent), 2)
 
     def test_a_repeat_after_a_minute_or_with_other_text_or_role_is_sent(self) -> None:
         herdr = FakeHerdr()
