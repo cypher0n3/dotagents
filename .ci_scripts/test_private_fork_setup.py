@@ -112,6 +112,16 @@ class SetupTest(unittest.TestCase):
         self.assertEqual(self.setup().returncode, 0)
         self.assertEqual(git(self.clone, "config", "dotagents.privateFork.provider"), "gitlab")
 
+    def test_the_github_workflow_is_copied_only_for_a_github_provider(self) -> None:
+        workflow = self.clone / ".github" / "workflows" / "private-fork-sync.yml"
+        self.assertEqual(self.setup().returncode, 0)
+        self.assertFalse(workflow.exists())
+        git(self.clone, "config", "dotagents.privateFork.provider", "github")
+        result = self.setup()
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn(f'UPSTREAM_URL: "{PUBLIC_URL}"', workflow.read_text(encoding="utf-8"))
+        self.assertIn("SYNC_TOKEN", result.stdout)
+
     def test_a_private_remote_that_pushes_to_the_public_repository_is_refused(self) -> None:
         before = self.state()
         for url in (PUBLIC_URL, "pub:dotagents.git"):

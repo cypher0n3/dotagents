@@ -71,6 +71,20 @@ class TemplatesTest(unittest.TestCase):
         self.assertIn("CI_JOB_TOKEN", trigger)
         self.assertNotIn("just", " ".join(data["sync-upstream"]["script"] + data["sync-upstream"]["before_script"]))
 
+    def test_github_workflow_renders_to_yaml(self) -> None:
+        text = render((TEMPLATES / "github" / "private-fork-sync.yml.tmpl").read_text(encoding="utf-8"))
+        self.assertEqual(re.findall(r"(?<!\$)\{\{[^}]*\}\}", text), [])
+        data = yaml_lite.loads(text)
+        self.assertEqual(set(data["on"]), {"schedule", "workflow_dispatch"})
+        self.assertEqual(data["permissions"], {"contents": "read"})
+        self.assertEqual(data["concurrency"]["cancel-in-progress"], False)
+        checkout, sync = data["jobs"]["sync-upstream"]["steps"]
+        self.assertTrue(checkout["uses"].startswith("actions/checkout@"))
+        self.assertEqual(checkout["with"]["persist-credentials"], False)
+        self.assertEqual(sync["run"], "bash scripts/private_fork_sync.sh --runner github")
+        self.assertEqual(sync["env"]["UPSTREAM_URL"], SAMPLES["{{UPSTREAM_URL}}"])
+        self.assertEqual(sync["env"]["SYNC_TOKEN"], "${{ secrets.SYNC_TOKEN }}")
+
     @unittest.skipUnless(shutil.which("bash") and shutil.which("sh"), "needs bash and sh")
     def test_shell_templates_render_to_valid_shell(self) -> None:
         for name in SHELL_FILES:
