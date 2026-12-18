@@ -3,11 +3,12 @@
 docs/specs/cli-tolerance.md describes the contract: switches in any position, closed synonym tables,
 case-insensitive choices and letters, common timestamp forms, derived defaults reported on standard error,
 a corrected example on every usage error,
-and command input from a YAML or JSON document.
+command input from a YAML or JSON document, and agent-friendly output in the output module.
 """
 
 from __future__ import annotations
 
+from . import output
 from .batch import run_with_input
 from .errors import ToolError, UsageError, report_tool_error
 from .messages import MessageSwitches, stdin_message
@@ -16,5 +17,5 @@ from .values import (fold_breaks, fold_choice, fold_letter, normalise_timestamp,
                      parse_timestamp, read_escaped_breaks)
 
 __all__ = ["MessageSwitches", "TolerantParser", "ToolError", "UsageError", "arguments_checked", "fold_breaks",
-           "fold_choice", "fold_letter", "normalise_timestamp", "note_default", "note_fix", "parse",
+           "fold_choice", "fold_letter", "normalise_timestamp", "note_default", "note_fix", "output", "parse",
            "parse_timestamp", "read_escaped_breaks", "report_tool_error", "run_with_input", "stdin_message"]
