@@ -5,6 +5,9 @@ Spec: docs/draft_specs/fleet-setup-check.md (Areas items 5 to 7) and docs/draft_
 
 from __future__ import annotations
 
+import io
+
+from . import fleet_config
 from .setup_config import Settings
 from .setup_layout import Layout
 from .setup_report import INFO, MISSING, PRESENT, WRONG, Report, step
@@ -43,10 +46,11 @@ def _home(layout: Layout, name: str, entry: dict, report: Report) -> None:
 
 def _lane_problems(layout: Layout, settings: Settings) -> list[tuple[str, str]]:
     """Return (lane, problem) for a lane named like an agent and a lane whose peers name different captains."""
-    names = {name.lower() for name in settings.agents}
-    problems = [(lane, f"lane {lane} has the same name as an agent") for lane in layout.lanes if lane in names]
+    names = {name.lower(): name for name in settings.agents}
+    problems = [(lane, f"lane {lane!r} conflicts with agent {names[lane]!r}")
+                for lane in layout.lanes if lane in names]
     for lane in layout.lanes:
-        captains = {str(settings.agents[name].get("captain")) for name in settings.agents
+        captains = {str(settings.agents[name].get("lead")).casefold() for name in settings.agents
                     if layout.folders.get(name.lower()) and layout.folders[name.lower()].lane == lane}
         if len(captains) > 1:
             problems.append((lane, f"peers of lane {lane} name different captains: {', '.join(sorted(captains))}"))
@@ -71,30 +75,24 @@ def check_homes(layout: Layout, settings: Settings, report: Report) -> None:
 
 
 def check_inboxes(layout: Layout, settings: Settings, dry_run: bool, report: Report) -> None:
-    """Report each known agent's inbox; create a missing one, the one safe fix, only inside an existing folder."""
-    agents_dir = layout.agents_dir.resolve()
-    for name, entry in settings.agents.items():
-        folder = layout.agent_folder(name, entry.get("lane"))
-        inbox = folder / "_inbox"
-        read = inbox / "read"
-        if not all(path.resolve().is_relative_to(agents_dir) for path in (folder, inbox, read)):
-            report.add("inboxes", name, WRONG, f"refused: the inbox of {name} is outside agents/")
+    """Complete known homes and inboxes through the shared reader; dry runs report each missing path."""
+    for name in settings.agents:
+        notes = io.StringIO()
+        try:
+            inbox = layout.config.ensure_inbox(name, notes, dry_run)
+        except (fleet_config.FleetConfigError, OSError) as error:
+            report.add("inboxes", name, WRONG, f"refused: {error}")
             continue
-        if read.is_dir():
-            report.add("inboxes", name, PRESENT, f"{layout.relative(inbox)} exists")
-            continue
-        if not folder.is_dir():
-            report.add("inboxes", name, MISSING, f"inbox {layout.relative(read)} is missing; its agent folder is "
-                                                 "missing too (see agent-homes)")
-            continue
-        created = layout.relative(read if inbox.is_dir() else inbox)
-        if dry_run:
-            report.notes.append(f"Note: would create {created}")
-            report.add("inboxes", name, MISSING, f"inbox {layout.relative(read)} is missing")
-            continue
-        read.mkdir(parents=True, exist_ok=True)
-        report.notes.append(f"Note: created {created}")
-        report.add("inboxes", name, PRESENT, f"created {created}")
+        action = "would create" if dry_run else "created"
+        for line in notes.getvalue().splitlines():
+            path = line.removeprefix(f"Note: {action} ")
+            relative = path.removeprefix(str(layout.work_root) + "/")
+            suffix = "" if relative.endswith("/.gitignore") else "/"
+            report.notes.append(f"Note: {action} {relative}{suffix}")
+        status = MISSING if dry_run and notes.getvalue() else PRESENT
+        detail = f"inbox {layout.relative(inbox / 'read')} is missing" if status == MISSING else \
+            f"{layout.relative(inbox)} exists"
+        report.add("inboxes", name, status, detail)
 
 
 def check_meta(layout: Layout, settings: Settings, report: Report) -> None:

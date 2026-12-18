@@ -7,7 +7,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import TextIO
 
-from . import cli_tolerance, units
+from . import cli_tolerance, fleet_config, units
 from .errors import EXIT_ERROR, FleetError
 from .herdr import Runner
 from .names import FLEET_SYNONYMS
@@ -37,15 +37,10 @@ class Io:
     err: TextIO
 
 
-INPUT_EXAMPLE = """fleet: "alpha"
-dry-run: true
-"""
-
-
 def build_parser() -> cli_tolerance.TolerantParser:
     """Return the fleet_setup_check.py parser."""
     parser = cli_tolerance.TolerantParser(
-        input_example=INPUT_EXAMPLE, prog="fleet_setup_check.py",
+        input_example='fleet: "alpha"\n', prog="fleet_setup_check.py",
         description="Report what is present, missing, or wrong in the fleet setup.",
         synonyms={**FLEET_SYNONYMS, "--fleet-config": "--config", "--dryrun": "--dry-run"})
     parser.add_argument("--config", help="Fleet configuration file (default: $AGENT_FLEET_CONFIG, else found)")
@@ -73,13 +68,14 @@ def run(args: object, io: Io) -> int:
     report = Report()
     settings = check_config(io.env, work_root, named=_named_config(args.config, io), fleet=args.fleet,
                             report=report, err=io.err)
-    layout = layout_for(work_root)
-    check_herdr(io.herdr_run, io.which, settings, report)
+    check_herdr(io.herdr_run, io.which, settings, report, env=io.env, dry_run=args.dry_run)
     check_agent_clis(io.which, settings, report)
     check_names(settings, report)
+    layout = layout_for(work_root, settings.paths)
+    check_inboxes(layout, settings, args.dry_run, report)
+    layout = layout_for(work_root, settings.paths)
     check_work_root(layout, report)
     check_homes(layout, settings, report)
-    check_inboxes(layout, settings, args.dry_run, report)
     check_task_board(layout, report)
     check_decision_log(layout, io.env, report)
     check_work_log(layout, report)
@@ -99,6 +95,6 @@ def main(argv: list[str], io: Io) -> int:
         cli_tolerance.note_default(io.err, "--fleet", args.fleet)
     try:
         return run(args, io)
-    except FleetError as error:
+    except (FleetError, fleet_config.FleetConfigError) as error:
         print(f"Error: {error}", file=io.err)
-        return error.exit_code or EXIT_ERROR
+        return getattr(error, "exit_code", EXIT_ERROR) or EXIT_ERROR

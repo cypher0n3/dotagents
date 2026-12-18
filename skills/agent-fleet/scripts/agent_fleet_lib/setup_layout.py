@@ -1,8 +1,7 @@
 """Paths of the agents/ layout and the configuration places, as the drafts define them.
 
 Specs: docs/draft_specs/agents-folder-layout.md and docs/draft_specs/peer-agents.md (Layout).
-The shared reader fleet_config does not read this layout yet; layout_for and config_places are the functions it
-replaces once it does.
+The shared reader owns folder discovery and configuration places.
 """
 
 from __future__ import annotations
@@ -10,6 +9,8 @@ from __future__ import annotations
 from collections.abc import Mapping
 from dataclasses import dataclass, field
 from pathlib import Path
+
+from . import config_paths, fleet_config
 
 AGENTS = "agents"
 DATA = "_data"
@@ -34,26 +35,27 @@ class Layout:
     """The agents/ folders of one work root."""
 
     work_root: Path
+    config: fleet_config.FleetConfig
     folders: dict[str, Folder] = field(default_factory=dict)
     lanes: dict[str, Path] = field(default_factory=dict)
 
     @property
     def agents_dir(self) -> Path:
         """Return agents/ under the work root."""
-        return self.work_root / AGENTS
+        return self.config.root_dir()
 
     @property
     def data_dir(self) -> Path:
         """Return agents/_data/."""
-        return self.agents_dir / DATA
+        return self.config.data_dir()
 
     def agent_folder(self, name: str, lane: str | None) -> Path:
         """Return the folder an agent has on disk, else where it belongs: agents/+<lane>/<name>/ or agents/<name>/."""
         found = self.folders.get(name.lower())
         if found is not None:
             return found.path
-        parent = self.agents_dir / f"{LANE_MARK}{lane.lower()}" if lane else self.agents_dir
-        return parent / name.lower()
+        home = self.config.home(name)
+        return home.parent / f"{LANE_MARK}{lane.lower()}" / home.name if lane else home
 
     def relative(self, path: Path) -> str:
         """Return path relative to the work root, with a trailing slash."""
@@ -68,20 +70,20 @@ def _subfolders(directory: Path) -> list[Path]:
         return []
 
 
-def layout_for(work_root: Path) -> Layout:
+def layout_for(work_root: Path, config: fleet_config.FleetConfig | None = None) -> Layout:
     """Walk agents/: one level for agent folders, and one level inside each + folder for peers."""
-    layout = Layout(work_root)
-    for entry in _subfolders(layout.agents_dir):
-        if entry.name.startswith(DATA_MARK):
-            continue
-        if not entry.name.startswith(LANE_MARK):
-            layout.folders[entry.name.lower()] = Folder(entry, None)
-            continue
-        lane = entry.name[1:].lower()
-        layout.lanes[lane] = entry
-        for peer in _subfolders(entry):
-            if not peer.name.startswith((DATA_MARK, LANE_MARK)):
-                layout.folders[peer.name.lower()] = Folder(peer, lane)
+    config = config or fleet_config.FleetConfig(work_root)
+    layout = Layout(work_root, config)
+    for name, home in config.agents():
+        lane = fleet_config.lanes.lane_for(config, name)
+        layout.folders[name.lower()] = Folder(home, lane)
+        if lane:
+            layout.lanes[lane] = config.lane_dir(name)
+    for folder in _subfolders(config.root_dir()):
+        if folder.name.startswith(LANE_MARK):
+            lane = folder.name[1:].casefold()
+            fleet_config.names.require_name(lane)
+            layout.lanes[lane] = folder
     return layout
 
 
@@ -94,23 +96,8 @@ def find_work_root(env: Mapping[str, str], cwd: Path) -> Path | None:
 
 def user_config_dir(env: Mapping[str, str]) -> Path:
     """Return ${XDG_CONFIG_HOME:-~/.config}/agent-fleet/."""
-    if env.get("XDG_CONFIG_HOME"):
-        return Path(env["XDG_CONFIG_HOME"]) / "agent-fleet"
-    return Path(env.get("HOME") or Path.home()) / ".config" / "agent-fleet"
+    return config_paths.folder(env)
 
 
-@dataclass(frozen=True)
-class ConfigPlaces:
-    """The configuration files that exist: per-user, tracked under agents/, and at old places."""
-
-    user: tuple[Path, ...]
-    tracked: tuple[Path, ...]
-    old: tuple[Path, ...]
-
-
-def config_places(env: Mapping[str, str], work_root: Path) -> ConfigPlaces:
-    """Return each configuration file that exists, fleet-config.yaml before fleets.yaml in each place."""
-    def existing(folder: Path) -> tuple[Path, ...]:
-        return tuple(folder / name for name in (CONFIG_NAME, FLEETS_NAME) if (folder / name).is_file())
-    return ConfigPlaces(existing(user_config_dir(env)), existing(work_root / AGENTS),
-                        tuple(work_root / place for place in OLD_PLACES if (work_root / place).is_file()))
+ConfigPlaces = fleet_config.ConfigPlaces
+config_places = fleet_config.config_places

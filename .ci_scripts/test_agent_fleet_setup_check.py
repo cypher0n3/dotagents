@@ -22,17 +22,21 @@ DECISION_LOG = REPO / "skills" / "decision-log" / "scripts" / "decision_log.py"
 CONFIG = """agents:
   captain:
     role: captain
+    purpose: Dispatches.
     kind: claude
   envoy:
     role: envoy
+    purpose: Reports.
     kind: claude
   builder1:
     lane: builders
+    purpose: Builds.
     kind: codex
-    captain: captain
+    lead: captain
   builder2:
+    purpose: Builds.
     kind: claude
-    captain: captain
+    lead: captain
 """
 
 
@@ -50,6 +54,8 @@ class World:
         self.reader_args: list = []
         for folder in ("captain", "envoy", "+builders/builder1", "+builders/builder2"):
             (self.agents / folder / "_inbox" / "read").mkdir(parents=True)
+        for inbox in self.agents.rglob("_inbox"):
+            (inbox / ".gitignore").write_text("*", encoding="utf-8")
         data = self.agents / "_data"
         data.mkdir()
         (data / "todos.yaml").write_text("todos: []\n", encoding="utf-8")
@@ -110,6 +116,58 @@ class SetupCheckTest(unittest.TestCase):
         self.assertEqual(item(document, "agent-homes", "builder2")["status"], "present")
         self.assertIn("lane builders, from the folder", item(document, "agent-homes", "builder2")["detail"])
 
+    def test_selected_custom_layout_is_used_for_homes_inboxes_and_records(self) -> None:
+        team = self.world.agents / "team"
+        team.mkdir()
+        homes = team / "homes"
+        homes.mkdir()
+        for folder in list(self.world.agents.iterdir()):
+            if folder != team:
+                folder.rename((team if folder.name == "_data" else homes) / folder.name)
+        selected = self.world.write_config(CONFIG + 'root: agents/team\nlayout:\n'
+                                           '  agents_file: "{root}/homes/{name}/AGENTS.md"\n'
+                                           '  inbox: "{root}/homes/{name}/messages/"\n', "selected.yaml")
+        for relative in ("captain", "envoy", "+builders/builder1", "+builders/builder2"):
+            home = homes / relative
+            (home / "_inbox").rename(home / "messages")
+        code, document, _, err = self.world.run("--config", str(selected), "--fleet", "demo")
+        relevant = [entry for entry in document.get("items", []) if entry["area"] in
+                    ("work-root", "agent-homes", "inboxes", "task-board", "decision-log", "work-log")]
+        self.assertTrue(relevant, err)
+        self.assertTrue(all(entry["status"] in ("present", "info") for entry in relevant), relevant)
+        self.assertEqual(code, 0, findings(document))
+        self.assertFalse((self.world.agents / "_data").exists())
+        self.assertFalse((homes / "captain" / "_inbox").exists())
+
+    def test_invalid_templates_stop_setup_before_creating_directories(self) -> None:
+        cases = (
+            ({"inbox": "{root}/{name}/{box}/"}, "{box}"),
+            ({"agents_file": "{root}/{name}/{box}/AGENTS.md"}, "{box}"),
+            ({"agents_file": "{root}/fixed/AGENTS.md"}, "exactly one"),
+            ({"inbox": "{root}/../../escape/"}, "escapes the work root"),
+        )
+        for templates, diagnostic in cases:
+            for flags in (("--dry-run",), ()):
+                with self.subTest(templates=templates, flags=flags):
+                    self.world.write_config(CONFIG + yaml_lite.dumps({"layout": templates}))
+                    before = {path for path in self.world.base.rglob("*") if path.is_dir()}
+                    code, _, _, err = self.world.run("--fleet", "demo", *flags)
+                    after = {path for path in self.world.base.rglob("*") if path.is_dir()}
+                    self.assertEqual(after, before, "invalid templates created directories")
+                    self.assertEqual(code, 1, err)
+                    self.assertIn("Error:", err)
+                    self.assertIn(diagnostic, err)
+
+    def test_explicit_legacy_kinds_file_is_refused_before_any_creation(self) -> None:
+        path = self.world.write_config("agent_kinds: {}\n", "agent-kinds.yaml")
+        before = {folder for folder in self.world.base.rglob("*") if folder.is_dir()}
+        code, document, _, err = self.world.run("--config", str(path), "--fleet", "demo")
+        self.assertEqual((code, document), (1, {}))
+        self.assertIn("Error:", err)
+        self.assertIn("move", err)
+        self.assertIn("fleet-config.yaml", err)
+        self.assertEqual({folder for folder in self.world.base.rglob("*") if folder.is_dir()}, before)
+
     def test_items_keep_the_area_order(self) -> None:
         _, document, _, _ = self.world.run("--fleet", "demo")
         areas = list(dict.fromkeys(entry["area"] for entry in document["items"]))
@@ -119,11 +177,14 @@ class SetupCheckTest(unittest.TestCase):
     def test_missing_inbox_is_created_with_a_note(self) -> None:
         inbox = self.world.agents / "+builders" / "builder2" / "_inbox"
         (inbox / "read").rmdir()
+        (inbox / ".gitignore").unlink()
         inbox.rmdir()
         code, document, _, _ = self.world.run("--fleet", "demo")
         self.assertEqual(code, 0)
         self.assertTrue((inbox / "read").is_dir())
-        self.assertEqual(document["notes"], ["Note: created agents/+builders/builder2/_inbox/"])
+        self.assertEqual(document["notes"], ["Note: created agents/+builders/builder2/_inbox/",
+                                             "Note: created agents/+builders/builder2/_inbox/read/",
+                                             "Note: created agents/+builders/builder2/_inbox/.gitignore"])
 
     def test_dry_run_creates_nothing_and_reports_the_step(self) -> None:
         inbox = self.world.agents / "captain" / "_inbox"
@@ -149,14 +210,16 @@ class SetupCheckTest(unittest.TestCase):
         self.assertIn("lane: testers", item(document, "agent-homes", "builder1")["detail"])
 
     def test_lane_name_equal_to_an_agent_name_is_wrong(self) -> None:
-        self.world.write_config(CONFIG + "  builders:\n    kind: claude\n")
+        self.world.write_config(CONFIG + "  builders:\n    purpose: Builds.\n    kind: claude\n")
         (self.world.agents / "builders" / "_inbox" / "read").mkdir(parents=True)
         _, document, _, _ = self.world.run("--fleet", "demo")
         self.assertEqual(item(document, "agent-homes", "lane-builders")["status"], "wrong")
+        self.assertIn("lane 'builders' conflicts with agent 'builders'",
+                      item(document, "agent-homes", "lane-builders")["detail"])
 
     def test_peers_of_a_lane_name_one_captain(self) -> None:
-        self.world.write_config(CONFIG.replace("    kind: claude\n    captain: captain", "    kind: claude\n"
-                                               "    captain: envoy"))
+        self.world.write_config(CONFIG.replace("    kind: claude\n    lead: captain", "    kind: claude\n"
+                                               "    lead: envoy"))
         _, document, _, _ = self.world.run("--fleet", "demo")
         self.assertIn("agent-homes/lane-builders", findings(document))
 
@@ -205,15 +268,26 @@ class SetupCheckTest(unittest.TestCase):
         self._assert_inbox_refused()
         self.assertFalse(outside.exists())
 
-    def test_inbox_not_created_when_the_agent_folder_is_missing(self) -> None:
-        self.world.write_config(CONFIG + "  reviewer:\n    kind: claude\n")
-        code, document, _, _ = self.world.run("--fleet", "demo")
-        self.assertEqual(code, 3)
-        self.assertFalse((self.world.agents / "reviewer").exists())
-        entry = item(document, "inboxes", "reviewer")
-        self.assertEqual(entry["status"], "missing")
-        self.assertNotIn("step", entry)
-        self.assertNotIn("notes", document)
+    def test_missing_known_home_and_inbox_are_created(self) -> None:
+        self.world.write_config(CONFIG + "  reviewer:\n    purpose: Reviews.\n    kind: claude\n")
+        code, document, _, err = self.world.run("--fleet", "demo")
+        self.assertEqual(code, 0, err)
+        home = self.world.agents / "reviewer"
+        self.assertTrue(home.is_dir())
+        self.assertTrue((home / "_inbox" / "read").is_dir())
+        self.assertEqual((home / "_inbox" / ".gitignore").read_text(), "*")
+        self.assertEqual(item(document, "agent-homes", "reviewer")["status"], "present")
+        self.assertEqual(item(document, "inboxes", "reviewer")["status"], "present")
+
+    def test_existing_inbox_missing_parts_is_completed(self) -> None:
+        inbox = self.world.agents / "captain" / "_inbox"
+        (inbox / "read").rmdir()
+        (inbox / ".gitignore").unlink(missing_ok=True)
+        code, document, _, err = self.world.run("--fleet", "demo")
+        self.assertEqual(code, 0, err)
+        self.assertTrue((inbox / "read").is_dir())
+        self.assertEqual((inbox / ".gitignore").read_text(), "*")
+        self.assertEqual(item(document, "inboxes", "captain")["status"], "present")
 
     def test_no_configuration_is_missing_with_a_step(self) -> None:
         (self.world.agents / "fleet-config.yaml").unlink()
@@ -332,7 +406,7 @@ class SetupCheckTest(unittest.TestCase):
         self.assertEqual(code, 0, findings(document))
 
     def test_envoy_missing_and_declined(self) -> None:
-        text = CONFIG.replace("  envoy:\n    role: envoy\n    kind: claude\n", "")
+        text = CONFIG.replace("  envoy:\n    role: envoy\n    purpose: Reports.\n    kind: claude\n", "")
         self.world.write_config(text)
         _, document, _, _ = self.world.run("--fleet", "demo")
         entry = item(document, "envoy", "envoy-agent")
