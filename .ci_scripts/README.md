@@ -45,7 +45,7 @@ It prints one line per module as it ends, the whole output of each module that f
 Each module keeps its files in its own temporary directories, and each real herdr session has a unique name and socket directory, so modules do not collide when they run at the same time.
 
 The installer tests are split by topic, with shared fixtures in a support module:
-`test_install_hermes.py`, `test_install_settings.py`, `test_install_links.py`, `test_install_xorc.py`, and `test_install_external.py` use [`install_test_support.py`](install_test_support.py), and the `test_install_powershell_*.py` files use [`powershell_test_support.py`](powershell_test_support.py).
+`test_install_hermes.py`, `test_install_hermes_personalities.py`, `test_install_settings.py`, `test_install_links.py`, `test_install_xorc.py`, and `test_install_external.py` use [`install_test_support.py`](install_test_support.py), and the `test_install_powershell_*.py` files use [`powershell_test_support.py`](powershell_test_support.py).
 The generator tests share [`agent_test_support.py`](agent_test_support.py).
 The installer tests run the installers against a disposable copy of the checkout from [`repo_copy.py`](repo_copy.py), so they never touch the checkout's own `skills/` or `.git/info/exclude`, and `test_installer_isolation.py` checks that.
 [`git_test_support.py`](git_test_support.py) gives every test that runs git an environment without inherited `GIT_*` variables or the user's git configuration, which `test_git_isolation.py` checks, and writes the stray files systems drop into folders.
