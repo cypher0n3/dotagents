@@ -12,7 +12,7 @@ from . import fleet_config
 from .errors import ArgumentError, DecisionLogError
 
 LOG_ID_PATTERN = re.compile(r"^[a-z0-9][a-z0-9._-]*$")
-USER_LOG_ID = "coordinator"
+USER_LOG_ID = "quartermaster"
 OUTSIDE_HERDR = "outside herdr"
 
 

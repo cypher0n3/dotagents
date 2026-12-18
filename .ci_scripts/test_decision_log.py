@@ -38,7 +38,7 @@ class AddTests(LogTestCase):
 
     def test_add_assigns_letters_and_writes_full_card(self) -> None:
         self.assertEqual(self.add(), {"letter": "A", "created": True})
-        self.assertEqual(self.add("Second?", "--requester", "lead", "--blocks", "t1", "t2",
+        self.assertEqual(self.add("Second?", "--requester", "captain", "--blocks", "t1", "t2",
                                   "--deadline", "24h", "--key", "k"), {"letter": "B", "created": True})
         card = self.data()["open"][1]
         self.assertEqual(list(card), ["letter", "type", "key", "question", "options", "recommendation",

@@ -30,7 +30,7 @@ class LayoutLocationTests(LogTestCase):
     def setUp(self) -> None:
         super().setUp()
         self.fleet = self.root / "fleet"
-        (self.fleet / "agents" / "data" / "lead").mkdir(parents=True)
+        (self.fleet / "agents" / "data" / "captain").mkdir(parents=True)
         (self.fleet / "agents" / "Coder" / "work").mkdir(parents=True)
         (self.fleet / "agents" / "_shared").mkdir()
         (self.fleet / "agents" / "fleet-config.yaml").write_text(LAYOUT, encoding="utf-8")
@@ -50,7 +50,7 @@ class LayoutLocationTests(LogTestCase):
     def test_recorded_agent_follows_the_agents_file_template(self) -> None:
         for cwd, expected in ((self.fleet / "agents" / "Coder" / "work", {"pane": "outside herdr", "agent": "Coder"}),
                               (self.fleet / "agents" / "_shared", {"pane": "outside herdr"}),
-                              (self.fleet / "agents" / "data" / "lead", {"pane": "outside herdr"})):
+                              (self.fleet / "agents" / "data" / "captain", {"pane": "outside herdr"})):
             with self.subTest(cwd=cwd):
                 self.assertEqual(self.context(cwd).recorded_by(), expected)
 
@@ -72,7 +72,7 @@ class LayoutLocationTests(LogTestCase):
                          self.root.resolve() / "agents" / "data" / "_data" / "decisions.yaml")
 
     def test_agent_work_root_must_hold_the_configured_root(self) -> None:
-        (self.fleet / "agents" / "data" / "lead").rmdir()
+        (self.fleet / "agents" / "data" / "captain").rmdir()
         (self.fleet / "agents" / "data").rmdir()
         with self.assertRaisesRegex(errors.DecisionLogError, "holds no agents/data/ directory"):
             self.context(self.root, AGENT_WORK_ROOT=str(self.fleet)).log_path(None)

@@ -19,7 +19,7 @@ class LaneClaimTests(ReaderCase):
         self.homes["captain"] = self.work / "agents" / "captain"
         for home in self.homes.values():
             home.mkdir(parents=True)
-        entries = {name: {"purpose": "Builds.", "kind": "codex", "lead": "captain"}
+        entries = {name: {"purpose": "Builds.", "kind": "codex", "captain": "captain"}
                    for name in self.homes}
         self.write(self.work / "agents" / "fleet-config.yaml", yaml_lite.dumps({"agents": entries}))
         self.path = self.write(self.work / "agents" / "_data" / "todos.yaml",
@@ -75,7 +75,7 @@ class LaneClaimTests(ReaderCase):
         self.assertIn("saved the original", result.stderr)
         self.assertEqual(self.task()["status"], "in_progress")
 
-    def test_lead_releases_dead_peer_and_another_peer_claims(self):
+    def test_captain_releases_dead_peer_and_another_peer_claims(self):
         self.assertEqual(self.command("juniper", "start", "task")[0], 0)
         code, output = self.command("captain", "update", "task", "--status", "pending")
         self.assertEqual(code, 0, output)
@@ -147,7 +147,7 @@ class LaneClaimTests(ReaderCase):
         self.assertIn("agent folder", output)
         self.assertEqual(self.path.read_bytes(), before)
 
-    def test_lead_release_and_clear_assignee_still_clear_the_claim(self):
+    def test_captain_release_and_clear_assignee_still_clear_the_claim(self):
         self.assertEqual(self.command("juniper", "start", "task")[0], 0)
         code, output = self.command("captain", "update", "task", "--status", "pending", "--clear-assignee")
         self.assertEqual(code, 0, output)

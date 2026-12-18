@@ -222,7 +222,7 @@ class ExportTests(QuestionCase):
         self.question("Any limits?", "--session", "s1", "--follows", "A")
         self.ok("answer", "A", "--option", "A")
         self.ok("answer", "A", "--option", "B", "--note", "Changed my mind.", "--revise", *OPERATOR)
-        self.ok("answer", "B", "--option", "B", "--by", "lead", "--evidence", "It says work.", "--evidence-where",
+        self.ok("answer", "B", "--option", "B", "--by", "captain", "--evidence", "It says work.", "--evidence-where",
                 "README", "--evidence-when", "2026-12-11T09:00:00Z")
 
     def test_export_markdown(self) -> None:
@@ -282,7 +282,7 @@ The questions of session `s1` in decision log `ops`, in the order they were aske
 - Recommendation: A
   - Closer.
 - Answer: B, Work
-  - By: lead
+  - By: captain
   - Evidence, given in README at 2026-12-11T09:00:00Z:
     - "It says work."
 

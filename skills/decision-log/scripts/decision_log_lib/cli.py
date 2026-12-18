@@ -58,7 +58,7 @@ def build_parser() -> TolerantParser:
 
     init = sub.add_parser("init", parents=[common], help="Create the decision log")
     init.add_argument("--title")
-    init.add_argument("--log-id", help="The log's identifier (default: the fleet or folder name, or coordinator)")
+    init.add_argument("--log-id", help="The log's identifier (default: the fleet or folder name, or quartermaster)")
 
     add = sub.add_parser("add", parents=[common], help="Open a decision or question card",
                          synonyms={**_CHOICE_SYNONYMS, "--asker": "--requester"})
