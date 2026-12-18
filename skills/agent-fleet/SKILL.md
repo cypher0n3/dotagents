@@ -115,7 +115,7 @@ Only a captain, the quartermaster, or the admiral sends notes, and a coder only 
 
 ## Quartermaster Duties
 
-These duties belong to the admiral unless the operator configures a separate quartermaster seat.
+These duties belong to the admiral unless the operator configures a separate quartermaster seat or names a fleet's captain as its quartermaster; that captain records its allocation rulings in its fleet's decision log.
 Follow the fleet specification's Quartermaster Role section and `references/quartermaster-interfaces.md`.
 Manage shared resources and infrastructure across fleets as the quartermaster; leave priorities and operator-facing status and refusals to the admiral.
 Record resource moves separately from priority decisions; money, hard caps, and allowances remain operator settings.
