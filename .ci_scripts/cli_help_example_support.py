@@ -52,6 +52,15 @@ def _dry_run_fixture(name, run):
 
             stack.enter_context(mock.patch.object(lifecycle, "config_dir", read_config))
             stack.enter_context(mock.patch.object(frontend, "_append", _forbidden))
+        elif name == "fleet_setup_check.py":
+            setup = importlib.import_module("agent_fleet_lib.setup_check")
+
+            def parsed_only(args, _io):
+                if not args.dry_run:
+                    _forbidden()
+                return 0
+
+            stack.enter_context(mock.patch.object(setup, "run", parsed_only))
         else:
             raise AssertionError(f"new dry-run tool needs a safe dependency fixture: {name}")
         yield

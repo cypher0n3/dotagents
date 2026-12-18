@@ -1,0 +1,104 @@
+"""The fleet setup check: report what is present, missing, or wrong (spec: docs/draft_specs/fleet-setup-check.md)."""
+
+from __future__ import annotations
+
+from collections.abc import Mapping
+from dataclasses import dataclass
+from pathlib import Path
+from typing import TextIO
+
+from . import cli_tolerance, units
+from .errors import EXIT_ERROR, FleetError
+from .herdr import Runner
+from .names import FLEET_SYNONYMS
+from .setup_agents import Which, check_agent_clis, check_daemon, check_envoy, check_herdr, check_names
+from .setup_config import check_config
+from .setup_files import check_homes, check_inboxes, check_meta, check_work_root
+from .setup_layout import find_work_root, layout_for
+from .setup_records import check_decision_log, check_task_board, check_work_log
+from .setup_report import Report
+
+EXIT_STEPS = 3
+AREAS = ("herdr", "agent-clis", "names", "config", "work-root", "agent-homes", "inboxes", "task-board",
+         "decision-log", "work-log", "daemon", "meta", "envoy")
+
+
+@dataclass
+class Io:
+    """Process inputs and outputs, injected so tests run offline."""
+
+    env: Mapping[str, str]
+    cwd: Path
+    herdr_run: Runner
+    which: Which
+    unit_run: units.Runner
+    system: str
+    out: TextIO
+    err: TextIO
+
+
+INPUT_EXAMPLE = """fleet: "alpha"
+dry-run: true
+"""
+
+
+def build_parser() -> cli_tolerance.TolerantParser:
+    """Return the fleet_setup_check.py parser."""
+    parser = cli_tolerance.TolerantParser(
+        input_example=INPUT_EXAMPLE, prog="fleet_setup_check.py",
+        description="Report what is present, missing, or wrong in the fleet setup.",
+        synonyms={**FLEET_SYNONYMS, "--fleet-config": "--config", "--dryrun": "--dry-run"})
+    parser.add_argument("--config", help="Fleet configuration file (default: $AGENT_FLEET_CONFIG, else found)")
+    parser.add_argument("--fleet", help="Fleet name (default: $FLEET_MONITOR_FLEET)")
+    parser.add_argument("--dry-run", action="store_true", help="Create nothing; report each safe fix as would-create")
+    return parser
+
+
+def _named_config(flag: str | None, io: Io) -> Path | None:
+    """Return the file --config or AGENT_FLEET_CONFIG names; one that does not exist is a FleetError."""
+    named = flag or io.env.get("AGENT_FLEET_CONFIG")
+    if not named:
+        return None
+    path = Path(named).expanduser()
+    if not path.is_file():
+        raise FleetError(f"fleet configuration {path} does not exist")
+    return path.resolve()
+
+
+def run(args: object, io: Io) -> int:
+    """Run every area, print the report, and return 0 when clean, else 3."""
+    work_root = find_work_root(io.env, io.cwd)
+    if work_root is None:
+        raise FleetError(f"no work root: AGENT_WORK_ROOT is not set and no agents/ folder found above {io.cwd}")
+    report = Report()
+    settings = check_config(io.env, work_root, named=_named_config(args.config, io), fleet=args.fleet,
+                            report=report, err=io.err)
+    layout = layout_for(work_root)
+    check_herdr(io.herdr_run, io.which, settings, report)
+    check_agent_clis(io.which, settings, report)
+    check_names(settings, report)
+    check_work_root(layout, report)
+    check_homes(layout, settings, report)
+    check_inboxes(layout, settings, args.dry_run, report)
+    check_task_board(layout, report)
+    check_decision_log(layout, io.env, report)
+    check_work_log(layout, report)
+    check_daemon(io.system, io.unit_run, settings.fleet, report)
+    check_meta(layout, settings, report)
+    check_envoy(settings, report)
+    report.items.sort(key=lambda entry: AREAS.index(entry["area"]))
+    report.write(io.out, {"fleet": settings.fleet, "work_root": str(work_root)})
+    return EXIT_STEPS if report.has_findings() else 0
+
+
+def main(argv: list[str], io: Io) -> int:
+    """Parse the command line and run the check; a check failure prints one Error: line."""
+    args = cli_tolerance.parse(build_parser(), argv)
+    if args.fleet is None and io.env.get("FLEET_MONITOR_FLEET"):
+        args.fleet = io.env["FLEET_MONITOR_FLEET"]
+        cli_tolerance.note_default(io.err, "--fleet", args.fleet)
+    try:
+        return run(args, io)
+    except FleetError as error:
+        print(f"Error: {error}", file=io.err)
+        return error.exit_code or EXIT_ERROR
