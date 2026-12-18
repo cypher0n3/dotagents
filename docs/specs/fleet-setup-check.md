@@ -176,7 +176,7 @@ The integration homes are:
 
 - [Fleet Configuration](fleet-config.md#configuration-schema), its schema, and its shared reader.
 - [Fleet Roles](fleet-roles.md#project-roles) for the merged role list and legacy name fallback.
-- [Agent Fleet skill](../../skills/agent-fleet/SKILL.md#kickoff) and [setup guide](../../skills/agent-fleet/references/fleet-setup.md#overview) for first use.
+- [Agent Fleet skill](../../skills/agent-fleet/SKILL.md#kickoff) and [setup guide](../../skills/agent-fleet/references/fleet-setup.md) for first use.
 - The meta repository and envoy onboarding references use [The Setup Flow](#the-setup-flow).
 
 ## Decisions

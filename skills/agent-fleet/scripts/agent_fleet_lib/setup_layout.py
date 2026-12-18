@@ -13,13 +13,9 @@ from pathlib import Path
 from . import config_paths, fleet_config
 
 AGENTS = "agents"
-DATA = "_data"
 LANE_MARK = "+"
-DATA_MARK = "_"
 CONFIG_NAME = "fleet-config.yaml"
 FLEETS_NAME = "fleets.yaml"
-# Where a fleet-config.yaml lived before the agents/ layout; nothing reads a file there now.
-OLD_PLACES = (CONFIG_NAME, f"agent_files/{CONFIG_NAME}")
 
 
 @dataclass(frozen=True)

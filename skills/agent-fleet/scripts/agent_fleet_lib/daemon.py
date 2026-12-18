@@ -11,8 +11,9 @@ from pathlib import Path
 
 from fleet_config.registration import register
 
-from . import (admiral_role, armada_policy, backends, quartermaster_tick, degraded, eventlog, fleet_config, heartbeat,
-               captain_find, captain_tick, lifetimes, noidle_captain, note_send, notify, sender)
+from . import (admiral_role, armada_policy, backends, cli_tolerance, quartermaster_tick, degraded, eventlog,
+               fleet_config, heartbeat, captain_find, captain_tick, fleet_scope, lifetimes, noidle_captain, note_send,
+               notify, sender)
 from .degraded import DegradedStates
 from .errors import ConfigFatal, FleetError
 from .herdr import Herdr, HerdrUnavailable, seats
@@ -23,7 +24,6 @@ from .policy import PolicyStore, board_path, ignored_settings, require_valid
 from .wakefile import tidy_inbox, utc_iso
 from .wakelog import Entry, WakeLog
 from .watchlist import load_watch
-from .workroot import config_for
 from .yamlio import load_mapping, plain_mapping, write_checked
 
 fleet_terms = importlib.import_module("fleet_terms")
@@ -95,6 +95,7 @@ class Daemon:
         self.rename_ok = True
         self.instance_tried: dict[str, float] = {}
         self.heartbeat_warning = ""
+        self.configs: dict[str, tuple[fleet_config.FleetConfig, str | None]] = {}
 
     def start(self) -> None:
         """Validate the policy and load state; any failure is configuration-fatal."""
@@ -198,11 +199,10 @@ class Daemon:
     def _context(self, agents: list, kinds: dict) -> captain_tick.Context:
         now = self.deps.now()
         watch_path = self.store.hang_watch_path(self.policy)
-        reserved = frozenset(captain["name"] for captain in self.policy["captains"]) | frozenset(
-            self.policy[role]["name"] for role in ("quartermaster", "admiral") if role in self.policy)
         return captain_tick.Context(
             fleet=self.fleet, policy=self.policy, kinds=kinds, seats=seats(agents, kinds), watch=load_watch(watch_path),
-            reserved=reserved, herdr=self.deps.herdr, gate=self.deps.gate, decisions=self.deps.decisions,
+            reserved=fleet_scope.reserved_names(self.policy), herdr=self.deps.herdr, gate=self.deps.gate,
+            decisions=self.deps.decisions,
             profiles=self.deps.profiles, watch_path=watch_path, now=now, time=utc_iso(now), degraded=self.degraded,
             event=self._event, event_log=self.event_log, degraded_warnings=self.degraded_warnings, noted=self.noted,
             outcome_checks=self.state.setdefault("outcome_checks", {}), pane_bad=self.pane_bad,
@@ -224,6 +224,7 @@ class Daemon:
         warns in this tick's entries and wakes.
         """
         self.reload()
+        self.configs = {}
         self.heartbeat_warning = heartbeat.stale_warning(self.state, self.deps.now(), self.policy["tick_seconds"])
         agents = self._read_fleet()
         if agents is None:
@@ -232,6 +233,8 @@ class Daemon:
             return
         if self.need_sweep:
             self._sweep()
+        self.configs = {captain["work_area"]: self._load_config(captain["work_area"])
+                        for captain in self.policy["captains"]}
         self.degraded_warnings = [*([self.heartbeat_warning] if self.heartbeat_warning else []),
                                   *self._degraded_warnings(), *ignored_settings(self.policy)]
         try:
@@ -276,38 +279,41 @@ class Daemon:
     def _save_state(self) -> None:
         """Write state.yaml, so the wake stamps already recorded this tick survive even a fatal exit."""
         with locked(self.state_path):
-            configured = {captain["name"]: self._captain_config(captain, ensure=False).entries
-                          for captain in self.policy["captains"]}
+            configured = {captain["name"]: self._loaded(captain)[0].entries for captain in self.policy["captains"]}
             write_checked(self.state_path, lifetimes.durable_state(self.state, configured))
 
-    def _captain_config(self, captain: dict, *, ensure: bool = True) -> fleet_config.FleetConfig:
-        """Return the captain's fleet configuration. An unreadable file still lets the tick run.
+    def _load_config(self, work_area: str) -> tuple[fleet_config.FleetConfig, str | None]:
+        """Read a work area's fleet configuration once for the tick. An unreadable file still lets the tick run.
 
-        The backend section names that error on the wake and counts the work area's agents as cloud.
+        The error stays beside an empty configuration: the backend section names it on the wake and counts the
+        work area's agents as cloud.
         """
-        work = Path(captain["work_area"])
+        work = Path(work_area)
         try:
-            config = config_for(self.deps.env, work, work_root=work)
-            if ensure:
-                config.ensure_agents()
-            return config
-        except FleetError as error:
-            if isinstance(error.__cause__, fleet_config.FleetSelectionError):
-                raise ConfigFatal(str(error)) from error
-            return fleet_config.FleetConfig(work)
+            return fleet_config.load(self.deps.env, work, work_root=work), None
+        except fleet_config.FleetSelectionError as error:
+            raise ConfigFatal(str(error)) from error
+        except fleet_config.FleetConfigError as error:
+            return fleet_config.FleetConfig(work), str(error)
+
+    def _loaded(self, captain: dict) -> tuple[fleet_config.FleetConfig, str | None]:
+        """Return the captain's configuration as this tick read it, reading it now outside a tick."""
+        loaded = self.configs.get(captain["work_area"])
+        return loaded if loaded is not None else self._load_config(captain["work_area"])
 
     def _captain_entries(self, captain: dict, agents: list) -> list[Entry]:
         record = self.state["captains"].setdefault(captain["name"], {"work_area": captain["work_area"]})
         try:
-            config = self._captain_config(captain)
+            config = self._loaded(captain)[0]
+            config.ensure_agents()
             ctx = replace(self._context(agents, load_kinds(config.kinds)),
-                          board=board_path(self.policy, config), agent_entries=config.entries)
+                          board=board_path(self.policy, config), agent_entries=config.entries, configs=self.configs)
             if config.project_path is not None:
                 workspace, warnings = captain_find.captain_workspace(ctx, captain)
                 scope = {workspace, str(captain.get("worker_workspace_id") or "")} - {""}
                 if not warnings:
                     register(config, agents, scope)
-        except (FleetError, fleet_config.FleetConfigError) as error:
+        except cli_tolerance.ToolError as error:
             if isinstance(error, ConfigFatal):
                 raise
             return [self._entry("error", str(error), captain["name"])]

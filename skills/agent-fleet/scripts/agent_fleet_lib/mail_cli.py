@@ -12,8 +12,8 @@ from pathlib import Path
 from typing import TextIO
 
 from . import cli_tolerance, fleet_config, mail, yaml_lite
-from .errors import EXIT_ERROR, FleetError
-from .herdr import Herdr, HerdrUnavailable, Runner, workspace_of
+from .errors import EXIT_ERROR
+from .herdr import Herdr, HerdrUnavailable, Runner, caller_pane, inside, workspace_of
 
 INPUT_EXAMPLE = """- send:
     agent: "coder"
@@ -119,7 +119,7 @@ def main(argv: list[str], io: Io) -> int:
         result = act()
         if result is not None:
             io.out.write(yaml_lite.dumps(result))
-    except (FleetError, fleet_config.FleetConfigError, OSError) as error:
+    except (cli_tolerance.ToolError, OSError) as error:
         print(f"Error: {error}", file=io.err)
         return EXIT_ERROR
     return 0
@@ -169,7 +169,7 @@ def _sender(call: Call) -> str:
         name, _, fleet = given.partition("@")
         return _identity(call, _sender_key(call, name), fleet)
     found = call.current_agent()
-    pane = call.io.env.get("HERDR_PANE_ID", "")
+    pane = caller_pane(call.io.env)
     if found is None and pane:
         found = _pane_agent(call, pane)
     if found is None:
@@ -182,8 +182,7 @@ def _sender(call: Call) -> str:
 def _sender_key(call: Call, name: str) -> str:
     """Return the sender's map key; the reserved names are refused, fleet-monitor allowed outside a pane."""
     folded = name.casefold()
-    in_pane = bool(call.io.env.get("HERDR_PANE_ID")) or call.io.env.get("HERDR_ENV") == "1"
-    if folded == mail.DAEMON and not in_pane:
+    if folded == mail.DAEMON and not inside(call.io.env):
         return mail.DAEMON
     if folded == mail.DAEMON or folded.startswith("operator"):
         raise mail.MailError(f"{name!r} is a reserved name and cannot send")
@@ -213,7 +212,7 @@ def _identity(call: Call, name: str, fleet: str) -> str:
 
 def _workspace(call: Call) -> str:
     """Return the caller's herdr workspace label, lowercased, or "" when it cannot be read."""
-    pane = call.io.env.get("HERDR_PANE_ID", "")
+    pane = caller_pane(call.io.env)
     if not pane:
         return ""
     client = Herdr(call.io.herdr_run)
@@ -225,18 +224,9 @@ def _workspace(call: Call) -> str:
     return labels.get(workspace, "")
 
 
-def _inbox_owner(call: Call) -> str:
-    """Return the AGENT of list and drain, else the agent whose folder the current directory is in."""
-    if call.args.agent:
-        return call.key(call.args.agent)
-    key = call.current_agent() or call.usage("no AGENT: pass AGENT, or run from an agent folder")
-    cli_tolerance.note_default(call.io.err, "AGENT", key)
-    return key
-
-
 def _prepare_list(call: Call) -> Callable[[], list]:
     """Check the inbox owner, then return the listing."""
-    key = _inbox_owner(call)
+    key = _owner(call, "AGENT")
 
     def listing() -> list:
         inbox = call.config.ensure_inbox(key, call.io.err, call.args.dry_run)
@@ -248,12 +238,14 @@ def _senders(call: Call) -> list[str]:
     return [*call.config.entries, mail.DAEMON]
 
 
-def _owner(call: Call) -> str:
-    """Return the agent whose inbox read and delete search: --agent, else the current agent's."""
+def _owner(call: Call, option: str) -> str:
+    """Return the inbox owner: the agent option, AGENT for list and drain or --agent for read and delete, else the
+    agent whose folder the current directory is in."""
     if call.args.agent:
         return call.key(call.args.agent)
-    key = call.current_agent() or call.usage("no inbox: pass --agent AGENT, or run from an agent folder")
-    cli_tolerance.note_default(call.io.err, "--agent", key)
+    given = option if option == "AGENT" else f"{option} AGENT"
+    key = call.current_agent() or call.usage(f"no inbox: pass {given}, or run from an agent folder")
+    cli_tolerance.note_default(call.io.err, option, key)
     return key
 
 
@@ -268,7 +260,7 @@ def _find(call: Call, key: str) -> tuple[Path, mail.Item]:
 
 
 def _prepare_read(call: Call) -> Callable[[], dict]:
-    key = _owner(call)
+    key = _owner(call, "--agent")
 
     def read() -> dict:
         inbox, item = _find(call, key)
@@ -289,7 +281,7 @@ def _moved(call: Call, inbox: Path, item: mail.Item) -> mail.Item:
 
 
 def _prepare_delete(call: Call) -> Callable[[], dict]:
-    key = _owner(call)
+    key = _owner(call, "--agent")
 
     def delete() -> dict:
         inbox, item = _find(call, key)
@@ -306,7 +298,7 @@ def _prepare_delete(call: Call) -> Callable[[], dict]:
 
 def _prepare_drain(call: Call) -> Callable[[], None]:
     """Check the owner and limit, then return the drain, which prints each message before it moves it."""
-    key = _inbox_owner(call)
+    key = _owner(call, "AGENT")
     limit = call.args.limit
     if limit is not None and limit < 1:
         call.usage(f"argument --limit: {limit} is less than 1")

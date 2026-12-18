@@ -9,8 +9,7 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
 from . import captain_lookup, noidle
-from .errors import FleetError
-from .herdr import HerdrUnavailable, Seat
+from .herdr import HerdrUnavailable, Seat, unique_named_seat
 from .server_instance import Instance
 from .wakefile import one_line
 
@@ -139,10 +138,7 @@ def find_captain(ctx: Context, captain: dict) -> CaptainLookup:
     name = captain["name"]
     workspace, notes = captain_workspace(ctx, captain)
     seats = [seat for seat in ctx.seats if workspace and seat.workspace == workspace]
-    matches = [seat for seat in seats if seat.name.casefold() == name.casefold()]
-    if len(matches) > 1:
-        raise FleetError(f"ambiguous agent names: {', '.join(seat.name for seat in matches)}")
-    exact = matches[0] if matches else None
+    exact = unique_named_seat(seats, name)
     if exact is not None:
         return CaptainLookup(exact, notes, _refreshed_anchor(ctx, name, exact))
     anchored = _anchored(ctx, name)

@@ -6,11 +6,11 @@ from collections.abc import Mapping
 from dataclasses import dataclass
 from pathlib import Path
 
-from . import backends, board, fleet_config, herdr as herdr_mod, kinds
+from . import backends, board, cli_tolerance, fleet_config, fleet_scope, herdr as herdr_mod, kinds
 from .errors import FleetError
 from .herdr import Herdr, HerdrUnavailable
-from .paths import config_dir, configured_fleets
 from .policy import PolicyStore, board_path
+from .watchlist import load_watch
 from .yamlio import dump_yaml
 
 UNKNOWN = "unknown"
@@ -28,9 +28,8 @@ class FleetSnapshot:
 
 
 def _ready_count(tasks: list[dict], policy: dict) -> int:
-    work = policy.get("work") or {}
-    statuses = list(work.get("statuses") or ["pending", "in_progress"])
-    assignee_kinds = list(work.get("assignee_kinds") or ["agent"])
+    statuses = list(policy["work"]["statuses"])
+    assignee_kinds = list(policy["work"]["assignee_kinds"])
     closed = {str(task.get("id")) for task in tasks if not board.is_open(task) and task.get("id") is not None}
     ready = 0
     for task in board.actionable(tasks, statuses, assignee_kinds):
@@ -46,10 +45,8 @@ def _ready_count(tasks: list[dict], policy: dict) -> int:
 def _fleet_ready_tasks(env: Mapping[str, str], policy: dict) -> int | str:
     total = 0
     seen_boards: set[Path] = set()
-    for captain in policy.get("captains") or []:
-        if not isinstance(captain, dict):
-            continue
-        root = Path(str(captain.get("work_area", "")))
+    for captain in policy["captains"]:
+        root = Path(captain["work_area"])
         try:
             cfg = fleet_config.load(env, root, work_root=root)
             path = board_path(policy, cfg)
@@ -57,43 +54,24 @@ def _fleet_ready_tasks(env: Mapping[str, str], policy: dict) -> int | str:
                 continue
             seen_boards.add(path)
             total += _ready_count(board.load_board(path), policy)
-        except (FleetError, fleet_config.FleetConfigError):
+        except cli_tolerance.ToolError:
             return UNKNOWN
     return total
 
 
-def _fleet_assignments(env: Mapping[str, str], policy: dict) -> dict[str, str] | None:
-    assigned: dict[str, str] = {}
-    for captain in policy.get("captains") or []:
-        if not isinstance(captain, dict):
-            continue
-        entries, error = backends.work_area_entries(env, str(captain.get("work_area", "")))
-        if error:
-            return None
-        for name, entry in entries.items():
-            backend = backends.entry_backend(entry)
-            if backend is not None:
-                assigned[str(name).casefold()] = backend
-    return assigned
-
-
-def _fleet_live_seats(policy: dict, live_seats: list[herdr_mod.Seat] | None) -> list[backends.SeatView] | None:
-    if live_seats is None:
-        return None
-    workspaces: set[str] = set()
-    for captain in policy.get("captains") or []:
-        if not isinstance(captain, dict):
-            continue
-        for key in ("workspace_id", "worker_workspace_id"):
-            val = captain.get(key)
-            if val:
-                workspaces.add(str(val))
-    seen: dict[str, backends.SeatView] = {}
-    for seat in live_seats:
-        if workspaces and seat.workspace not in workspaces:
-            continue
-        seen[seat.pane] = backends.SeatView(name=seat.name, kind=seat.kind, state=seat.state)
-    return list(seen.values())
+def _fleet_seats(env: Mapping[str, str], store: PolicyStore, policy: dict, live_seats: list[herdr_mod.Seat] | None
+                 ) -> tuple[dict[str, str] | None, list[backends.SeatView] | None]:
+    """Return the fleet's assignments and agents under the daemon's rule, each None when unreadable."""
+    try:
+        watch = load_watch(store.hang_watch_path(policy))
+    except FleetError:
+        return None, None
+    reserved = fleet_scope.reserved_names(policy)
+    scoped = [(captain, fleet_scope.captain_scope(live_seats or [], captain, watch, reserved))
+              for captain in policy["captains"]]
+    found = fleet_scope.assignments(lambda work_area: backends.work_area_entries(env, work_area), scoped, reserved)
+    seats = None if live_seats is None else fleet_scope.unique_seats(scoped)
+    return (None if found.errors else found.backends), seats
 
 
 def _snapshot(env: Mapping[str, str], fleet_name: str, directory: Path,
@@ -104,11 +82,12 @@ def _snapshot(env: Mapping[str, str], fleet_name: str, directory: Path,
     except FleetError:
         return FleetSnapshot(fleet_name, [fleet_name], None, None, UNKNOWN)
     holders = list((pol.get("backends") or {}).get("holders") or [fleet_name])
+    assignments, seats = _fleet_seats(env, store, pol, live_seats)
     return FleetSnapshot(
         name=fleet_name,
         holders=holders,
-        assignments=_fleet_assignments(env, pol),
-        seats=_fleet_live_seats(pol, live_seats),
+        assignments=assignments,
+        seats=seats,
         ready_tasks=_fleet_ready_tasks(env, pol),
     )
 
@@ -116,10 +95,9 @@ def _snapshot(env: Mapping[str, str], fleet_name: str, directory: Path,
 def _working_on(snapshot: FleetSnapshot, backend_name: str) -> int | str:
     if snapshot.seats is None or snapshot.assignments is None:
         return UNKNOWN
-    return sum(
-        1 for seat in snapshot.seats
-        if seat.state == "working" and snapshot.assignments.get(seat.name.casefold()) == backend_name
-    )
+    working = backends.working_count([seat for seat in snapshot.seats
+                                      if snapshot.assignments.get(seat.name.casefold()) == backend_name])
+    return UNKNOWN if working is None else working
 
 
 def _local_load_fields(backend: dict, fetch: backends.Fetch) -> dict:
@@ -187,28 +165,6 @@ def _unassigned_summary(snapshots: list[FleetSnapshot]) -> dict[str, int | str] 
     return {"total": total, "working": working} if total else None
 
 
-def render_usage(registry_path: Path, env: Mapping[str, str], home: Path, *,
-                 herdr: Herdr, fetch: backends.Fetch, fleet_filter: str | None) -> tuple[int, str]:
-    """Return (exit_code, YAML text) for `fleet_backends.py usage` without writing anything."""
-    try:
-        registry = backends.load_registry(registry_path)
-    except FleetError as error:
-        return 1, dump_yaml({"backends": UNKNOWN, "error": str(error)})
-
-    live_seats = _load_live_seats(herdr)
-    if fleet_filter:
-        fleet_pairs = [(fleet_filter, config_dir(env, home, fleet_filter))]
-    else:
-        fleet_pairs = configured_fleets(env, home)
-    snapshots = [_snapshot(env, name, directory, live_seats) for name, directory in fleet_pairs]
-
-    result: dict = {"backends": [_backend_row(backend, snapshots, fetch) for backend in registry]}
-    unassigned = _unassigned_summary(snapshots)
-    if unassigned is not None:
-        result["unassigned"] = unassigned
-    return 0, dump_yaml(result)
-
-
 def _load_live_seats(herdr: Herdr) -> list[herdr_mod.Seat] | None:
     try:
         merged_kinds = kinds.load_kinds(None)
@@ -217,24 +173,23 @@ def _load_live_seats(herdr: Herdr) -> list[herdr_mod.Seat] | None:
         return None
 
 
-def render_usage_multi(fleet_paths: list[tuple[str, Path, Path | None, str | None]],
-                       env: Mapping[str, str], *, herdr: Herdr, fetch: backends.Fetch) -> tuple[int, str]:
-    """Render read-only usage across differing registry paths and/or invalid fleet policies without refusing."""
+def render_usage(paths: list[Path], fleets: list[tuple[str, Path, str | None]], env: Mapping[str, str], *,
+                 herdr: Herdr, fetch: backends.Fetch, tag_registry: bool = False) -> tuple[int, str]:
+    """Return (exit_code, YAML text) for `fleet_backends.py usage` without writing anything.
+
+    fleets holds each fleet's name, policy directory and policy error. Rows carry their registry path when
+    tag_registry is set; an unreadable registry is a warning, or the whole result when it is the only one.
+    """
     live_seats = _load_live_seats(herdr)
-    snapshots = [_snapshot(env, name, directory, live_seats) for name, directory, _path, _err in fleet_paths]
-    seen_paths: list[Path] = []
-    seen_resolved: set[Path] = set()
-    for _name, _dir, path, _err in fleet_paths:
-        if path is not None and path.resolve() not in seen_resolved:
-            seen_resolved.add(path.resolve())
-            seen_paths.append(path)
-    tag_registry = len(seen_paths) > 1 or any(err is not None for _n, _d, _p, err in fleet_paths)
+    snapshots = [_snapshot(env, name, directory, live_seats) for name, directory, _error in fleets]
     rows: list[dict] = []
     warnings: list[str] = []
-    for path in seen_paths:
+    for path in paths:
         try:
             registry = backends.load_registry(path)
         except FleetError as error:
+            if len(paths) == 1:
+                return 1, dump_yaml({"backends": UNKNOWN, "error": str(error)})
             warnings.append(f"registry {path}: {error}")
             continue
         for backend in registry:
@@ -246,9 +201,7 @@ def render_usage_multi(fleet_paths: list[tuple[str, Path, Path | None, str | Non
     unassigned = _unassigned_summary(snapshots)
     if unassigned is not None:
         result["unassigned"] = unassigned
-    for name, _dir, _path, err in fleet_paths:
-        if err is not None:
-            warnings.append(f"fleet {name}: {err}")
+    warnings.extend(f"fleet {name}: {error}" for name, _directory, error in fleets if error is not None)
     if warnings:
         result["warnings"] = warnings
     return 0, dump_yaml(result)

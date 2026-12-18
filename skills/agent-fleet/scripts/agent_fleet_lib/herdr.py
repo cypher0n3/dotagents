@@ -6,8 +6,10 @@ import json
 import re
 import shutil
 import subprocess
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass
+
+from fleet_config import unique_named
 
 from . import server_instance as instances
 from .bounded import run_bounded
@@ -58,11 +60,23 @@ class Seat:
 
 
 def unique_named_seat(candidates: list[Seat], name: str) -> Seat | None:
-    """Return the sole case-insensitive name match; report every spelling on ambiguity."""
-    matches = [seat for seat in candidates if seat.name.casefold() == name.casefold()]
-    if len(matches) > 1:
-        raise FleetError(f"ambiguous agent names: {', '.join(seat.name for seat in matches)}")
-    return matches[0] if matches else None
+    """Return the sole seat named name ignoring case, or None; a case-only clash is a FleetError."""
+    return unique_named(candidates, name, lambda seat: seat.name, FleetError)
+
+
+def caller_pane(env: Mapping[str, str]) -> str:
+    """Return the caller's herdr pane ID; "" means the operator outside herdr (Caller Guard and Rulings)."""
+    return env.get("HERDR_PANE_ID") or ""
+
+
+def inside(env: Mapping[str, str]) -> bool:
+    """Return whether the caller runs inside a herdr pane: a pane ID is set or HERDR_ENV is 1 (Agent Mail)."""
+    return bool(caller_pane(env)) or env.get("HERDR_ENV") == "1"
+
+
+def seat_on(found: list[Seat], pane: str) -> Seat | None:
+    """Return the live seat on pane, or None."""
+    return next((seat for seat in found if seat.pane == pane), None)
 
 
 def workspace_of(agent: dict) -> str:

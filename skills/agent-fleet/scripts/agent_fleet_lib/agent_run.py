@@ -11,10 +11,10 @@ import re
 from dataclasses import replace
 from typing import NoReturn
 
-from . import agent_check, agent_live, backends, cli_tolerance, command_gen, eventlog, kinds, trust
+from . import agent_check, agent_live, agent_permit, backends, cli_tolerance, command_gen, eventlog, kinds, trust
 from .agent_target import Api, Plan, Target
 from .errors import FleetError
-from .herdr import Seat
+from .herdr import Seat, unique_named_seat
 from .paths import config_dir, state_dir
 from .policy import PolicyStore
 from .reasons import WORKING
@@ -66,11 +66,11 @@ def _run(io, args, fleet: str, api: Api) -> int:
 
 
 def _launch(io, args, fleet: str, api: Api) -> int:
-    target, entries = _load(io, api, args.name, fleet)
+    target = _load(io, api, args.name, fleet)
     _require_startable(io, target)
     found = agent_live.seats(io, target.kinds)
-    caller = agent_live.allow(io, target, entries, found, fleet, action="launch")
-    if agent_live.named(found, target.name):
+    caller = agent_permit.caller(io, target, found, fleet, action="launch")
+    if unique_named_seat(found, target.name):
         raise FleetError(f"{target.name} is already running")
     trust.refuse_unlisted(io, target)
     agent_live.prepare_home(target, create=not _previewing(args, target))
@@ -89,11 +89,11 @@ def _launch(io, args, fleet: str, api: Api) -> int:
 
 
 def _relaunch(io, args, fleet: str, api: Api) -> int:
-    target, entries = _load(io, api, args.name, fleet)
+    target = _load(io, api, args.name, fleet)
     _require_startable(io, target)
     found = agent_live.seats(io, target.kinds)
-    caller = agent_live.allow(io, target, entries, found, fleet, action="relaunch")
-    live = agent_live.named(found, target.name)
+    caller = agent_permit.caller(io, target, found, fleet, action="relaunch")
+    live = unique_named_seat(found, target.name)
     if live is None:
         return _relaunch_down(io, args, fleet, api, target, caller=caller, fallback="")
     return _relaunch_up(io, args, fleet, api, target, caller=caller, live=live)
@@ -159,10 +159,10 @@ def _relaunch_down(io, args, fleet: str, api: Api, target: Target, *, caller: st
 
 
 def _stop(io, args, fleet: str, api: Api) -> int:
-    target, entries = _load(io, api, args.name, fleet)
+    target = _load(io, api, args.name, fleet)
     found = agent_live.seats(io, target.kinds)
-    caller = agent_live.allow(io, target, entries, found, fleet, action="stop")
-    live = agent_live.named(found, target.name)
+    caller = agent_permit.caller(io, target, found, fleet, action="stop")
+    live = unique_named_seat(found, target.name)
     if live is None:
         return _stopped(io, api, args, target, caller=caller, pane="", session="")
     waited = live.state == WORKING and getattr(args, "wait", None) is not None
@@ -196,7 +196,7 @@ def _stopped(io, api: Api, args, target: Target, *, caller: str, pane: str, sess
     return 0
 
 
-def _load(io, api: Api, name: str, fleet: str) -> tuple[Target, dict]:
+def _load(io, api: Api, name: str, fleet: str) -> Target:
     config, _path, document = api.loaded(io)
     entries = api.entries(document)
     key = api.find(entries, name)
@@ -210,7 +210,7 @@ def _load(io, api: Api, name: str, fleet: str) -> tuple[Target, dict]:
         raise FleetError("; ".join(problems))
     registry = _load_registry_optional(io, fleet)
     is_local = backends.local_backend(entry, registry) is not None
-    return Target(config, merged, key, entry, spec, config.home(key), backend_is_local=is_local), entries
+    return Target(config, merged, key, entry, spec, config.home(key), backend_is_local=is_local)
 
 
 def _load_registry_optional(io, fleet: str) -> list[dict] | None:
@@ -239,7 +239,7 @@ def _reported(io, target: Target, session: str, fresh: bool) -> str | None:
     """Return the session to show. After --fresh that is herdr's new value, or null when it has none."""
     if not fresh:
         return session
-    found = agent_live.named(agent_live.seats(io, target.kinds), target.name)
+    found = unique_named_seat(agent_live.seats(io, target.kinds), target.name)
     return (found.session if found else "") or None
 
 
@@ -358,7 +358,7 @@ def _exit_landed(io, target: Target, live: Seat, before: list[str], *, text: str
     def ready() -> bool:
         if agent_live.shell_foreground(io, live.pane):
             return True
-        seat = agent_live.named(agent_live.seats(io, target.kinds), live.name)
+        seat = unique_named_seat(agent_live.seats(io, target.kinds), live.name)
         if seat is None:
             return True
         added = trust.lines_after(before, agent_live.pane_history(io, live.pane))
@@ -388,26 +388,17 @@ def _send_naming(io, api: Api, target: Target, command: str, *, opened: str, ses
     """Send the naming line, and send it once more when the title does not change within the bound."""
     before = _history_of(io, target)
     opened = _attempt(io, api, command, opened=opened, remaining=[command], session=session)
-    if _name_took(io, target, before):
+    if agent_live.confirm_named(io, target, before=before):
         return
     opened = _attempt(io, api, command, opened=opened, remaining=[command], session=session)
-    if _name_took(io, target, before):
+    if agent_live.confirm_named(io, target, before=before):
         return
     _report_stop(io, api, opened, [command], session, message=f"naming did not take; last step that worked: {opened}")
 
 
-def _name_took(io, target: Target, before: list[str]) -> bool:
-    """Return whether the title matches, or a line added after before says the session was renamed."""
-    try:
-        agent_live.confirm_named(io, target, before=before)
-    except FleetError:
-        return False
-    return True
-
-
 def _history_of(io, target: Target) -> list[str]:
     """Return the scrollback snapshot for the live seat, or nothing when the seat is gone."""
-    seat = agent_live.named(agent_live.seats(io, target.kinds), target.name)
+    seat = unique_named_seat(agent_live.seats(io, target.kinds), target.name)
     return agent_live.pane_history(io, seat.pane) if seat else []
 
 
@@ -490,7 +481,7 @@ def _record_ready_session(io, api: Api, fleet: str, target: Target, pane: str) -
     """After a launch reaches ready, append the session herdr reported. A failed start leaves unknown."""
     if not trust.trusts_herdr_session(target.spec):
         return
-    found = agent_live.named(agent_live.seats(io, target.kinds), target.name)
+    found = unique_named_seat(agent_live.seats(io, target.kinds), target.name)
     session = (found.session if found else "").strip()
     if not session:
         return

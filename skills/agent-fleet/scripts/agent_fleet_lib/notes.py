@@ -6,7 +6,6 @@ Spec: Desktop Notifications, Agent Notes (R-FLEET-162 through R-FLEET-171).
 
 from __future__ import annotations
 
-import copy
 import re
 import time
 import unicodedata
@@ -33,24 +32,11 @@ DAY_SECONDS = 24 * 3600
 LEVEL_LABEL = "Level: "
 LINK_LABEL = "Link: "
 CAPTAIN_LABEL = "Captain: "
-DEFAULTS: dict = {
-    "title_max": 60,
-    "body_max": 300,
-    "urgent": {"per_sender_seconds": 900, "quiet_hours": "send"},
-    "fyi": {"per_fleet_seconds": 3600, "quiet_hours": "hold"},
-}
 
 
 def settings(policy: dict) -> dict:
-    """Return the policy's notify.notes with every absent key at its default."""
-    given = (policy.get("notify") or {}).get("notes") or {}
-    merged = copy.deepcopy(DEFAULTS)
-    for key, value in given.items():
-        if key in LEVELS:
-            merged[key].update(value)
-        else:
-            merged[key] = value
-    return merged
+    """Return notify.notes of a validated policy, whose absent keys hold their schema defaults."""
+    return policy["notify"]["notes"]
 
 
 class NoteError(ValueError):

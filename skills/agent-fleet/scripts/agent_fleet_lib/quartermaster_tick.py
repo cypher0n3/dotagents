@@ -19,11 +19,6 @@ from .wakefile import WakeBody
 from .wakelog import Entry
 
 
-def state_home(env: Mapping[str, str]) -> Path:
-    """Return $XDG_STATE_HOME, or ~/.local/state."""
-    return paths.state_home(env, Path(env.get("HOME", "~")).expanduser())
-
-
 def latest_occurrence(clock: str, now: float) -> float:
     """Return the most recent local wall-clock time clock at or before now, today or yesterday.
 
@@ -48,16 +43,10 @@ def is_due(duty: dict, last: float, now: float) -> bool:
     return any(last < latest_occurrence(clock, now) <= now for clock in duty["at"])
 
 
-def in_quiet_hours(now: float, quiet: dict | None) -> bool:
-    """Return whether the local time is inside quiet hours, which may wrap past midnight."""
-    local = datetime.fromtimestamp(now)
-    return wallclock.in_quiet_hours(quiet, local.hour * 60 + local.minute)
-
-
 def result_path(duty: dict, env: Mapping[str, str]) -> Path:
     """Return the duty's result file; a relative path is under $XDG_STATE_HOME."""
     path = Path(duty["result_file"])
-    return path if path.is_absolute() else state_home(env) / path
+    return path if path.is_absolute() else paths.state_home(env, paths.user_home(env)) / path
 
 
 def result_lines(duty: dict, env: Mapping[str, str], now: float) -> tuple[str, bool]:
@@ -120,7 +109,8 @@ def _run_role(ctx: captain_tick.Context, state: dict, env: Mapping[str, str],
     lines, missed = zip(*(result_lines(duty, env, ctx.now) for duty in due))
     warnings = [line[2:] for line, miss in zip(lines, missed) if miss] + ctx.degraded_warnings
     name = admiral_role.infrastructure(ctx.policy)["name"]
-    if in_quiet_hours(ctx.now, schedule.get("quiet_hours")) and not any(missed):
+    quiet = wallclock.in_quiet_hours(schedule.get("quiet_hours"), datetime.fromtimestamp(ctx.now).time())
+    if quiet and not any(missed):
         _stamp(stamps, due, ctx.now)
         return [*entries, Entry(time=ctx.time, decision="skip", captain=name, skip_reason="quiet-hours",
                                 warnings=warnings)]

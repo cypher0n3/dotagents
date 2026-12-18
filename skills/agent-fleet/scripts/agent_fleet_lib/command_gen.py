@@ -11,7 +11,7 @@ import shlex
 from collections.abc import Mapping
 from dataclasses import dataclass
 
-from . import sender
+from . import herdr, sender
 from .errors import FleetError
 
 # The daemon's pending sweep drops messages saved as fleet-monitor. This tool uses its own role outside a pane.
@@ -99,16 +99,11 @@ def tab_line(workspace: str, home: str, label: str) -> str:
     return line(["herdr", "tab", "create", "--workspace", workspace, "--cwd", home, "--label", label, "--no-focus"])
 
 
-def _in_pane() -> bool:
-    """Return whether this process is running inside a herdr pane."""
-    return os.environ.get("HERDR_ENV") == "1" or bool(os.environ.get("HERDR_PANE_ID"))
-
-
 def _send(python: str, send: str, herdr_name: str, text: str, spec: Mapping, *, closing: bool,
           again: bool = False) -> str:
     """Return one herdr_send prompt. Every send passes --no-handoff; only the exit passes --disable-working."""
     argv = [python, send, "prompt", herdr_name, "--no-header", "--no-handoff"]
-    if not _in_pane():
+    if not herdr.inside(os.environ):
         argv.extend(["--external-caller", "--from", _OUTSIDE_ROLE])
     if again:
         argv.append("--again")

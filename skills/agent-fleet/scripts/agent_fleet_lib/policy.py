@@ -17,14 +17,12 @@ from . import armada_policy, budget, file_repair, fleet_config, schema_lite, yam
 from .errors import FleetError
 from .lockfile import locked
 from .names import NAME_PATTERN, is_safe_name
-from .paths import REFERENCES
+from .policy_defaults import policy_schema, with_defaults
 from .wakefile import WakeBody, render
-from .workroot import config_for
 from .yamlio import atomic_write, dump_yaml, load_mapping, load_yaml, plain_mapping
 
 fleet_terms = importlib.import_module("fleet_terms")
 
-POLICY_SCHEMA_SOURCE = REFERENCES / "policy-schema.yaml"
 POLICY_FILE = "policy.yaml"
 SCHEMA_FILE = "policy.schema.json"
 
@@ -46,21 +44,6 @@ DEFAULT_POLICY: dict = {
     "prompt": {"header": "", "verify_line": "", "hourly_duties": "", "running_review": "", "board_blocked": "",
                "no_idle_violation": ""},
 }
-
-
-def backups_keep(policy: dict | None) -> int:
-    """Return backups.keep, defaulting to 10 when the policy or the optional section is absent."""
-    return int(((policy or {}).get("backups") or {}).get("keep", 10))
-
-
-def miss_ticks(policy: dict) -> int:
-    """Return hang_watch.miss_ticks, defaulting to 3."""
-    return int(policy["hang_watch"].get("miss_ticks", 3))
-
-
-def policy_schema() -> dict:
-    """Return the policy JSON Schema from the skill reference."""
-    return plain_mapping(load_mapping(POLICY_SCHEMA_SOURCE))
 
 
 def _name_error(where: str, name: str) -> list[str]:
@@ -159,13 +142,13 @@ def policy_errors(policy: dict) -> list[str]:
 
 
 def require_valid(policy: dict, source: str) -> dict:
-    """Return policy as plain data, or raise FleetError naming source when it is invalid."""
+    """Return policy as plain data with its schema defaults filled, or raise FleetError naming source when invalid."""
     policy = fleet_terms.policy(plain_mapping(policy))
     errors = policy_errors(policy)
     if errors:
         raise FleetError(f"invalid policy {source}: " + "; ".join(errors))
     policy["captains"] = armada_policy.captains(policy)
-    return plain_mapping(policy)
+    return with_defaults(plain_mapping(policy))
 
 
 class PolicyStore:
@@ -273,9 +256,8 @@ def get_key(policy: dict, key: str) -> object:
 
 def default_inbox(work_area: str, name: str, env: Mapping[str, str]) -> str:
     """Return the captain's default inbox from the work area's layout.inbox (R-FLEET-076)."""
-    config = config_for(env, Path(work_area), work_root=Path(work_area))
     try:
-        return str(config.inbox_dir(name))
+        return str(fleet_config.load(env, Path(work_area), work_root=Path(work_area)).inbox_dir(name))
     except fleet_config.FleetConfigError as error:
         raise FleetError(str(error)) from error
 

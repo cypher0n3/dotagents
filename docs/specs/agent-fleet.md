@@ -32,7 +32,7 @@ The system does NOT create or maintain `fleet.yaml`, `fleet.py`, roster files, o
 
 - Liveness comes from `herdr agent list` and `herdr agent get`, read live.
 - Work comes from the task board (default `{root}/_data/todos.yaml`, so `agents/_data/todos.yaml`), managed by `skills/task-management`.
-- Doctrine comes from AGENTS.md files, skill references, and `dispatch-protocol.md`.
+- Doctrine comes from AGENTS.md files and skill references.
 - Repository inventory comes from the declared `repos/<name>/` checkouts, or from the meta repository's `.gitmodules` for a meta fleet (see Multi-Repo Fleets).
 - Pane addressing comes from herdr session names and pane IDs.
 
@@ -145,7 +145,7 @@ The herdr skill implements:
 - Busy detection: empty input box verified from visible screen.
 - Fail-closed policy: unverifiable input frame, unsubmitted text, or blocked dialog all refuse the send.
 - Working target handling: working targets are allowed by default, and senders rely on each agent's own queuing and steering of a message it receives while working and never rebuild queuing on top.
-- Steering: a message to a working target should steer the running turn, through the steer method its TUI profile names (R-FLEET-042); see [Steer Methods](../../skills/herdr/references/safe-send.md#steer-methods).
+- Steering: a message to a working target should steer the running turn, through the steer method its TUI profile names (R-FLEET-042); see [Steering](../../skills/herdr/references/safe-send.md#steering).
   Only `--disable-working` refuses a working target, with exit 12.
   It is a rare opt-in, not for routine use.
   The agent tool's exit send is the one caller that passes it, because that send must not reach an agent that became busy after the idle check.
@@ -314,7 +314,7 @@ The kickoff script prints YAML, which people read as easily as plain text and te
 2. Live fleet liveness from `herdr agent list` (authoritative; never cached)
 3. The agent's and its lane's todo-board items from the default board `{root}/_data/todos.yaml`, or from the fleet policy's `work.todos` as described below
 4. Unread captain briefs in the agent's resolved inbox, by default `agents/<name>/_inbox/`
-5. Standing rules: submitted messages, todo hygiene, reporting and pane-send gate, persistence, commit style, plus a pointer to the fleet rules and dispatch-protocol
+5. Standing rules: submitted messages, todo hygiene, reporting and pane-send gate, persistence, commit style, plus pointers to the fleet rules for safe sends and for dispatch mechanics
 6. In-flight repo work so agents don't collide: git status, collision checks, and branch and worktree hygiene counts per declared repository under `repos/<name>/`, summarized to keep output short
 7. `evergreen` block: for the captain only (chosen with `--captain-name`, else the fleet policy's captain for this work root, else `captain`), a pointer to the pool tasks on the board plus a wake-discipline summary, and the raw-herdr audit result defined in [Documented Direct-Herdr Last Resort](#documented-direct-herdr-last-resort)
 
@@ -636,8 +636,7 @@ An audit that copies a NEEDS-OWNER verdict without grepping the owning unit for 
 
 Every landed answer triggers the blocker-staleness scan.
 
-The card-field reference for the decision log is at `skills/agent-fleet/references/decision-log-card-reference.md`.
-It is fleet usage guidance only; the [Decision Log](decision-log.md) specification is the authority for the card schema and commands.
+The [Decision Log](decision-log.md) specification is the authority for the card schema and commands.
 
 ## Per-Agent `AGENTS.md` Structure
 

@@ -6,7 +6,7 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
-from . import backends, captain_tick
+from . import backends, captain_tick, fleet_scope
 from .degraded import record_change
 from .errors import FleetError
 from .herdr import Seat
@@ -26,44 +26,20 @@ class Capacity:
     full: bool = False
 
 
-def fleet_seats(ctx: Context) -> list[backends.SeatView]:
-    """Return every captain's agents once each, excluding captain seats."""
-    seen: dict[str, Seat] = {}
-    for captain in ctx.policy["captains"]:
-        seen.update((seat.pane, seat) for seat in captain_tick.scope(ctx, captain))
-    return [backends.SeatView(name=seat.name, kind=seat.kind, state=seat.state) for seat in seen.values()]
+def _scoped(ctx: Context) -> list[tuple[dict, list[Seat]]]:
+    """Pair each captain with its agents, running the captain lookup once for the whole fleet."""
+    panes = captain_tick.captain_panes(ctx)
+    return [(captain, fleet_scope.captain_scope(ctx.seats, captain, ctx.watch, ctx.reserved, panes))
+            for captain in ctx.policy["captains"]]
 
 
-def _entry_assignments(ctx: Context) -> tuple[dict[str, str], list[str], bool]:
-    """Read worker entries, retaining offline assignments and any unassigned worker as uncertainty."""
-    assigned: dict[str, str] = {}
-    errors: list[str] = []
-    scoped: list[tuple[dict, dict[str, str]]] = []
-    captains = {name.casefold() for name in ctx.reserved}
-    unassigned = False
-    for captain in ctx.policy["captains"]:
-        entries, error = backends.work_area_entries(ctx.env, str(captain["work_area"]))
-        mapping = {}
-        if error:
-            errors.append(error)
-        for name, entry in entries.items():
-            if name.casefold() in captains:
-                continue
-            backend = backends.entry_backend(entry)
-            if backend is None:
-                unassigned = True
-            else:
-                mapping[name.casefold()] = backend
-                assigned.setdefault(name.casefold(), backend)
-        scoped.append((captain, mapping))
-    for captain, mapping in scoped:
-        for seat in captain_tick.scope(ctx, captain):
-            backend = mapping.get(seat.name.casefold())
-            if backend:
-                assigned[seat.name.casefold()] = backend
-            else:
-                unassigned = True
-    return assigned, errors, unassigned
+def _entries(ctx: Context, work_area: str) -> tuple[dict, str | None]:
+    """Return the work area's agents map from the configuration the tick loaded, else read it now."""
+    loaded = ctx.configs.get(work_area)
+    if loaded is None:
+        return backends.work_area_entries(ctx.env, work_area)
+    config, error = loaded
+    return ({}, error) if error else backends.config_entries(config, work_area)
 
 
 def is_full(reading: backends.Reading) -> bool:
@@ -90,8 +66,9 @@ def is_full(reading: backends.Reading) -> bool:
 
 def read(ctx: Context, warnings: list[str]) -> Capacity:
     """Read once per tick; unknown capacity permits a wake and leaves a visible warning."""
-    assignments, errors, unassigned = _entry_assignments(ctx)
-    warnings.extend(error for error in errors if error not in warnings)
+    scoped = _scoped(ctx)
+    found = fleet_scope.assignments(lambda work_area: _entries(ctx, work_area), scoped, ctx.reserved)
+    warnings.extend(error for error in found.errors if error not in warnings)
     try:
         if ctx.registry_path is None:
             raise FleetError("no backend registry path")
@@ -103,9 +80,9 @@ def read(ctx: Context, warnings: list[str]) -> Capacity:
             warnings.append(warning)
         return Capacity(None)
     _degraded(ctx.degraded.leave, "", warnings)
-    reading = backends.Reading(ctx.policy, ctx.fleet, registry, fleet_seats(ctx), assignments,
-                               assignments_known=not errors)
-    return Capacity(reading, not errors and not unassigned and is_full(reading))
+    reading = backends.Reading(ctx.policy, ctx.fleet, registry, fleet_scope.unique_seats(scoped), found.backends,
+                               assignments_known=not found.errors)
+    return Capacity(reading, not found.errors and not found.unassigned and is_full(reading))
 
 
 def hold(capacity: Capacity, found: Found, record: dict, warnings: list[str]) -> None:

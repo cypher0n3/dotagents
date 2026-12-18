@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -11,27 +11,30 @@ from . import admiral_role, noidle_log, yaml_lite
 from .errors import FleetError
 from .heartbeat import ISO_FORMAT
 from .lockfile import locked, prune_backups
+from .policy_defaults import default
 from .yamlio import atomic_write
 
 EVENT_LOG = "event_log.yaml"
-DEFAULT_MAX_ENTRIES = 2000
-DEFAULT_KEEP = 10
 
 
 @dataclass(frozen=True)
 class Limits:
     """Rotation limits from policy: quartermaster.event_log.max_entries and backups.keep."""
 
-    max_entries: int = DEFAULT_MAX_ENTRIES
-    keep: int = DEFAULT_KEEP
+    max_entries: int = field(default_factory=lambda: int(default("quartermaster.event_log.max_entries")))
+    keep: int = field(default_factory=lambda: int(default("backups.keep")))
 
 
 def limits(policy: dict | None) -> Limits:
-    """Return the rotation limits from a policy, or the defaults."""
-    policy = policy or {}
-    quartermaster = admiral_role.infrastructure(policy)
-    return Limits(max_entries=int((quartermaster.get("event_log") or {}).get("max_entries", DEFAULT_MAX_ENTRIES)),
-                  keep=int((policy.get("backups") or {}).get("keep", DEFAULT_KEEP)))
+    """Return the rotation limits from a validated policy, or the schema defaults without one.
+
+    With no quartermaster or admiral there is no event_log section, so max_entries is the schema default.
+    """
+    if policy is None:
+        return Limits()
+    event_log = admiral_role.infrastructure(policy).get("event_log")
+    return Limits(keep=int(policy["backups"]["keep"]),
+                  **({"max_entries": int(event_log["max_entries"])} if event_log else {}))
 
 
 def stamp(now: float) -> str:

@@ -302,6 +302,7 @@ The cutover is atomic in one release, in the specs, the herdr skill, the wrapper
   A call that uses it is a usage error that names `--from`.
 - The cli_tolerance synonym `--role` for `--from-role` is removed, and `--sender` and `--name` resolve to `--from`.
 - The first non-dry-run command archives queued messages with `from_role` in `dead/`, prevents their delivery, and prints one Note with the count, as Decision 3 requires.
+  It then leaves `.sender-name-cutover-done` in the state root, so later commands skip the sweep.
 Dry runs leave saved state unchanged.
 
 ## Integration Points

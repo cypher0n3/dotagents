@@ -8,6 +8,8 @@ from __future__ import annotations
 from collections.abc import Callable
 from dataclasses import dataclass
 
+from fleet_config import unique_named
+
 from .errors import FleetError
 from .herdr import Seat
 from . import admiral_role
@@ -39,7 +41,7 @@ def identify(pane: str, seats: list[Seat], policy: dict, quartermaster: str | No
         raise FleetError(f"{REFUSED}; pane {pane} is not a live agent")
     captains = policy["captains"]
     folded = seat.name.casefold()
-    captain = next((captain for captain in captains if captain["name"].casefold() == folded), None)
+    captain = unique_named(captains, seat.name, lambda item: item["name"], FleetError)
     if captain is not None:
         return Sender(captain["name"], "captain", captain)
     admiral = admiral_role.name(policy)

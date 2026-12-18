@@ -12,7 +12,7 @@ from .errors import FleetError
 from .hygiene import GitRunner, hygiene_report
 from .lockfile import locked
 from .names import FLEET_SYNONYMS, require_name
-from .paths import config_dir, state_home
+from .paths import config_dir, state_home, user_home
 from .policy import PolicyStore
 from .workroot import resolve_work_root
 from .yamlio import atomic_write, dump_yaml
@@ -69,7 +69,7 @@ def fleet_report(args: argparse.Namespace, env: Mapping[str, str], home: Path, g
 def build_report(args: argparse.Namespace, env: Mapping[str, str], cwd: Path, git: GitRunner) -> dict:
     """Return the hygiene report for the fleet, or for the work root above cwd."""
     if args.fleet:
-        return fleet_report(args, env, Path(env.get("HOME") or Path.home()), git)
+        return fleet_report(args, env, user_home(env), git)
     branch_cap = DEFAULT_BRANCH_CAP if args.branch_cap is None else args.branch_cap
     worktree_cap = DEFAULT_WORKTREE_CAP if args.worktree_cap is None else args.worktree_cap
     return hygiene_report(resolve_work_root(env, cwd), git, branch_cap, worktree_cap)
@@ -79,7 +79,7 @@ def write_result(text: str, result: str, env: Mapping[str, str]) -> None:
     """Write the result file the quartermaster wake instance reads, under the lock."""
     path = Path(result)
     if not path.is_absolute():
-        path = state_home(env, Path(env.get("HOME") or Path.home())) / path
+        path = state_home(env, user_home(env)) / path
     with locked(path):
         atomic_write(path, text)
 

@@ -204,7 +204,7 @@ def main(argv: list[str], io: Io) -> int:
     cli_tolerance.arguments_checked()
     try:
         document, status = COMMANDS[args.subcommand](_context(args, io), args, io)
-    except (FleetError, fleet_config.FleetConfigError) as error:
+    except cli_tolerance.ToolError as error:
         print(f"Error: {error}", file=io.err)
         return getattr(error, "exit_code", EXIT_ERROR) or EXIT_ERROR
     if document:

@@ -8,11 +8,12 @@ from __future__ import annotations
 import io
 from collections.abc import Callable, Mapping
 
-from . import detected_agents, lifetimes, units
+from fleet_config import unique_named
+
+from . import detected_agents, fleet_config, lifetimes, units
 from .errors import FleetError
 from .herdr import Herdr, Runner, workspace_of
 from .kinds import load_kinds
-from .roles import load_roles
 from .setup_config import Settings
 from .setup_report import INFO, MISSING, PRESENT, WRONG, Report, step
 
@@ -84,7 +85,7 @@ def _find_role(settings: Settings, role: str, default: str) -> str | None:
         return with_role[0]
     if any("role" in entry for entry in settings.agents.values()):
         return None
-    return next((name for name in settings.agents if name.casefold() == default.casefold()), None)
+    return unique_named(settings.agents, default, error=FleetError)
 
 
 def _role_step(roles: dict, name: str, default: str = "builder") -> dict:
@@ -100,8 +101,8 @@ def _role_step(roles: dict, name: str, default: str = "builder") -> dict:
 def check_names(settings: Settings, report: Report) -> None:
     """Report a role outside the merged role list, and the captain."""
     try:
-        roles = load_roles(settings.roles, settings.paths.work_root if settings.paths else None)
-    except FleetError as error:
+        roles = fleet_config.load_roles(settings.roles, settings.paths.work_root if settings.paths else None)
+    except fleet_config.FleetConfigError as error:
         report.add("names", "roles", WRONG, str(error))
         return
     for name, entry in settings.agents.items():

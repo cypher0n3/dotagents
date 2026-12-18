@@ -14,6 +14,8 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import TextIO
 
+from fleet_config import unique_named
+
 from . import cli_tolerance, fleet_config, yaml_lite
 from .errors import FleetError
 
@@ -158,7 +160,7 @@ def deliver(config: fleet_config.FleetConfig, recipient: str, sender: str, text:
 
 def match_key(config: fleet_config.FleetConfig, name: str) -> str:
     """Return the agents map key equal to name without regard to case, or name itself when none is."""
-    return next((key for key in config.entries if key.casefold() == name.casefold()), name)
+    return unique_named(config.entries, name, error=FleetError) or name
 
 
 def read_item(path: Path, state: str, senders: list[str]) -> Item:

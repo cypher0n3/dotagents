@@ -3,14 +3,13 @@
 from __future__ import annotations
 
 import math
-import os
-import signal
 import subprocess
 import tempfile
 from dataclasses import dataclass
 from datetime import datetime, timezone
 
 from . import cli_tolerance, yaml_lite
+from .bounded import run_bounded
 
 MAX_OUTPUT_BYTES = 65536
 KEYS = ("used_percent", "window_start", "resets_at")
@@ -82,31 +81,13 @@ def parse_output(text: str, read_at: datetime) -> Reading:
     return Reading(read_at=read_at, used=float(used), start=start, resets=resets)
 
 
-def _kill_group(process: subprocess.Popen) -> None:
-    """Kill the command's process group; a group already gone is fine."""
-    try:
-        os.killpg(process.pid, signal.SIGKILL)
-    except (ProcessLookupError, PermissionError):
-        pass
-
-
-def _wait(process: subprocess.Popen, timeout: float) -> int:
-    """Wait for the command, then kill its whole group, so nothing it started outlives the read."""
-    try:
-        return process.wait(timeout=timeout)
-    except subprocess.TimeoutExpired as error:
-        raise Unreadable(f"command timed out after {number(timeout)}s") from error
-    finally:
-        _kill_group(process)
-
-
 def run_command(argv: list[str], timeout: float) -> str:
     """Run argv with no shell in its own process group, bounded by timeout; return its stdout."""
     with tempfile.TemporaryFile() as output:
         try:
-            with subprocess.Popen(argv, stdin=subprocess.DEVNULL, stdout=output, stderr=subprocess.DEVNULL,
-                                  start_new_session=True) as process:
-                code = _wait(process, timeout)
+            code, _, _ = run_bounded(argv, None, timeout, output=output)
+        except subprocess.TimeoutExpired as error:
+            raise Unreadable(f"command timed out after {number(timeout)}s") from error
         except OSError as error:
             raise Unreadable(f"command could not start: {error.strerror or 'error'}") from error
         if code:
