@@ -1,4 +1,4 @@
-"""The herdr server instance, `<pid>:<start time>`, read from the operating system (spec: Lead Lookup Order).
+"""The herdr server instance, `<pid>:<start time>`, read from the operating system (spec: Captain Lookup Order).
 
 Herdr reports neither its server's pid nor its start time, so the daemon finds the process that listens on the
 socket `herdr status --json` names: on Linux from /proc, elsewhere (macOS) with `lsof -t` for the pid and

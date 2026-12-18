@@ -108,11 +108,11 @@ class BackendUsageTests(unittest.TestCase):
 
     def _write_fleet(self, fleet: str, work_area: Path, ws: str) -> None:
         data = copy.deepcopy(policy.DEFAULT_POLICY)
-        lead = policy.new_lead("work_area", str(work_area), NO_XDG_ENV)
-        lead["name"] = f"lead-{fleet}"
-        lead["workspace_id"] = ws
-        lead["worker_workspace_id"] = ws
-        data["leads"] = [lead]
+        captain = policy.new_captain("work_area", str(work_area), NO_XDG_ENV)
+        captain["name"] = f"captain-{fleet}"
+        captain["workspace_id"] = ws
+        captain["worker_workspace_id"] = ws
+        data["captains"] = [captain]
         store = policy.PolicyStore(self.cfg / "agent-fleet" / "fleets" / fleet)
         store.directory.mkdir(parents=True, exist_ok=True)
         store.policy_path.write_text(yamlio.dump_yaml(data), encoding="utf-8")

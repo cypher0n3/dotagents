@@ -12,7 +12,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import TextIO
 
-from . import alerts, cli_tolerance, eventlog, heartbeat, noidle, notify, sender, units
+from . import admiral_role, alerts, cli_tolerance, eventlog, heartbeat, noidle, notify, sender, units
 from .degraded import DegradedStates
 from .errors import EXIT_ERROR, FleetError
 from .names import FLEET_SYNONYMS, default_fleet, require_fleet
@@ -135,12 +135,12 @@ class Watchdog:
         return report, STALE_EXIT if any(finding.active for finding in found) else 0
 
     def target(self) -> "InboxTarget | CardTarget":
-        """Return the operator inbox target, or the first lead's decision log when the policy names no inbox."""
-        inbox = self.policy.get("operator_inbox") or (self.policy.get("coordinator") or {}).get("operator_inbox")
+        """Return the operator inbox target, or the first captain's decision log when the policy names no inbox."""
+        inbox = self.policy.get("operator_inbox") or admiral_role.infrastructure(self.policy).get("operator_inbox")
         if inbox:
             return InboxTarget(Path(inbox))
         tool = resolve_tool(agents_root(self.io.env, self.io.home), *DECISION_LOG)
-        return CardTarget(sender.DecisionLog(tool, self.io.proc, self.io.env), self.policy["leads"][0]["work_area"])
+        return CardTarget(sender.DecisionLog(tool, self.io.proc, self.io.env), self.policy["captains"][0]["work_area"])
 
     def notify(self, key: str, notice: notify.Notice, where: str, *, urgent: bool) -> None:
         """Send the desktop notification after the alert is written."""
@@ -196,7 +196,7 @@ class InboxTarget:
 
 
 class CardTarget:
-    """The fallback: a keyed card in the first lead's fleet decision log, closed with the card's close command."""
+    """The fallback: a keyed card in the first captain's fleet decision log, closed with the card's close command."""
 
     def __init__(self, decisions: sender.DecisionLog, work_area: str) -> None:
         self.decisions = decisions

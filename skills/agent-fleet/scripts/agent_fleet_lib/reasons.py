@@ -1,4 +1,4 @@
-"""Wake reasons for one lead, evaluated from a live snapshot (spec: Fleet Monitor Daemon, wake reasons)."""
+"""Wake reasons for one captain, evaluated from a live snapshot (spec: Fleet Monitor Daemon, wake reasons)."""
 
 from __future__ import annotations
 
@@ -14,12 +14,12 @@ HANG_REASONS = ("stall-likely", "blocked")
 
 @dataclass
 class Snapshot:
-    """What one lead's evaluation reads this tick."""
+    """What one captain's evaluation reads this tick."""
 
     now: float
     tasks: list[dict]
     workers_running: int
-    lead_state: str
+    captain_state: str
     stalled: list[tuple[str, list[str]]]
     blocked_agents: list[str]
     full: bool = False
@@ -50,7 +50,7 @@ def _backlog_due(clock: dict, eligible: bool) -> bool:
     """Return whether a low-work state has an undelivered backlog review.
 
     The move sets backlog_pending, which only a delivered backlog-review wake clears (stamp_cadence), so a
-    transition seen on a tick that could not wake the lead still fires on the next one.
+    transition seen on a tick that could not wake the captain still fires on the next one.
     """
     previous = clock.get("backlog_state", False)
     clock["backlog_state"] = eligible
@@ -71,9 +71,9 @@ def _board_reasons(found: Found, snap: Snapshot, policy: dict, clock: dict) -> N
     backlog = backlog or (below and not pending and snap.full)
     if below and (pending or backlog):
         found.low_work = "work-pending" if pending else "backlog-review"
-    if pending and below and snap.lead_state in READY:
+    if pending and below and snap.captain_state in READY:
         found.reasons.append("work-pending")
-    if backlog and snap.lead_state in READY:
+    if backlog and snap.captain_state in READY:
         found.reasons.append("backlog-review")
     blocked = board.blocked(snap.tasks)
     if blocked:
@@ -90,7 +90,7 @@ def _fleet_reasons(found: Found, snap: Snapshot, hang_open: bool) -> None:
 
 
 def evaluate(snap: Snapshot, policy: dict, clock: dict, hang_open: bool) -> Found:
-    """Return the reasons that fire; clock holds this lead's cadence timestamps and is updated in place."""
+    """Return the reasons that fire; clock holds this captain's cadence timestamps and is updated in place."""
     found = Found()
     _board_reasons(found, snap, policy, clock)
     _fleet_reasons(found, snap, hang_open)
@@ -119,5 +119,5 @@ def stamp_cadence(clock: dict, found: Found, now: float) -> None:
 
 
 def hang_window_open(clock: dict, now: float, minutes: int) -> bool:
-    """Return whether a hang-watch wake may go out: at most one per lead per minutes (R-FLEET-034)."""
+    """Return whether a hang-watch wake may go out: at most one per captain per minutes (R-FLEET-034)."""
     return _due(clock, "hang", now, minutes * 60)

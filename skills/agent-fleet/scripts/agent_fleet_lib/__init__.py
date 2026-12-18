@@ -1,4 +1,4 @@
-"""Library behind the agent-fleet tools: kickoff, fleet-monitor, its policy CLI, and the coordinator tools."""
+"""Library behind the agent-fleet tools: kickoff, fleet-monitor, its policy CLI, and the quartermaster tools."""
 
 import importlib
 import sys

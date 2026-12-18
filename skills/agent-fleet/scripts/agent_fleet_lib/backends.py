@@ -195,14 +195,14 @@ def local_backend(entry: object, registry: Iterable[dict] | None) -> str | None:
 def agent_entry(env: Mapping[str, str], policy: dict, name: str) -> dict | None:
     """Return the named agent's entry, or None when no readable project file contains the name.
 
-    The first lead whose file contains the name, compared case-insensitively, decides.
+    The first captain whose file contains the name, compared case-insensitively, decides.
     A missing or invalid file is skipped.
     """
     folded = name.casefold()
-    for lead in policy.get("leads") or []:
-        if not isinstance(lead, dict):
+    for captain in policy.get("captains") or []:
+        if not isinstance(captain, dict):
             continue
-        entries, error = work_area_entries(env, str(lead.get("work_area", "")))
+        entries, error = work_area_entries(env, str(captain.get("work_area", "")))
         if error:
             continue
         match = _matching_entry(entries, folded)
@@ -232,16 +232,16 @@ def entry_backend_problems(policy: dict, registry: Iterable[dict], path: Path, e
     """
     known = {item["name"] for item in registry}
     problems: list[str] = []
-    for lead in policy.get("leads") or []:
-        if not isinstance(lead, dict):
+    for captain in policy.get("captains") or []:
+        if not isinstance(captain, dict):
             continue
-        problems.extend(_lead_backend_problems(lead, known, path, env))
+        problems.extend(_captain_backend_problems(captain, known, path, env))
     return problems
 
 
-def _lead_backend_problems(lead: dict, known: set[str], path: Path, env: Mapping[str, str]) -> list[str]:
-    """Return one lead's invalid-file or unknown-backend problems."""
-    entries, error = work_area_entries(env, str(lead.get("work_area", "")))
+def _captain_backend_problems(captain: dict, known: set[str], path: Path, env: Mapping[str, str]) -> list[str]:
+    """Return one captain's invalid-file or unknown-backend problems."""
+    entries, error = work_area_entries(env, str(captain.get("work_area", "")))
     if error:
         return [] if error.startswith(f"no {fleet_config.CONFIG_NAME}") else [error]
     problems = []

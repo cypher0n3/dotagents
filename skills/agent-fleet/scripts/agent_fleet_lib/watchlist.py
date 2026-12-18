@@ -1,4 +1,4 @@
-"""The hang watch list keyed by lead, with a backup before every edit (R-FLEET-034, coordinator interfaces)."""
+"""The hang watch list keyed by captain, with a backup before every edit (R-FLEET-034, quartermaster interfaces)."""
 
 from __future__ import annotations
 
@@ -18,14 +18,14 @@ from .yamlio import atomic_write, dump_yaml, load_mapping, load_yaml, plain
 
 @dataclass(frozen=True)
 class WatchEdit:
-    """One hang watch edit: add or remove name under lead."""
+    """One hang watch edit: add or remove name under captain."""
 
     action: str
-    lead: str
+    captain: str
     name: str
     now: datetime
     keep: int = 10
-    known_leads: frozenset[str] | None = None
+    known_captains: frozenset[str] | None = None
 
 
 # A seat herdr shows without a name is watched by its pane ID, such as pane:wJ:p6.
@@ -43,9 +43,9 @@ def entry_key(name: str) -> str:
     return name if name.startswith("pane:") else name.casefold()
 
 
-def entries_for(watch: dict[str, list[str]], lead: str) -> list[str]:
-    """Return a lead's watched entries without regard to its name's spelling."""
-    return next((names for key, names in watch.items() if key.casefold() == lead.casefold()), [])
+def entries_for(watch: dict[str, list[str]], captain: str) -> list[str]:
+    """Return a captain's watched entries without regard to its name's spelling."""
+    return next((names for key, names in watch.items() if key.casefold() == captain.casefold()), [])
 
 
 def _case_clashes(names: list[str], label: str) -> list[str]:
@@ -66,19 +66,19 @@ def require_watch_entry(entry: str) -> str:
 
 
 def watch_errors(document: object) -> list[str]:
-    """Return every way document breaks the watch list format: lead names mapping to unique agent names."""
+    """Return every way document breaks the watch list format: captain names mapping to unique agent names."""
     if not isinstance(document, dict):
-        return ["the hang watch list must be a mapping of lead to agent names"]
-    errors = _case_clashes([str(lead) for lead in document], "leads")
-    for lead, names in document.items():
-        if not is_safe_name(str(lead).lower()):
-            errors.append(f"lead {lead!r} must match {NAME_PATTERN.pattern}")
+        return ["the hang watch list must be a mapping of captain to agent names"]
+    errors = _case_clashes([str(captain) for captain in document], "captains")
+    for captain, names in document.items():
+        if not is_safe_name(str(captain).lower()):
+            errors.append(f"captain {captain!r} must match {NAME_PATTERN.pattern}")
         if not isinstance(names, list) or not all(isinstance(name, str) and is_watch_entry(name) for name in names):
-            errors.append(f"{lead}: agents must be a list of entries, each {ENTRY_RULE}")
+            errors.append(f"{captain}: agents must be a list of entries, each {ENTRY_RULE}")
         elif len(set(names)) != len(names):
-            errors.append(f"{lead}: agent names must be unique")
+            errors.append(f"{captain}: agent names must be unique")
         else:
-            errors.extend(_case_clashes(names, str(lead)))
+            errors.extend(_case_clashes(names, str(captain)))
     return errors
 
 
@@ -103,31 +103,32 @@ def backup(path: Path, now: datetime, tag: str) -> Path | None:
     return target
 
 
-def _edited(watch: dict[str, list[str]], action: str, lead: str, name: str) -> dict[str, list[str]] | None:
+def _edited(watch: dict[str, list[str]], action: str, captain: str, name: str) -> dict[str, list[str]] | None:
     """Return the list after the edit, or None when the edit changes nothing."""
-    lead = next((key for key in watch if key.casefold() == lead.casefold()), lead)
-    names = list(watch.get(lead, []))
+    captain = next((key for key in watch if key.casefold() == captain.casefold()), captain)
+    names = list(watch.get(captain, []))
     wanted = entry_key(name)
     if any(entry_key(value) == wanted for value in names) == (action == "add"):
         return None
     kept = [value for value in names if entry_key(value) != wanted]
-    updated = {**watch, lead: [*names, name] if action == "add" else kept}
+    updated = {**watch, captain: [*names, name] if action == "add" else kept}
     return {key: value for key, value in updated.items() if value}
 
 
 def edit_watch(path: Path, edit: WatchEdit) -> dict[str, list[str]]:
-    """Add or remove one agent under one lead: lock, back up, validate, rename into place, and prune backups."""
+    """Add or remove one agent under one captain: lock, back up, validate, rename into place, and prune backups."""
     with locked(path):
         watch = load_watch(path)
-        if edit.known_leads is not None and edit.lead.casefold() not in {name.casefold() for name in edit.known_leads}:
-            raise FleetError(f"lead {edit.lead!r} is not in the policy's leads list")
-        updated = _edited(watch, edit.action, edit.lead, edit.name)
+        if edit.known_captains is not None and edit.captain.casefold() not in {
+                name.casefold() for name in edit.known_captains}:
+            raise FleetError(f"captain {edit.captain!r} is not in the policy's captains list")
+        updated = _edited(watch, edit.action, edit.captain, edit.name)
         if updated is None:
             return watch
         errors = watch_errors(updated)
         if errors:
             raise FleetError("refusing hang watch edit: " + "; ".join(errors))
-        backup(path, edit.now, f"{edit.action}-{edit.lead}-{edit.name}")
+        backup(path, edit.now, f"{edit.action}-{edit.captain}-{edit.name}")
         atomic_write(path, dump_yaml(updated) if updated else "")
         prune_backups(path, edit.keep)
         return updated

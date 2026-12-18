@@ -1,4 +1,4 @@
-"""The coordinator event log's one writer: append one quoted line, validate, restore on failure, rotate."""
+"""The quartermaster event log's one writer: append one quoted line, validate, restore on failure, rotate."""
 
 from __future__ import annotations
 
@@ -7,7 +7,7 @@ from dataclasses import dataclass
 from datetime import datetime, timezone
 from pathlib import Path
 
-from . import noidle_log, yaml_lite
+from . import admiral_role, noidle_log, yaml_lite
 from .errors import FleetError
 from .heartbeat import ISO_FORMAT
 from .lockfile import locked, prune_backups
@@ -20,7 +20,7 @@ DEFAULT_KEEP = 10
 
 @dataclass(frozen=True)
 class Limits:
-    """Rotation limits from policy: coordinator.event_log.max_entries and backups.keep."""
+    """Rotation limits from policy: quartermaster.event_log.max_entries and backups.keep."""
 
     max_entries: int = DEFAULT_MAX_ENTRIES
     keep: int = DEFAULT_KEEP
@@ -29,8 +29,8 @@ class Limits:
 def limits(policy: dict | None) -> Limits:
     """Return the rotation limits from a policy, or the defaults."""
     policy = policy or {}
-    coordinator = policy.get("coordinator") or {}
-    return Limits(max_entries=int((coordinator.get("event_log") or {}).get("max_entries", DEFAULT_MAX_ENTRIES)),
+    quartermaster = admiral_role.infrastructure(policy)
+    return Limits(max_entries=int((quartermaster.get("event_log") or {}).get("max_entries", DEFAULT_MAX_ENTRIES)),
                   keep=int((policy.get("backups") or {}).get("keep", DEFAULT_KEEP)))
 
 

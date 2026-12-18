@@ -226,9 +226,9 @@ class DecisionLogKindTests(LogTestCase):
 
 class FleetKindTests(HelperCase):
     def test_the_watch_list_collapses_a_repeated_agent(self) -> None:
-        data, err = self.repair("lead:\n  - a\n  - b\n  - a\n", repair_kinds.WATCH)
-        self.assertEqual(data, {"lead": ["a", "b"]})
-        self.assertIn("collapsed a repeated agent under lead lead", err)
+        data, err = self.repair("captain:\n  - a\n  - b\n  - a\n", repair_kinds.WATCH)
+        self.assertEqual(data, {"captain": ["a", "b"]})
+        self.assertIn("collapsed a repeated agent under captain captain", err)
 
     def test_the_event_log_requotes_plain_and_single_quoted_items(self) -> None:
         data, err = self.repair("- \"2026 a\"\n- 2026 b\n- '2026 c'\n", repair_kinds.EVENTS)
@@ -248,7 +248,7 @@ class FleetKindTests(HelperCase):
         policy = lib("policy")
         store = policy.PolicyStore(self.dir)
         env = {"HOME": str(self.dir)}
-        store.edit(lambda data: data["leads"].append(policy.new_lead("work_area", str(self.dir), env)))
+        store.edit(lambda data: data["captains"].append(policy.new_captain("work_area", str(self.dir), env)))
         store.update("tick_seconds", 300, env)
         store.update("prompting.cooldown_seconds", 100, env)
         err = io.StringIO()

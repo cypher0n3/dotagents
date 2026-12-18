@@ -19,7 +19,7 @@ REMINDER = ("Backends: do not dispatch past a limit. Count your subagents. "
 class BackendSectionTests(unittest.TestCase):
     def test_no_idle_short_form_and_kickoff_respect_limits(self):
         self.assertIn("within backend limits", lib("wakefile").NO_IDLE)
-        self.assertIn(lib("wakefile").NO_IDLE, lib("kickoff").LEAD_PROCEDURE)
+        self.assertIn(lib("wakefile").NO_IDLE, lib("kickoff").CAPTAIN_PROCEDURE)
 
     def test_unused_limited_backends_and_exact_reminder(self):
         reading = backends.Reading({}, "alpha", REGISTRY, [], {})
@@ -55,7 +55,7 @@ class BackendSectionTests(unittest.TestCase):
         self.assertEqual(policy.DEFAULT_POLICY["gates"]["min_other_agents_working"], 1)
         data = copy.deepcopy(policy.DEFAULT_POLICY)
         data["gates"]["min_other_agents_working"] = 5
-        data["leads"] = [policy.new_lead("work_area", str(Path.cwd()), {})]
+        data["captains"] = [policy.new_captain("work_area", str(Path.cwd()), {})]
         self.assertEqual(policy.require_valid(data, "test")["gates"]["min_other_agents_working"], 5)
 
 
@@ -65,7 +65,7 @@ class DispatchWakeTests(DaemonCase):
         self.policy["gates"]["min_other_agents_working"] = 2
         self.write_policy()
         (self.root / "agents" / "fleet-config.yaml").write_text(yamlio.dump_yaml({"agents": {
-            "lead": {"purpose": "lead", "kind": "pi"},
+            "captain": {"purpose": "captain", "kind": "pi"},
             "coder": {"purpose": "code", "kind": "pi", "backend": "example-cloud"}}}), encoding="utf-8")
         self.registry_file.write_text(yamlio.dump_yaml({"backends": REGISTRY}), encoding="utf-8")
 
@@ -75,7 +75,7 @@ class DispatchWakeTests(DaemonCase):
                                      ([], "working", "hourly-duties")):
             with self.subTest(reason=reason):
                 self.board(tasks)
-                self.world.agents[0] = agent("w1:p1", "lead", status=state)
+                self.world.agents[0] = agent("w1:p1", "captain", status=state)
                 self.world.advance(4000)
                 self.run_ticks()
                 text = self.wake_text()
@@ -104,7 +104,7 @@ class DispatchWakeTests(DaemonCase):
     def test_hang_only_wake_has_no_dispatch_section(self):
         daemon = self.live_daemon()
         daemon.tick()
-        self.world.agents[0] = agent("w1:p1", "lead", status="working")
+        self.world.agents[0] = agent("w1:p1", "captain", status="working")
         self.world.agents[1] = agent("w1:p2", "coder", status="blocked")
         self.world.advance(600)
         daemon.tick()

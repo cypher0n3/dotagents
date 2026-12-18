@@ -21,7 +21,7 @@ class WakeIdCase(noidle_tests.LadderCase):
         self.board([])
 
     def pending(self) -> dict | None:
-        return (yamlio.load_mapping(self.state / "state.yaml").get("pending_wake") or {}).get("lead")
+        return (yamlio.load_mapping(self.state / "state.yaml").get("pending_wake") or {}).get("captain")
 
     def ping_names(self) -> list[str]:
         return [next(line.removeprefix("Wake id: ") for line in self.world.prompt_text(prompt).splitlines()
@@ -44,7 +44,7 @@ class WakeIdTests(WakeIdCase):
         self.world.send_results = [(sender.TIMEOUT_EXIT, {})]
         self.tick()
         pending = self.pending()
-        self.assertEqual(set(pending), {"id", "ambiguous", "first_attempt", "delivery_form"})
+        self.assertEqual(set(pending), {"id", "ambiguous", "first_attempt", "delivery_form", "reasons"})
         self.assertIs(pending["ambiguous"], True)
         self.assertEqual(self.wake_files(), [])
         self.tick(5)
@@ -54,7 +54,7 @@ class WakeIdTests(WakeIdCase):
         wake_id = names[0].removesuffix("-wake.md")
         self.assertEqual(pending["id"], wake_id)
         self.assertEqual(len(self.lines("REVIEW-RETRY")), 1)
-        self.assertIn(f"REVIEW-RETRY lead {wake_id}", self.lines("REVIEW-RETRY")[0])
+        self.assertIn(f"REVIEW-RETRY captain {wake_id}", self.lines("REVIEW-RETRY")[0])
         self.assertEqual(self.lines("REVIEW-WAKE"), [])
         self.assertIsNone(self.pending())
         self.assertEqual(self.last()["decision"], "wake")
@@ -93,7 +93,7 @@ class WakeIdTests(WakeIdCase):
         self.tick(5)
         self.assertEqual(len(self.lines("REVIEW-RETRY")), 1)
         self.tick(WINDOW)
-        self.assertEqual(self.events("lead"), ["MISS 1 lead backlog-review: reprompt"])
+        self.assertEqual(self.events("captain"), ["MISS 1 captain backlog-review: reprompt"])
 
     def test_the_first_attempt_time_survives_each_retry(self) -> None:
         self.world.send_results = [(sender.TIMEOUT_EXIT, {}), (sender.TIMEOUT_EXIT, {})]
@@ -103,17 +103,17 @@ class WakeIdTests(WakeIdCase):
         self.assertEqual(self.pending()["first_attempt"], first)
 
 
-class CoordinatorRetryTests(noidle_tests.LadderCase):
+class QuartermasterRetryTests(noidle_tests.LadderCase):
     def setUp(self) -> None:
         super().setUp()
         inbox = self.root / "coord_inbox"
-        self.policy["coordinator"] = {
+        self.policy["quartermaster"] = {
             "name": "coord", "inbox": str(inbox), "operator_inbox": str(self.root / "operator_inbox"),
             "urgent_push": [], "budget": {"over_pace_percent": 10, "behind_pace_percent": 10,
                                           "small_adjustment_max_percent": 5},
             "hygiene": {"branch_cap": 20, "worktree_cap": 20}}
         self.policy["schedule"] = {"duties": [{"name": "hygiene-count", "every_minutes": 600,
-                                               "result_file": "coordinator/hygiene.yaml", "max_age_minutes": 9000}]}
+                                               "result_file": "quartermaster/hygiene.yaml", "max_age_minutes": 9000}]}
         self.write_policy()
         self.world.agents.append(agent("w0:p1", "coord"))
         self.world.tails["w0:p1"] = "c"
@@ -121,7 +121,7 @@ class CoordinatorRetryTests(noidle_tests.LadderCase):
 
     def test_a_duty_wake_resent_after_an_ambiguous_send_logs_review_retry(self) -> None:
         self.daemon = self.live_daemon()
-        self.daemon.state["leads"]["lead"] = {"work_area": str(self.root), "clock": {"duty": self.world.now()}}
+        self.daemon.state["captains"]["captain"] = {"work_area": str(self.root), "clock": {"duty": self.world.now()}}
         self.policy["gates"]["min_other_agents_working"] = 0
         self.write_policy()
         self.world.send_results = [(sender.TIMEOUT_EXIT, {})]

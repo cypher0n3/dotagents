@@ -4,8 +4,8 @@ The event source is herdr's socket API event subscription (R-FLEET-032): pane an
 drive a diff of `herdr agent list`, closed and exited panes are reported GONE with that reason, and a full diff every
 reconcile interval catches anything the stream missed; a seat only the listing lost is GONE after hang_watch.miss_ticks
 consecutive listings without it. When the stream drops, the watcher polls the listing and retries
-the subscription with backoff. Each NEW named seat in a lead's worker workspace is added to that lead's watch list,
-and each GONE seat is removed from whichever lead lists it; both go to the event log.
+the subscription with backoff. Each NEW named seat in a captain's worker workspace is added to its watch list,
+and each GONE seat is removed from whichever captain lists it; both go to the event log.
 """
 
 from __future__ import annotations
@@ -17,7 +17,7 @@ from datetime import datetime
 from pathlib import Path
 from typing import TextIO
 
-from . import cli_tolerance, eventlog, herdr_events
+from . import cli_tolerance, eventlog, herdr_events, lifetimes
 from .degraded import DegradedStates
 from .errors import EXIT_ERROR, FleetError, InstanceHeld
 from .herdr import Herdr, HerdrUnavailable, Runner, Seat, seats
@@ -27,6 +27,7 @@ from .names import FLEET_SYNONYMS, default_fleet, is_safe_name, require_fleet
 from .paths import config_dir, state_dir
 from .policy import PolicyStore, backups_keep, miss_ticks
 from .watchlist import WatchEdit, edit_watch, entries_for, entry_key, load_watch
+from .workroot import config_for
 
 
 @dataclass
@@ -70,10 +71,11 @@ class Watcher:
         self.policy = self.store.load_valid()
         self.log_path = state_dir(io.env, io.home, fleet) / eventlog.EVENT_LOG
         self.herdr = Herdr(io.herdr_run)
-        self.by_workspace = {lead["worker_workspace_id"]: lead["name"] for lead in self.policy["leads"]}
-        reserved = [lead["name"] for lead in self.policy["leads"]]
-        if "coordinator" in self.policy:
-            reserved.append(self.policy["coordinator"]["name"])
+        self.by_workspace = {captain["worker_workspace_id"]: captain["name"] for captain in self.policy["captains"]}
+        reserved = [captain["name"] for captain in self.policy["captains"]]
+        for role in ("quartermaster", "admiral"):
+            if role in self.policy:
+                reserved.append(self.policy[role]["name"])
         self.reserved = frozenset(reserved)
         self.known: dict[str, Seat] | None = None
         self.released: set[str] = set()
@@ -86,8 +88,14 @@ class Watcher:
         listing = seats(self.herdr.agents(), load_kinds(None))
         reserved = {name.casefold() for name in self.reserved}
         current = {}
+        configured = {}
+        for lead in self.policy["captains"]:
+            work = Path(lead["work_area"])
+            configured.update(config_for(self.io.env, work, work_root=work).entries)
         names = {}
         for seat in listing:
+            if lifetimes.ephemeral_seat(configured, seat.name, seat.kind):
+                continue
             if not is_safe_name(seat.name.lower()):
                 continue
             previous = names.setdefault(seat.name.casefold(), seat.name)
@@ -101,35 +109,36 @@ class Watcher:
         line = eventlog.append(self.log_path, text, self.io.now(), eventlog.limits(self.policy))
         print(line[2:], file=self.io.out)
 
-    def _edit(self, action: str, lead: str, name: str) -> None:
-        edit = WatchEdit(action, lead, name, datetime.fromtimestamp(self.io.now()), backups_keep(self.policy))
+    def _edit(self, action: str, captain: str, name: str) -> None:
+        edit = WatchEdit(action, captain, name, datetime.fromtimestamp(self.io.now()), backups_keep(self.policy))
         edit_watch(self.store.hang_watch_path(self.policy), edit)
 
     def seat_new(self, seat: Seat) -> None:
-        """Add a new seat to the lead whose worker workspace holds it."""
-        lead = self.by_workspace.get(seat.workspace)
-        if lead is None:
-            self._event(f"seat-new {seat.name} in {seat.workspace}: no lead has this worker workspace; not watched")
+        """Add a new seat to the captain whose worker workspace holds it."""
+        captain = self.by_workspace.get(seat.workspace)
+        if captain is None:
+            self._event(f"seat-new {seat.name} in {seat.workspace}: no captain has this worker workspace; not watched")
             return
-        self._edit("add", lead, seat.name)
-        self._event(f"seat-new {seat.name} in {seat.workspace}: watch add under {lead}")
+        self._edit("add", captain, seat.name)
+        self._event(f"seat-new {seat.name} in {seat.workspace}: watch add under {captain}")
 
     def seat_gone(self, name: str, reason: str = "") -> None:
-        """Remove a gone seat from every lead that lists it; reason names the event that said so."""
+        """Remove a gone seat from every captain that lists it; reason names the event that said so."""
         watch = load_watch(self.store.hang_watch_path(self.policy))
-        leads = [lead for lead, names in watch.items()
-                 if entry_key(name) in {entry_key(value) for value in names}]
-        for lead in leads:
-            self._edit("remove", lead, name)
+        captains = [captain for captain, names in watch.items()
+                    if entry_key(name) in {entry_key(value) for value in names}]
+        for captain in captains:
+            self._edit("remove", captain, name)
         suffix = f"; reason {reason}" if reason else ""
-        self._event(f"seat-gone {name}: watch remove under {', '.join(leads) or 'no lead'}{suffix}")
+        self._event(f"seat-gone {name}: watch remove under {', '.join(captains) or 'no captain'}{suffix}")
 
     def reconcile(self, live: dict[str, Seat]) -> None:
-        """Add every live seat in a worker workspace that its lead does not watch yet."""
+        """Add every live seat in a worker workspace that its captain does not watch yet."""
         watch = load_watch(self.store.hang_watch_path(self.policy))
         for seat in live.values():
-            lead = self.by_workspace.get(seat.workspace)
-            if lead is not None and entry_key(seat.name) not in {entry_key(name) for name in entries_for(watch, lead)}:
+            captain = self.by_workspace.get(seat.workspace)
+            if captain is not None and entry_key(seat.name) not in {
+                    entry_key(name) for name in entries_for(watch, captain)}:
                 self.seat_new(seat)
 
     def _listing(self) -> dict[str, Seat] | None:

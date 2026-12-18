@@ -50,7 +50,7 @@ class LaunchTests(RealRunCase):
 
     def test_a_given_shell_pane_is_used_and_a_busy_pane_is_refused(self) -> None:
         self.write_config()
-        busy = self.start(name="FleetLead")
+        busy = self.start(name="FleetCaptain")
         code, _out, err = self.command("agent", "launch", "Implementer", busy)
         self.assertEqual(code, 1)
         self.assertIn("not at a shell prompt", err)

@@ -61,7 +61,7 @@ def named(found: list[Seat], name: str) -> Seat | None:
 
 
 def allow(io, target: Target, _entries: Mapping, found: list[Seat], fleet: str, *, action: str) -> str:
-    """Return the caller. A lead, the coordinator, or the operator may act; a lead is not run by another agent."""
+    """Return an authorized caller; captains cannot run other captains."""
     return agent_permit.caller(io, target, found, fleet, action=action)
 
 

@@ -17,7 +17,7 @@ from .workroot import config_for
 ROLE = "fleet-monitor"
 ProcRunner = Callable[[list[str], Mapping[str, str] | None], Completed]
 
-DELIVERED, SKIP, LEAD_MISSING, FATAL = "delivered", "skip", "lead-missing", "fatal"
+DELIVERED, SKIP, CAPTAIN_MISSING, FATAL = "delivered", "skip", "captain-missing", "fatal"
 # A send that may or may not have landed: a timeout or an exit the spec does not list (spec: Wake Identity).
 AMBIGUOUS = "ambiguous"
 # A herdr_send.py or decision-log call that runs this long is killed (spec: Fleet Monitor Daemon, failure classes).
@@ -38,7 +38,7 @@ def proc_runner(argv: list[str], env: Mapping[str, str] | None, timeout: float =
 
 @dataclass(frozen=True)
 class SendResult:
-    """The classified outcome of one prompt to a lead (spec: Fleet Monitor Daemon, exit codes)."""
+    """The classified outcome of one prompt to a captain (spec: Fleet Monitor Daemon, exit codes)."""
 
     outcome: str
     code: int
@@ -58,7 +58,7 @@ def _report(stdout: str) -> dict:
 
 
 def classify(code: int, report: dict) -> str:
-    """Sort a herdr_send exit into delivered, skip, lead-missing, fatal, or ambiguous.
+    """Sort a herdr_send exit into delivered, skip, captain-missing, fatal, or ambiguous.
 
     Only the exits the spec names are fatal; a timeout or any code it does not list is ambiguous, retried next tick
     under the same wake id.
@@ -75,16 +75,16 @@ def classify(code: int, report: dict) -> str:
 
 
 def _classify_missing(report: dict, reason: str, detail: str) -> str:
-    """Sort exit 13: a dead target is skipped, a missing lead backs off, anything else is fatal."""
+    """Sort exit 13: a dead target is skipped, a missing captain backs off, anything else is fatal."""
     if report.get("result") == "dead":
         return SKIP
     if reason == "target_missing" or detail.startswith("No agents found"):
-        return LEAD_MISSING
+        return CAPTAIN_MISSING
     return FATAL
 
 
 def delivery_flags(kind: dict) -> list[str]:
-    """Return the lead kind's delivery tier: tier 1 is a plain prompt, tier 2 adds --tui; never --raw-fallback."""
+    """Return the captain kind's delivery tier: tier 1 is a plain prompt, tier 2 adds --tui; never --raw-fallback."""
     delivery = kind.get("delivery") or {}
     return ["--tui", delivery["tui"]] if delivery.get("mode") == "run" else []
 
@@ -102,21 +102,22 @@ def report_ping(path: str) -> str:
 class Gate:
     """The herdr_send.py wrapper as the daemon uses it: external caller, role fleet-monitor."""
 
-    def __init__(self, herdr_send: Path, run: ProcRunner) -> None:
+    def __init__(self, herdr_send: Path, run: ProcRunner, fleet: str | None = None) -> None:
         self.base = [sys.executable, str(herdr_send)]
         self.run = run
+        self.identity = f"{ROLE}@{fleet}" if fleet else ROLE
 
     def prompt(self, target: str, text: str, kind: dict) -> SendResult:
         """Send the complete body or file pointer with the standard header; never waits.
 
-        A working lead is sent to: the agent queues or steers the message itself (spec: Fleet Monitor Daemon).
+        A working captain is sent to: the agent queues or steers the message itself (spec: Fleet Monitor Daemon).
         --no-handoff keeps a refused wake out of the background deliverer, since the daemon drops it.
         """
         # --file preserves the already quoted/measured body; --text decodes literal backslash-n.
         with tempfile.TemporaryDirectory(prefix="fleet-monitor-send-") as directory:
             payload = Path(directory) / "message.txt"
             payload.write_text(text, encoding="utf-8")
-            argv = [*self.base, "prompt", target, "--file", str(payload), "--from-role", ROLE, "--external-caller",
+            argv = [*self.base, "prompt", target, "--file", str(payload), "--from", self.identity, "--external-caller",
                     "--wait", "0", "--no-handoff", *delivery_flags(kind)]
             code, stdout, stderr = self.run(argv, None)
         report = _report(stdout)
@@ -134,13 +135,13 @@ class Gate:
     def sweep(self, target: str) -> str | None:
         """Drop every saved fleet-monitor message for the target.
 
-        A missing target is lead-missing under the same classify rule as a prompt.
+        A missing target is captain-missing under the same classify rule as a prompt.
         Every other failure still raises.
         """
-        argv = [*self.base, "pending", "drop", "--target", target, "--from-role", ROLE]
+        argv = [*self.base, "pending", "drop", "--target", target, "--from", self.identity]
         code, stdout, stderr = self.run(argv, None)
-        if code and classify(code, _report(stdout)) == LEAD_MISSING:
-            return LEAD_MISSING
+        if code and classify(code, _report(stdout)) == CAPTAIN_MISSING:
+            return CAPTAIN_MISSING
         self._refuse(code, argv, stderr)
         return None
 
@@ -157,8 +158,8 @@ class Gate:
             raise error(f"herdr_send.py {' '.join(argv[2:4])} exited {code}: {stderr.strip()}")
 
 
-BOX_EMPTY = "The lead's input box is empty again."
-DRAFT_CHANGED = "The draft in the lead's input box changed; a new card tracks the new draft."
+BOX_EMPTY = "The captain's input box is empty again."
+DRAFT_CHANGED = "The draft in the captain's input box changed; a new card tracks the new draft."
 
 
 class DecisionLog:
@@ -170,7 +171,7 @@ class DecisionLog:
         self.env = env
 
     def _env(self, work_area: str) -> dict[str, str]:
-        """Pin the lead's work area so --fleet strict mode finds its log and never the per-user one.
+        """Pin the captain's work area so --fleet strict mode finds its log and never the per-user one.
 
         DECISION_LOG_FILE is dropped, because it would name a file ahead of the work area's fleet log.
         """
@@ -184,48 +185,50 @@ class DecisionLog:
                 "--recommend", "A", "--reason", reason, "--default", default, "--requester", requester, "--key", key]
         return self.run(argv, self._env(work_area))
 
-    def open_card(self, work_area: str, key: str, lead: str) -> Completed:
+    def open_card(self, work_area: str, key: str, captain: str) -> Completed:
         """Open the stuck-input card for this draft."""
         return self._add(
             work_area, key,
-            question=f"The {lead} input box has held the same unsubmitted draft for several ticks. Clear or submit it?",
+            question=f"The {captain} input box has held the same unsubmitted draft for several ticks. "
+                     "Clear or submit it?",
             options=("Clear the draft", "Submit the draft"),
-            reason="A stale draft blocks every send to the lead, wakes included.",
+            reason="A stale draft blocks every send to the captain, wakes included.",
             default="fleet-monitor keeps re-checking each tick and closes this card once the box is empty.")
 
-    def open_no_idle_card(self, work_area: str, key: str, lead: str, reason: str, count: int) -> Completed:
-        """Open the no-idle card for a lead that keeps missing its outcome."""
+    def open_no_idle_card(self, work_area: str, key: str, captain: str, reason: str, count: int) -> Completed:
+        """Open the no-idle card for a captain that keeps missing its outcome."""
         return self._add(
             work_area, key,
-            question=f"Lead {lead} has missed {count} no-idle outcome windows after a {reason} wake. Inspect it?",
-            options=("Inspect the lead", "Leave it to the daemon"),
-            reason="A lead that ends its wakes idle leaves the fleet stalled.",
+            question=f"Captain {captain} has missed {count} no-idle outcome windows after a {reason} wake. Inspect it?",
+            options=("Inspect the captain", "Leave it to the daemon"),
+            reason="A captain that ends its wakes idle leaves the fleet stalled.",
             default="fleet-monitor keeps checking and closes this card once a visible outcome appears.")
 
-    def open_hung_lead_card(self, work_area: str, key: str, lead: str) -> Completed:
-        """Open the no-idle card for a lead hung before any delivered wake."""
+    def open_hung_captain_card(self, work_area: str, key: str, captain: str) -> Completed:
+        """Open the no-idle card for a captain hung before any delivered wake."""
         return self._add(
             work_area, key,
-            question=f"Lead {lead}'s pane has been blocked or unknown for one outcome window before any delivered "
+            question=f"Captain {captain}'s pane has been blocked or unknown for one outcome window "
+                     "before any delivered "
                      "wake. Inspect it?",
-            options=("Inspect the lead", "Leave it to the daemon"),
-            reason="No wake reaches a hung lead, so the fleet stalls until it is unblocked.",
+            options=("Inspect the captain", "Leave it to the daemon"),
+            reason="No wake reaches a hung captain, so the fleet stalls until it is unblocked.",
             default="fleet-monitor keeps checking and closes this card once a visible outcome appears.")
 
-    def open_lead_missing_card(self, work_area: str, key: str, lead: str, detail: str) -> Completed:
-        """Open the card for a lead missing by name for one outcome window."""
+    def open_captain_missing_card(self, work_area: str, key: str, captain: str, detail: str) -> Completed:
+        """Open the card for a captain missing by name for one outcome window."""
         return self._add(
             work_area, key,
-            question=f"Lead {lead} has been missing for one outcome window: {detail}. Repair its herdr name?",
-            options=("Rename the lead's pane", "Update leads[].name"),
-            reason="No wake reaches a missing lead, so the fleet stalls until it is found.",
-            default="fleet-monitor keeps looking each tick and closes this card once it finds the lead.")
+            question=f"Captain {captain} has been missing for one outcome window: {detail}. Repair its herdr name?",
+            options=("Rename the captain's pane", "Update captains[].name"),
+            reason="No wake reaches a missing captain, so the fleet stalls until it is found.",
+            default="fleet-monitor keeps looking each tick and closes this card once it finds the captain.")
 
-    def open_board_card(self, work_area: str, key: str, lead: str, detail: str) -> Completed:
+    def open_board_card(self, work_area: str, key: str, captain: str, detail: str) -> Completed:
         """Open the card for a board that does not parse (R-FLEET-066)."""
         return self._add(
             work_area, key,
-            question=f"Lead {lead}'s task board does not parse: {detail}. Repair the board?",
+            question=f"Captain {captain}'s task board does not parse: {detail}. Repair the board?",
             options=("Repair the board", "Restore the last good copy"),
             reason="The daemon is reading the board's last good copy, which misses every later change.",
             default="fleet-monitor keeps using the last good copy and closes this card once the board parses.")

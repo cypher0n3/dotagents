@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import json
 import os
+import shutil
 import time
 import unittest
 from pathlib import Path
@@ -89,10 +90,7 @@ class HomeTests(RealRunCase):
     def test_launch_creates_the_agent_home_before_opening_a_tab(self) -> None:
         self.write_config()
         previous = Path(self.home_path)
-        (previous / "_inbox" / "read").rmdir()
-        (previous / "_inbox" / ".gitignore").unlink()
-        (previous / "_inbox").rmdir()
-        previous.rmdir()
+        shutil.rmtree(previous)
         home = previous.with_name("implementer")
         code, _out, err = self.command("agent", "launch", "Implementer")
         self.assertEqual((code, err), (0, ""))
@@ -330,13 +328,13 @@ class StopTests(RealRunCase):
 
 
 class CallerTests(RealRunCase):
-    def test_the_operator_the_lead_and_the_coordinator_may_act_and_others_may_not(self) -> None:
+    def test_the_operator_the_captain_and_the_quartermaster_may_act_and_others_may_not(self) -> None:
         self.write_config()
-        lead = self.start(name="FleetLead")
+        captain = self.start(name="FleetCaptain")
         code, _out, err = self.command("agent", "launch", "Implementer", "--dry-run")
         self.assertEqual((code, err), (0, ""))
         code, _out, err = self.command("agent", "launch", "Implementer", "--dry-run",
-                                       env={**self.env, "HERDR_PANE_ID": lead})
+                                       env={**self.env, "HERDR_PANE_ID": captain})
         self.assertEqual((code, err), (0, ""))
         coder = self.start()
         code, _out, err = self.command("agent", "relaunch", "Implementer", "--dry-run",
@@ -347,36 +345,36 @@ class CallerTests(RealRunCase):
         code, _out, err = self.command("agent", "relaunch", "Implementer", "--dry-run",
                                        env={**self.env, "HERDR_PANE_ID": scribe})
         self.assertEqual(code, 1)
-        self.assertIn("FleetLead", err)
-        code, _out, err = self.command("agent", "relaunch", "FleetLead", "--dry-run",
+        self.assertIn("FleetCaptain", err)
+        code, _out, err = self.command("agent", "relaunch", "FleetCaptain", "--dry-run",
                                        env={**self.env, "HERDR_PANE_ID": coder})
         self.assertEqual(code, 1)
-        self.assertIn("coordinator", err)
-        code, _out, err = self.command("agent", "relaunch", "FleetLead", "--dry-run")
+        self.assertIn("quartermaster", err)
+        code, _out, err = self.command("agent", "relaunch", "FleetCaptain", "--dry-run")
         self.assertEqual((code, err), (0, ""))
         directory = self.config_home / "agent-fleet" / "fleets" / FLEET
         directory.mkdir(parents=True)
-        directory.joinpath("policy.yaml").write_text("coordinator:\n  name: Coordinator\n", encoding="utf-8")
-        coordinator = self.start(name="Coordinator")
-        code, _out, err = self.command("agent", "relaunch", "FleetLead", "--dry-run",
-                                       env={**self.env, "HERDR_PANE_ID": coordinator})
+        directory.joinpath("policy.yaml").write_text("quartermaster:\n  name: Quartermaster\n", encoding="utf-8")
+        quartermaster = self.start(name="Quartermaster")
+        code, _out, err = self.command("agent", "relaunch", "FleetCaptain", "--dry-run",
+                                       env={**self.env, "HERDR_PANE_ID": quartermaster})
         self.assertEqual((code, err), (0, ""))
 
-    def test_the_single_lead_may_act_when_the_entry_omits_lead(self) -> None:
-        self.write_config("root: agents\nagents:\n  FleetLead:\n    purpose: Dispatches.\n    kind: pi\n"
+    def test_the_single_captain_may_act_when_the_entry_omits_captain(self) -> None:
+        self.write_config("root: agents\nagents:\n  FleetCaptain:\n    purpose: Dispatches.\n    kind: pi\n"
                           "  Implementer:\n    purpose: Writes code.\n    kind: pi\n")
-        lead = self.start(name="FleetLead")
+        captain = self.start(name="FleetCaptain")
         directory = self.config_home / "agent-fleet" / "fleets" / FLEET
         directory.mkdir(parents=True)
         policy = directory / "policy.yaml"
-        policy.write_text("leads:\n  - name: fleetlead\n", encoding="utf-8")
-        env = {**self.env, "HERDR_PANE_ID": lead}
+        policy.write_text("captains:\n  - name: fleetcaptain\n", encoding="utf-8")
+        env = {**self.env, "HERDR_PANE_ID": captain}
         code, _out, err = self.command("agent", "launch", "Implementer", "--dry-run", env=env)
         self.assertEqual((code, err), (0, ""))
-        policy.write_text("leads:\n  - name: fleetlead\n  - name: otherlead\n", encoding="utf-8")
+        policy.write_text("captains:\n  - name: fleetcaptain\n  - name: othercaptain\n", encoding="utf-8")
         code, _out, err = self.command("agent", "launch", "Implementer", "--dry-run", env=env)
         self.assertEqual(code, 1)
-        self.assertIn("coordinator", err)
+        self.assertIn("quartermaster", err)
 
 
 class CheckTests(RealRunCase):

@@ -23,7 +23,7 @@ class QueryFiles:
     def __init__(self, layout, *, pending=True, kind="pi"):
         self.resources = ExitStack()
         self.home = Path(self.resources.enter_context(tempfile.TemporaryDirectory()))
-        self.work = make_work_root(self.home, ("lead", "worker"))
+        self.work = make_work_root(self.home, ("captain", "worker"))
         (self.work / "agents" / "_data" / "decisions.yaml").write_text("")
         self.cfg = self.home / "cfg"
         self.new = self.cfg / "agent-fleet" / "fleets"
@@ -33,8 +33,8 @@ class QueryFiles:
                     "HERDR_WORKSPACE_ID": "w1"}
         self.project = self.work / "agents" / "fleet-config.yaml"
         self.project.write_text(
-            "root: agents\nagents:\n  lead:\n    purpose: Leads work.\n    kind: pi\n"
-            f"  worker:\n    purpose: Checks work.\n    kind: {kind}\n    backend: cloud\n    lead: lead\n")
+            "root: agents\nagents:\n  captain:\n    purpose: Captains work.\n    kind: pi\n"
+            f"  worker:\n    purpose: Checks work.\n    kind: {kind}\n    backend: cloud\n    captain: captain\n")
         self.registry = self.cfg / "agent-fleet" / "backends.yaml"
         registry = ("# shared cloud only; no network request\nbackends:\n  - name: cloud\n    type: cloud\n"
                     "    lanes: 2\n    status: available\n    lane_limits:\n"
@@ -50,9 +50,9 @@ class QueryFiles:
             (directory / "launchd" / f"fleet-monitor.{fleet}.plist").write_text(
                 f"<plist><string>{directory}/logs</string></plist>\n")
             data = copy.deepcopy(lib("policy").DEFAULT_POLICY)
-            lead = lib("policy").new_lead("work_area", str(self.work), NO_XDG_ENV)
-            lead["name"] = "lead"
-            data["leads"] = [lead]
+            captain = lib("policy").new_captain("work_area", str(self.work), NO_XDG_ENV)
+            captain["name"] = "captain"
+            data["captains"] = [captain]
             data.setdefault("backends", {})["registry"] = str(directory / "backends.yaml")
             (directory / "backends.yaml").write_text(registry)
             (directory / "policy.yaml").write_bytes(
@@ -107,14 +107,14 @@ class QueryFiles:
             ("tab", "list"): {"tabs": [{"tab_id": "t1", "label": "worker"}]},
         }
         if self.caller:
-            lead = {"pane_id": "%lead", "name": "lead", "agent": "pi", "agent_status": "idle",
-                    "cwd": str(self.work / "agents" / "lead")}
-            replies[("agent", "list")] = {"agents": [lead]}
-            replies[("pane", "list")]["panes"].append({"pane_id": "%lead", "tab_id": "t-lead"})
+            captain = {"pane_id": "%captain", "name": "captain", "agent": "pi", "agent_status": "idle",
+                       "cwd": str(self.work / "agents" / "captain")}
+            replies[("agent", "list")] = {"agents": [captain]}
+            replies[("pane", "list")]["panes"].append({"pane_id": "%captain", "tab_id": "t-captain"})
         if argv == ["agent", "start", "--help"]:
             return "[possible values: pi, grok]\n"
         if argv[:2] == ["pane", "process-info"]:
-            group = 43 if argv[-1] == "%lead" else 42
+            group = 43 if argv[-1] == "%captain" else 42
             return json.dumps({"result": {"process_info": {"shell_pid": 42, "foreground_process_group_id": group}}})
         if tuple(argv) not in replies:
             return self.unexpected(argv)

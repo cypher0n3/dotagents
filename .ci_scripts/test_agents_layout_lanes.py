@@ -19,7 +19,7 @@ class LaneTests(ReaderCase):
         self.peer = self.work / "agents" / "+builders" / "juniper"
         self.peer.mkdir(parents=True)
         self.write(self.work / "agents" / "fleet-config.yaml",
-                   "agents:\n  juniper:\n    purpose: Builds.\n    kind: codex\n    lead: captain\n"
+                   "agents:\n  juniper:\n    purpose: Builds.\n    kind: codex\n    captain: captain\n"
                    "  captain:\n    purpose: Dispatches.\n    kind: codex\n")
         (self.work / "agents" / "captain").mkdir()
 
@@ -44,7 +44,7 @@ class LaneTests(ReaderCase):
         for declared in (False, True):
             with self.subTest(declared=declared):
                 if declared:
-                    text = path.read_text().replace("    lead: captain", "    lead: captain\n    lane: builders")
+                    text = path.read_text().replace("    captain: captain", "    captain: captain\n    lane: builders")
                     path.write_text(text)
                 config = self.load(self.peer / "instructions")
                 self.assertEqual(config.entries["juniper"]["lane"], "builders")
@@ -80,7 +80,7 @@ class LaneTests(ReaderCase):
     def test_schema_accepts_loader_sections_and_role(self):
         fleet_config.check_document(self.work / "agents" / "fleet-config.yaml", {
             "agents": {"juniper": {"purpose": "Builds.", "kind": "codex", "role": "builder",
-                                    "lane": "builders"}}, "roles": {}, "setup": {}, "meta": {}})
+                                    "lane": "builders"}}, "roles": {}, "setup": {}, "meta": {"path": "meta"}})
 
     def test_kickoff_identity_comes_only_from_folder(self):
         kickoff = lib("kickoff")
@@ -148,7 +148,7 @@ class LaneTests(ReaderCase):
 
     def test_loader_refuses_a_declared_lane_that_disagrees_with_the_folder(self):
         path = self.work / "agents" / "fleet-config.yaml"
-        path.write_text(path.read_text().replace("    lead: captain", "    lead: captain\n    lane: reviewers"))
+        path.write_text(path.read_text().replace("    captain: captain", "    captain: captain\n    lane: reviewers"))
         with self.assertRaisesRegex(fleet_config.FleetConfigError, "juniper.*reviewers.*builders"):
             self.load()
 
@@ -165,5 +165,5 @@ class LaneTests(ReaderCase):
     def test_dispatcher_names_match_case_insensitively_within_a_lane(self):
         (self.peer.parent / "oak").mkdir()
         path = self.work / "agents" / "fleet-config.yaml"
-        path.write_text(path.read_text() + "  oak:\n    purpose: Builds.\n    kind: codex\n    lead: CAPTAIN\n")
+        path.write_text(path.read_text() + "  oak:\n    purpose: Builds.\n    kind: codex\n    captain: CAPTAIN\n")
         self.assertEqual(self.load().lane_problems(), [])

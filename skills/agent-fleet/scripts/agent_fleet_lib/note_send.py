@@ -18,7 +18,7 @@ QUIET_HELD = f"skipped: {notes.QUIET}"
 
 @dataclass
 class Fleet:
-    """One fleet's notes: its name, its policy, every lead's fleet decision log, its event log, and its notifier."""
+    """One fleet's notes: its name, its policy, every captain's fleet decision log, its event log, and its notifier."""
 
     name: str
     policy: dict
@@ -51,7 +51,7 @@ def deliver(fleet: Fleet, note: notes.Recorded, now: float) -> str:
         except FleetError:
             pass
         return outcome
-    body = notes.shown_body(note.body, note.lead_line, notes.held_line(history), note.link)
+    body = notes.shown_body(note.body, note.captain_line, notes.held_line(history), note.link)
     # The gate has applied the note's own quiet-hours rule, so the notifier's is not applied again.
     return fleet.notifier.notify(note.key, note.title, body, now, urgent=True, urgency=URGENCY[note.level],
                                  body_cap=notes.NOTE_BODY_CAP)

@@ -9,7 +9,7 @@ from datetime import datetime
 from pathlib import Path
 from typing import TextIO
 
-from . import backend_ops, backend_usage, backends, cli_tolerance, coordinator_role, eventlog
+from . import backend_ops, backend_usage, backends, cli_tolerance, quartermaster_role, eventlog
 from .backend_parser import build_parser
 from .errors import FleetError
 from .herdr import Herdr, Runner, subprocess_runner
@@ -105,7 +105,7 @@ def _event_log_target(args: argparse.Namespace, io: Io) -> tuple[Path, eventlog.
             pol = PolicyStore(directory).load_valid()
         except FleetError:
             continue
-        if (pol.get("coordinator") or {}).get("name"):
+        if (pol.get("quartermaster") or {}).get("name"):
             return state_dir(io.env, io.home, fleet_name) / eventlog.EVENT_LOG, eventlog.limits(pol)
     if len(fleets) == 1:
         fleet_name, directory = fleets[0]
@@ -117,11 +117,11 @@ def _event_log_target(args: argparse.Namespace, io: Io) -> tuple[Path, eventlog.
     return state_root(io.env, io.home) / eventlog.EVENT_LOG, eventlog.limits(None)
 
 
-def _guard_writer(io: Io) -> coordinator_role.Caller:
-    role_holder = coordinator_role.host_coordinator_name(io.env, io.home)
+def _guard_writer(io: Io) -> quartermaster_role.Caller:
+    role_holder = quartermaster_role.host_quartermaster_name(io.env, io.home)
     who = role_holder or "the operator"
-    message = f"backend registry changes belong to the coordinator ({who})"
-    return coordinator_role.check_pane_caller(io.env, Herdr(io.herdr_run), role_holder, message)
+    message = f"backend registry changes belong to the quartermaster ({who})"
+    return quartermaster_role.check_pane_caller(io.env, Herdr(io.herdr_run), role_holder, message)
 
 
 def _run_mutation(args: argparse.Namespace, io: Io) -> str:

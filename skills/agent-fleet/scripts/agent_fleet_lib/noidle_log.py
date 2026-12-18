@@ -1,4 +1,4 @@
-"""No-idle ladder lines in the fleet event log: their forms, the miss count, and the coordinator's own outcome line.
+"""No-idle ladder lines in the fleet event log: their forms, the miss count, and the quartermaster's own outcome line.
 
 The event log is the ladder's only record (spec: No-Idle Protocol, Escalation Ladder; R-FLEET-019).
 """
@@ -8,7 +8,7 @@ from __future__ import annotations
 import re
 from datetime import datetime, timezone
 
-COORDINATOR_KINDS = ("acted", "escalated", "none-needed")
+QUARTERMASTER_KINDS = ("acted", "escalated", "none-needed")
 _STAMP = re.compile(r"^(\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ) (.*)$")
 _MISS = re.compile(r"^MISS (\d+) (\S+) ")
 _CHECKED = re.compile(r"^CHECKED (\S+) ")
@@ -60,15 +60,15 @@ def carry(lines: list[str], backup: str) -> list[str]:
 
     A line carried before keeps one suffix, the newest backup's (R-FLEET-051).
     """
-    newest: dict[str, int] = {}
+    newest: dict[tuple[str, str], int] = {}
     for index, line in enumerate(lines):
         name = _ladder_name(_split(line)[1])
         if name:
-            newest[name] = index
+            newest[(name, _scope(_ladder_reason(_split(line)[1])))] = index
     return [f"{_strip_carried(lines[index])} carried-from {backup}" for index in sorted(newest.values())]
 
 
-def miss_count(lines: list[str], name: str) -> int:
+def miss_count(lines: list[str], name: str, reason: str | None = None) -> int:
     """Return the name's current miss count from the newest MISS or CHECKED line for it.
 
     A MISS resumes from its recorded count and a CHECKED means the ladder was reset, so a rotation that dropped
@@ -76,6 +76,8 @@ def miss_count(lines: list[str], name: str) -> int:
     """
     for line in reversed(lines):
         text = _split(line)[1]
+        if reason is not None and _scope(_ladder_reason(text)) != _scope(reason):
+            continue
         found = _MISS.match(text)
         if found and found.group(2).casefold() == name.casefold():
             return int(found.group(1))
@@ -85,13 +87,27 @@ def miss_count(lines: list[str], name: str) -> int:
     return 0
 
 
-def decided_since(lines: list[str], name: str, since: float) -> bool:
+def decided_since(lines: list[str], name: str, since: float, reason: str | None = None) -> bool:
     """Return whether a MISS or CHECKED line for name was written at or after since, deciding that window."""
     for line in lines:
         written, text = _split(line)
+        if reason is not None and _scope(_ladder_reason(text)) != _scope(reason):
+            continue
         if _ladder_name(text).casefold() == name.casefold() and written is not None and written >= int(since):
             return True
     return False
+
+
+def _scope(reason: str) -> str:
+    """Group all captain review reasons while keeping each armada duty role independent."""
+    return reason if reason in ("duty", "admiral-duty") else "captain"
+
+
+def _ladder_reason(text: str) -> str:
+    """Return the reason that distinguishes concurrent operational checks for one actor."""
+    parts = text.split()
+    index = 3 if text.startswith("MISS ") else 2
+    return parts[index].removesuffix(":") if len(parts) > index else ""
 
 
 def _ladder_name(text: str) -> str:
@@ -103,8 +119,8 @@ def _ladder_name(text: str) -> str:
     return found.group(1) if found else ""
 
 
-def coordinator_outcome(lines: list[str], name: str, wake_ids: list[str], since: float, flagged: bool) -> bool:
-    """Return whether the coordinator wrote its own OUTCOME line for one of these wakes at or after since.
+def quartermaster_outcome(lines: list[str], name: str, wake_ids: list[str], since: float, flagged: bool) -> bool:
+    """Return whether the quartermaster wrote its own OUTCOME line for one of these wakes at or after since.
 
     none-needed counts only for a wake that carried no flag needing action.
     """
@@ -114,7 +130,7 @@ def coordinator_outcome(lines: list[str], name: str, wake_ids: list[str], since:
         if not found or written is None or written < int(since):
             continue
         who, wake_id, kind = found.groups()
-        if who.casefold() == name.casefold() and wake_id in wake_ids and kind in COORDINATOR_KINDS:
+        if who.casefold() == name.casefold() and wake_id in wake_ids and kind in QUARTERMASTER_KINDS:
             if kind != "none-needed" or not flagged:
                 return True
     return False

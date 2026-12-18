@@ -31,8 +31,8 @@ def _slug(home: Path) -> str:
 
 
 def _config(name: str, kind: str) -> str:
-    """Return a minimal fleet map with one lead and the named worker."""
-    return (f"root: agents\nagents:\n  FleetLead:\n    purpose: Dispatches the fleet.\n    kind: pi\n"
+    """Return a minimal fleet map with one captain and the named worker."""
+    return (f"root: agents\nagents:\n  FleetCaptain:\n    purpose: Dispatches the fleet.\n    kind: pi\n"
             f"  {name}:\n    purpose: Does the work.\n    kind: {kind}\n")
 
 

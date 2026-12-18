@@ -24,7 +24,7 @@ class HeldNoteTests(DaemonCase):
         self.policy["notify"] = {"quiet_hours": {"start": "22:00", "end": "07:00"}}
         self.write_policy()
 
-    def hold(self, at: float, sender: str = "lead", outcome: str = "skipped: quiet hours") -> str:
+    def hold(self, at: float, sender: str = "captain", outcome: str = "skipped: quiet hours") -> str:
         key = notes.note_key("alpha", sender, at)
         log = self.root / "agents" / "_data" / "decisions.yaml"
         log.parent.mkdir(parents=True, exist_ok=True)
@@ -72,7 +72,7 @@ class HeldNoteTests(DaemonCase):
         log = self.root / "agents" / "_data" / "decisions.yaml"
         data = yamlio.plain(yamlio.load_yaml(log))
         data["open"].append({"letter": "B", "type": "question", "key": key, "question": "alpha: damaged",
-                             "context": context, "owner": "operator", "status": "open", "requester": "lead",
+                             "context": context, "owner": "operator", "status": "open", "requester": "captain",
                              "created": eventlog.stamp(self.world.now())})
         log.write_text(yamlio.dump_yaml(data), encoding="utf-8")
 
@@ -83,8 +83,8 @@ class HeldNoteTests(DaemonCase):
         self.state.mkdir(parents=True, exist_ok=True)
         key = self.hold(self.world.now() - 60)
         self.card_at("note:alpha:manual", notes.card_context("b", "fyi", "", ""))
-        self.card_at(notes.note_key("alpha", "lead", self.world.now() - 30), "no level here")
-        self.card_at(notes.note_key("alpha", "lead", self.world.now() - 20), notes.card_context("b", "loud", "", ""))
+        self.card_at(notes.note_key("alpha", "captain", self.world.now() - 30), "no level here")
+        self.card_at(notes.note_key("alpha", "captain", self.world.now() - 20), notes.card_context("b", "loud", "", ""))
         eventlog.append(self.state / eventlog.EVENT_LOG, "NOTIFY note:alpha:manual skipped: quiet hours",
                         self.world.now(), eventlog.Limits())
         self.notify.minutes = 8 * 60

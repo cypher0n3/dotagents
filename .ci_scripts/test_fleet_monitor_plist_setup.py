@@ -11,7 +11,7 @@ from pathlib import Path
 from agent_fleet_test_support import SKILL
 from git_test_support import scrubbed_os_environ
 
-JOBS = ('fleet-monitor', 'fleet-monitor-watchdog', 'coordinator-hygiene', 'coordinator-seat-watch')
+JOBS = ('fleet-monitor', 'fleet-monitor-watchdog', 'quartermaster-hygiene', 'quartermaster-seat-watch')
 XDG_DEFAULTS = {'XDG_CONFIG_HOME': '.config', 'XDG_STATE_HOME': '.local/state',
                 'XDG_DATA_HOME': '.local/share', 'XDG_CACHE_HOME': '.cache'}
 
@@ -96,7 +96,7 @@ class ManualMoveTests(unittest.TestCase):
         (home / 'finishing').mkdir()
         (home / 'unreadable').mkdir()
         binaries.mkdir()
-        for job in ('fleet-monitor', 'fleet-monitor-watchdog', 'coordinator-hygiene', 'coordinator-seat-watch'):
+        for job in ('fleet-monitor', 'fleet-monitor-watchdog', 'quartermaster-hygiene', 'quartermaster-seat-watch'):
             (old / f'{job}.example.plist').write_text('<plist/>\n')
             if job in states:
                 (home / 'loaded' / f'{job}.example').write_text(states[job])
@@ -160,11 +160,11 @@ class ManualMoveTests(unittest.TestCase):
         self.assertTrue((new / 'fleet-monitor.example.plist').is_file())
         self.assertEqual(calls, [f'bootout gui/{os.getuid()}/fleet-monitor.example',
                                  f'bootstrap gui/{os.getuid()} {new}/fleet-monitor.example.plist'])
-        self.assertFalse((home / 'loaded/coordinator-hygiene.example').exists())
+        self.assertFalse((home / 'loaded/quartermaster-hygiene.example').exists())
 
     def test_loaded_idle_or_disabled_jobs_refuse_manual_move_before_mutation(self):
-        for label, state in (("coordinator-hygiene", "not running"),
-                             ("coordinator-hygiene", "SIGTERMed"),
+        for label, state in (("quartermaster-hygiene", "not running"),
+                             ("quartermaster-hygiene", "SIGTERMed"),
                              ("fleet-monitor-watchdog", "running")):
             with self.subTest(label=label, state=state):
                 result, config, _home, calls = self.run_fallback({'fleet-monitor': 'running', label: state})
@@ -183,7 +183,7 @@ class ManualMoveTests(unittest.TestCase):
 
     def test_manual_undo_waits_out_sigtermed_before_reloading_the_original_job(self):
         result, config, _home, calls = self.run_fallback(
-            {'fleet-monitor': 'running', 'coordinator-hygiene': 'running'}, transient=('fleet-monitor',))
+            {'fleet-monitor': 'running', 'quartermaster-hygiene': 'running'}, transient=('fleet-monitor',))
         old = config / 'fleet-monitor/example/launchd'
         self.assertTrue(old.is_dir())
         self.assertFalse((config / 'agent-fleet').exists())
@@ -192,38 +192,38 @@ class ManualMoveTests(unittest.TestCase):
 
     def test_a_job_that_stays_loaded_stops_the_fallback_after_loading_the_others_again(self):
         result, config, _home, calls = self.run_fallback(
-            {'fleet-monitor': 'running', 'coordinator-hygiene': 'running'}, sticky=('fleet-monitor',))
+            {'fleet-monitor': 'running', 'quartermaster-hygiene': 'running'}, sticky=('quartermaster-hygiene',))
         old = config / 'fleet-monitor/example/launchd'
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertIn('after the block', result.stdout)
-        self.assertIn('launchctl bootout left fleet-monitor.example loaded', result.stderr)
+        self.assertIn('launchctl bootout left quartermaster-hygiene.example loaded', result.stderr)
         self.assertTrue(old.is_dir())
         self.assertFalse((config / 'agent-fleet').exists())
-        self.assertEqual(calls, [f'bootout gui/{os.getuid()}/coordinator-hygiene.example',
-                                 f'bootout gui/{os.getuid()}/fleet-monitor.example',
-                                 f'bootstrap gui/{os.getuid()} {old}/coordinator-hygiene.example.plist'])
+        self.assertEqual(calls, [f'bootout gui/{os.getuid()}/fleet-monitor.example',
+                                 f'bootout gui/{os.getuid()}/quartermaster-hygiene.example',
+                                 f'bootstrap gui/{os.getuid()} {old}/fleet-monitor.example.plist'])
 
     def test_a_failing_bootout_of_the_second_job_loads_the_first_again_from_the_old_folder(self):
         result, config, _home, calls = self.run_fallback(
-            {'fleet-monitor': 'running', 'coordinator-hygiene': 'running'}, failing=('fleet-monitor',))
+            {'fleet-monitor': 'running', 'quartermaster-hygiene': 'running'}, failing=('quartermaster-hygiene',))
         old = config / 'fleet-monitor/example/launchd'
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertIn('after the block', result.stdout)
         self.assertTrue(old.is_dir())
         self.assertFalse((config / 'agent-fleet').exists())
-        self.assertEqual(calls, [f'bootout gui/{os.getuid()}/coordinator-hygiene.example',
-                                 f'bootout gui/{os.getuid()}/fleet-monitor.example',
-                                 f'bootstrap gui/{os.getuid()} {old}/coordinator-hygiene.example.plist'])
+        self.assertEqual(calls, [f'bootout gui/{os.getuid()}/fleet-monitor.example',
+                                 f'bootout gui/{os.getuid()}/quartermaster-hygiene.example',
+                                 f'bootstrap gui/{os.getuid()} {old}/fleet-monitor.example.plist'])
 
     def test_a_bootout_that_unloads_then_fails_restores_both_attempted_jobs(self):
         result, config, _home, calls = self.run_fallback(
-            {'fleet-monitor': 'running', 'coordinator-hygiene': 'running'}, partial=('fleet-monitor',))
+            {'fleet-monitor': 'running', 'quartermaster-hygiene': 'running'}, partial=('quartermaster-hygiene',))
         old = config / 'fleet-monitor/example/launchd'
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertIn('after the block', result.stdout)
         self.assertTrue(old.is_dir())
         self.assertFalse((config / 'agent-fleet').exists())
-        self.assertEqual(calls, [f'bootout gui/{os.getuid()}/coordinator-hygiene.example',
-                                 f'bootout gui/{os.getuid()}/fleet-monitor.example',
-                                 f'bootstrap gui/{os.getuid()} {old}/coordinator-hygiene.example.plist',
-                                 f'bootstrap gui/{os.getuid()} {old}/fleet-monitor.example.plist'])
+        self.assertEqual(calls, [f'bootout gui/{os.getuid()}/fleet-monitor.example',
+                                 f'bootout gui/{os.getuid()}/quartermaster-hygiene.example',
+                                 f'bootstrap gui/{os.getuid()} {old}/fleet-monitor.example.plist',
+                                 f'bootstrap gui/{os.getuid()} {old}/quartermaster-hygiene.example.plist'])

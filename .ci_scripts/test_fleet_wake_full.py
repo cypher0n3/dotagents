@@ -25,7 +25,7 @@ class FullFleetTests(DaemonCase):
     def setUp(self):
         super().setUp()
         self.registry = copy.deepcopy(REGISTRY)
-        self.entries = {"lead": {"purpose": "lead", "kind": "pi"},
+        self.entries = {"captain": {"purpose": "captain", "kind": "pi"},
                         "coder": {"purpose": "code", "kind": "pi", "backend": "cloud"}}
         self.policy["gates"]["min_other_agents_working"] = 2
         self.policy["stall"]["seconds"] = 100000
@@ -49,7 +49,7 @@ class FullFleetTests(DaemonCase):
                 self.assertEqual(self.last()["reasons"], ["hourly-duties"])
                 self.assertIn(f"{reason}: fleet full", self.last()["warnings"])
                 self.assertNotIn("alarm", self.last())
-                self.assertNotIn("lead", daemon.state["outcome_checks"])
+                self.assertNotIn("captain", daemon.state["outcome_checks"])
                 if not tasks:
                     self.assertIn("Backlog review:", self.wake_text())
                     self.assertIn("Board: no ready work", self.wake_text())
@@ -58,7 +58,7 @@ class FullFleetTests(DaemonCase):
                 daemon.tick()
                 self.assertEqual(self.last()["decision"], "wake")
                 self.assertIn(reason, self.last()["reasons"])
-                self.assertIn("lead", daemon.state["outcome_checks"])
+                self.assertIn("captain", daemon.state["outcome_checks"])
                 if not tasks:
                     self.world.advance(301)
                     daemon.tick()
@@ -131,11 +131,11 @@ class FullFleetTests(DaemonCase):
         self.world.agents[1] = agent("w1:p2", "coder", status="idle")
         daemon = self.live_daemon()
         daemon.tick()
-        self.assertIn("lead", daemon.state["outcome_checks"])
+        self.assertIn("captain", daemon.state["outcome_checks"])
         self.world.agents[1] = agent("w1:p2", "coder", status="working")
         self.world.advance(601)
         daemon.tick()
-        self.assertNotIn("lead", daemon.state["outcome_checks"])
+        self.assertNotIn("captain", daemon.state["outcome_checks"])
         self.assertNotIn("MISS ", (self.state / "event_log.yaml").read_text(encoding="utf-8"))
 
     def test_backlog_state_reenters_after_a_delivered_review_then_a_full_period(self):
@@ -153,13 +153,13 @@ class FullFleetTests(DaemonCase):
         daemon.tick()
         self.assertEqual(self.last()["reasons"], ["backlog-review"])
 
-    def test_busy_lead_receives_held_backlog_when_idle_and_capacity_returns(self):
+    def test_busy_captain_receives_held_backlog_when_idle_and_capacity_returns(self):
         self.board([])
-        self.world.agents[0] = agent("w1:p1", "lead", status="working")
+        self.world.agents[0] = agent("w1:p1", "captain", status="working")
         daemon = self.live_daemon()
         daemon.tick()
         self.assertEqual(self.last()["reasons"], ["hourly-duties"])
-        self.world.agents[0] = agent("w1:p1", "lead", status="idle")
+        self.world.agents[0] = agent("w1:p1", "captain", status="idle")
         self.world.agents[1] = agent("w1:p2", "coder", status="idle")
         self.world.advance(1)
         daemon.tick()

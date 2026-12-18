@@ -6,6 +6,7 @@ import io
 import json
 import os
 import runpy
+import shutil
 import sys
 import tempfile
 from pathlib import Path
@@ -25,6 +26,49 @@ def _forbidden(*_args, **_kwargs):
     raise AssertionError("a printed example tried to perform a side effect")
 
 
+# git subcommands, with the argument that keeps each one a read, that fleet_meta.py may run in its example.
+_GIT_READS = {"config": "--get-regexp", "remote": "get-url", "worktree": "list", "branch": "--show-current",
+              "merge-base": "--is-ancestor", "rev-parse": "", "ls-tree": "", "log": "", "status": "", "diff": "",
+              "for-each-ref": "", "check-ignore": "", "check-ref-format": "--branch"}
+
+
+@contextlib.contextmanager
+def _meta_fixture(stack):
+    """Run fleet_meta.py against a real temporary meta repository whose pin is ready, with every write forbidden."""
+    # The example test empties PATH; the fixture's real git comes from the system default path.
+    git = shutil.which("git", path=os.defpath)
+    if git is None:
+        raise AssertionError("the fleet_meta.py example needs git on the default path")
+    stack.enter_context(mock.patch.dict(os.environ, {"PATH": os.path.dirname(git)}))
+    support = importlib.import_module("meta_test_support")
+    cli = importlib.import_module("agent_fleet_lib.meta_cli")
+    world = support.MetaWorld(Path(stack.enter_context(tempfile.TemporaryDirectory())).resolve())
+    for child in ("lib", "app"):
+        checkout = world.meta / child
+        commit = world.child_commit(checkout, child)
+        support.git(checkout, "remote", "remove", "origin")
+        world.run("evidence", "--unit", "u12", "--child", child, "--commit", commit, "--gate-command", "just ci",
+                  "--exit-status", "0")
+
+    def git_reads(argv):
+        command = argv[3]
+        if command not in _GIT_READS or _GIT_READS[command] not in argv[4:] + [""]:
+            _forbidden()
+        return support.git_run(argv)
+
+    io_type = cli.Io
+
+    def meta_io(**edges):
+        return io_type(env=world.env, cwd=world.root, git_run=git_reads, herdr_run=world.herdr, now=edges["now"],
+                       out=edges["out"], err=edges["err"])
+
+    stack.enter_context(mock.patch.object(cli, "Io", meta_io))
+    stack.enter_context(mock.patch.object(importlib.import_module("agent_fleet_lib.meta_board"), "write_checked",
+                                          _forbidden))
+    stack.enter_context(mock.patch.object(importlib.import_module("locked_file"), "locked", _forbidden))
+    yield
+
+
 @contextlib.contextmanager
 def _dry_run_fixture(name, run):
     with contextlib.ExitStack() as stack:
@@ -38,6 +82,8 @@ def _dry_run_fixture(name, run):
             fake = support.FakeHerdr()
             fake.send = _forbidden
             stack.enter_context(mock.patch.dict(run.__globals__, {"HerdrRunner": lambda: fake}))
+        elif name == "agent_mail.py":
+            pass  # --dry-run creates, writes, and moves nothing; the parent checks the files are unchanged.
         elif name == "fleet_setup_check.py":
             support = importlib.import_module("test_agent_fleet_setup_check")
             setup = importlib.import_module("agent_fleet_lib.setup_check")
@@ -66,6 +112,8 @@ def _dry_run_fixture(name, run):
 
             stack.enter_context(mock.patch.object(lifecycle, "config_dir", read_config))
             stack.enter_context(mock.patch.object(frontend, "_append", _forbidden))
+        elif name == "fleet_meta.py":
+            stack.enter_context(_meta_fixture(stack))
         else:
             raise AssertionError(f"new dry-run tool needs a safe dependency fixture: {name}")
         yield

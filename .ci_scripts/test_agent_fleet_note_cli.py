@@ -31,9 +31,9 @@ class NoteCase(unittest.TestCase):
         self.env = {"HOME": str(self.root / "home"), "XDG_CONFIG_HOME": str(self.root / "cfg"),
                     "XDG_STATE_HOME": str(self.root / "state"), "XDG_DATA_HOME": str(self.root / "data"),
                     "HERDR_PANE_ID": "w1:p1"}
-        lead = policy_mod.new_lead("work_area", str(self.work), self.env)
-        self.policy = dict(policy_mod.DEFAULT_POLICY, leads=[lead])
-        self.agents = [agent("w1:p1", "lead"), agent("w1:p2", "coder"), agent("w1:p3", "coord")]
+        captain = policy_mod.new_captain("work_area", str(self.work), self.env)
+        self.policy = dict(policy_mod.DEFAULT_POLICY, captains=[captain])
+        self.agents = [agent("w1:p1", "captain"), agent("w1:p2", "coder"), agent("w1:p3", "coord")]
         self.host = FakeNotifyHost(commands=("notify-send",), bus=True)
         self.clock = NOW
         self.herdr_down = False
@@ -72,7 +72,7 @@ class NoteCase(unittest.TestCase):
 
 
 class SendTests(NoteCase):
-    def test_a_lead_s_note_is_carded_first_then_shown_with_its_file_link_last(self) -> None:
+    def test_a_captain_s_note_is_carded_first_then_shown_with_its_file_link_last(self) -> None:
         log_file = self.root / "ci log.txt"
         log_file.write_text("x", encoding="utf-8")
         seen: list[bool] = []
@@ -88,9 +88,9 @@ class SendTests(NoteCase):
         self.assertEqual(code, 0, err)
         self.assertEqual(seen, [True])
         [card] = self.cards()
-        key = "note:alpha:lead:20261216T140500000000Z"
+        key = "note:alpha:captain:20261216T140500000000Z"
         self.assertEqual((card["key"], card["type"], card["owner"], card["requester"], card["question"]),
-                         (key, "question", "operator", "lead", "alpha: push blocked"))
+                         (key, "question", "operator", "captain", "alpha: push blocked"))
         url = log_file.resolve().as_uri()
         self.assertEqual(card["context"], f"CI fails after the rebase.\nApprove?\n\nLevel: urgent\nLink: {url}")
         self.assertEqual(self.host.runs, [["notify-send", "--urgency", "critical", "--", "alpha: push blocked",
@@ -189,7 +189,7 @@ class RefusalTests(NoteCase):
                 self.env["HERDR_PANE_ID"] = pane
                 code, _, err = self.send()
                 self.assertEqual(code, 1)
-                self.assertIn(f"only the fleet's lead or coordinator may send a note; {why}", err)
+                self.assertIn(f"only the fleet's captain or quartermaster may send a note; {why}", err)
                 self.assert_nothing_written()
 
     def test_herdr_down_refuses(self) -> None:
@@ -201,26 +201,26 @@ class RefusalTests(NoteCase):
 
 
 class SenderTests(NoteCase):
-    def test_a_coder_is_refused_until_its_lead_is_hung(self) -> None:
+    def test_a_coder_is_refused_until_its_captain_is_hung(self) -> None:
         self.env["HERDR_PANE_ID"] = "w1:p2"
         code, _, err = self.send()
         self.assertEqual(code, 1)
-        self.assertIn("a coder may send one only while the daemon reports its lead lead missing or hung", err)
+        self.assertIn("a coder may send one only while the daemon reports its captain captain missing or hung", err)
         self.assertEqual(self.cards(), [])
         self.decisions.init_log(str(self.work))
-        self.assertEqual(self.decisions.open_hung_lead_card(str(self.work), "no-idle:lead", "lead")[0], 0)
+        self.assertEqual(self.decisions.open_hung_captain_card(str(self.work), "no-idle:captain", "captain")[0], 0)
         code, _, err = self.send()
         self.assertEqual(code, 0, err)
         [card] = self.cards()
         self.assertEqual(card["requester"], "coder")
-        self.assertTrue(card["context"].endswith("\nLead: lead is hung"))
-        self.assertEqual(self.host.runs[0][-1], "CI fails. Approve?\nLead: lead is hung")
+        self.assertTrue(card["context"].endswith("\nCaptain: captain is hung"))
+        self.assertEqual(self.host.runs[0][-1], "CI fails. Approve?\nCaptain: captain is hung")
 
     def test_a_sender_name_with_a_space_is_slugged_and_its_rate_limit_still_holds(self) -> None:
         self.agents[1] = agent("w1:p2", "my coder")
         self.env["HERDR_PANE_ID"] = "w1:p2"
         self.decisions.init_log(str(self.work))
-        self.assertEqual(self.decisions.open_hung_lead_card(str(self.work), "no-idle:lead", "lead")[0], 0)
+        self.assertEqual(self.decisions.open_hung_captain_card(str(self.work), "no-idle:captain", "captain")[0], 0)
         code, out, err = self.send()
         self.assertEqual(code, 0, err)
         self.assertEqual(yaml_lite.loads(out)["key"], "note:alpha:my-coder:20261216T140500000000Z")
@@ -232,14 +232,14 @@ class SenderTests(NoteCase):
         self.agents[1] = agent("w1:p2", "★★")
         self.env["HERDR_PANE_ID"] = "w1:p2"
         self.decisions.init_log(str(self.work))
-        self.decisions.open_hung_lead_card(str(self.work), "no-idle:lead", "lead")
+        self.decisions.open_hung_captain_card(str(self.work), "no-idle:captain", "captain")
         code, _, err = self.send()
         self.assertEqual(code, 1)
         self.assertIn("has no letter, digit, '.', '_', or '-' to key its note by", err)
         self.assertEqual(self.cards(), [])
 
-    def test_the_coordinator_writes_to_the_first_lead_s_log(self) -> None:
-        self.policy["coordinator"] = {
+    def test_the_quartermaster_writes_to_the_first_captain_s_log(self) -> None:
+        self.policy["quartermaster"] = {
             "name": "coord", "inbox": str(self.root / "ci"), "operator_inbox": str(self.root / "oi"), "urgent_push": [],
             "budget": {"over_pace_percent": 1, "behind_pace_percent": 1, "small_adjustment_max_percent": 1},
             "hygiene": {"branch_cap": 20, "worktree_cap": 20}}

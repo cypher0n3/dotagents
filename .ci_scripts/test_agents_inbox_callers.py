@@ -29,7 +29,7 @@ class InboxCallerTests(ReaderCase):
     def assert_complete(self):
         self.assertTrue(self.home.is_dir())
         self.assertTrue((self.inbox / "read").is_dir())
-        self.assertEqual((self.inbox / ".gitignore").read_text(), "*")
+        self.assertEqual((self.inbox / ".gitignore").read_text(), "*\n")
 
     def test_daemon_wake_write_completes_known_home_and_inbox(self):
         path = lib("wakefile").write_wake(self.inbox, "id", "WAKE: review\n")

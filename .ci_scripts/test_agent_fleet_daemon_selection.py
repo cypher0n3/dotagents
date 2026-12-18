@@ -10,7 +10,7 @@ class FleetSelectionTests(DaemonCase):
     def multiple_fleets(self, names=("alpha", "beta")):
         """Install distinct per-user fleet layouts and return the file and original mappings."""
         path = self.registry_file.parent / "fleets.yaml"
-        fleets = {name: {"root": f"agents/{name}", "agents": {"lead": {"purpose": "Leads.", "kind": "pi"}}}
+        fleets = {name: {"root": f"agents/{name}", "agents": {"captain": {"purpose": "Leads.", "kind": "pi"}}}
                   for name in names}
         path.write_text(yamlio.dump_yaml({"fleets": fleets}), encoding="utf-8")
         data = self.root / "agents/alpha/_data"

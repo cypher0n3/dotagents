@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from . import agent_live, detected_agents, herdr, kinds
+from . import agent_live, detected_agents, fleet_config, herdr, kinds
 from .agent_target import Api
 from .errors import FleetError
 from .herdr import Seat
@@ -13,6 +13,7 @@ CHECK_DIFFERS = 3
 
 
 def run(io, fleet: str, api: Api) -> int:
+    fleet_config.load(io.env, io.cwd, notes=io.err)
     config, _path, document = api.loaded(io)
     entries = api.entries(document)
     merged = kinds.load_kinds(config.kinds)

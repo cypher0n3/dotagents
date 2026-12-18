@@ -46,10 +46,10 @@ def _ready_count(tasks: list[dict], policy: dict) -> int:
 def _fleet_ready_tasks(env: Mapping[str, str], policy: dict) -> int | str:
     total = 0
     seen_boards: set[Path] = set()
-    for lead in policy.get("leads") or []:
-        if not isinstance(lead, dict):
+    for captain in policy.get("captains") or []:
+        if not isinstance(captain, dict):
             continue
-        root = Path(str(lead.get("work_area", "")))
+        root = Path(str(captain.get("work_area", "")))
         try:
             cfg = fleet_config.load(env, root, work_root=root)
             path = board_path(policy, cfg)
@@ -64,10 +64,10 @@ def _fleet_ready_tasks(env: Mapping[str, str], policy: dict) -> int | str:
 
 def _fleet_assignments(env: Mapping[str, str], policy: dict) -> dict[str, str] | None:
     assigned: dict[str, str] = {}
-    for lead in policy.get("leads") or []:
-        if not isinstance(lead, dict):
+    for captain in policy.get("captains") or []:
+        if not isinstance(captain, dict):
             continue
-        entries, error = backends.work_area_entries(env, str(lead.get("work_area", "")))
+        entries, error = backends.work_area_entries(env, str(captain.get("work_area", "")))
         if error:
             return None
         for name, entry in entries.items():
@@ -81,11 +81,11 @@ def _fleet_live_seats(policy: dict, live_seats: list[herdr_mod.Seat] | None) -> 
     if live_seats is None:
         return None
     workspaces: set[str] = set()
-    for lead in policy.get("leads") or []:
-        if not isinstance(lead, dict):
+    for captain in policy.get("captains") or []:
+        if not isinstance(captain, dict):
             continue
         for key in ("workspace_id", "worker_workspace_id"):
-            val = lead.get(key)
+            val = captain.get(key)
             if val:
                 workspaces.add(str(val))
     seen: dict[str, backends.SeatView] = {}

@@ -20,8 +20,8 @@ workroot = lib("workroot")
 yamlio = lib("yamlio")
 
 LAYOUT = """agents:
-  FleetLead:
-    purpose: Leads.
+  FleetCaptain:
+    purpose: Captains.
     kind: pi
   coder:
     purpose: Codes.
@@ -39,15 +39,15 @@ class LayoutCase(unittest.TestCase):
         self.addCleanup(tmp.cleanup)
         self.base = Path(tmp.name).resolve()
         self.root = self.base / "work"
-        (self.root / "agents" / "FleetLead").mkdir(parents=True)
+        (self.root / "agents" / "FleetCaptain").mkdir(parents=True)
         (self.root / "agents" / "coder").mkdir()
-        (self.root / "agents" / "FleetLead" / "_inbox" / "read").mkdir(parents=True)
+        (self.root / "agents" / "FleetCaptain" / "_inbox" / "read").mkdir(parents=True)
         (self.root / "agents" / "coder" / "_inbox" / "read").mkdir(parents=True)
-        for name in ("FleetLead", "coder"):
+        for name in ("FleetCaptain", "coder"):
             (self.root / "agents" / name / "_inbox" / ".gitignore").write_text("*", encoding="utf-8")
         (self.root / "agents" / "_data").mkdir()
         (self.root / "agents" / "_data" / "todos.yaml").write_text("todos: []\n", encoding="utf-8")
-        (self.root / "agents" / "lead").mkdir()
+        (self.root / "agents" / "captain").mkdir()
         (self.root / "agents" / "_data" / "decisions.yaml").write_text("", encoding="utf-8")
         (self.root / "agents" / "fleet-config.yaml").write_text(LAYOUT, encoding="utf-8")
         self.env = dict(NO_XDG_ENV)
@@ -61,23 +61,25 @@ class LayoutCase(unittest.TestCase):
 
 class KickoffLayoutTests(LayoutCase):
     def test_identity_inbox_and_rules_follow_the_layout(self) -> None:
-        (self.root / "agents" / "FleetLead" / "_inbox" / "a.md").write_text("x", encoding="utf-8")
-        code, doc, err = self.kick(["--lead-name", "FleetLead"], self.root / "agents" / "FleetLead")
+        (self.root / "agents" / "FleetCaptain" / "_inbox" / "a.md").write_text("x", encoding="utf-8")
+        code, doc, err = self.kick(["--captain-name", "FleetCaptain"], self.root / "agents" / "FleetCaptain")
         self.assertEqual((code, err), (0, ""))
-        self.assertEqual(doc["kickoff"]["agent"], "FleetLead")
-        self.assertEqual(doc["kickoff"]["home_agents_md"], "agents/FleetLead/AGENTS.md")
-        self.assertEqual(doc["inbox"]["path"], "agents/FleetLead/_inbox/")
-        self.assertEqual(doc["inbox"]["convention"], "move drained items to agents/FleetLead/_inbox/read/")
+        self.assertEqual(doc["kickoff"]["agent"], "FleetCaptain")
+        self.assertEqual(doc["kickoff"]["home_agents_md"], "agents/FleetCaptain/AGENTS.md")
+        self.assertEqual(doc["inbox"]["path"], "agents/FleetCaptain/_inbox/")
+        self.assertEqual(doc["inbox"]["convention"],
+                         "drain with python3 ~/.agents/skills/agent-fleet/scripts/agent_mail.py drain, "
+                         "which moves each printed item to agents/FleetCaptain/_inbox/read/")
         self.assertEqual(doc["inbox"]["unread"], ["a.md"])
-        self.assertIn("agents/FleetLead/AGENTS.md", doc["rules"]["task_start_ritual"])
+        self.assertIn("agents/FleetCaptain/AGENTS.md", doc["rules"]["task_start_ritual"])
         self.assertEqual(doc["todos"]["source"], "agents/_data/todos.yaml")
         self.assertEqual(doc["evergreen"]["audit"], {"unexplained": [], "documented_exceptions": []})
         self.assertNotIn("warnings", doc)
         self.assertNotIn("decision_log", doc)
 
     def test_identity_uses_the_folder_spelling(self) -> None:
-        code, doc, _ = self.kick([], self.root / "agents" / "FleetLead")
-        self.assertEqual((code, doc["kickoff"]["agent"], doc["kickoff"]["identity_from"]), (0, "FleetLead", "cwd"))
+        code, doc, _ = self.kick([], self.root / "agents" / "FleetCaptain")
+        self.assertEqual((code, doc["kickoff"]["agent"], doc["kickoff"]["identity_from"]), (0, "FleetCaptain", "cwd"))
 
     def test_cwd_outside_a_home_is_refused(self) -> None:
         code, _, err = self.kick([], self.root / "agents")
@@ -158,19 +160,19 @@ class PolicyLayoutTests(LayoutCase):
     def test_rename_moves_a_legacy_join_form_inbox_under_a_symlinked_work_area(self) -> None:
         link = self.base / "link"
         link.symlink_to(self.root)
-        policy = policy_mod.set_key({}, "leads.0.work_area", str(link), self.env)
-        policy["leads"][0]["inbox"] = str(link / "agents" / "lead" / "_inbox")
-        policy_mod.set_key(policy, "leads.0.name", "FleetLead", self.env)
-        self.assertEqual(policy["leads"][0]["inbox"], str(self.root / "agents" / "FleetLead" / "_inbox"))
+        policy = policy_mod.set_key({}, "captains.0.work_area", str(link), self.env)
+        policy["captains"][0]["inbox"] = str(link / "agents" / "captain" / "_inbox")
+        policy_mod.set_key(policy, "captains.0.name", "FleetCaptain", self.env)
+        self.assertEqual(policy["captains"][0]["inbox"], str(self.root / "agents" / "FleetCaptain" / "_inbox"))
 
-    def test_new_lead_inbox_follows_the_layout_and_the_rename(self) -> None:
-        policy = policy_mod.set_key({}, "leads.0.work_area", str(self.root), self.env)
-        self.assertEqual(policy["leads"][0]["inbox"], str(self.root / "agents" / "lead" / "_inbox"))
-        policy_mod.set_key(policy, "leads.0.name", "FleetLead", self.env)
-        self.assertEqual(policy["leads"][0]["inbox"], str(self.root / "agents" / "FleetLead" / "_inbox"))
-        policy["leads"][0]["inbox"] = "/chosen"
-        policy_mod.set_key(policy, "leads.0.name", "other", self.env)
-        self.assertEqual(policy["leads"][0]["inbox"], "/chosen")
+    def test_new_captain_inbox_follows_the_layout_and_the_rename(self) -> None:
+        policy = policy_mod.set_key({}, "captains.0.work_area", str(self.root), self.env)
+        self.assertEqual(policy["captains"][0]["inbox"], str(self.root / "agents" / "captain" / "_inbox"))
+        policy_mod.set_key(policy, "captains.0.name", "FleetCaptain", self.env)
+        self.assertEqual(policy["captains"][0]["inbox"], str(self.root / "agents" / "FleetCaptain" / "_inbox"))
+        policy["captains"][0]["inbox"] = "/chosen"
+        policy_mod.set_key(policy, "captains.0.name", "other", self.env)
+        self.assertEqual(policy["captains"][0]["inbox"], "/chosen")
 
     def test_board_defaults_to_the_configured_root(self) -> None:
         (self.root / "agents" / "fleet-config.yaml").write_text("root: agents/data\n" + LAYOUT, encoding="utf-8")

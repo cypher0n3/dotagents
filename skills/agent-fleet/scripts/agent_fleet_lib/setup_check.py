@@ -1,4 +1,4 @@
-"""The fleet setup check: report what is present, missing, or wrong (spec: docs/draft_specs/fleet-setup-check.md)."""
+"""The fleet setup check: report what is present, missing, or wrong (spec: docs/specs/fleet-setup-check.md)."""
 
 from __future__ import annotations
 
@@ -10,6 +10,7 @@ from typing import TextIO
 from . import cli_tolerance, fleet_config, units
 from .errors import EXIT_ERROR, FleetError
 from .herdr import Runner
+from .meta_repo import Git, Run, default_run
 from .names import FLEET_SYNONYMS
 from .setup_agents import Which, check_agent_clis, check_daemon, check_envoy, check_herdr, check_names
 from .setup_config import check_config
@@ -35,6 +36,7 @@ class Io:
     system: str
     out: TextIO
     err: TextIO
+    git_run: Run = default_run
 
 
 def build_parser() -> cli_tolerance.TolerantParser:
@@ -67,7 +69,7 @@ def run(args: object, io: Io) -> int:
         raise FleetError(f"no work root: AGENT_WORK_ROOT is not set and no agents/ folder found above {io.cwd}")
     report = Report()
     settings = check_config(io.env, work_root, named=_named_config(args.config, io), fleet=args.fleet,
-                            report=report, err=io.err)
+                            report=report, err=io.err, dry_run=args.dry_run)
     check_herdr(io.herdr_run, io.which, settings, report, env=io.env, dry_run=args.dry_run)
     check_agent_clis(io.which, settings, report)
     check_names(settings, report)
@@ -80,7 +82,7 @@ def run(args: object, io: Io) -> int:
     check_decision_log(layout, io.env, report)
     check_work_log(layout, report)
     check_daemon(io.system, io.unit_run, settings.fleet, report)
-    check_meta(layout, settings, report)
+    check_meta(layout, settings, report, Git(io.git_run))
     check_envoy(settings, report)
     report.items.sort(key=lambda entry: AREAS.index(entry["area"]))
     report.write(io.out, {"fleet": settings.fleet, "work_root": str(work_root)})

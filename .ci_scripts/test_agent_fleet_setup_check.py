@@ -1,103 +1,17 @@
 #!/usr/bin/env python3
-"""Tests for fleet_setup_check.py (spec: docs/draft_specs/fleet-setup-check.md)."""
+"""Tests for fleet_setup_check.py (spec: docs/specs/fleet-setup-check.md)."""
 
 from __future__ import annotations
 
 import contextlib
 import io
 import shutil
-import subprocess
-import sys
 import tempfile
 import unittest
 from pathlib import Path
 
-from agent_fleet_test_support import FakeHerdrRun, agent, agent_list_json, lib, run_script
-
-setup_check = lib("setup_check")
-yaml_lite = lib("yamlio").yaml_lite
-REPO = Path(__file__).resolve().parent.parent
-DECISION_LOG = REPO / "skills" / "decision-log" / "scripts" / "decision_log.py"
-
-CONFIG = """agents:
-  captain:
-    role: captain
-    purpose: Dispatches.
-    kind: claude
-  envoy:
-    role: envoy
-    purpose: Reports.
-    kind: claude
-  builder1:
-    lane: builders
-    purpose: Builds.
-    kind: codex
-    lead: captain
-  builder2:
-    purpose: Builds.
-    kind: claude
-    lead: captain
-"""
-
-
-class World:
-    """A temporary work root in the agents/ layout, with fakes for herdr, the path, and the scheduler."""
-
-    def __init__(self, base: Path) -> None:
-        self.base = base
-        self.root = base / "work"
-        self.agents = self.root / "agents"
-        self.env = {"HOME": str(base / "home"), "XDG_CONFIG_HOME": str(base / "cfg"), "AGENTS_HOME": str(REPO)}
-        self.on_path = {"herdr", "claude", "codex"}
-        self.herdr = FakeHerdrRun({("agent", "list"): agent_list_json(agent("w:1", "captain", "claude"))})
-        self.units = {"is-enabled": "enabled", "is-active": "active"}
-        self.reader_args: list = []
-        for folder in ("captain", "envoy", "+builders/builder1", "+builders/builder2"):
-            (self.agents / folder / "_inbox" / "read").mkdir(parents=True)
-        for inbox in self.agents.rglob("_inbox"):
-            (inbox / ".gitignore").write_text("*", encoding="utf-8")
-        data = self.agents / "_data"
-        data.mkdir()
-        (data / "todos.yaml").write_text("todos: []\n", encoding="utf-8")
-        subprocess.run([sys.executable, str(DECISION_LOG), "init", "--file", str(data / "decisions.yaml")],
-                       check=True, capture_output=True)
-        self.write_config(CONFIG)
-
-    def write_config(self, text: str, place: str = "agents/fleet-config.yaml") -> Path:
-        path = self.root / place
-        path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_text(text, encoding="utf-8")
-        return path
-
-    def unit_run(self, argv: list[str]) -> tuple[int, str, str]:
-        return 0, self.units.get(argv[2], "") + "\n", ""
-
-    def run(self, *argv: str, cwd: Path | None = None) -> tuple[int, dict, list[str], str]:
-        out, err = io.StringIO(), io.StringIO()
-        system_io = setup_check.Io(env=self.env, cwd=cwd or self.root, herdr_run=self.herdr,
-                                   which=lambda name: f"/bin/{name}" if name in self.on_path else None,
-                                   unit_run=self.unit_run, system="Linux", out=out, err=err)
-        try:
-            code = setup_check.main(list(argv), system_io)
-        except SystemExit as stop:
-            code = int(stop.code or 0)
-        lines = out.getvalue().splitlines()
-        yaml_lines = [line for line in lines if not line.startswith(("error: ", "Summary: "))]
-        document = yaml_lite.loads("\n".join(yaml_lines) + "\n") if yaml_lines else {}
-        return code, document or {}, lines, err.getvalue()
-
-
-def item(document: dict, area: str, item_id: str) -> dict:
-    """Return the one item with area and id."""
-    found = [entry for entry in document["items"] if entry["area"] == area and entry["id"] == item_id]
-    if len(found) != 1:
-        raise AssertionError(f"{area}/{item_id}: {len(found)} items in {[e['id'] for e in document['items']]}")
-    return found[0]
-
-
-def findings(document: dict) -> list[str]:
-    """Return area/id of every missing or wrong item."""
-    return [f"{e['area']}/{e['id']}" for e in document["items"] if e["status"] in ("missing", "wrong")]
+from agent_fleet_test_support import agent, agent_list_json, lib, run_script
+from agent_fleet_setup_support import CONFIG, World, findings, item, yaml_lite
 
 
 class SetupCheckTest(unittest.TestCase):
@@ -218,8 +132,8 @@ class SetupCheckTest(unittest.TestCase):
                       item(document, "agent-homes", "lane-builders")["detail"])
 
     def test_peers_of_a_lane_name_one_captain(self) -> None:
-        self.world.write_config(CONFIG.replace("    kind: claude\n    lead: captain", "    kind: claude\n"
-                                               "    lead: envoy"))
+        self.world.write_config(CONFIG.replace("    kind: claude\n    captain: captain", "    kind: claude\n"
+                                               "    captain: envoy"))
         _, document, _, _ = self.world.run("--fleet", "demo")
         self.assertIn("agent-homes/lane-builders", findings(document))
 
@@ -269,13 +183,13 @@ class SetupCheckTest(unittest.TestCase):
         self.assertFalse(outside.exists())
 
     def test_missing_known_home_and_inbox_are_created(self) -> None:
-        self.world.write_config(CONFIG + "  reviewer:\n    purpose: Reviews.\n    kind: claude\n")
+        self.world.write_config(CONFIG + "  reviewer:\n    role: reviewer\n    purpose: Reviews.\n    kind: claude\n")
         code, document, _, err = self.world.run("--fleet", "demo")
         self.assertEqual(code, 0, err)
         home = self.world.agents / "reviewer"
         self.assertTrue(home.is_dir())
         self.assertTrue((home / "_inbox" / "read").is_dir())
-        self.assertEqual((home / "_inbox" / ".gitignore").read_text(), "*")
+        self.assertEqual((home / "_inbox" / ".gitignore").read_text(), "*\n")
         self.assertEqual(item(document, "agent-homes", "reviewer")["status"], "present")
         self.assertEqual(item(document, "inboxes", "reviewer")["status"], "present")
 
@@ -286,7 +200,7 @@ class SetupCheckTest(unittest.TestCase):
         code, document, _, err = self.world.run("--fleet", "demo")
         self.assertEqual(code, 0, err)
         self.assertTrue((inbox / "read").is_dir())
-        self.assertEqual((inbox / ".gitignore").read_text(), "*")
+        self.assertEqual((inbox / ".gitignore").read_text(), "*\n")
         self.assertEqual(item(document, "inboxes", "captain")["status"], "present")
 
     def test_no_configuration_is_missing_with_a_step(self) -> None:
@@ -396,14 +310,20 @@ class SetupCheckTest(unittest.TestCase):
         self.assertEqual(item(document, "names", "captain")["status"], "missing")
 
     def test_project_role_is_accepted(self) -> None:
-        self.world.write_config(CONFIG.replace("role: captain", "role: chief") + "roles:\n  chief: {}\n")
+        self.world.write_config(CONFIG.replace("role: captain", "role: chief")
+                                + "roles:\n  chief:\n    purpose: Leads project work.\n"
+                                "    subagent: null\n    dispatched: false\n")
         _, document, _, _ = self.world.run("--fleet", "demo")
         self.assertNotIn("names/role-captain", findings(document))
+        self.assertNotIn("config/schema", findings(document))
 
     def test_captain_found_by_default_name(self) -> None:
-        self.world.write_config(CONFIG.replace("    role: captain\n", "").replace("    role: envoy\n", ""))
+        self.world.write_config(CONFIG.replace("    role: captain\n", "").replace("    role: envoy\n", "").replace(
+            "    role: builder\n", ""))
         code, document, _, _ = self.world.run("--fleet", "demo")
-        self.assertEqual(code, 0, findings(document))
+        self.assertEqual(code, 3)
+        self.assertEqual(item(document, "names", "captain")["status"], "present")
+        self.assertEqual(item(document, "envoy", "envoy-agent")["status"], "present")
 
     def test_envoy_missing_and_declined(self) -> None:
         text = CONFIG.replace("  envoy:\n    role: envoy\n    purpose: Reports.\n    kind: claude\n", "")
@@ -434,6 +354,18 @@ class SetupCheckTest(unittest.TestCase):
         _, document, _, _ = self.world.run("--fleet", "demo")
         self.assertEqual(item(document, "decision-log", "decisions")["status"], "info")
 
+    def test_missing_decision_log_without_the_skill_is_information(self) -> None:
+        self.world.env["AGENTS_HOME"] = str(self.world.base / "nowhere")
+        path = self.world.agents / "_data" / "decisions.yaml"
+        path.unlink()
+        code, document, _, _ = self.world.run("--fleet", "demo")
+        finding = item(document, "decision-log", "decisions")
+        self.assertEqual(finding["status"], "info")
+        self.assertIn("not installed", finding["detail"])
+        self.assertNotIn("step", finding)
+        self.assertEqual(code, 0)
+        self.assertFalse(path.exists())
+
     def test_work_log_root(self) -> None:
         root = self.world.agents / "_data" / "worklog"
         (root / "2026-12-usnyc").mkdir(parents=True)
@@ -462,10 +394,16 @@ class SetupCheckTest(unittest.TestCase):
         self.assertEqual(code, 3)
         self.assertEqual(item(document, "daemon", "fleet-monitor")["status"], "missing")
 
-    def test_meta_repository_is_skipped_with_information(self) -> None:
+    def test_submodules_without_a_meta_block_ask_for_one(self) -> None:
         (self.world.root / ".gitmodules").write_text("", encoding="utf-8")
         code, document, _, _ = self.world.run("--fleet", "demo")
-        self.assertEqual((code, item(document, "meta", "meta-check")["status"]), (0, "info"))
+        entry = item(document, "meta", "meta-block")
+        self.assertEqual((code, entry["status"]), (3, "missing"))
+        self.assertIn("question", entry["step"])
+
+    def test_no_meta_area_without_submodules_or_meta_block(self) -> None:
+        _, document, _, _ = self.world.run("--fleet", "demo")
+        self.assertEqual([entry for entry in document["items"] if entry["area"] == "meta"], [])
 
     def test_work_root_without_data_folder(self) -> None:
         for path in sorted((self.world.agents / "_data").rglob("*"), reverse=True):

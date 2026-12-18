@@ -53,11 +53,11 @@ class PolicyReadTests(CliCase):
         self.assertIn("would repair", err)
         self.assertEqual(path.read_bytes(), content)
         watch = self.dir / "hang_watch.yaml"
-        raw = b"lead: [coder, coder]\n"
+        raw = b"captain: [coder, coder]\n"
         watch.write_bytes(raw)
         code, out, err = self.cli("watch", "show")
         self.assertEqual(code, 0, err)
-        self.assertEqual(yaml_lite.loads(out), {"lead": ["coder"]})
+        self.assertEqual(yaml_lite.loads(out), {"captain": ["coder"]})
         self.assertEqual(watch.read_bytes(), raw)
 
     def test_notional_gate_uses_the_read_only_normalized_policy(self) -> None:
@@ -129,7 +129,7 @@ class PolicyReadTests(CliCase):
     def test_watch_show_leaves_duplicate_entries_for_an_explicit_edit(self) -> None:
         self.seed()
         watch = self.dir / "hang_watch.yaml"
-        content = b"# watch order\r\nlead:\r\n  - coder\r\n  - coder\r\n"
+        content = b"# watch order\r\ncaptain:\r\n  - coder\r\n  - coder\r\n"
         watch.write_bytes(content)
         self.cli("watch", "show")
         self.assertEqual(watch.read_bytes(), content)
@@ -138,7 +138,7 @@ class PolicyReadTests(CliCase):
         content = self.policy_bytes()
         path = self.dir / "policy.yaml"
         path.write_bytes(content)
-        code, _out, err = self.cli("watch", "add", "lead", "coder")
+        code, _out, err = self.cli("watch", "add", "captain", "coder")
         self.assertEqual(code, 0, err)
         self.assertEqual(path.read_bytes(), content)
         self.assertIn("coder", (self.dir / "hang_watch.yaml").read_text(encoding="utf-8"))

@@ -50,9 +50,20 @@ class ContentPlacementTests(unittest.TestCase):
 
     def test_smaller_channel_limit_includes_header(self):
         content = lib('content')
-        overhead = len(message.format_message('', 'fleet-monitor', None, False, False, external=True))
-        self.assertEqual(content.inline('hello', {}, overhead + 5), 'hello')
-        self.assertIsNone(content.inline('hello!', {}, overhead + 5))
+        header = message.format_message('', 'fleet-monitor@alpha', None, False, False, external=True)
+        overhead = len(header)
+        self.assertEqual(content.inline('hello', {}, overhead + 5, sender_header=header), 'hello')
+        self.assertIsNone(content.inline('hello!', {}, overhead + 5, sender_header=header))
+
+    def test_channel_limit_counts_role_and_reply_fields_too(self):
+        content = lib('content')
+        header = message.format_message('', 'Ada@alpha', 'w1:p2', True, False, role='builder')
+        self.assertEqual(content.inline('hello', {}, len(header) + 5, sender_header=header), 'hello')
+        self.assertIsNone(content.inline('hello!', {}, len(header) + 5, sender_header=header))
+
+    def test_channel_limit_without_a_header_is_not_guessed(self):
+        with self.assertRaises(lib('errors').FleetError):
+            lib('content').inline('hello', {}, 64)
 
 
 class PendingDropTests(unittest.TestCase):

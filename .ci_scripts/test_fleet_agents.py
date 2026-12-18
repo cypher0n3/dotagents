@@ -25,13 +25,13 @@ MAP = """\
 # fleet agents
 root: agents  # layout root
 agents:
-  FleetLead:
+  FleetCaptain:
     purpose: Dispatches the fleet.
     kind: pi
   Implementer:  # coder
     purpose: Writes code.
     kind: pi
-    lead: FleetLead
+    captain: FleetCaptain
 """
 
 
@@ -40,7 +40,7 @@ class EntryCase(unittest.TestCase):
         self.tmp = tempfile.TemporaryDirectory()
         self.addCleanup(self.tmp.cleanup)
         self.base = Path(self.tmp.name).resolve()
-        self.work = make_work_root(self.base, ("Implementer", "FleetLead"))
+        self.work = make_work_root(self.base, ("Implementer", "FleetCaptain"))
         self.home = self.base / "home"
         self.config_home = self.base / "cfg"
         self.state = self.base / "state"
@@ -75,7 +75,7 @@ class ReadTests(EntryCase):
         code, out, err = self.command("entry", "list")
         self.assertEqual((code, err), (0, ""))
         listed = self.shown(out)
-        self.assertEqual(set(listed), {"FleetLead", "Implementer"})
+        self.assertEqual(set(listed), {"FleetCaptain", "Implementer"})
         home = self.work / "agents" / "Implementer"
         inbox = self.work / "agents" / "Implementer" / "_inbox"
         self.assertEqual((listed["Implementer"]["home"], listed["Implementer"]["inbox"]), (str(home), str(inbox)))
@@ -83,12 +83,12 @@ class ReadTests(EntryCase):
         self.assertEqual((code, err), (0, ""))
         self.assertEqual(set(self.shown(out)), {"Implementer"})
 
-    def test_list_lead_filters_without_regard_to_case(self) -> None:
+    def test_list_captain_filters_without_regard_to_case(self) -> None:
         self.write_config()
-        code, out, _err = self.command("entry", "list", "--lead", "fleetlead")
+        code, out, _err = self.command("entry", "list", "--captain", "fleetcaptain")
         self.assertEqual(code, 0)
         self.assertEqual(set(self.shown(out)), {"Implementer"})
-        code, out, _err = self.command("entry", "list", "--lead", "Implementer")
+        code, out, _err = self.command("entry", "list", "--captain", "Implementer")
         self.assertEqual((code, set(self.shown(out))), (0, set()))
 
     def test_unknown_name_lists_the_known_ones(self) -> None:
@@ -98,7 +98,7 @@ class ReadTests(EntryCase):
         self.assertEqual(code, 1)
         self.assertIn("unknown agent 'Nobody'", err)
         self.assertIn("Implementer", err)
-        self.assertIn("FleetLead", err)
+        self.assertIn("FleetCaptain", err)
         self.assertEqual(self.path.read_bytes(), before)
         self.assertEqual(self.log_lines(), [])
 
@@ -126,17 +126,58 @@ class ReadTests(EntryCase):
 
 
 class WriteTests(EntryCase):
+    def test_entry_writer_canonicalizes_pin_owner_role_and_keeps_named_owners(self) -> None:
+        for owner, canonical in (("lead", "captain"), ("LEAD", "captain"),
+                                 ("FleetCaptain", "FleetCaptain"), ("coordinator", "coordinator")):
+            with self.subTest(owner=owner):
+                document = yaml_lite.loads(MAP)
+                document["meta"] = {"path": "meta", "pin_owner": owner}
+                self.write_config(yaml_lite.dumps(document))
+                code, _out, err = self.command("entry", "set", "Implementer", "purpose", "Builds.")
+                self.assertEqual(code, 0, err)
+                written = yaml_lite.load(self.path)
+                self.assertEqual(written["meta"]["pin_owner"], canonical)
+
+    def test_entry_writer_canonicalizes_pin_owner_roles_in_every_fleet(self) -> None:
+        self.path = self.work / "agents" / "fleets.yaml"
+        fleets = {}
+        for name, owner in (("alpha", "lead"), ("beta", "LEAD"), ("gamma", "FleetCaptain")):
+            fleets[name] = yaml_lite.loads(MAP)
+            fleets[name]["meta"] = {"path": "meta", "pin_owner": owner}
+        self.write_config(yaml_lite.dumps({"fleets": fleets}))
+        code, _out, err = self.command("entry", "set", "Implementer", "purpose", "Builds.")
+        self.assertEqual(code, 0, err)
+        written = yaml_lite.load(self.path)["fleets"]
+        self.assertEqual({name: entry["meta"]["pin_owner"] for name, entry in written.items()},
+                         {"alpha": "captain", "beta": "captain", "gamma": "FleetCaptain"})
+        self.assertEqual(written["beta"]["agents"]["Implementer"]["purpose"], "Writes code.")
+
+    def test_unset_role_removes_the_field_without_a_value_argument(self) -> None:
+        self.write_config(MAP + "    role: lead\n")
+        code, _out, err = self.command("entry", "unset", "Implementer", "role")
+        self.assertEqual(code, 0, err)
+        written = yaml_lite.load(self.path)
+        self.assertNotIn("role", written["agents"]["Implementer"])
+        self.assertEqual(written["agents"]["Implementer"]["captain"], "FleetCaptain")
+        self.assertIn('agents unset Implementer role old="captain" new=absent', self.log_lines()[-1])
+        before = self.path.read_bytes()
+        code, _out, err = self.command("entry", "unset", "Implementer", "role")
+        self.assertEqual(code, 1)
+        self.assertIn("has no role", err)
+        self.assertEqual(self.path.read_bytes(), before)
+
     def test_add_set_unset_and_remove_record_old_and_new(self) -> None:
         code, _out, err = self.command(
-            "entry", "add", "Implementer", "--purpose", "Writes code.", "--kind", "pi", "--lead", "FleetLead")
+            "entry", "add", "Implementer", "--purpose", "Writes code.", "--kind", "pi", "--captain", "FleetCaptain")
         self.assertEqual(code, 1)
-        self.assertIn("lead FleetLead does not exist", err)
+        self.assertIn("captain FleetCaptain does not exist", err)
         self.assertFalse(self.path.is_file())
-        code, out, err = self.command("entry", "add", "FleetLead", "--purpose", "Dispatches the fleet.", "--kind", "pi")
+        code, out, err = self.command("entry", "add", "FleetCaptain", "--purpose", "Dispatches the fleet.",
+                                      "--kind", "pi")
         self.assertEqual((code, err), (0, ""))
         self.assertEqual(self.shown(out)["action"], "add")
         code, _out, err = self.command(
-            "entry", "add", "implementer", "--purpose", "Writes code.", "--kind", "Pi", "--lead", "fleetlead")
+            "entry", "add", "implementer", "--purpose", "Writes code.", "--kind", "Pi", "--captain", "fleetcaptain")
         self.assertEqual((code, err), (0, ""))
         code, _out, err = self.command("entry", "add", "IMPLEMENTER", "--purpose", "x", "--kind", "pi")
         self.assertEqual(code, 1)
@@ -147,9 +188,9 @@ class WriteTests(EntryCase):
         text = self.path.read_text(encoding="utf-8")
         self.assertIn("Writes the change.", text)
         self.assertIn("kind: Pi", text)
-        code, _out, err = self.command("entry", "unset", "Implementer", "lead")
+        code, _out, err = self.command("entry", "unset", "Implementer", "captain")
         self.assertEqual((code, err), (0, ""))
-        self.assertNotIn("lead:", self.path.read_text(encoding="utf-8"))
+        self.assertNotIn("captain:", self.path.read_text(encoding="utf-8"))
         home = self.work / "agents" / "Implementer"
         inbox = self.work / "agents" / "Implementer" / "_inbox"
         code, _out, err = self.command("entry", "remove", "implementer")
@@ -159,12 +200,12 @@ class WriteTests(EntryCase):
         self.assertNotIn("implementer:", self.path.read_text(encoding="utf-8"))
         lines = self.log_lines()
         self.assertEqual(len(lines), 5)
-        self.assertIn("agents add FleetLead old=absent new=", lines[0])
+        self.assertIn("agents add FleetCaptain old=absent new=", lines[0])
         self.assertIn("agents add implementer old=absent new=", lines[1])
         self.assertIn('"kind": "Pi"', lines[1])
-        self.assertIn('"lead": "fleetlead"', lines[1])
+        self.assertIn('"captain": "fleetcaptain"', lines[1])
         self.assertIn('agents set implementer purpose old="Writes code." new="Writes the change."', lines[2])
-        self.assertIn("agents unset Implementer lead old=", lines[3])
+        self.assertIn("agents unset Implementer captain old=", lines[3])
         self.assertIn("new=absent", lines[3])
         self.assertIn("agents remove implementer old=", lines[4])
         self.assertTrue(lines[4].endswith("new=absent"))
@@ -221,19 +262,19 @@ class WriteTests(EntryCase):
         self.assertIn("kind cursor has no template for effort", err)
         self.assertEqual(self.path.read_bytes(), before)
         self.write_config("agents:\n  Implementer:\n    purpose: Writes code.\n    kind: no-such\n"
-                          "  FleetLead:\n    purpose: Dispatches the fleet.\n    kind: pi\n    lead: Nobody\n")
+                          "  FleetCaptain:\n    purpose: Dispatches the fleet.\n    kind: pi\n    captain: Nobody\n")
         code, _out, err = self.command("entry", "validate")
         self.assertEqual(code, 1)
         self.assertIn("kind no-such does not exist", err)
-        self.assertIn("lead Nobody does not exist", err)
+        self.assertIn("captain Nobody does not exist", err)
 
     def test_a_template_lets_a_setting_through_and_the_backend_must_be_registered(self) -> None:
         self.write_config("kinds:\n  pi:\n    setting_args:\n      model: [--model, '{model}']\n"
                           "      backend: [--backend, '{backend}']\n"
-                          "agents:\n  FleetLead:\n    purpose: Dispatches the fleet.\n    kind: pi\n")
+                          "agents:\n  FleetCaptain:\n    purpose: Dispatches the fleet.\n    kind: pi\n")
         code, _out, err = self.command(
             "entry", "add", "Implementer", "--purpose", "Writes code.", "--kind", "pi",
-            "--model", "example-model", "--backend", "example-backend", "--lead", "FleetLead")
+            "--model", "example-model", "--backend", "example-backend", "--captain", "FleetCaptain")
         self.assertEqual(code, 1)
         self.assertIn("backend registry", err)
         self.assertIn("is missing", err)
@@ -245,7 +286,7 @@ class WriteTests(EntryCase):
         (directory / "backends.yaml").write_text(yamlio.dump_yaml(registry), encoding="utf-8")
         code, _out, err = self.command(
             "entry", "add", "Implementer", "--purpose", "Writes code.", "--kind", "pi",
-            "--model", "example-model", "--backend", "example-backend", "--lead", "FleetLead")
+            "--model", "example-model", "--backend", "example-backend", "--captain", "FleetCaptain")
         self.assertEqual(code, 1)
         self.assertIn("example-backend", err)
         self.assertIn("is not in the registry", err)
@@ -253,7 +294,7 @@ class WriteTests(EntryCase):
         (directory / "backends.yaml").write_text(yamlio.dump_yaml(registry), encoding="utf-8")
         code, _out, err = self.command(
             "entry", "add", "Implementer", "--purpose", "Writes code.", "--kind", "pi",
-            "--model", "example-model", "--backend", "example-backend", "--lead", "FleetLead")
+            "--model", "example-model", "--backend", "example-backend", "--captain", "FleetCaptain")
         self.assertEqual((code, err), (0, ""))
         text = self.path.read_text(encoding="utf-8")
         self.assertIn("example-model", text)

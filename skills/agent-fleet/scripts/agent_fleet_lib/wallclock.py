@@ -1,4 +1,4 @@
-"""Wall-clock quiet-hours window shared by notifications, the budget gate, and the coordinator wake.
+"""Wall-clock quiet-hours window shared by notifications, the budget gate, and the quartermaster wake.
 
 Spec: the notify window is in Desktop Notifications, Triggers (docs/specs/fleet-notifications.md#triggers); the
 budget and schedule windows are in Agent Fleet, Budget Allowance Policy and Routine Duties

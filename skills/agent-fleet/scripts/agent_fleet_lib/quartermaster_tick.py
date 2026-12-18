@@ -1,15 +1,16 @@
-"""The coordinator wake instance: wake the coordinator on its duty schedule with the timed tools' results.
+"""The quartermaster wake instance: wake the quartermaster on its duty schedule with the timed tools' results.
 
-Spec: Coordinator Role, Routine Duties; the duty wake's no-idle check lives in noidle_coordinator.
+Spec: Quartermaster Role, Routine Duties; the duty wake's no-idle check lives in noidle_quartermaster.
 """
 
 from __future__ import annotations
 
 from collections.abc import Mapping
 from datetime import datetime, timedelta
+from dataclasses import replace
 from pathlib import Path
 
-from . import duty_flags, lead_tick, noidle_coordinator, paths, wallclock
+from . import admiral_role, duty_flags, captain_tick, noidle_quartermaster, paths, wallclock
 from .errors import FleetError
 from .herdr import unique_named_seat
 from .names import is_safe_name
@@ -79,63 +80,85 @@ def due_duties(schedule: dict, stamps: dict, now: float) -> list[dict]:
     return [duty for duty in schedule.get("duties") or [] if is_due(duty, float(stamps.get(duty["name"], 0)), now)]
 
 
-def wake_flagged(due: list[dict], missed: tuple[bool, ...], env: Mapping[str, str], lead_entries: list[Entry]) -> bool:
+def wake_flagged(due: list[dict], missed: tuple[bool, ...], env: Mapping[str, str],
+                 captain_entries: list[Entry]) -> bool:
     """Return whether a duty wake carries a flag: a missed result, a flag in a result file, or a hang-watch entry."""
-    return any(missed) or duty_flags.leads_flagged(lead_entries) or any(
+    return any(missed) or duty_flags.captains_flagged(captain_entries) or any(
         duty_flags.result_flagged(result_path(duty, env)) for duty in due)
 
 
-def run(ctx: lead_tick.Context, state: dict, env: Mapping[str, str], lead_entries: list[Entry]) -> list[Entry]:
-    """Wake the coordinator for the duties due now; lead_entries are this tick's lead log entries."""
+def run(ctx: captain_tick.Context, state: dict, env: Mapping[str, str], captain_entries: list[Entry]) -> list[Entry]:
+    """Dispatch infrastructure and strategic duties with separate role state and recipients."""
     schedule = ctx.policy.get("schedule") or {}
-    record = state.setdefault("coordinator", {})
+    duties = schedule.get("duties") or []
+    entries = []
+    for role in ("quartermaster", "admiral"):
+        assigned = [duty for duty in duties if (duty["name"] == "status-note") == (role == "admiral")]
+        identity = admiral_role.infrastructure(ctx.policy) if role == "quartermaster" else \
+            admiral_role.identity(ctx.policy)
+        if not identity:
+            if assigned:
+                entries.append(Entry(time=ctx.time, decision="skip", skip_reason=f"{role}-missing"))
+            continue
+        policy = {**ctx.policy, "quartermaster": identity, "schedule": {**schedule, "duties": assigned}}
+        entries.extend(_run_role(replace(ctx, policy=policy), state, env, captain_entries, role))
+    return entries
+
+
+def _run_role(ctx: captain_tick.Context, state: dict, env: Mapping[str, str],
+              captain_entries: list[Entry], role: str) -> list[Entry]:
+    """Wake the quartermaster for the duties due now; captain_entries are this tick's captain log entries."""
+    schedule = ctx.policy.get("schedule") or {}
+    record = state.setdefault(role, {})
+    ctx = replace(ctx, outcome_checks=record.setdefault("outcome_checks", {}), duty_role=role,
+                  pending_wakes=record.setdefault("pending_wake", {}))
     stamps = record.setdefault("duties", {})
-    entries = noidle_coordinator.decide(ctx) + noidle_coordinator.retry_violation(ctx, record)
+    entries = noidle_quartermaster.decide(ctx) + noidle_quartermaster.retry_violation(ctx, record)
     due = due_duties(schedule, stamps, ctx.now)
     if not due:
         return entries
     lines, missed = zip(*(result_lines(duty, env, ctx.now) for duty in due))
     warnings = [line[2:] for line, miss in zip(lines, missed) if miss] + ctx.degraded_warnings
-    name = ctx.policy["coordinator"]["name"]
+    name = admiral_role.infrastructure(ctx.policy)["name"]
     if in_quiet_hours(ctx.now, schedule.get("quiet_hours")) and not any(missed):
         _stamp(stamps, due, ctx.now)
-        return [*entries, Entry(time=ctx.time, decision="skip", lead=name, skip_reason="quiet-hours",
+        return [*entries, Entry(time=ctx.time, decision="skip", captain=name, skip_reason="quiet-hours",
                                 warnings=warnings)]
     entry, retry_id = _wake(ctx, record, due, list(lines), warnings)
     entries.append(entry)
     if entry.decision == "wake":
         _stamp(stamps, due, ctx.now)
-        flagged = wake_flagged(due, missed, env, lead_entries)
-        entries += noidle_coordinator.record_duty_wake(ctx, name, entry.wake_id, flagged, retry_id)
+        flagged = wake_flagged(due, missed, env, captain_entries)
+        entries += noidle_quartermaster.record_duty_wake(ctx, name, entry.wake_id, flagged, retry_id)
     return entries
 
 
-def _wake(ctx: lead_tick.Context, record: dict, due: list[dict], lines: list[str],
+def _wake(ctx: captain_tick.Context, record: dict, due: list[dict], lines: list[str],
           warnings: list[str]) -> tuple[Entry, str]:
-    """Check the coordinator's preconditions and deliver one wake naming the due duties.
+    """Check the quartermaster's preconditions and deliver one wake naming the due duties.
 
     Return the entry and, for a delivered resend of an ambiguous send, its wake id (spec: Wake Identity).
     """
-    coordinator = ctx.policy["coordinator"]
-    name = coordinator["name"]
+    quartermaster = admiral_role.infrastructure(ctx.policy)
+    name = quartermaster["name"]
     seat = unique_named_seat(ctx.seats, name)
     if seat is None:
-        return Entry(time=ctx.time, decision="skip", lead=name, skip_reason="coordinator-missing",
+        return Entry(time=ctx.time, decision="skip", captain=name, skip_reason="quartermaster-missing",
                      warnings=warnings), ""
     reasons = [f"duty:{duty['name']}" if is_safe_name(duty["name"]) else "duty" for duty in due]
     found = Found(reasons=reasons)
     try:
-        box = lead_tick.input_box(ctx, seat)
-        skip = lead_tick.precondition_skip(ctx, seat, box, found, record=record, warnings=warnings)
+        box = captain_tick.input_box(ctx, seat)
+        skip = captain_tick.precondition_skip(ctx, seat, box, found, record=record, warnings=warnings)
     except FleetError as error:
-        return Entry(time=ctx.time, decision="error", lead=name, reasons=reasons, skip_reason=str(error),
+        return Entry(time=ctx.time, decision="error", captain=name, reasons=reasons, skip_reason=str(error),
                      warnings=warnings), ""
     if skip:
-        return Entry(time=ctx.time, decision="skip", lead=name, reasons=reasons, skip_reason=skip,
+        return Entry(time=ctx.time, decision="skip", captain=name, reasons=reasons, skip_reason=skip,
                      warnings=warnings), ""
     body = WakeBody(reasons=reasons, evidence=["Duty results (read only):", *lines], warnings=warnings)
-    wake = lead_tick.Wake(found, body, 0)
-    entry = lead_tick.deliver(ctx, {"name": name, "inbox": coordinator["inbox"]}, record, seat, wake)
+    wake = captain_tick.Wake(found, body, 0)
+    entry = captain_tick.deliver(ctx, {"name": name, "inbox": quartermaster["inbox"]}, record, seat, wake)
     return entry, wake.retry_id
 
 

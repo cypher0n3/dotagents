@@ -1,4 +1,4 @@
-"""fleet-monitor-policy grant: the one writer of budget.grants, behind the coordinator guard.
+"""fleet-monitor-policy grant: the one writer of budget.grants, behind the quartermaster guard.
 
 docs/specs/agent-fleet.md, Budget Allowance Policy, defines the entries, the commands, and the guard.
 """
@@ -11,7 +11,7 @@ from collections.abc import Callable, Mapping
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
-from . import budget, cli_tolerance, coordinator_role, eventlog
+from . import admiral_role, budget, cli_tolerance, quartermaster_role, eventlog
 from .errors import FleetError
 from .herdr import Herdr, HerdrUnavailable
 from .meter import STAMP, parse_stamp
@@ -58,11 +58,11 @@ def add_error(policy: dict, args: argparse.Namespace, now: datetime) -> str | No
     return None
 
 
-def coordinator_name(policy: dict, env: Mapping[str, str] | None = None, home: Path | None = None) -> str | None:
-    """Return coordinator.name, else shared lead coordinator, else single-fleet coordinator lead, else None."""
+def quartermaster_name(policy: dict, env: Mapping[str, str] | None = None, home: Path | None = None) -> str | None:
+    """Resolve the resource authority from the policy and optional host context."""
     if env is not None and home is not None:
-        return coordinator_role.resolve_role_holder(policy, env, home)
-    return coordinator_role.policy_coordinator_name(policy)
+        return quartermaster_role.resolve_role_holder(policy, env, home)
+    return quartermaster_role.policy_quartermaster_name(policy) or admiral_role.name(policy)
 
 
 def guard(policy: dict, pool: str, env: Mapping[str, str], herdr: Herdr, home: Path | None = None) -> dict:
@@ -70,17 +70,17 @@ def guard(policy: dict, pool: str, env: Mapping[str, str], herdr: Herdr, home: P
     pane = env.get("HERDR_PANE_ID") or ""
     if not pane:
         return {"role": "operator", "name": "operator", "pane": "outside herdr"}
-    name = coordinator_name(policy, env, home)
-    refusal = FleetError(f"budget decisions belong to the coordinator ({name or 'the operator'})")
+    name = quartermaster_name(policy, env, home)
+    refusal = FleetError(f"budget decisions belong to the quartermaster ({name or 'the operator'})")
     if name is None or budget.find_pool(policy, pool).get("money"):
         raise refusal
     try:
-        seat_pane = coordinator_role.named_pane(herdr, name)
+        seat_pane = quartermaster_role.named_pane(herdr, name)
     except HerdrUnavailable as error:
         raise refusal from error
     if seat_pane != pane:
         raise refusal
-    return {"role": "coordinator", "name": name, "pane": pane}
+    return {"role": admiral_role.resource_role(policy, name), "name": name, "pane": pane}
 
 
 def list_grants(policy: dict, now: datetime) -> str:

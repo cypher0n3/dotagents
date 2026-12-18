@@ -16,7 +16,7 @@ class MutationAdoptionTests(unittest.TestCase):
 
     def test_selected_writes_adopt_only_the_selected_fleet(self):
         for operation, argv in (("policy", ("set", "tick_seconds", "300")),
-                                ("policy", ("watch", "add", "lead", "worker")),
+                                ("policy", ("watch", "add", "captain", "worker")),
                                 ("agents", ("entry", "set", "worker", "purpose", "Checks query paths.")),
                                 ("backends", ("--fleet", "alpha", "set", "cloud", "notes", "Checked."))):
             with self.subTest(operation=operation, argv=argv):

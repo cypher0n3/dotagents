@@ -1,13 +1,14 @@
 """The file areas of the fleet setup check: work root, agent folders, and inboxes.
 
-Spec: docs/draft_specs/fleet-setup-check.md (Areas items 5 to 7) and docs/draft_specs/peer-agents.md.
+Spec: docs/specs/fleet-setup-check.md (Areas items 5 to 7) and docs/draft_specs/peer-agents.md.
 """
 
 from __future__ import annotations
 
 import io
 
-from . import fleet_config
+from . import fleet_config, meta_check
+from .meta_repo import Git
 from .setup_config import Settings
 from .setup_layout import Layout
 from .setup_report import INFO, MISSING, PRESENT, WRONG, Report, step
@@ -50,8 +51,12 @@ def _lane_problems(layout: Layout, settings: Settings) -> list[tuple[str, str]]:
     problems = [(lane, f"lane {lane!r} conflicts with agent {names[lane]!r}")
                 for lane in layout.lanes if lane in names]
     for lane in layout.lanes:
-        captains = {str(settings.agents[name].get("lead")).casefold() for name in settings.agents
+        captains = {str(settings.agents[name].get("captain")).casefold() for name in settings.agents
                     if layout.folders.get(name.lower()) and layout.folders[name.lower()].lane == lane}
+        roles = {settings.agents[name].get("role") for name in settings.agents
+                 if layout.folders.get(name.lower()) and layout.folders[name.lower()].lane == lane}
+        if len(roles) > 1:
+            problems.append((lane, f"peers of lane {lane} have different roles"))
         if len(captains) > 1:
             problems.append((lane, f"peers of lane {lane} name different captains: {', '.join(sorted(captains))}"))
     return problems
@@ -95,8 +100,24 @@ def check_inboxes(layout: Layout, settings: Settings, dry_run: bool, report: Rep
         report.add("inboxes", name, status, detail)
 
 
-def check_meta(layout: Layout, settings: Settings, report: Report) -> None:
-    """Report the meta area: skipped until fleet_meta.py exists (spec: Areas item 12)."""
-    if settings.has_meta or (layout.work_root / ".gitmodules").is_file():
-        report.add("meta", "meta-check", INFO, "meta repository found; fleet_meta.py is not built yet, so the "
-                                               "meta checks were skipped")
+def check_meta(layout: Layout, settings: Settings, report: Report, git: Git) -> None:
+    """Report the meta area: each finding of the fleet_meta.py check, with its id (spec: Areas item 12).
+
+    The inboxes area already creates missing inboxes, so the meta check's inbox step is skipped here.
+    """
+    config = settings.paths
+    if config is not None and config.meta is not None:
+        result, _, _ = meta_check.needs(git, config, inboxes=False, dry_run=False)
+        for finding in result.findings:
+            report.add("meta", finding["id"], finding["status"], f"{finding['path']}: {finding['detail']}",
+                       step("A meta fleet needs these to land children and pins safely.",
+                            f"Fix {finding['id']} now?", "Yes, show the change first", "No, not now"))
+        for warning in result.warnings:
+            report.add("meta", "warning", INFO, warning)
+        if not result.findings:
+            report.add("meta", "meta-check", PRESENT, "fleet_meta.py check found nothing missing")
+    elif not settings.has_meta and (layout.work_root / ".gitmodules").is_file():
+        report.add("meta", "meta-block", MISSING, "the work root holds submodules, but the configuration has no "
+                                                  "meta block",
+                   step("A meta block lets the tools read the children, pins, and worktree layout.",
+                        "Is this a meta repository fleet?", "Yes, add the meta block", "No, leave it"))

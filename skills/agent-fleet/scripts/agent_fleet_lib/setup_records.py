@@ -1,6 +1,6 @@
 """The shared-record areas of the fleet setup check: task board, decision log, and work log.
 
-Spec: docs/draft_specs/fleet-setup-check.md (Areas items 8 to 10) and docs/draft_specs/work-log.md (Time Zone).
+Spec: docs/specs/fleet-setup-check.md (Areas items 8 to 10) and docs/draft_specs/work-log.md (Time Zone).
 """
 
 from __future__ import annotations
@@ -60,15 +60,16 @@ def check_decision_log(layout: Layout, env: Mapping[str, str], report: Report) -
     """Report agents/_data/decisions.yaml, validated by the decision-log skill when it is installed."""
     path = layout.data_dir / "decisions.yaml"
     relative = path.relative_to(layout.work_root).as_posix()
+    store = _decision_store(env)
+    if store is None:
+        state = "exists" if path.is_file() else "is missing"
+        report.add("decision-log", "decisions", INFO, f"{relative} {state}; not validated, the decision-log skill "
+                                                      "is not installed")
+        return
     if not path.is_file():
         report.add("decision-log", "decisions", MISSING, f"{relative} is missing",
                    step("Decisions the user owes are recorded here.", "Create the decision log now?",
                         "Yes, with decision_log.py init", "No, not now"))
-        return
-    store = _decision_store(env)
-    if store is None:
-        report.add("decision-log", "decisions", INFO, f"{relative} exists; not validated, the decision-log skill "
-                                                      "is not installed")
         return
     try:
         store.load(path)

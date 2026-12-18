@@ -1,4 +1,4 @@
-"""Items, setup steps, and the report of the fleet setup check (spec: docs/draft_specs/fleet-setup-check.md)."""
+"""Items, setup steps, and the report of the fleet setup check (spec: docs/specs/fleet-setup-check.md)."""
 
 from __future__ import annotations
 
@@ -17,9 +17,15 @@ FINDINGS = (MISSING, WRONG)
 
 def step(why: str, question: str, *options: str, recommended: str = "A") -> dict:
     """Return a setup step: why it matters, the suggested question, and lettered options with one recommended."""
-    letters = "ABCDEFGH"
+    letters = [_letter(index) for index in range(len(options))]
     return {"why": why, "question": question, "options": {
         letter: f"{text} (recommended)" if letter == recommended else text for letter, text in zip(letters, options)}}
+
+
+def _letter(index: int) -> str:
+    """Return an alphabetic option label without truncating the role catalog."""
+    prefix, digit = divmod(index, 26)
+    return (_letter(prefix - 1) if prefix else "") + chr(ord("A") + digit)
 
 
 @dataclass
@@ -32,8 +38,11 @@ class Report:
     def add(self, area: str, item_id: str, status: str, detail: str, setup_step: dict | None = None) -> None:
         """Record one item; a step is kept only on a finding."""
         entry = {"area": area, "id": item_id, "status": status, "detail": detail}
-        if setup_step is not None and status in FINDINGS:
-            entry["step"] = setup_step
+        if status in FINDINGS:
+            entry["step"] = setup_step or step(
+                f"Fleet setup cannot be completed while this {area} problem remains.",
+                f"Fix this {area} setup problem now?",
+                "Review and fix the reported problem", "Leave it for now")
         self.items.append(entry)
 
     def has_findings(self) -> bool:

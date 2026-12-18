@@ -18,7 +18,7 @@ class QueryPathTests(unittest.TestCase):
                     with QueryFiles(layout, pending=pending, kind=kind) as files:
                         files.caller = caller
                         if caller:
-                            files.env["HERDR_PANE_ID"] = "%lead"
+                            files.env["HERDR_PANE_ID"] = "%captain"
                         arguments = [str(files.registry) if item == "<registry>" else item for item in argv]
                         before = files.snapshot()
                         stack, edges = files.guards()

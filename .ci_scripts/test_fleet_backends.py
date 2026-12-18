@@ -113,20 +113,20 @@ class FleetBackendsCliTests(unittest.TestCase):
         self.registry_file = self.cfg / "agent-fleet" / "backends.yaml"
         self.work_alpha = self.home / "alpha_work"
         self.work_alpha.mkdir()
-        self._write_fleet("alpha", self.work_alpha, coordinator="coord")
-        self.panes: dict[str, str] = {"coord": "%10", "lead-a": "%20"}
+        self._write_fleet("alpha", self.work_alpha, quartermaster="coord")
+        self.panes: dict[str, str] = {"coord": "%10", "captain-a": "%20"}
 
     def tearDown(self) -> None:
         self.tmp.cleanup()
 
-    def _write_fleet(self, fleet: str, work_area: Path, coordinator: str | None = None) -> None:
+    def _write_fleet(self, fleet: str, work_area: Path, quartermaster: str | None = None) -> None:
         data = copy.deepcopy(policy.DEFAULT_POLICY)
-        lead = policy.new_lead("work_area", str(work_area), NO_XDG_ENV)
-        lead["name"] = f"lead-{fleet}"
-        if coordinator:
-            lead["coordinator"] = coordinator
-            lead["coordinator_inbox"] = str(self.home / "coord_inbox")
-        data["leads"] = [lead]
+        captain = policy.new_captain("work_area", str(work_area), NO_XDG_ENV)
+        captain["name"] = f"captain-{fleet}"
+        if quartermaster:
+            captain["quartermaster"] = quartermaster
+            captain["quartermaster_inbox"] = str(self.home / "coord_inbox")
+        data["captains"] = [captain]
         store = policy.PolicyStore(self.cfg / "agent-fleet" / "fleets" / fleet)
         store.directory.mkdir(parents=True, exist_ok=True)
         store.policy_path.write_text(yamlio.dump_yaml(data), encoding="utf-8")
@@ -283,13 +283,13 @@ class FleetBackendsCliTests(unittest.TestCase):
 
     def test_caller_guard_and_ruling_requirements(self) -> None:
         self.assertEqual(self.run_cli("add", "example-cloud", "--type", "cloud", "--lanes", "6")[0], 0)
-        # Non-coordinator pane can read, but cannot write.
+        # Non-quartermaster pane can read, but cannot write.
         self.assertEqual(self.run_cli("list", env_extra={"HERDR_PANE_ID": "%20"})[0], 0)
         code, _, err = self.run_cli("set", "example-cloud", "status", "away", env_extra={"HERDR_PANE_ID": "%20"})
         self.assertEqual(code, 1)
         self.assertIn("coord", err)
 
-        # Coordinator pane can change status and notes without --ruling.
+        # Quartermaster pane can change status and notes without --ruling.
         self.assertEqual(
             self.run_cli("set", "example-cloud", "status", "away", env_extra={"HERDR_PANE_ID": "%10"})[0],
             0,
@@ -298,7 +298,7 @@ class FleetBackendsCliTests(unittest.TestCase):
             self.run_cli("set", "example-cloud", "notes", "Updated", env_extra={"HERDR_PANE_ID": "%10"})[0],
             0,
         )
-        # Coordinator needs --ruling for add, set lanes, and remove.
+        # Quartermaster needs --ruling for add, set lanes, and remove.
         code, _, err = self.run_cli(
             "add", "cloud-b", "--type", "cloud", "--lanes", "2", env_extra={"HERDR_PANE_ID": "%10"},
         )

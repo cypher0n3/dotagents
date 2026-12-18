@@ -168,7 +168,8 @@ class ArgumentCheckTests(ScriptCase):
 
     def test_a_fleet_agents_check_leaves_the_earlier_operations_unrun(self) -> None:
         self.env["FLEET_MONITOR_FLEET"] = "alpha"
-        cases = {"entry set": "- entry: {remove: {name: Implementer}}\n- entry: {set: {name: FleetLead, key: model}}\n",
+        cases = {"entry set": "- entry: {remove: {name: Implementer}}\n- entry: {set: {name: "
+                 "FleetCaptain, key: model}}\n",
                  "agent launch": "- entry: {remove: {name: Implementer}}\n- agent: {launch: {name: x, wait: -1}}\n"}
         for command, text in cases.items():
             with self.subTest(command=command):
@@ -191,9 +192,9 @@ class ArgumentCheckTests(ScriptCase):
 
     def test_a_herdr_role_check_stops_the_batch(self) -> None:
         result = self.run_script(SKILLS / "herdr" / "scripts" / "herdr_send.py", "--input", self.document(
-            "- prompt: {target: coder, msg: hi, from-role: operator}\n"))
+            "- prompt: {target: coder, msg: hi, from: operator}\n"))
         self.assertEqual(result.returncode, 2, result.stderr)
-        self.assertIn("Error: operation 1 prompt: --from-role operator is reserved", result.stderr)
+        self.assertIn("Error: operation 1 prompt: --from operator is reserved", result.stderr)
 
 
 class FleetToolInputTests(ScriptCase):
@@ -274,12 +275,14 @@ class ToolErrorTests(unittest.TestCase):
         base = import_lib("cli_tolerance").ToolError
         importlib.import_module("herdr_test_support")
         sys.path.insert(0, str(SKILLS / "decision-log" / "scripts"))
+        sys.path.insert(0, str(SKILLS / "work-log" / "scripts"))
         sys.path.insert(0, str(FLEET))
         classes = {
             "file_repair": ["RepairError"], "agent_fleet_lib.errors": ["FleetError"],
             "agent_fleet_lib.bounded": ["Rejected"], "agent_fleet_lib.meter": ["Unreadable"],
             "agent_fleet_lib.agent_run": ["NeedsTrust"], "agent_fleet_lib.notional_gate": ["Denied"],
-            "decision_log_lib.errors": ["DecisionLogError"], "herdr_lib.errors": ["SendError"],
+            "decision_log_lib.errors": ["DecisionLogError"], "work_log_lib.errors": ["WorkLogError"],
+            "herdr_lib.errors": ["SendError"],
             "herdr_lib.events": ["EventStreamError"], "herdr_lib.commands": ["WaitTimeout"]}
         for module, names in classes.items():
             for name in names:

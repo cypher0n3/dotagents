@@ -1,4 +1,4 @@
-"""event-log append: the one writer of a fleet's coordinator event log."""
+"""event-log append: the one writer of a fleet's quartermaster event log."""
 
 from __future__ import annotations
 
@@ -34,7 +34,7 @@ INPUT_EXAMPLE = """append:
 def main(argv: list[str], io: Io) -> int:
     """Append one event line to the fleet's event log under $XDG_STATE_HOME/fleet-monitor/<fleet>/."""
     parser = cli_tolerance.TolerantParser(
-        input_example=INPUT_EXAMPLE, prog="event_log.py", description="Write the coordinator event log.",
+        input_example=INPUT_EXAMPLE, prog="event_log.py", description="Write the quartermaster event log.",
                                           synonyms=FLEET_SYNONYMS, checks_after_parse=True)
     commands = parser.add_subparsers(dest="command", required=True)
     add = commands.add_parser("append", help="Append one event: the decision and why, on one line")

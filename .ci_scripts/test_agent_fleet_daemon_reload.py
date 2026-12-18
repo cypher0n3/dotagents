@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Tests for the fleet-monitor daemon's policy hot reload, its wake log, and lead state resets."""
+"""Tests for the fleet-monitor daemon's policy hot reload, its wake log, and captain state resets."""
 
 from __future__ import annotations
 
@@ -30,16 +30,16 @@ class ReloadTests(DaemonCase):
     def test_broken_policy_mid_run_keeps_the_last_good_hang_watch_path(self) -> None:
         daemon = self.live_daemon()
         daemon.reload()
-        (self.config / "policy.yaml").write_text("leads: [unclosed\n", encoding="utf-8")
+        (self.config / "policy.yaml").write_text("captains: [unclosed\n", encoding="utf-8")
         daemon.tick()
         self.assertEqual(self.last()["decision"], "wake")
         self.assertEqual(daemon._context([], {}).watch_path, self.config / "hang_watch.yaml")
 
-    def test_work_area_change_resets_lead_state(self) -> None:
+    def test_work_area_change_resets_captain_state(self) -> None:
         self.run_ticks()
         other = make_work_root(Path(self.tmp.name) / "other")
-        self.policy["leads"][0]["work_area"] = str(other)
-        self.policy["leads"][0]["inbox"] = str(other / "agents" / "lead" / "_inbox")
+        self.policy["captains"][0]["work_area"] = str(other)
+        self.policy["captains"][0]["inbox"] = str(other / "agents" / "captain" / "_inbox")
         self.write_policy()
         self.run_ticks()
         self.assertEqual(self.last()["decision"], "wake")

@@ -109,7 +109,7 @@ def _send(python: str, send: str, herdr_name: str, text: str, spec: Mapping, *, 
     """Return one herdr_send prompt. Every send passes --no-handoff; only the exit passes --disable-working."""
     argv = [python, send, "prompt", herdr_name, "--no-header", "--no-handoff"]
     if not _in_pane():
-        argv.extend(["--external-caller", "--from-role", _OUTSIDE_ROLE])
+        argv.extend(["--external-caller", "--from", _OUTSIDE_ROLE])
     if again:
         argv.append("--again")
     if closing:

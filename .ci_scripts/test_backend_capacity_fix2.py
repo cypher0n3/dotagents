@@ -44,11 +44,11 @@ class Fix2RegistryResolutionAndEventLogTests(unittest.TestCase):
     def _write_fleet(self, fleet: str, work_area: Path, ws: str, registry: str | None = None) -> Path:
         data = base_policy(pool_entry())
         data["work"].pop("todos", None)
-        lead = policy.new_lead("work_area", str(work_area), NO_XDG_ENV)
-        lead["name"] = f"lead-{fleet}"
-        lead["workspace_id"] = ws
-        lead["worker_workspace_id"] = ws
-        data["leads"] = [lead]
+        captain = policy.new_captain("work_area", str(work_area), NO_XDG_ENV)
+        captain["name"] = f"captain-{fleet}"
+        captain["workspace_id"] = ws
+        captain["worker_workspace_id"] = ws
+        data["captains"] = [captain]
         if registry is not None:
             data["backends"] = {"registry": registry}
         path = self.cfg / "agent-fleet" / "fleets" / fleet / "policy.yaml"
@@ -133,7 +133,7 @@ class Fix2RegistryResolutionAndEventLogTests(unittest.TestCase):
         custom_before = self._write_registry(self.custom_reg, "cloud-a")
         beta_pol = self.cfg / "agent-fleet" / "fleets" / "beta" / "policy.yaml"
         beta_pol.parent.mkdir(parents=True, exist_ok=True)
-        beta_pol.write_text("leads: []\nbackends:\n  registry: /var/fleet/beta.yaml\n", encoding="utf-8")
+        beta_pol.write_text("captains: []\nbackends:\n  registry: /var/fleet/beta.yaml\n", encoding="utf-8")
 
         # `list` exits 0, shows alpha's entry, reports beta as unknown with a warning naming beta.
         code, out, err = self._run("list")
@@ -181,7 +181,7 @@ class Fix2RegistryResolutionAndEventLogTests(unittest.TestCase):
         self.assertEqual(code, 0, err)
         self.assertIn("shared-custom", out)
 
-    def test_no_flag_add_on_multi_fleet_host_without_coordinator_writes_registry_and_event_log(self) -> None:
+    def test_no_flag_add_on_multi_fleet_host_without_quartermaster_writes_registry_and_event_log(self) -> None:
         self._write_fleet("alpha", self.alpha_work, "ws-a", registry=None)
         self._write_fleet("beta", self.beta_work, "ws-b", registry=None)
         self._write_registry(self.default_reg, "existing-cloud")

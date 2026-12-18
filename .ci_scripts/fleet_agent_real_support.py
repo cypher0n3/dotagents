@@ -36,7 +36,7 @@ MAP = f"""\
 root: agents
 {KINDS}
 agents:
-  FleetLead:
+  FleetCaptain:
     purpose: Dispatches the fleet.
     kind: pi
   Implementer:
@@ -44,7 +44,7 @@ agents:
     kind: pi
     model: example model
     effort: high
-    lead: FleetLead
+    captain: FleetCaptain
     args: ["--flag", "two words"]
 """
 
@@ -63,7 +63,7 @@ kinds:
       command: ["xorc", "--approval-mode", "approve-for-me"]
       final_args: ["{home}"]
 agents:
-  FleetLead:
+  FleetCaptain:
     purpose: Dispatches the fleet.
     kind: pi
   Worker:
@@ -71,7 +71,7 @@ agents:
     kind: xorc
     backend: example-backend
     seat_dir: /work/seat
-    lead: FleetLead
+    captain: FleetCaptain
 """
 
 
@@ -83,7 +83,7 @@ class RealRunCase(unittest.TestCase):
         self.addCleanup(resources.close)
         temporary = resources.enter_context(tempfile.TemporaryDirectory(prefix='q9-'))
         self.base = Path(temporary).resolve()
-        self.work = make_work_root(self.base, ('Implementer', 'FleetLead'))
+        self.work = make_work_root(self.base, ('Implementer', 'FleetCaptain'))
         self.path = self.work / 'agents' / 'fleet-config.yaml'
         self.home = self.base / 'home'
         self.config_home = self.base / 'cfg'

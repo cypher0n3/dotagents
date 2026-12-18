@@ -54,7 +54,7 @@ class WakeDeliveryTests(DaemonCase):
         self.assertRegex(self.last()["wake_id"], r"^\d{8}T\d{12}Z-[0-9a-f]{12}$")
         self.assertTrue(text.startswith("WAKE: work-pending, hourly-duties\nWake id: "))
         prompt = self.world.prompts()[0]
-        self.assertEqual(prompt[2:], ["prompt", "lead", "--file", prompt[5], "--from-role", "fleet-monitor",
+        self.assertEqual(prompt[2:], ["prompt", "captain", "--file", prompt[5], "--from", "fleet-monitor@alpha",
                                       "--external-caller", "--wait", "0", "--no-handoff"])
         self.assertEqual(self.world.prompt_text(prompt), text)
         self.assertTrue(prompt[1].endswith("herdr/scripts/herdr_send.py"))
@@ -64,7 +64,7 @@ class WakeDeliveryTests(DaemonCase):
 
     def test_startup_sweep_runs_before_any_wake(self) -> None:
         self.run_ticks()
-        sweep = ["pending", "drop", "--target", "lead", "--from-role", "fleet-monitor"]
+        sweep = ["pending", "drop", "--target", "captain", "--from", "fleet-monitor@alpha"]
         self.assertEqual(self.world.calls[0][2:], sweep)
         self.assertEqual(self.world.calls[1][2:], sweep)
 
@@ -90,9 +90,9 @@ class WakeDeliveryTests(DaemonCase):
         self.assertEqual(self.last()["decision"], "wake")
 
     def test_delivery_tier_two_for_a_run_kind(self) -> None:
-        self.world.agents[0] = agent("w1:p1", "lead", kind="xorc")
+        self.world.agents[0] = agent("w1:p1", "captain", kind="xorc")
         self.world.screens["w1:p1"] = "x\n"
-        self.policy["leads"][0]["name"] = "lead"
+        self.policy["captains"][0]["name"] = "captain"
         self.write_policy()
         self.run_ticks()
         self.assertEqual(self.last()["skip_reason"], "input-unverified:no_input_frame")

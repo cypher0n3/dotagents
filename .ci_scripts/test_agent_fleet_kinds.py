@@ -290,9 +290,9 @@ class PathAndNameTests(unittest.TestCase):
         self.assertEqual(paths.state_dir(env, home, "f"), Path("/s/fleet-monitor/f"))
 
     def test_safe_names_follow_the_fleet_name_rule(self) -> None:
-        for good in ("lead", "a", "coder-1", "x_y"):
+        for good in ("captain", "a", "coder-1", "x_y"):
             self.assertTrue(names.is_safe_name(good))
-        for bad in ("", "Lead", "1a", "a b", "a;rm", "a" * 33):
+        for bad in ("", "Captain", "1a", "a b", "a;rm", "a" * 33):
             self.assertFalse(names.is_safe_name(bad))
         self.assertEqual(names.require_name("fleet", "ok"), "ok")
         with self.assertRaises(errors.FleetError):

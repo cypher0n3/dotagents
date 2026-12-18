@@ -19,11 +19,11 @@ class ParserBoundaryTests(DaemonCase):
 
     def setUp(self):
         super().setUp()
-        self.transport = FakeHerdr(agents=[{'pane_id': 'w1:p1', 'name': 'lead', 'agent': 'claude',
+        self.transport = FakeHerdr(agents=[{'pane_id': 'w1:p1', 'name': 'captain', 'agent': 'claude',
                                             'agent_session': {'kind': 'id'}}])
         self.original_proc = self.world.proc
         self.world.proc = self.wrapper
-        self.world.agents[0] = agent('w1:p1', 'lead', kind='claude')
+        self.world.agents[0] = agent('w1:p1', 'captain', kind='claude')
         self.wrapper_calls = []
 
     def wrapper(self, argv, env):
@@ -48,7 +48,7 @@ class ParserBoundaryTests(DaemonCase):
         for kind in ('claude', 'cursor'):
             with self.subTest(kind=kind):
                 self.transport.agents[0]['agent'] = kind
-                self.world.agents[0] = agent('w1:p1', 'lead', kind=kind)
+                self.world.agents[0] = agent('w1:p1', 'captain', kind=kind)
                 if kind == 'cursor':
                     screen = (Path(__file__).parent / 'fixtures/herdr_screens/cursor_steady_57cols.txt').read_text()
                     self.transport.screens = [screen]
@@ -72,7 +72,7 @@ class ParserBoundaryTests(DaemonCase):
                                   .read_text()]
         body = 'x' * 1997 + r'\nY'
         fitted = lib('content').inline(body, {'name': 'cursor'})
-        result = lib('sender').Gate(Path(herdr_send.__file__), self.wrapper).prompt('lead', fitted, {})
+        result = lib('sender').Gate(Path(herdr_send.__file__), self.wrapper).prompt('captain', fitted, {})
         self.assertEqual(result.code, 0, result.detail)
         delivered = self.transport.sent[-1][-1].split('] ', 1)[1]
         self.assertEqual(delivered, body)

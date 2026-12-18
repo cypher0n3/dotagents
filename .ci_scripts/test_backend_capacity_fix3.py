@@ -44,11 +44,11 @@ class Fix3ShowWithInvalidPolicyTests(unittest.TestCase):
     def _write_fleet(self, fleet: str, work_area: Path, ws: str, registry: str | None = None) -> Path:
         data = base_policy(pool_entry())
         data["work"].pop("todos", None)
-        lead = policy.new_lead("work_area", str(work_area), NO_XDG_ENV)
-        lead["name"] = f"lead-{fleet}"
-        lead["workspace_id"] = ws
-        lead["worker_workspace_id"] = ws
-        data["leads"] = [lead]
+        captain = policy.new_captain("work_area", str(work_area), NO_XDG_ENV)
+        captain["name"] = f"captain-{fleet}"
+        captain["workspace_id"] = ws
+        captain["worker_workspace_id"] = ws
+        data["captains"] = [captain]
         if registry is not None:
             data["backends"] = {"registry": registry}
         path = self.cfg / "agent-fleet" / "fleets" / fleet / "policy.yaml"
@@ -59,7 +59,7 @@ class Fix3ShowWithInvalidPolicyTests(unittest.TestCase):
     def _write_invalid_fleet(self, fleet: str) -> Path:
         path = self.cfg / "agent-fleet" / "fleets" / fleet / "policy.yaml"
         path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_text("leads: []\n", encoding="utf-8")
+        path.write_text("captains: []\n", encoding="utf-8")
         return path
 
     def _write_registry(self, path: Path, name: str) -> bytes:
