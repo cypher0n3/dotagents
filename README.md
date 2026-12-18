@@ -2,7 +2,7 @@
 
 [![License: MIT + CC BY 4.0](https://img.shields.io/badge/License-MIT%20%2B%20CC%20BY%204.0-blue.svg)](LICENSE)
 [![Skills](https://img.shields.io/badge/skills-27-blueviolet)](skills/README.md)
-[![Agents](https://img.shields.io/badge/agents-9-blueviolet)](agent_sources/README.md)
+[![Agents](https://img.shields.io/badge/agents-10-blueviolet)](agent_sources/README.md)
 [![Docs](https://img.shields.io/badge/docs-standards-informational)](docs/docs_standards/README.md)
 
 ## Overview
@@ -36,7 +36,7 @@ Where a skill can discover a convention from the repository it is running in, I 
 ## Highlights
 
 - 🧩 **One source of truth**: every agent tool reads the same `skills/` directory through links or external-directory registration; there are no per-tool copies to drift.
-- 🤖 **Agents built on skills**: a coder, two reviewers, test runner, researcher, planner, spec author, feature author, and docs writer, each preloading the skills for its role, with a model chosen per role.
+- 🤖 **Agents built on skills**: a coder, two reviewers, test runner, researcher, planner, spec author, feature author, docs writer, and architect, each preloading the skills for its role, with a model chosen per role.
 - 🧬 **One file per agent**: each agent is written once in `agent_sources/` and generated for Claude Code, Codex, Cursor, and Hermes, with every restriction a tool cannot enforce stated rather than dropped.
 - 🔗 **One-command install**: `just install` creates the links each tool expects and registers the skills and personalities with an existing Hermes setup; `just install-dry-run` shows the plan first.
 - ✅ **Validated**: `just ci` generates the agents, then checks skill frontmatter, naming, agent manifests, agent definitions, Markdown conventions, internal links, and the repository's own Python and shell code.
