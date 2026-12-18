@@ -1,7 +1,5 @@
 # Fleet Daemon Rules
 
-Derived from docs/specs/agent-fleet.md, docs/specs/fleet-notifications.md, and docs/specs/config-paths.md, which stay the source of truth.
-
 ## Fleet Monitor Daemon
 
 The fleet monitor watches the fleet through herdr and prompts a captain only when conditions say it should act.
@@ -14,7 +12,6 @@ Detection is deterministic, and every prompt tells the captain to verify before 
 - Both take `--fleet <name>` or `FLEET_MONITOR_FLEET`, and everything the daemon owns is per fleet, so several fleets share a host.
 - Policy validation runs on `set`, at daemon start (an invalid policy fails fast), and on hot reload (an invalid edit is rejected, the daemon keeps the last good policy, and `wake_log.yaml` records the error).
 - The policy `captains` list holds one entry per captain (`name`, `work_area`, `inbox`, `workspace_id`, `worker_workspace_id`), addressed by index such as `captains.0.name`.
-  Old `leads` and `lead` inputs remain permanent aliases, including both forms of the watch keys; maintained output uses captain names.
   Each captain gets its own wake evaluation, state, cooldown, and rate limit.
   A reload that changes a captain's `work_area` or `name` resets that captain's state.
 - Files: policy at `~/.config/agent-fleet/fleets/<fleet>/policy.yaml`; `state.yaml` and `wake_log.yaml` under `~/.local/state/fleet-monitor/<fleet>/`.
@@ -76,26 +73,21 @@ The keys are `time`, `captain`, `decision` (`wake`, `skip`, or `error`), `reason
 
 ### `herdr_send.py` Exit Codes
 
-A failed delivery never consumes the cooldown.
+A failed delivery never consumes the cooldown; the codes' meanings are in the herdr skill's Safe Sends reference, and the daemon acts as follows.
 
-- 0: delivered; the cooldown starts.
-- 2: misconfigured command; config-fatal.
-- 10: unsubmitted input, unsafe submit, missing input frame or prompt row, state change during checks, or another sender at work.
-  A missing TUI profile is config-fatal.
-  Other cases drop the saved wake, log a skip, and retry.
+- 0: the cooldown starts.
+- 2: config-fatal.
+- 10: a missing TUI profile is config-fatal; other cases drop the saved wake, log a skip, and retry.
   Check the captain pane for stuck input.
-- 11: approval dialog showing; skip and retry.
+- 11: skip and retry.
   Refer the dialog to the operator; never answer another agent's blocked dialog.
-- 12: `unknown` state, `interactive_ready` false, or missing state fields; skip and retry.
-  The daemon never passes `--disable-working`.
-- 13: missing captain or target: skip with a `captain-missing` entry and retry with backoff.
+- 12: skip and retry; the daemon never passes `--disable-working`.
+- 13: a missing captain or target is a skip with a `captain-missing` entry, retried with backoff.
   A message another caller dropped or expired (`result: dead`) is a skip with nothing to drop.
   An ambiguous target, wrong kind, agent-owned `run` target, or own pane is config-fatal: fix the target name in the policy.
-- 14: not inside herdr.
-  The daemon always passes `--external-caller`, so this means the installed herdr skill is too old.
-  Config-fatal; never set `HERDR_ENV` in the unit.
-- 20: herdr command failure; skip and retry (persistent failure becomes backoff).
-- 21: invalid typed line or unreadable message file; config-fatal, since the line is a fixed template and this means a daemon defect or changed herdr skill.
+- 14: config-fatal, because the daemon always passes `--external-caller`, so the installed herdr skill is too old; never set `HERDR_ENV` in the unit.
+- 20: skip and retry; a persistent failure becomes backoff.
+- 21: config-fatal, since the line is a fixed template and this means a daemon defect or changed herdr skill.
 - Any other code, such as 1 from a crash or a negative signal code: skip, log the code, and retry.
 
 ## Hang Watch and Seat Watch
@@ -103,7 +95,6 @@ A failed delivery never consumes the cooldown.
 - The hang watch list is `~/.config/agent-fleet/fleets/<fleet>/hang_watch.yaml`, keyed by captain, holding herdr names or `pane:<id>`.
   The daemon automatically watches every live non-captain seat in the captain's `worker_workspace_id`; no hand-kept entry is needed for one.
   Use `fleet_monitor_policy.py watch add <captain> <name>` only for seats outside that workspace, and rename an existing manual entry when relaunching its agent.
-  Never record an ephemeral seat in the manual list or another tracking record.
   A watcher's designed idleness is not a hang, though a missing pane or stopping mid-task is; watch an on-call agent only while running.
 - `seat_watch.py` subscribes to herdr seat events, reconciles with a full `herdr agent list` diff every 60 seconds, and polls every 10 seconds when the stream drops.
   It reports a seat gone with its reason (`closed`, `exited`, or `released`), or after `hang_watch.miss_ticks` listings without it.
@@ -130,15 +121,11 @@ A failed delivery never consumes the cooldown.
   Windows has no built template, so the watchdog there checks the heartbeat only and says so.
 - A fleet is stale when the heartbeat is older than the threshold, absent, or unreadable, or when the daemon is enabled but not running.
   Where the platform cannot be queried, the watchdog checks the heartbeat only and notes that the check is skipped.
-  On macOS a successful `launchctl print` with a valid outer state means loaded, only `running` means running, and a failed or malformed query is unknown, never down.
 - It raises an alert file keyed `daemon-stale:<fleet>`, or `herdr-unreachable:<fleet>` when the daemon runs but herdr stays unreachable for one outcome window, one per episode.
   The file goes in the policy's `operator_inbox`, else the quartermaster's `operator_inbox` or the covering admiral's `operator_inbox`, else a card in the first captain's decision log.
   An open alert file is one whose name starts with the key and does not end in `.closed`.
 - On recovery it appends `RECOVERED <stamp>`, renames the file to end in `.closed`, writes `RECOVERED fleet-monitor: heartbeat` to the event log, and sends one notification.
 - It exits 0 when healthy, 3 when any alert is open, and 1 on a bad fleet name or policy.
-- The macOS templates use `--launchd` (only errors that normally exit 78 become exit 0, after logging), `KeepAlive.SuccessfulExit=false`, and `ThrottleInterval=30`.
-  Jobs run at load; the watchdog runs every 300 seconds, hygiene at minute 0, and seat watch at minutes 0 and 30.
-  Scheduled jobs never use KeepAlive, and missed firings coalesce on wake.
 
 ## Desktop Notifications
 
@@ -146,39 +133,16 @@ A failed delivery never consumes the cooldown.
   The card stays the record.
   A notifier failure never blocks the card; the first failure of an episode writes `DEGRADED notifier: ...`, and the end writes `RECOVERED notifier: ...`.
   Each result is an event-log line, `NOTIFY <key> sent`, `NOTIFY <key> failed: <detail>`, or `NOTIFY <key> skipped: <reason>`.
-- Policy key `notify`:
-  - `desktop`: `auto` (default), `on`, or `off`.
-    `on` treats a missing or failing notifier as degraded; `auto` sends only when a notifier exists and the session is reachable.
-  - `urgency`: `low`, `normal`, or `critical`, used only by `notify-send`.
-  - `hung_excerpt`: boolean, default true; false leaves a hung captain's pane output out.
-  - `quiet_hours`: `start` and `end` as local `HH:MM`; it suppresses notifications except daemon-down and herdr-unreachable alerts.
+- The `notify` policy keys, including the note limits and quiet-hour rules under `notify.notes`, are in `policy-schema.yaml`.
 - A systemd user service has no session bus by default, so the unit templates set `DBUS_SESSION_BUS_ADDRESS=unix:path=%t/bus`; launchd agents need none.
-- A captain, quartermaster, or admiral sends the operator a note with `fleet_notify.py note --fleet <fleet> --level urgent|fyi --title <text> --body <text> [--link <url-or-path>]`, or with `--input FILE` or piped YAML holding those keys.
-  It writes a decision-log question card first (owner `operator`, key `note:<fleet>:<sender>:<stamp>`), then notifies.
-  A failed notification never removes the card.
-  Only the fleet's captain, quartermaster, and admiral may send; a coder seat may send only while the daemon reports its captain missing or hung.
-- Note limits: title at most 60 characters, body at most 300, link at most 1000 (a local path or an `https://` URL).
-  Over-long or empty values are refused, never truncated.
-- `urgent` stays on screen and is sent in quiet hours by default, at most one per sender per 15 minutes.
-  `fyi` closes on its own and is held in quiet hours by default, at most one per fleet per hour.
-  A note over its limit is still a card but is not shown, and the next shown note says how many were held.
-  Tune these under `notify.notes` (`title_max`, `body_max`, `urgent.per_sender_seconds`, `urgent.quiet_hours`, `fyi.per_fleet_seconds`, `fyi.quiet_hours`); an interval of 0 turns a limit off.
-- Exit 0: shown.
+- `fleet_notify.py note` writes a decision-log question card first (owner `operator`, key `note:<fleet>:<sender>:<stamp>`), then notifies; a failed notification never removes the card.
+  Exit 0: shown.
   4: the card was written but the note was not shown, with a reason.
   1: a check refused the note, and nothing was shown.
   2: the parser refused the command, and nothing was written.
 
 ## Installed Units
 
-A fleet folder still at the old `~/.config/fleet-monitor/<fleet>/` moves to `~/.config/agent-fleet/fleets/<fleet>/` when an operational or mutation command explicitly adopts it.
-
-- On Linux the systemd unit templates name no path in the fleet folder, so a move needs no `systemctl` call.
-- On macOS the move records each plist's loaded, disabled, and running state, then unloads loaded jobs with `launchctl bootout`, moves the folder, rewrites the old folder path in each plist, and loads each job again with `launchctl bootstrap`.
-  A loaded disabled job, or an idle job with KeepAlive or an unreadable plist, refuses the move before anything changes.
-  A job it unloaded loads again from the new plist, and an originally idle job may run once at load before returning to idle.
-  An unloaded job stays unloaded.
-- A failed step undoes the move to the original paths and states and writes a `Note:`; an interrupted move leaves a record, `.<fleet>.unit-move.json` beside the new folder, which the next operational command finishes or undoes.
-- A job launchd started cannot unload itself inline, so the move hands it to a detached helper, `fleet_unit_move.py`.
-  A failed helper puts the whole move back.
-  [Fleet Monitor Setup](fleet-monitor-setup.md#macos-user-agents) gives the manual `bootout`, move, and `bootstrap` commands as the fallback.
-- A `backends.registry` policy key that names a file in an old fleet folder is read from the new place, with a `Note:` asking you to set the new path.
+A fleet folder still at the old `~/.config/fleet-monitor/<fleet>/` moves to `~/.config/agent-fleet/fleets/<fleet>/` when a fleet command adopts it, and the command prints a `Note:`.
+The next command finishes or undoes an interrupted move.
+If the move keeps failing, finish it by hand as [Fleet Monitor Setup](fleet-monitor-setup.md#macos-user-agents) describes.

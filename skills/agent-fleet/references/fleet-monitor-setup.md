@@ -3,14 +3,8 @@
 ## Overview
 
 This document gives the steps to install, start, check, read, and stop the fleet-monitor daemon and its watchdog and quartermaster jobs as systemd or launchd user services.
-For the fleet monitor rename, follow [Replacing an Old Leader-Wake Install](migrate-leader-wake.md).
 
-The rules behind these steps live in the daemon rules reference:
-
-- [Fleet Monitor Daemon](fleet-daemon-rules.md#fleet-monitor-daemon): policy validation, wake reasons and preconditions, failure classes, `herdr_send.py` exit codes, `wake_log.yaml` keys, stuck-input cards, and the state kept across restarts.
-- [Heartbeat](fleet-daemon-rules.md#heartbeat) and [Outside Watchdog](fleet-daemon-rules.md#outside-watchdog): the heartbeat, its stale threshold, and the outside watchdog's alerts and exit codes.
-- [Desktop Notifications](fleet-daemon-rules.md#desktop-notifications): the `notify` policy keys, the event-log result lines, and notifier failures.
-- [Quartermaster Interfaces](quartermaster-interfaces.md): the event log, the hang watch list, and the timed tools and their results.
+Rules behind these steps: [Fleet Daemon Rules](fleet-daemon-rules.md) and [Quartermaster Interfaces](quartermaster-interfaces.md).
 
 ## Paths
 
@@ -38,25 +32,12 @@ export FLEET_MONITOR_FLEET=<fleet>
 python3 ~/.agents/skills/agent-fleet/scripts/fleet_monitor_policy.py set captains.0.work_area /path/to/your/project
 python3 ~/.agents/skills/agent-fleet/scripts/fleet_monitor_policy.py set work.todos agents/_data/todos.yaml
 python3 ~/.agents/skills/agent-fleet/scripts/fleet_monitor_policy.py set gates.min_other_agents_working 1
-python3 ~/.agents/skills/agent-fleet/scripts/fleet_monitor_policy.py set evergreen.min_units 3
-python3 ~/.agents/skills/agent-fleet/scripts/fleet_monitor_policy.py set stall.seconds 1800
-python3 ~/.agents/skills/agent-fleet/scripts/fleet_monitor_policy.py set stall.hash_lines 20
-python3 ~/.agents/skills/agent-fleet/scripts/fleet_monitor_policy.py set stall.evidence_lines 6
-python3 ~/.agents/skills/agent-fleet/scripts/fleet_monitor_policy.py set prompting.cooldown_seconds 300
-python3 ~/.agents/skills/agent-fleet/scripts/fleet_monitor_policy.py set prompting.max_prompts_per_hour 6
-python3 ~/.agents/skills/agent-fleet/scripts/fleet_monitor_policy.py set prompting.duty_seconds 3600
-python3 ~/.agents/skills/agent-fleet/scripts/fleet_monitor_policy.py set prompting.stuck_input_ticks 2
-python3 ~/.agents/skills/agent-fleet/scripts/fleet_monitor_policy.py set prompting.wake_file_ttl_seconds 3600
-python3 ~/.agents/skills/agent-fleet/scripts/fleet_monitor_policy.py set prompting.wake_file_retention_days 7
-python3 ~/.agents/skills/agent-fleet/scripts/fleet_monitor_policy.py set log.max_entries 2000
-python3 ~/.agents/skills/agent-fleet/scripts/fleet_monitor_policy.py set hang_watch.min_minutes_between_wakes 30
-python3 ~/.agents/skills/agent-fleet/scripts/fleet_monitor_policy.py set hang_watch.miss_ticks 3
-python3 ~/.agents/skills/agent-fleet/scripts/fleet_monitor_policy.py set backups.keep 10
-python3 ~/.agents/skills/agent-fleet/scripts/fleet_monitor_policy.py set tick_seconds 600
 ```
 
+Every other key has a default; set only what you change.
+
 The `captains` list holds one entry per captain, addressed by index (`captains.0`, `captains.1`), and the `todos` path is relative to each captain's `work_area`.
-Set `quartermaster` and `coordinator_inbox` together in one call, as [Optional Hierarchy and Role Resolution](fleet-rules.md#optional-hierarchy-and-role-resolution) requires:
+Set `quartermaster` and `quartermaster_inbox` together in one call; a partial pair is refused:
 
 ```bash
 python3 ~/.agents/skills/agent-fleet/scripts/fleet_monitor_policy.py set captains.0.quartermaster NAME captains.0.quartermaster_inbox PATH
@@ -64,9 +45,6 @@ python3 ~/.agents/skills/agent-fleet/scripts/fleet_monitor_policy.py set captain
 
 The `prompt.*` keys are optional overrides of the wake body's pointer lines, and the fixed instructions live in the captain's `AGENTS.md` (see [`example-agents-md.md`](./example-agents-md.md)).
 Set multi-line text from a file, one key at a time, and print the text a wake body carries:
-
-Only low work with an idle captain, independent hourly duties, and hang reasons trigger captain wakes; see [Wake Triggers](fleet-rules.md#wake-triggers).
-Old review cadence and running-review threshold settings load but policy `check` and the daemon log report them as ignored.
 
 ```bash
 python3 ~/.agents/skills/agent-fleet/scripts/fleet_monitor_policy.py set prompt.running_review --file running_review.txt
@@ -134,17 +112,11 @@ Starting a job at login is a separate choice, made with `systemctl --user enable
 ## macOS User Agents
 
 The templates in `references/launchd/` cover `fleet-monitor`, `fleet-monitor-watchdog`, `quartermaster-hygiene`, and `quartermaster-seat-watch`, with labels `<job>.<fleet>`.
-[Outside Watchdog](fleet-daemon-rules.md#outside-watchdog) gives their schedules, their restart rules, and the daemon's `--launchd` flag.
-A Mac test confirmed job PATH resolution, launchctl exit 113 and the `state =` parse, the BSD sed and plutil render loop, and the start, stop, kill, exit 78, and watchdog lifecycle.
-THETA also captured a successful print with `state = SIGTERMed` during an unload.
-A valid outer state means the service is loaded: only `running` means running, and any other value, including `SIGTERMed` or `xpcproxy`, means not running; failed or malformed queries remain unknown.
-Other launchd behavior is unverified.
+[Outside Watchdog](fleet-daemon-rules.md#outside-watchdog) describes what the watchdog checks and raises.
 Interval firings can be missed while the Mac sleeps or the job is already running, so check result freshness after a gap.
 
 Render the plists outside `~/Library/LaunchAgents`, for example beside the fleet's policy.
 The loop takes the XDG directories from your shell, so the jobs use the same `XDG_CONFIG_HOME` as a herdr server started from it; when they differ, set `HERDR_SOCKET_PATH` in the job to the server's socket.
-A fleet folder still at the old `~/.config/fleet-monitor/<fleet>/` moves to `~/.config/agent-fleet/fleets/<fleet>/` when an operational or mutation command explicitly adopts it.
-On macOS, the move rebinds loaded jobs to their new plist paths and permits one normal RunAtLoad run for an originally idle job before it returns to idle; [Installed Units](fleet-daemon-rules.md#installed-units) describes state checks, preflight refusals, and recovery.
 
 ```bash
 set -eu
@@ -317,9 +289,6 @@ trap - EXIT
 
 For a move that already reached the new folder, use the maintained mover's recovery record rather than rerunning this old-folder fallback.
 
-The [launchctl(1) manual](https://keith.github.io/xcode-man-pages/launchctl.1.html) defines GUI targets and path-based bootstrap and bootout, and warns that print output is not a stable API.
-The [launchd.plist(5) manual](https://keith.github.io/xcode-man-pages/launchd.plist.5.html) defines restart conditions, throttling, scheduling, environment, and log paths, and [Apple's launchd guide](https://developer.apple.com/library/archive/documentation/MacOSX/Conceptual/BPSystemStartup/Chapters/CreatingLaunchdJobs.html) confirms that the user's LaunchAgents directory is loaded at login.
-
 ## Check Status
 
 Check the service and the daemon's heartbeat:
@@ -332,27 +301,11 @@ python3 ~/.agents/skills/agent-fleet/scripts/fleet_monitor.py status --fleet <fl
 `status` prints YAML with the heartbeat, its age, whether it is stale, the herdr unit's state, and, under `notify`, the resolved notification mode and any notifier problem, and, under `notes`, the agent notes sent and held in the last 24 hours.
 It exits 0 when the heartbeat is fresh, 3 when it is stale, absent, or unreadable, and 1 on a bad fleet name or policy; [Heartbeat](fleet-daemon-rules.md#heartbeat) defines stale.
 
-Set desktop notifications to `auto`, `on`, or `off`, and the other `notify` keys that [Desktop Notifications](fleet-daemon-rules.md#desktop-notifications) lists, the same way:
+Set desktop notifications to `auto`, `on`, or `off`; the other `notify` keys and the note limits are in `policy-schema.yaml`:
 
 ```bash
 python3 ~/.agents/skills/agent-fleet/scripts/fleet_monitor_policy.py set notify.desktop auto
 ```
-
-Set `notify.hung_excerpt` to `false` to omit a hung captain's last pane output, which is redacted and cut to 120 characters, from its notification.
-
-A captain, quartermaster, or admiral sends the operator a note with `fleet_notify.py note`, as [Desktop Notifications](fleet-daemon-rules.md#desktop-notifications) describes.
-Its limits sit under `notify.notes`, each optional with the default shown:
-
-```bash
-python3 ~/.agents/skills/agent-fleet/scripts/fleet_monitor_policy.py set notify.notes.title_max 60
-python3 ~/.agents/skills/agent-fleet/scripts/fleet_monitor_policy.py set notify.notes.body_max 300
-python3 ~/.agents/skills/agent-fleet/scripts/fleet_monitor_policy.py set notify.notes.urgent.per_sender_seconds 900
-python3 ~/.agents/skills/agent-fleet/scripts/fleet_monitor_policy.py set notify.notes.urgent.quiet_hours send
-python3 ~/.agents/skills/agent-fleet/scripts/fleet_monitor_policy.py set notify.notes.fyi.per_fleet_seconds 3600
-python3 ~/.agents/skills/agent-fleet/scripts/fleet_monitor_policy.py set notify.notes.fyi.quiet_hours hold
-```
-
-An interval of `0` turns its rate limit off; an urgent note's `quiet_hours` is `send` or `hold`, and an FYI note's is `hold`, `send`, or `drop`.
 
 ## Read Logs
 
@@ -419,6 +372,14 @@ If wakes are not delivered:
 2. Check the captain is in its herdr workspace: `herdr agent list`
 3. Check the cooldown and rate-limit settings.
 4. Test a manual send: `python3 ~/.agents/skills/herdr/scripts/herdr_send.py check captain`
+
+To test a wake the way the daemon sends it, run this from a shell outside any herdr pane; exit 0 means delivered:
+
+```bash
+python3 ~/.agents/skills/herdr/scripts/herdr_send.py prompt captain \
+  --text 'WAKE: manual check / Wake id: smoke-test / Standing instructions: see AGENTS.md "Handling a WAKE".' \
+  --external-caller --from fleet-monitor@<fleet> --wait 0 --no-handoff --yaml
+```
 
 If wakes are delivered but ignored:
 

@@ -24,7 +24,7 @@ wait-output also matches output that already exists.
 
 ## Cross-Agent Messaging With `herdr_send.py`
 
-Follow [Fleet Message Routing](safe-send.md#fleet-message-routing) for route selection and content placement.
+In an agent fleet, follow the agent-fleet skill's Safe-Send Integration for route selection and content placement.
 
 Check a target is ready:
 

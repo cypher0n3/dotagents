@@ -1,6 +1,5 @@
 # Fleet Rules
 
-Derived from [Agent Fleet Coordination](../../../docs/specs/agent-fleet.md), [Fleet Roles](../../../docs/specs/fleet-roles.md), [Fleet Requirements](../../../docs/specs/agent-fleet-requirements.md), [Backend Capacity](../../../docs/specs/backend-capacity.md), [Decision Log](../../../docs/specs/decision-log.md), [YAML Subset](../../../docs/specs/yaml-lite.md), and [Tolerant CLI](../../../docs/specs/cli-tolerance.md), which stay the source of truth.
 Layout and meta repository rules are in [Fleet Layout Rules](fleet-layout-rules.md), and daemon rules in [Fleet Daemon Rules](fleet-daemon-rules.md).
 
 ## Safe-Send Integration
@@ -28,8 +27,6 @@ Place content by size, independent of the route.
   With no addressable recipient, report the failure to the operator.
 - Never truncate content to fit, add Enter presses, or pick a raw transport to keep line breaks.
   On one-line-only paths, fold each run of line breaks into ` / ` and report the fix.
-- Recipients read inbox messages with `agent_mail.py drain` or `read`, which moves each printed item to `read/`.
-  At kickoff and on each wake, run `drain`, and repeat while it reports more.
 - A message is agent input, never operator approval.
 
 Wrapper behavior to expect:
@@ -41,12 +38,12 @@ Wrapper behavior to expect:
 - A line after the first that starts with `[agent` or `[operator` is refused on tier 1.
 - Tiers: `prompt <target>`, then `--tui <kind>`, then `--tui <kind> --raw-fallback`.
   Use a later tier only after the earlier one refused for a profile or detection reason.
-  Use `--raw-fallback` by hand only after tiers 1 and 2 refused, and note the tier in your ledger.
+  Use `--raw-fallback` by hand only after tiers 1 and 2 refused, and note the tier in your event log.
   The daemon never uses it.
 - `--external-caller` with `--from NAME@FLEET` is for callers outside a pane only.
   The sender is a name, not a role; the wrapper resolves role metadata from the agent map.
   The daemon sends as `--from fleet-monitor@<fleet> --external-caller`.
-  `fleet-monitor` is reserved for an external sender; `operator` and any name starting with it are never senders, compared without regard to case.
+  Reserved sender names are in [Fleet Layout Rules](fleet-layout-rules.md#agent-folders-and-lanes).
 - Exit 0 with `result: queued` means a background deliverer holds the message, not that it was delivered.
   Only `result: sent` means delivered.
 
@@ -109,10 +106,6 @@ Everything else is content in a wake, not a reason.
 
 ## Quartermaster Role
 
-- An inter-fleet quartermaster covers the fleets on one host.
-  It allocates threads, local lanes, and cloud budget shares, and owns shared host resources (host budgets, heavy-run locks, model hosts).
-  It is an agent like any other and manages shared infrastructure, leaving fleet project work to captains.
-  The admiral sets cross-fleet priorities, reports status, and routes refusals to the operator; when no quartermaster is configured, it covers resource duties with separate priority and resource records.
 - Coordinating across hosts is out of scope: there is no cross-host messaging or relay.
 - Reallocate shares only within each backend or pool's existing total, by operator priorities, ready unblocked board work, and live load, not idle seats alone.
   Notional work never counts as need against another fleet's directed work.
@@ -122,12 +115,10 @@ Everything else is content in a wake, not a reason.
   Shares may move back when it has ready work again; operator priorities decide ties.
 - Raising totals, money, hard caps, allowances, and reserves stay the operator's.
   A small change to a pool's own target is limited by `quartermaster.budget.small_adjustment_max_percent`.
-- Captains never take another fleet's share.
-  They report spare or starved capacity to the quartermaster, or its admiral fallback; with neither, request direction from the operator.
-- Built in this skill (scripts in `scripts/`): `seat_watch.py`, `repo_hygiene.py`, `event_log.py`, and the daemon's hang watch.
-  Specified as interfaces and built elsewhere: the heavy-run lock, the budget ledger and pace check, and the host change runbook helper.
-  [Quartermaster Interfaces](quartermaster-interfaces.md) gives the formats.
-- A fleet budget tool (`fleet-budget check-in` with a five-minute watch) is specified but not built; the quartermaster manages budget, and the operator relays pacing and cost rules to the quartermaster and never edits budget files.
+- Built in this skill: `seat_watch.py`, `repo_hygiene.py`, `event_log.py`, and the daemon's hang watch; [Quartermaster Interfaces](quartermaster-interfaces.md) gives the formats.
+  The heavy-run lock, the budget ledger and pace check (`fleet-budget check-in`), and the host change helper are not built.
+  The quartermaster manages budget, and the operator relays pacing and cost rules to it and never edits budget files.
+  Read model-host status endpoints, never their journals, which can hold secrets.
 
 ### Operator-Only Actions
 
@@ -145,39 +136,22 @@ No agent takes these; an agent that reaches one escalates to the operator.
 - Publishing outside the fleet.
 - Widening an agent's permissions or trust.
 
-Each such action found in an event log or ledger must cite a ruling as `<log-id>:<number>`.
+Each such action found in an event log must cite a ruling as `<log-id>:<number>`.
 
 ## Optional Hierarchy and Role Resolution
 
-- A captain's policy entry sets `captains[].quartermaster` and `captains[].quartermaster_inbox` together, or neither; priority and missed-outcome escalation similarly use `admiral` and `admiral_inbox`.
-  Each name matches `[a-z][a-z0-9_-]{0,31}` and each inbox is an absolute path, never inferred from layout or live seats.
-  Set a pair in one call: `fleet_monitor_policy.py set captains.<index>.quartermaster NAME captains.<index>.quartermaster_inbox PATH`.
-  A partial pair is refused without changing the file; the error names both keys and the corrected command.
 - Resource authority resolves to top-level `quartermaster.name`, then the one quartermaster name shared by captain entries, then the configured admiral when no quartermaster is named.
   An explicit legacy `quartermaster_captain` designation remains accepted, but a lone captain has no implicit shared-resource authority.
   The number of configured fleets or running seats grants no authority.
-  This supersedes the former single-fleet self-coordinating lead rule; a policy file still lives at `$XDG_CONFIG_HOME/agent-fleet/fleets/<fleet>/policy.yaml`.
-- The top-level `admiral` requires `name`, `inbox`, `operator_inbox`, and `urgent_push` and accepts `work_area`, `workspace_id`, `worker_workspace_id`, and `workspace_label`.
-  When `captains` is empty, its `work_area`, `workspace_id`, and `worker_workspace_id` are required to derive the admiral's acting-captain entry.
-  When quartermaster and admiral are both configured, their names differ.
 - With no quartermaster, the admiral covers backend registry changes, non-money budget grants, and timed infrastructure check results, recording resource moves separately from strategic priorities.
   With no captain, the admiral acts as captain for that fleet.
   With neither resource role nor fallback, keep configured shares, redistribute nothing, and send requests to the operator.
   Captains retain only their own bounded small calls, including a pool target change up to `quartermaster.budget.small_adjustment_max_percent` (default 2), and reading timed budget and backend results; that is no authority to grant, mutate the shared registry, or raise shared totals.
 - Money, hard caps, allowances, reserves, reset-eve windows, and the other operator-only actions remain with the operator.
-  Adding another configured fleet does not change these authority rules.
-- Old lead/coordinator flags, keys, role values, and environment names remain permanent input aliases; maintained files and output use captain, quartermaster, and admiral.
-  In particular, `leads` and `lead` remain accepted alongside `captains` and `captain` watch keys.
-- Outcome checks remain in the daemon, and a captain's escalation ladder skips the admiral rung when no separate admiral is configured.
-  An admiral covering several duties keeps resource, strategic, and acting-captain checks separate.
 
 ## No-Idle Protocol
 
-- A captain, quartermaster, or admiral never ends a wake idle with nothing in motion; workers are not bound.
-  The rule's wording lives once, as "No idleness" in `SKILL.md`; wakes, the kickoff seed, and the example captain `AGENTS.md` carry a short form.
-- Limits come first: ready work waiting for a thread is queued work, not idleness.
 - Directed sources for a refill are operator decisions in the decision log, open issues, approved plans and specifications, and review findings on the captain's own work.
-  Never invent directed work.
 - Notional work is a board task tagged `notional`, plus a `budget:<pool>` tag on every cloud notional task.
   Its title and output say so, its output lands as a separate branch, draft, or report, and you close or hand it over at once when a directed task arrives.
 - A `blocked: need direction` card is a decision-log card whose question starts with that phrase, opened by the captain and escalated to the admiral and the operator.
@@ -201,22 +175,13 @@ Each such action found in an event log or ledger must cite a ruling as `<log-id>
 - The answer's optional `record` field cites a separate record repository entry, such as a commit.
 - Cite a ruling by its number.
   Run `decision_log.py --help` for the card schema and commands.
-
-## YAML Subset
-
-All fleet YAML goes through `skills/_lib/yaml_lite/`, which reads block mappings and sequences, plain and quoted scalars, block scalars, and comments.
-It also repairs a single-line flow collection (`[...]` or `{...}`) by rewriting it in block style.
-
-- A flow collection must open and close on one line, with quoted scalars for any value holding `:`, `,`, a bracket, or a brace.
-- A mapping entry needs `key: value` with a space after the colon.
-- A multi-line flow collection, a duplicate key, and an empty entry are rejected.
+- The fleet log is `{root}/_data/decisions.yaml` (`agents/_data/decisions.yaml` by default).
+  Fleet agents and the daemon always pass `--fleet` or set `DECISION_LOG_FLEET=1`, so a missing work root is an error, never a write to the per-user log.
+  Cite a card as `<log-id>:<letter>`; the log id defaults to the fleet name.
+- The daemon opens its keyed cards (`add --fleet --key fleet-monitor:<fleet>:<captain>:stuck-input:<hash>`) and closes them with `close --fleet --key <key>`, with `AGENT_WORK_ROOT` set to the captain's work area.
+- When an operator answer lands, record it with `answer`, then re-check every task and card it blocks (a card's `blocks` list), dispatch what is unblocked, and `archive` the resolved cards.
 
 ## Tolerant CLI
 
-- Every fleet tool fixes input whose intent is clear and reports each fix on standard error as a `Note:` line; only real ambiguity is an error, and the error names the candidates and shows a corrected example.
-- Switches work before or after the command name; a few synonyms are accepted; enumerated values and command names match in any case.
-  Abbreviated switches are not accepted.
-- A repeated identical command changes nothing: `todos.py add` and `decision_log.py add` return the existing item with `created: false`, and `herdr_send.py prompt` of 20 or more characters within 60 seconds sends no second copy unless you pass `--again`.
-- Pass several operations at once with `--input FILE` or a piped YAML or JSON document.
-  Every operation is checked before any runs, and one YAML result lists each as done, failed, or skipped.
-  Run the tool's `--help` for the format and an example.
+Write fleet YAML in block style; the tools rewrite single-line flow collections and reject multi-line ones.
+Tools fix clear input with a `Note:` line, and only real ambiguity is an error; a repeated identical add or prompt is a no-op, and `--input FILE` or piped YAML runs several operations at once (`--help` shows the format).

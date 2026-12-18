@@ -1,7 +1,5 @@
 # Fleet Layout Rules
 
-Derived from docs/specs/fleet-config.md, docs/specs/meta-repos.md, and docs/specs/envoy-agents.md, which stay the source of truth.
-
 ## Discovery and Precedence
 
 Find the work root, then select one configuration file.
@@ -52,7 +50,6 @@ A lane groups peers doing the same kind of work, such as `builders`; a peer is o
   A lane name may not equal any agent name.
   `fleet-monitor` and any name starting with `operator` are reserved, compared without regard to case; no agent can take them.
   Name and role stay separate: identify a sender as `<name>@<fleet>`, with role metadata separate, and require the full form across fleets.
-  Old lead/coordinator input names remain permanent aliases; write canonical captain/quartermaster/admiral names.
 - An agent resolves to `agents/<name>/` and a peer to `agents/+<lane>/<name>/`.
 - To discover agents, walk the agent root one level, and one level more inside each `+<lane>/`; skip `_` folders.
   Never infer names, numbers, or lanes from an agent name.
@@ -60,9 +57,7 @@ A lane groups peers doing the same kind of work, such as `builders`; a peer is o
   Peers of one lane do the same role and name the same captain.
   A `lane` key must match the containing folder's lane.
   Report a peer folder with no entry.
-  Before reporting a known entry's home missing, create its missing home, inbox, `read/`, and `.gitignore` through the shared reader, validating all paths first and printing each creation Note.
-  Unknown names get no paths; dry runs print would-create Notes and retain missing findings.
-  Existing files remain intact, symlink escapes are refused, and a missing peer's paths use its configured lane folder.
+  Setup and the fleet tools create a known agent's missing home, inbox, `read/`, and `.gitignore` with a `Note:`; they refuse symlink escapes and give an unknown name no paths.
 
 ## Instruction Order
 
@@ -98,31 +93,17 @@ It carries a top-level `fleet` key naming its fleet, and it holds configuration 
 When the per-user file for that fleet exists, it is read whole, and the tracked file is ignored with a `Note:`.
 A setup step that would create one file does nothing when the other exists.
 
-### Reporting Every Error
-
-Meta repository lint, check, and test recipes run every check, keep going after a failure, and print all errors at the end.
-The output ends with the errors, then exactly one line:
-
-```text
-Summary: <errors> errors in <checks> checks; <lines> error lines above
-```
-
-- A multi-line error prints `error: [<check>] <text>` and each further line indented two spaces; every such line counts in `<lines>`.
-- Warnings print before the errors and never change the exit status.
-- The exit status is 0 without errors, 1 with any, and 2 for a usage error of the runner.
+Meta repository lint, check, and test recipes run every check and report all errors at the end with the `check_report` library; see [Check Report Usage](check-report-usage.md).
 
 ## Envoy
 
 An envoy is a coordination agent that works with the owner directly, beside the captain and the workers.
-It gives one clean thread for direction, todos, decisions, and owner reviews, so agents messaging each other do not fill the threads the owner watches.
 Ask whether the owner wants one when setting up a fleet.
 A yes adds the envoy to the `agents` map without a `captain`, creates its home and inbox, and adds the dispatch rule to the captain's `AGENTS.md`.
 A no records `setup.envoy: declined`, so later setup checks do not ask again until the user removes it.
-The former proposed setup question is now part of the shipped setup flow below.
 
 ## Fleet Setup
 
-Run `fleet_setup_check.py` before first kickoff; it reports known-agent path repairs and remaining findings and drives the one setup session, including names, roles, meta repository questions, and the optional envoy.
-Explain the setup and findings before asking, then use `grill-me` to ask its questions one at a time with lettered options and a recommendation, naming first.
-Apply the answers using the configuration and instruction templates, showing changes before overwriting an existing file; rerun the check until it exits 0.
-The check reads the merged role catalog, registers detected persistent seats with workspace scope and the ephemeral exclusion, and reports an unlisted ephemeral seat informationally without creating a tracking entry.
+`fleet_setup_check.py` drives the one setup session, including names, roles, meta repository questions, and the optional envoy.
+It reads the merged role catalog, registers detected persistent seats with workspace scope and the ephemeral exclusion, and reports an unlisted ephemeral seat informationally without creating a tracking entry.
+Show changes before overwriting an existing file.

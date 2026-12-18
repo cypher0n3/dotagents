@@ -57,7 +57,7 @@ Rules take the forms `command(<prefix>)`, `read_file(<absolute path>)`, `write_f
 - Command rules match by prefix: `command(git status)` also covers `git status --short`.
   So `command(git branch)` would also allow `-d`, `-D`, `-m`, and branch creation; allow the exact read-only forms instead, such as `git branch --show-current`.
 - Deny beats allow, and deny rules hold even under `--dangerously-skip-permissions`.
-- Deny rules match only the start of the command, so a wrapper slips past them: `git -C <path> config` ran while `git config` was denied.
+- Deny rules match only the start of the command, so a wrapper slips past them, such as `git -C <path> config` when `git config` is denied.
   Keep these wrappers denied: `git -C`, `git -c`, `git --git-dir`, `git --work-tree`, `bash`, `sh`, `zsh`, `env`, `xargs`, `eval`, `exec`, `nohup`, `timeout`, `nice`, `stdbuf`, `setsid`, and `script`.
 - Chained commands (`a && b`, `a; b`, `a | b`) are checked part by part, and in practice they stall more often than they run.
 - A headless run auto-denies any command no rule covers.
@@ -89,7 +89,7 @@ State these rules in every agy brief, or in the agy-only instructions file agy l
 ## Answering a Blocked Seat
 
 Read the pane first with `herdr agent read <name> --source recent-unwrapped --lines 120`.
-agy keeps the menu highlight wherever the last answer left it, so a blind "Down, Enter" has landed on "Persist to settings.json" more than once.
+agy keeps the menu highlight wherever the last answer left it, so a blind "Down, Enter" can land on "Persist to settings.json".
 Count the moves from the currently highlighted line, read the screen again, and press Enter only when the highlight is on the option you mean.
 
 - The captain who dispatched the seat answers its one-time prompts, approving or declining each on whether the command is safe and reasonable in that seat's own worktree.
@@ -106,7 +106,7 @@ A stall watcher that tells the captain after about 5 minutes and declines with a
 agy has separate quota pools: a Gemini pool, and a pool shared by its Claude and GPT-OSS models, each with a weekly window and 5-hour burst limits.
 
 - Read usage with `agy --print /usage`, which prints tab-separated values and never touches a running seat's pane.
-- A Claude model in agy drains the shared pool very fast: one Opus Thinking seat used half its weekly window and all of its 5-hour limit in about 30 minutes, and one Sonnet seat took it from 6% to 43% in minutes.
+- A Claude model in agy drains the shared pool within minutes.
   Never offer that pool as spare coding capacity; if it is used for coding, run one seat at a time on a lighter model.
 - A pool's reset time may read as `1970-01-01T00:00:00Z` before its first use in a window, so its window is unknown; start that pool's pacing line at its first use.
 - Spread work across the burst limit rather than starting many seats at once.
