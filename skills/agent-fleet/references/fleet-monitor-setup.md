@@ -28,7 +28,7 @@ No tool installs, starts, or enables a job.
 ### Create the Policy
 
 Start each lead with its work area, an absolute path.
-That fills in the lead's name, the first of `lead`, `lead2`, and so on that no lead uses; its inbox, the work area's `layout.inbox`, by default `<work_area>/agent_files/_inbox/<name>`; and its `workspace_id` and `worker_workspace_id`, each the first of `w1`, `w2`, and so on that no lead uses.
+That fills in the lead's name, the first of `lead`, `lead2`, and so on that no lead uses; its inbox, the work area's `layout.inbox`, by default `<work_area>/agents/<name>/_inbox`; and its `workspace_id` and `worker_workspace_id`, each the first of `w1`, `w2`, and so on that no lead uses.
 No two leads may share a `worker_workspace_id`.
 Renaming the lead with `set leads.0.name <name>` moves an inbox still at the derived default to the inbox of the new name; an inbox set by hand is kept.
 Set a derived `leads.0.*` key afterward only to override it, then set the remaining keys:
@@ -36,7 +36,7 @@ Set a derived `leads.0.*` key afterward only to override it, then set the remain
 ```bash
 export FLEET_MONITOR_FLEET=<fleet>
 python3 ~/.agents/skills/agent-fleet/scripts/fleet_monitor_policy.py set leads.0.work_area /path/to/your/project
-python3 ~/.agents/skills/agent-fleet/scripts/fleet_monitor_policy.py set work.todos agent_files/_todos/todos.yaml
+python3 ~/.agents/skills/agent-fleet/scripts/fleet_monitor_policy.py set work.todos agents/_data/todos.yaml
 python3 ~/.agents/skills/agent-fleet/scripts/fleet_monitor_policy.py set gates.min_other_agents_working 1
 python3 ~/.agents/skills/agent-fleet/scripts/fleet_monitor_policy.py set evergreen.min_units 3
 python3 ~/.agents/skills/agent-fleet/scripts/fleet_monitor_policy.py set stall.seconds 1800

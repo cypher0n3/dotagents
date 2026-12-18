@@ -2,6 +2,9 @@
 
 ## Overview
 
+Follow [Instruction Order](../../../docs/specs/fleet-config.md#instruction-order) for shared, lane, and individual files.
+For a peer, resolve the board relative to the work root, rather than copying the standalone home's `../_data/` paths.
+
 Each agent home directory contains its own AGENTS.md with agent-specific instructions.
 The paths here use the default layout; with a configured `fleet-config.yaml`, substitute the configured agent homes and inboxes.
 The runtime auto-loads the AGENTS.md from the agent's launch cwd, so briefs need not repeat standing instructions.
@@ -42,7 +45,7 @@ Focus is on writing correct, tested code that meets the documented requirements.
 
 1. Run `python3 ~/.agents/skills/agent-fleet/scripts/kickoff.py` to load current state.
 2. Read assigned task from todo board.
-3. Run `python3 ~/.agents/skills/task-management/scripts/todos.py update TASK_ID --status in_progress --file ../_todos/todos.yaml`.
+3. Run `python3 ~/.agents/skills/task-management/scripts/todos.py start TASK_ID --file ../_data/todos.yaml`.
 4. Load relevant language and testing skills.
 5. Read spec or bug report referenced in task.
 6. Begin implementation.
@@ -53,14 +56,14 @@ Focus is on writing correct, tested code that meets the documented requirements.
 2. Run narrow lint gate: `just lint-md` for docs, `just lint-python` for code.
 3. Commit changes with clear message: imperative subject, explicit pathspec.
 4. Prepare a completion report with artifact paths, commit hashes, and test evidence.
-5. Run `python3 ~/.agents/skills/task-management/scripts/todos.py update TASK_ID --status done --file ../_todos/todos.yaml`.
+5. Run `python3 ~/.agents/skills/task-management/scripts/todos.py update TASK_ID --status done --file ../_data/todos.yaml`.
 6. Send the report to the lead under [Safe-Send Integration](~/.agents/docs/specs/agent-fleet.md#safe-send-integration).
 
 ## Inbox Handling
 
-Check `_inbox/implementer/` at start of every wake.
+Check `_inbox/` at start of every wake.
 Process files oldest to newest.
-Move processed files to `_inbox/implementer/read/`.
+Move processed files to `_inbox/read/`.
 If sender requested reply, send acknowledgment through safe-send gate.
 
 ## Reporting Conventions
@@ -98,7 +101,7 @@ Optional skills: Load code-review-precision if self-reviewing complex changes.
 ## Specific Constraints for This Role
 
 File editing scope: Only edit files under the `repos/<name>/` checkouts that the task names.
-Never edit `agent_files/` except own inbox drain.
+Never edit `agents/` except own inbox drain.
 
 Branch restrictions: Work on feature branches only.
 Never commit to main directly.
@@ -133,8 +136,8 @@ Focus is on keeping agents busy with dispatchable work within backend limits and
 
 ## Wake Procedure
 
-1. Run `python3 ~/.agents/skills/agent-fleet/scripts/kickoff.py --as lead` to load current state.
-2. Mine task board (`../_todos/todos.yaml`, relative to the lead home `agent_files/lead/`) for actionable work.
+1. Run `python3 ~/.agents/skills/agent-fleet/scripts/kickoff.py` to load current state.
+2. Mine task board (`../_data/todos.yaml`, relative to the lead home `agents/lead/`) for actionable work.
 3. Mine evergreen pool tasks (board tasks tagged `pool`) for pre-authorized units.
 4. Dispatch ungated work to idle agents within backend limits.
 5. Ledger remaining items with specific existing blockers, checking each operator letter with `decision-log check --fleet <letter>` (exit 0 open, 3 resolved, 4 missing, 1 error; only 3 and 4 mark a blocker stale).
@@ -173,7 +176,7 @@ A wake id seen twice is one wake, because the daemon resends an id after an ambi
 
 ## Inbox Handling
 
-Check all agent inboxes at start of every wake: `_inbox/*/`.
+Check all agent inboxes at wake start through the [shared lane walk](../../../docs/specs/fleet-config.md#agent-discovery).
 Process completion reports.
 Verify deliverables exist.
 Update task board to mark tasks done.
@@ -224,4 +227,4 @@ Report-back mandate: Every brief mandates report-back with artifact paths or com
 ## Notes on Variability
 
 The structure is a template; actual files vary with role, project conventions, tool and skill availability, and team workflow.
-Every agent keeps its own AGENTS.md in its home directory, the runtime auto-loads it from the launch cwd, standing instructions live there and not in briefs, and procedures stay concrete and actionable.
+Each agent may keep its own AGENTS.md in its home directory, the runtime auto-loads it from the launch cwd, standing instructions live there and not in briefs, and procedures stay concrete and actionable.

@@ -9,9 +9,9 @@ Use this skill to ask an operator for a decision as a lettered card, to record o
 Work items belong in `task-management`.
 
 Point the CLI at the file with `--file PATH` or `$DECISION_LOG_FILE`.
-Without either, it uses the fleet log `{root}/lead/decisions.yaml` (by default `agent_files/lead/decisions.yaml`) under the work root, else `$XDG_DATA_HOME/decision-log/decisions.yaml` (default `~/.local/share`).
-The work root is `$AGENT_WORK_ROOT`, else the first directory above the working directory holding `fleet-config.yaml` or `agent_files/fleet-config.yaml`, else the nearest one holding the root directory.
-`root` comes from `fleet-config.yaml`, found by `--config`, then `$AGENT_FLEET_CONFIG`, then the project file, then `${XDG_CONFIG_HOME:-~/.config}/agent-fleet/fleet-config.yaml`, then the default `agent_files`.
+Without either, it uses the fleet log `{root}/_data/decisions.yaml` (by default `agents/_data/decisions.yaml`) under the work root, else `$XDG_DATA_HOME/decision-log/decisions.yaml` (default `~/.local/share`).
+Use `$AGENT_WORK_ROOT` as the work root, else the first directory upward holding `agents/`; select configuration from `--config`, `$AGENT_FLEET_CONFIG`, the user-wide file, the tracked `agents/` file, then defaults, with the selected file winning whole.
+Use the selected `root`, defaulting to `agents`.
 In a fleet, always pass `--fleet` or set `DECISION_LOG_FLEET=1`, so a missing work root fails instead of writing to the per-user log.
 Every command prints the resolved `file` and the `log` id; cite cards as `<log-id>:<letter>` and rulings as `<log-id>:<number>`.
 Change the log only with `decision_log.py`; never edit its YAML file directly or with any other tool, such as an editor, `sed`, `yq`, or an ad-hoc script.
@@ -66,6 +66,5 @@ The tool assigns the card's letter, and letters are never reused.
 - Run `show LETTER`, `show <log-id>:<number>`, or `show --ruling N` for a whole card, and `COMMAND --help` for every option.
 - Switches work before or after the command name, a few synonyms are accepted (`--choice` for `--option`, `--why` for `--reason`), letters are case-insensitive, and a usage error prints a corrected example.
 - For several operations at once, pass `--input FILE` or pipe a YAML or JSON document; `--help` shows the format and an example.
-  Every operation is checked before any runs, and one YAML result lists each as done, failed, or skipped.
 
 See `assets/decision-log-schema.json` for the file's JSON Schema.
