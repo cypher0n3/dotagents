@@ -111,6 +111,8 @@ class FakeHerdr:
     def run(self, argv: list[str]) -> dict[str, Any]:
         """Answer agent list and agent get."""
         self.calls.append(argv)
+        if argv[:2] == ["workspace", "list"]:
+            return {"result": {"workspaces": getattr(self, "workspaces", [{"id": "w1", "name": "Test"}])}}
         if argv[:2] == ["agent", "list"]:
             return {"result": {"agents": self.agents}}
         if argv[:2] == ["agent", "get"]:

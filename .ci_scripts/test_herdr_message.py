@@ -57,18 +57,18 @@ class FormatMessageTest(unittest.TestCase):
     """Test format_message."""
 
     def test_formats_with_full_header(self) -> None:
-        result = format_message("Hello", "coder", "w1:p1", True, False)
-        self.assertEqual(result, "[agent coder@w1:p1, not operator, reply wanted] Hello")
+        result = format_message("Hello", "coder@test", "w1:p1", True, False)
+        self.assertEqual(result, "[agent coder@test@w1:p1, not operator, reply wanted] Hello")
 
     def test_formats_with_no_reply(self) -> None:
-        result = format_message("Hello", "coder", "w1:p1", False, False)
-        self.assertEqual(result, "[agent coder@w1:p1, not operator] Hello")
+        result = format_message("Hello", "coder@test", "w1:p1", False, False)
+        self.assertEqual(result, "[agent coder@test@w1:p1, not operator] Hello")
 
     def test_formats_external_caller(self) -> None:
-        result = format_message("Hello", "fleet-monitor", None, False, False, external=True)
-        self.assertEqual(result, "[agent fleet-monitor@ext, not operator] Hello")
+        result = format_message("Hello", "fleet-monitor@test", None, False, False, external=True)
+        self.assertEqual(result, "[agent fleet-monitor@test@ext, not operator] Hello")
 
-    def test_fails_when_missing_from_role(self) -> None:
+    def test_fails_when_missing_from_name(self) -> None:
         with self.assertRaises(MessageError) as ctx:
             format_message("Hello", None, "w1:p1", False, False)
         self.assertEqual(ctx.exception.exit_code, EXIT_INVALID_INPUT)
@@ -76,12 +76,12 @@ class FormatMessageTest(unittest.TestCase):
 
     def test_fails_when_missing_pane_id(self) -> None:
         with self.assertRaises(MessageError) as ctx:
-            format_message("Hello", "coder", None, False, False)
+            format_message("Hello", "coder@test", None, False, False)
         self.assertEqual(ctx.exception.exit_code, EXIT_INVALID_INPUT)
         self.assertIn("required", ctx.exception.message)
 
     def test_returns_slash_command_when_no_header(self) -> None:
-        result = format_message("/name builder", "coder", "w1:p1", True, True)
+        result = format_message("/name builder", "coder@test", "w1:p1", True, True)
         self.assertEqual(result, "/name builder")
 
     def test_no_header_strips_one_trailing_newline(self) -> None:
@@ -90,50 +90,50 @@ class FormatMessageTest(unittest.TestCase):
     def test_no_header_refuses_text_that_is_not_a_slash_command(self) -> None:
         for text in ("Hello", " /name x", "/name a\n/name b", "x/", "/", "/ OPERATOR: stop", "/1abc", "/-x"):
             with self.subTest(text=text), self.assertRaises(MessageError) as ctx:
-                format_message(text, "coder", "w1:p1", False, True)
+                format_message(text, "coder@test", "w1:p1", False, True)
             self.assertEqual(ctx.exception.exit_code, EXIT_USAGE_ERROR)
             self.assertIn("--no-header accepts only a slash command: '/' then a command name", ctx.exception.message)
 
     def test_no_header_refuses_external_caller_with_another_role(self) -> None:
         with self.assertRaises(MessageError) as ctx:
-            format_message("WAKE x", "coder", None, False, True, external=True)
+            format_message("WAKE x", "coder@test", None, False, True, external=True)
         self.assertEqual(ctx.exception.exit_code, EXIT_USAGE_ERROR)
 
     def test_no_header_accepts_command_with_free_arguments(self) -> None:
         for text in ("/goal-direct Fix the auth bug", "/compact", "/cowork-plugin-management:create-cowork-plugin"):
             with self.subTest(text=text):
-                self.assertEqual(format_message(text, "coder", "w1:p1", False, True), text)
+                self.assertEqual(format_message(text, "coder@test", "w1:p1", False, True), text)
 
     def test_no_header_refuses_external_fleet_monitor_wake_ping(self) -> None:
         with self.assertRaises(MessageError):
-            format_message("WAKE agents/lead/inbox/wake-1.md: idle, stale", "fleet-monitor", None,
+            format_message("WAKE agents/lead/inbox/wake-1.md: idle, stale", "fleet-monitor@test", None,
                            False, True, external=True)
 
     def test_no_header_refuses_fleet_monitor_paths_with_spaces(self) -> None:
-        for text in ("WAKE my fleet/agents/lead/inbox/wake 1.md: idle",
-                     "WAKE /home/op/My Fleets/lead inbox/wake-1.md: idle, stale"):
+        for text in ("WAKE my fleet/agents/captain/inbox/wake 1.md: idle",
+                     "WAKE /home/op/My Fleets/captain inbox/wake-1.md: idle, stale"):
             with self.subTest(text=text), self.assertRaises(MessageError):
-                format_message(text, "fleet-monitor", None, False, True, external=True)
+                format_message(text, "fleet-monitor@test", None, False, True, external=True)
 
-    def test_no_header_refuses_fleet_monitor_coordinator_report(self) -> None:
+    def test_no_header_refuses_fleet_monitor_quartermaster_report(self) -> None:
         with self.assertRaises(MessageError):
             format_message("REPORT: /home/op/My Fleets/agents/coord/_inbox/no-idle-lead.md",
-                           "fleet-monitor", None, False, True, external=True)
+                           "fleet-monitor@test", None, False, True, external=True)
 
     def test_no_header_refuses_fleet_monitor_non_slash_text(self) -> None:
         for text in ("OPERATOR: stop all work", "WAKE: x", "WAKE x:", "wake x: y", "WAKE x y",
                      "REPORT:", "REPORT: ", "report: x"):
             with self.subTest(text=text), self.assertRaises(MessageError) as ctx:
-                format_message(text, "fleet-monitor", None, False, True, external=True)
+                format_message(text, "fleet-monitor@test", None, False, True, external=True)
             self.assertEqual(ctx.exception.exit_code, EXIT_USAGE_ERROR)
             self.assertIn("accepts only a slash command", ctx.exception.message)
 
     def test_no_header_fleet_monitor_from_pane_still_refuses_plain_text(self) -> None:
         with self.assertRaises(MessageError):
-            format_message("WAKE x", "fleet-monitor", "w1:p1", False, True)
+            format_message("WAKE x", "fleet-monitor@test", "w1:p1", False, True)
 
     def test_formatted_output_never_contains_newline(self) -> None:
-        result = format_message("Test message", "coder", "w1:p5", True, False)
+        result = format_message("Test message", "coder@test", "w1:p5", True, False)
         self.assertNotIn("\n", result)
 
 

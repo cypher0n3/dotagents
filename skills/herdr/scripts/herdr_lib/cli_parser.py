@@ -16,7 +16,7 @@ TolerantParser = cli_tolerance.TolerantParser
 INPUT_EXAMPLE = """prompt:
   target: "coder"
   text: "Review the build"
-  from-role: "lead"
+  from: "lead"
   external-caller: true
 """
 
@@ -66,26 +66,26 @@ def _pending(sub: argparse._SubParsersAction[argparse.ArgumentParser]) -> None:
     group = sub.add_parser("pending", help="List or drop saved messages", description="List or drop saved messages")
     actions = group.add_subparsers(dest="pending_command", required=True, help="Pending action")
 
-    role = {"--role": "--from-role"}
-    listing = actions.add_parser("list", synonyms=role, help="List waiting, sent, and dead messages",
+    names = {"--sender": "--from", "--name": "--from"}
+    listing = actions.add_parser("list", synonyms=names, help="List waiting, sent, and dead messages",
                                  description="List waiting (queued), recently sent, and dead messages; expired "
                                  "ones move to dead first")
     listing.add_argument("target", nargs="?", help="Agent name or pane ID (default: every target)")
     listing.add_argument("--target", dest="target_flag", help="Same as TARGET")
-    _from_role_filter(listing)
+    _from_name_filter(listing)
     _output_flag(listing)
 
-    drop = actions.add_parser("drop", synonyms=role, help="Drop waiting messages so they are never sent",
+    drop = actions.add_parser("drop", synonyms=names, help="Drop waiting messages so they are never sent",
                               description="Drop waiting messages so they are never sent")
     drop.add_argument("message_ids", nargs="*", help="Message IDs to drop")
     drop.add_argument("--target", help="Agent name or pane ID")
     drop.add_argument("--all", action="store_true", help="Drop every waiting message for --target")
-    _from_role_filter(drop)
+    _from_name_filter(drop)
     _output_flag(drop)
 
 
-def _from_role_filter(cmd: argparse.ArgumentParser) -> None:
-    cmd.add_argument("--from-role", help="Only messages saved with this sender role (drop needs --target)")
+def _from_name_filter(cmd: argparse.ArgumentParser) -> None:
+    cmd.add_argument("--from", dest="from_name", help="Only messages saved with this sender name (drop needs --target)")
 
 
 def _synonyms(name: str, target: bool, text: bool) -> dict[str, str]:
@@ -96,7 +96,7 @@ def _synonyms(name: str, target: bool, text: bool) -> dict[str, str]:
     if target:
         synonyms.update({"--timeout": "--wait", "--kind": "--expect-kind"})
     if name == "prompt":
-        synonyms["--role"] = "--from-role"
+        synonyms.update({"--sender": "--from", "--name": "--from"})
     return synonyms
 
 
@@ -133,7 +133,7 @@ def _command(
         group.add_argument("-", dest="stdin", action="store_true", help="Read from stdin")
 
     if name == "prompt":
-        cmd.add_argument("--from-role", help="Sender role for header")
+        cmd.add_argument("--from", dest="from_name", help="Sender name for header")
         cmd.add_argument(
             "--reply",
             action=argparse.BooleanOptionalAction,
@@ -147,7 +147,7 @@ def _command(
         cmd.add_argument(
             "--external-caller",
             action="store_true",
-            help="Run outside any herdr pane (skips the HERDR_ENV check); needs --from-role",
+            help="Run outside any herdr pane (skips the HERDR_ENV check); needs --from",
         )
         cmd.add_argument(
             "--no-handoff",
@@ -158,7 +158,7 @@ def _command(
         cmd.add_argument(
             "--again",
             action="store_true",
-            help="Send even when the same text and role were delivered within 60 seconds",
+            help="Send even when the same text and sender were delivered within 60 seconds",
         )
         cmd.add_argument(
             "--raw-fallback",

@@ -14,9 +14,9 @@ from test_herdr_queue import HerdrSendTestCase
 from herdr_lib import checks, steer
 
 WAKE_BODY = "WAKE inbox/w1.md: report ready from coder"
-DAEMON_HEADER = "[agent fleet-monitor@ext, not operator] "
+DAEMON_HEADER = "[agent fleet-monitor@test@ext, not operator] "
 TEXT = DAEMON_HEADER + WAKE_BODY
-HEADER = "[agent coder@w1:p9, not operator] "
+HEADER = "[agent coder@test@w1:p9, not operator] "
 BODY = "review the parser change and report back before the next commit lands on the branch"
 LONG = HEADER + BODY
 FOOTER = ["", "", "  [repo] {Auto} | ctx ━━━━━━━━╌╌ 89% | models 85% used | api 95% used"]
@@ -44,7 +44,7 @@ class SteerBase(HerdrSendTestCase):
         outside = {k: v for k, v in os.environ.items() if k not in ("HERDR_ENV", "HERDR_PANE_ID")}
         with mock.patch.dict(os.environ, outside, clear=True):
             return self.run_cmd(herdr, "prompt", "coder", "--text", text, "--external-caller",
-                                "--from-role", "fleet-monitor", *extra)
+                                "--from", "fleet-monitor", *extra)
 
     def send(self, herdr: FakeHerdr, *extra: str) -> dict:
         """Send TEXT to coder and return the report."""
@@ -151,14 +151,16 @@ class SteerDataTest(unittest.TestCase):
         self.assertEqual(self.state(QUEUED), "queued")
 
     def test_header_is_not_the_key(self) -> None:
-        self.assertEqual(steer.message_key(LONG), ("[agentcoder@w1:p9,notoperator]reviewtheparserchangeand", False))
+        self.assertEqual(steer.message_key(LONG),
+                         ("[agentcoder@test@w1:p9,notoperator]reviewtheparserchangeand", False))
         self.assertEqual(steer.message_key(TEXT),
-                         ("[agentfleet-monitor@ext,notoperator]WAKEinbox/w1.md:reportre", False))
-        self.assertEqual(steer.message_key("[agent a@w1:p2, not operator] ok"), ("[agenta@w1:p2,notoperator]ok", True))
+                         ("[agentfleet-monitor@test@ext,notoperator]WAKEinbox/w1.md:reportre", False))
+        self.assertEqual(steer.message_key("[agent a@test@w1:p2, not operator] ok"),
+                         ("[agenta@test@w1:p2,notoperator]ok", True))
 
 
 WRAPPED = [f"  {LONG[:40]}", f"  {LONG[40:80]}", f"  {LONG[80:]}"]
-EARLIER = "[agent coder@w1:p9, not operator] check the lint output first"
+EARLIER = "[agent coder@test@w1:p9, not operator] check the lint output first"
 
 
 class SteerAmbiguityTest(SteerBase):
@@ -167,7 +169,7 @@ class SteerAmbiguityTest(SteerBase):
     def send_long(self, screens: list[str]) -> tuple[dict, FakeHerdr]:
         """Send LONG's body with the real header; return the report and the fake herdr."""
         herdr = self.cursor(screens)
-        report, code = self.run_cmd(herdr, "prompt", "coder", "--text", BODY, "--from-role", "coder")
+        report, code = self.run_cmd(herdr, "prompt", "coder", "--text", BODY, "--from", "coder")
         self.assertEqual((code, report["result"]), (0, "sent"), report)
         return report, herdr
 
@@ -216,7 +218,7 @@ class SteerShortBodyTest(SteerBase):
     def send_ok(self, after: str) -> tuple[dict, FakeHerdr]:
         """Send the short body 'ok' with coder's header to a working Cursor; return the report and the fake herdr."""
         herdr = self.cursor([WORKING, after])
-        report, code = self.run_cmd(herdr, "prompt", "coder", "--text", "ok", "--from-role", "coder")
+        report, code = self.run_cmd(herdr, "prompt", "coder", "--text", "ok", "--from", "coder")
         self.assertEqual((code, report["result"]), (0, "sent"), report)
         return report, herdr
 
@@ -270,15 +272,15 @@ class SteerShortBodyTest(SteerBase):
 
     def test_short_body_starting_with_punctuation_still_matches(self) -> None:
         herdr = self.cursor([WORKING, cursor_screen(f"  {HEADER}(y)")])
-        report, _ = self.run_cmd(herdr, "prompt", "coder", "--text", "(y)", "--from-role", "coder")
+        report, _ = self.run_cmd(herdr, "prompt", "coder", "--text", "(y)", "--from", "coder")
         self.assertEqual(report["steer"]["result"], "steered")
         self.assertEqual(herdr.sent[1:], [SECOND_ENTER])
 
 
 FIXTURES = Path(__file__).parent / "fixtures" / "herdr_screens"
-BOX_QUEUED = (FIXTURES / "cursor_followups_queued_113cols.txt").read_text()
-BOX_STEERING = (FIXTURES / "cursor_followups_steering_113cols.txt").read_text()
-BOX_HEADER = "[agent tester@w2:p1, not operator] "
+BOX_QUEUED = (FIXTURES / "cursor_followups_queued_113cols.txt").read_text().replace("tester@w2", "tester@test@w2")
+BOX_STEERING = (FIXTURES / "cursor_followups_steering_113cols.txt").read_text().replace("tester@w2", "tester@test@w2")
+BOX_HEADER = "[agent tester@test@w2:p1, not operator] "
 BOX_ONE = BOX_HEADER + "steer test one: reply ack"
 BOX_TWO = BOX_HEADER + "steer test two: reply ack"
 
@@ -291,7 +293,7 @@ class SteerFollowupsBoxTest(SteerBase):
         herdr = self.cursor(screens)
         with mock.patch.dict(os.environ, {"HERDR_PANE_ID": "w2:p1"}):
             report, code = self.run_cmd(herdr, "prompt", "coder", "--text", text.removeprefix(BOX_HEADER),
-                                        "--from-role", "tester")
+                                        "--from", "tester@test")
         self.assertEqual((code, report["result"]), (0, "sent"), report)
         return report, herdr
 

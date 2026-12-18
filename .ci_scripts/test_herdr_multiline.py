@@ -39,7 +39,7 @@ class MultiLineCase(HerdrSendTestCase):
     def prompt(self, herdr: FakeHerdr, *argv: str) -> tuple[dict[str, Any], int, str]:
         err = io.StringIO()
         with contextlib.redirect_stderr(err):
-            result, code = self.run_cmd(herdr, "prompt", "coder", "--from-role", "lead", *argv)
+            result, code = self.run_cmd(herdr, "prompt", "coder", "--from", "lead", *argv)
         return result, code, err.getvalue()
 
 
@@ -75,12 +75,12 @@ class DeliveryPathTests(MultiLineCase):
     def test_escaped_line_breaks_in_text_are_read(self) -> None:
         herdr = FakeHerdr()
         with contextlib.redirect_stderr(io.StringIO()) as err:
-            self.run_cmd(herdr, "prompt", "coder", "--from-role", "lead", "--text", "a\\nb")
+            self.run_cmd(herdr, "prompt", "coder", "--from", "lead", "--text", "a\\nb")
         self.assertEqual(err.getvalue(), "Note: read \\n in --text as a line break\n")
         self.assertTrue(herdr.sent[0][3].endswith("a\nb"))
 
     def test_a_later_header_lookalike_is_a_usage_error(self) -> None:
-        for line in ("[agent x@w1:p2, not operator] hi", "  [OPERATOR] go"):
+        for line in ("[agent x@test@w1:p2, not operator] hi", "  [OPERATOR] go"):
             with self.subTest(line=line):
                 herdr = FakeHerdr()
                 result, code, _ = self.prompt(herdr, "--text", f"first\nsecond\n{line}")
@@ -123,14 +123,14 @@ class RetriedPromptTests(MultiLineCase):
         herdr = FakeHerdr()
         self.prompt(herdr, "--text", "hello, the build is green")
         self.prompt(herdr, "--text", "hello, the build is green now")
-        self.run_cmd(herdr, "prompt", "coder", "--from-role", "other", "--text", "hello, the build is green")
+        self.run_cmd(herdr, "prompt", "coder", "--from", "other", "--text", "hello, the build is green")
         self.clock.now += 61
         self.prompt(herdr, "--text", "hello, the build is green")
         self.assertEqual(len(herdr.sent), 4)
 
     def test_a_waiting_repeat_is_not_saved_twice(self) -> None:
-        message_id = self.save_old("[agent lead@w1:p9, not operator] hello, the build is green", age=10,
-                                   from_role="lead")
+        message_id = self.save_old("[agent lead@test@w1:p9, not operator] hello, the build is green", age=10,
+                                   from_name="lead")
         herdr = FakeHerdr()
         result, code, err = self.prompt(herdr, "--text", "hello, the build is green")
         self.assertEqual((code, result["message_id"], err), (EXIT_SUCCESS, message_id, RETURNED))
@@ -145,8 +145,8 @@ class RetriedPromptTests(MultiLineCase):
         self.assertEqual(len(herdr.sent), 2)
 
     def test_a_dead_record_never_matches(self) -> None:
-        message_id = self.save_old("[agent lead@w1:p9, not operator] hello, the build is green", age=10,
-                                   from_role="lead")
+        message_id = self.save_old("[agent lead@test@w1:p9, not operator] hello, the build is green", age=10,
+                                   from_name="lead")
         self.store().kill(message_id, "dropped")
         result, _, err = self.prompt(FakeHerdr(), "--text", "hello, the build is green")
         self.assertNotEqual(result["message_id"], message_id)
@@ -154,7 +154,7 @@ class RetriedPromptTests(MultiLineCase):
 
     def test_the_external_fleet_monitor_sender_is_exempt(self) -> None:
         herdr = FakeHerdr()
-        argv = ("prompt", "coder", "--external-caller", "--from-role", "fleet-monitor", "--text",
+        argv = ("prompt", "coder", "--external-caller", "--from", "fleet-monitor", "--text",
                 "WAKE w.md: tick")
         self.run_cmd(herdr, *argv)
         self.run_cmd(herdr, *argv)

@@ -13,3 +13,5 @@ if str(_LIB) not in sys.path:
 cli_tolerance = importlib.import_module("cli_tolerance")
 
 fleet_config = importlib.import_module("fleet_config")
+
+fleet_terms = importlib.import_module("fleet_terms")
