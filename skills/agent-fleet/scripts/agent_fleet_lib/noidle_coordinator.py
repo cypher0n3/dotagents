@@ -7,7 +7,7 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from . import alerts, lead_tick, noidle, noidle_log
+from . import alerts, lead_tick, noidle, noidle_log, notify
 from .errors import FleetError
 from .lead_cards import notify_alert
 from .wakefile import SUFFIX, WakeBody
@@ -126,7 +126,9 @@ def _alert_operator(ctx: lead_tick.Context, coordinator: dict, last_id: str, cou
     except (OSError, FleetError) as error:
         return Entry(time=ctx.time, decision="error", lead=name,
                      skip_reason=f"no-idle operator alert not written to {inbox}: {error}")
-    notify_alert(ctx, key, name, f"coordinator missed {count} outcome windows", str(path))
+    notify_alert(ctx, key, notify.Notice(
+        "coordinator missing outcomes", f"coordinator {name} missed {count} outcome windows; {missed}",
+        f"Inspect {name}'s pane, then steer or restart it"), str(path))
     return Entry(time=ctx.time, decision="skip", lead=name, skip_reason=f"no-idle-operator: {path}")
 
 

@@ -6,13 +6,14 @@ Spec: Fleet Monitor Daemon and Escalation Ladder. The operator cards a tick rais
 from __future__ import annotations
 
 import re
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field, replace
 from datetime import datetime
 from pathlib import Path
 
-from . import backends, board, lead_cards, lead_lookup, noidle, notify, sender, wake_delivery
-from .degraded import DegradedStates, record_change
+from . import (backends, board, coordinator_role, lead_capacity, lead_cards, lead_lookup, noidle,
+               notify, sender, wake_delivery)
+from .degraded import DegradedStates
 from .errors import ConfigFatal, FleetError
 from .herdr import Herdr, HerdrUnavailable, Seat
 from .kinds import ignore_patterns
@@ -77,11 +78,13 @@ class Context:
     workspace_error: str = ""
     instance_tried: dict[str, float] = field(default_factory=dict)
     registry_path: Path | None = None
+    env: Mapping[str, str] = field(default_factory=dict)
     fetch: backends.Fetch = backends.fetch_url
     notifier: notify.Notifier | None = None
     pending_wakes: dict[str, dict] = field(default_factory=dict)
     board: Path | None = None
     unresolved_wakes: list[str] = field(default_factory=list)
+    capacity: lead_capacity.Capacity | None = None
 
 
 @dataclass
@@ -109,40 +112,6 @@ def scope(ctx: Context, lead: dict) -> list[Seat]:
     return [seat for seat in ctx.seats if seat.name not in ctx.reserved and seat.pane not in leads
             and (seat.workspace == lead["worker_workspace_id"] or seat.name in watched
                  or pane_entry(seat) in watched)]
-
-
-def fleet_seats(ctx: Context) -> list[backends.SeatView]:
-    """Return every lead's agents once each; herdr reports no model, so only name_pattern entries can match."""
-    seen: dict[str, Seat] = {}
-    for lead in ctx.policy["leads"]:
-        seen.update((seat.pane, seat) for seat in scope(ctx, lead))
-    return [backends.SeatView(name=seat.name, kind=seat.kind, state=seat.state) for seat in seen.values()]
-
-
-def backend_section(ctx: Context, found: Found, warnings: list[str]) -> list[str]:
-    """Return the Backends: section for a review wake; an unreadable registry adds a degraded warning instead."""
-    if not ("backlog-review" in found.reasons or found.running_review) or not backends.local_entries(ctx.policy):
-        return []
-    try:
-        if ctx.registry_path is None:
-            raise FleetError("no backend registry path")
-        registry = backends.load_registry(ctx.registry_path)
-    except FleetError as error:
-        _degraded(ctx.degraded.enter, str(error), warnings)
-        warning = f"degraded: {backends.COMPONENT}: {backends.UNREADABLE}"
-        if warning not in warnings:
-            warnings.append(warning)
-        return []
-    _degraded(ctx.degraded.leave, "", warnings)
-    return backends.section(backends.Reading(ctx.policy, ctx.fleet, registry, fleet_seats(ctx)), ctx.fetch,
-                            warnings.append)
-
-
-def _degraded(change: Callable[..., None], detail: str, warnings: list[str]) -> None:
-    """Record the registry's degraded state; an event log that cannot be written becomes a warning."""
-    args = (backends.COMPONENT, backends.UNREADABLE, detail) if detail else (backends.COMPONENT, backends.UNREADABLE)
-    if failure := record_change(change, *args):
-        warnings.append(failure)
 
 
 def watch_misses(ctx: Context, lead: dict, record: dict) -> list[str]:
@@ -215,7 +184,9 @@ def reads_blocked(ctx: Context, agent: Tracked) -> bool:
 def snapshot(ctx: Context, lead: dict, record: dict, lead_seat: Seat, warnings: list[str], *,
              tasks: list[dict]) -> Snapshot:
     """Read the lead's agents into a Snapshot beside the board's tasks."""
-    record["agents"], agents = track(record.get("agents") or {}, scope(ctx, lead), ctx.herdr.panes)
+    seats = scope(ctx, lead)
+    elsewhere = {seat.pane for seat in ctx.seats} - {seat.pane for seat in seats}
+    record["agents"], agents = track(record.get("agents") or {}, seats, ctx.herdr.panes, elsewhere)
     agents = [replace(agent, state="blocked") if reads_blocked(ctx, agent) else agent for agent in agents]
     return Snapshot(now=ctx.now, tasks=tasks, lead_state=lead_seat.state,
                     workers_running=sum(1 for agent in agents if agent.state == WORKING and not agent.fallback),
@@ -261,7 +232,8 @@ def _pacing_skip(ctx: Context, record: dict, found: Found) -> str:
     """Apply the cooldown, then max_prompts_per_hour, which hang reasons skip: their own window paces them."""
     prompting = ctx.policy["prompting"]
     record["wakes"] = [stamp for stamp in record.get("wakes") or [] if ctx.now - stamp < HOUR]
-    if ctx.now - float(record.get("last_wake", 0)) < prompting["cooldown_seconds"]:
+    released = set(record.get("capacity_held") or []).intersection(found.reasons)
+    if not released and ctx.now - float(record.get("last_wake", 0)) < prompting["cooldown_seconds"]:
         return "cooldown"
     hang = any(reason.split(":", 1)[0] in (*HANG_REASONS, noidle.VIOLATION) for reason in found.reasons)
     if not hang and len(record["wakes"]) >= prompting["max_prompts_per_hour"]:
@@ -285,6 +257,8 @@ def deliver(ctx: Context, lead: dict, record: dict, seat: Seat, wake: Wake) -> E
 def _record_delivery(record: dict, wake: Wake, now: float) -> None:
     """Record a delivered wake: end the send backoff, start the cooldown, count it, and stamp its cadences."""
     _clear_backoff(record, SEND_BACKOFF)
+    if set(record.get("capacity_held") or []).intersection(wake.found.reasons):
+        record.pop("capacity_held", None)
     record["last_wake"] = now
     record["wakes"] = [*(record.get("wakes") or []), now]
     stamp_cadence(record.setdefault("clock", {}), wake.found, now)
@@ -365,9 +339,9 @@ def run_lead(ctx: Context, lead: dict, record: dict) -> list[Entry]:
     warnings += tab_warnings(ctx)
     try:
         return _assess_and_wake(ctx, lead, record, seat, warnings)
-    except ConfigFatal:
-        raise
     except FleetError as error:
+        if isinstance(error, ConfigFatal):
+            raise
         if isinstance(error, HerdrUnavailable):
             noidle.note_pane(ctx, lead["name"], False)
         return [Entry(time=ctx.time, decision="error", lead=lead["name"], skip_reason=str(error), warnings=warnings)]
@@ -384,26 +358,34 @@ def _assess_and_wake(ctx: Context, lead: dict, record: dict, seat: Seat, warning
     hang_open = hang_window_open(clock, ctx.now, ctx.policy["hang_watch"]["min_minutes_between_wakes"])
     if not hang_open and (snap.stalled or snap.blocked_agents):
         warnings.append("hang-batched: stall and blocked reasons wait for hang_watch.min_minutes_between_wakes")
+    ctx.capacity = lead_capacity.read(ctx, warnings)
+    snap = replace(snap, full=ctx.capacity.full)
     found = evaluate(snap, ctx.policy, clock, hang_open)
+    lead_capacity.hold(ctx.capacity, found, record, warnings)
     check = ctx.outcome_checks.get(lead["name"]) or {}
     if check.get("violation"):
-        violation = noidle.violation_found(check["reason"])
-        found.reasons += violation.reasons
-        found.evidence += violation.evidence
+        found.evidence.append(f"Missed outcome: {check['reason']}")
     box = input_box(ctx, seat)
     entries += stuck_input(ctx, lead, record, box)
     skip = precondition_skip(ctx, seat, box, found, record=record, warnings=warnings)
     if skip:
         return [*entries, Entry(time=ctx.time, decision="skip", lead=lead["name"], reasons=found.reasons,
                                 skip_reason=skip, warnings=warnings, focused=seat.focused)]
-    alarm = under_dispatch(record, found, snap.workers_running)
-    section = backend_section(ctx, found, warnings)
+    alarm = "" if ctx.capacity.full else under_dispatch(record, found, snap.workers_running)
+    section = lead_capacity.section(ctx, found, warnings, snap.workers_running)
+    home = Path(ctx.env["HOME"]) if ctx.env.get("HOME") else Path.home()
+    role_holder = coordinator_role.single_fleet_lead(ctx.policy, ctx.env, home)
+    coord_label = lead["name"] if role_holder == lead["name"] else ""
     body = WakeBody(reasons=found.reasons, evidence=found.evidence, board_blocked=found.board_blocked,
                     duties=found.duties, running_review=found.running_review, warnings=warnings, alarm=alarm,
-                    backends=section)
+                    backends=section, coordinator_role=coord_label)
+    body.backlog_review = found.backlog_review
+    body.no_idle_reminder = bool(check.get("violation"))
     wake = Wake(found, body, snap.workers_running)
     entry = deliver(ctx, lead, record, seat, wake)
     if entry.decision == "wake":
         entries += noidle.record_lead_wake(ctx, lead["name"], found.reasons, entry.wake_id, snap.tasks,
-                                           retry_id=wake.retry_id)
+                                           retry_id=wake.retry_id, eligible=not ctx.capacity.full and
+                                           snap.workers_running <
+                                           ctx.policy["gates"]["min_other_agents_working"])
     return [*entries, entry]

@@ -10,7 +10,7 @@ import tempfile
 from dataclasses import dataclass
 from datetime import datetime, timezone
 
-from . import yaml_lite
+from . import cli_tolerance, yaml_lite
 
 MAX_OUTPUT_BYTES = 65536
 KEYS = ("used_percent", "window_start", "resets_at")
@@ -33,7 +33,7 @@ class Reading:
         return not self.error
 
 
-class Unreadable(Exception):
+class Unreadable(cli_tolerance.ToolError):
     """The fault that makes a reading unreadable; the message is our own text, never meter output."""
 
 

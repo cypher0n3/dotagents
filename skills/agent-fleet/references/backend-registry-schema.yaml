@@ -2,12 +2,15 @@
 
 # This is a JSON Schema document written in YAML, enforced by the in-repository validator.
 # Location of the registry it describes: the policy key backends.registry,
-# by default ~/.config/fleet-monitor/<fleet>/backends.yaml.
+# by default ~/.config/agent-fleet/backends.yaml (shared by all fleets on the host).
 # The real registry is private configuration because it names private hosts and endpoints;
 # the public repository carries only this schema and backend-registry-example.yaml.
 # The validator also checks what this subset cannot state:
-#   each backend name is unique and models is not empty;
-#   each endpoint is an http or https URL with a host and, when given, a valid port;
+#   each backend name is unique;
+#   local entries require endpoint and non-empty models, and allow optional load;
+#   cloud entries refuse endpoint, models, and load;
+#   notes is at most 500 characters;
+#   each local endpoint is an http or https URL with a host and a valid numeric port;
 #   a prometheus load reading names its metric;
 #   lane_limits holders are unique within a backend.
 # The sum of the lane limits need not equal lanes, because limits are visibility only.
@@ -21,34 +24,39 @@ required:
 properties:
   backends:
     type: array
-    description: One entry per local inference backend.
+    description: One entry per local or cloud backend.
     items:
       type: object
       additionalProperties: false
       required:
         - name
-        - endpoint
-        - models
+        - type
         - lanes
         - status
       properties:
         name:
           type: string
           pattern: ^[a-z][a-z0-9_-]{0,31}$
-          description: Unique backend name, matching [a-z][a-z0-9_-]{0,31}; seats.local entries name it.
+          description: Unique backend name, matching [a-z][a-z0-9_-]{0,31}; agent entries name it.
+        type:
+          type: string
+          enum:
+            - local
+            - cloud
+          description: Whether this backend is a local inference host or a cloud service account/plan.
         endpoint:
           type: string
           pattern: '^https?://'
-          description: The base URL the backend serves requests on.
+          description: Base URL for a local backend; required for local and refused for cloud.
         models:
           type: array
-          description: The models it serves; at least one.
+          description: Models served by a local backend; required and non-empty for local and refused for cloud.
           items:
             type: string
         lanes:
           type: integer
           minimum: 1
-          description: The concurrent requests it can serve in total.
+          description: Maximum concurrent threads across all fleets.
         status:
           type: string
           enum:
@@ -56,10 +64,13 @@ properties:
             - reserved
             - away
             - suspect
+        notes:
+          type: string
+          description: Optional free-form information or instructions, at most 500 characters; no tool acts on it.
         load:
           type: object
           additionalProperties: false
-          description: How to read live load; absent when the backend offers no status endpoint.
+          description: How to read live load for a local backend; optional for local and refused for cloud.
           required:
             - kind
             - path
@@ -78,7 +89,7 @@ properties:
               description: Required for prometheus; the gauge whose value is the number of requests in flight.
         lane_limits:
           type: array
-          description: The operator's lane limit for each host or fleet that shares the backend.
+          description: The operator's or coordinator's thread limit for each host or fleet that shares the backend.
           items:
             type: object
             additionalProperties: false

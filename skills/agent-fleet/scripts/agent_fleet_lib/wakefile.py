@@ -50,14 +50,18 @@ class WakeBody:
     alarm: str = ""
     backends: list[str] = field(default_factory=list)
     wake_id: str = ""
+    coordinator_role: str = ""
+    backlog_review: bool = False
+    no_idle_reminder: bool = False
 
 
 # The fixed instructions live in the lead's AGENTS.md; a wake file names only what varies per wake.
 POINTER = 'see AGENTS.md "Handling a WAKE".'
 
 # The short form of the agent-fleet skill's "No idleness" rule, which holds the full wording (R-FLEET-047).
-NO_IDLE = ('No idleness (agent-fleet skill rule): refill the board from directed sources, queue labeled notional work'
-           ' on local seats or within a cloud allowance, or record a blocked card and escalate, in this wake.')
+NO_IDLE = ('No idleness (agent-fleet skill rule): within backend limits, refill the board from directed sources,'
+           ' queue labeled notional work on local seats or within a cloud allowance,'
+           ' or record a blocked card and escalate, in this wake.')
 REVIEW_POINTER = f"{POINTER} {NO_IDLE}"
 VIOLATION_POINTER = f"your last review wake ended with no visible outcome. {NO_IDLE}"
 
@@ -77,6 +81,8 @@ def render(body: WakeBody, prompt: dict) -> str:
     parts = [*([Trusted(header)] if header else []), f"WAKE: {reasons}"]
     if body.wake_id:
         parts.append(f"Wake id: {body.wake_id}")
+    if body.coordinator_role:
+        parts.append(f"Coordinator role: {body.coordinator_role} (single-fleet host)")
     parts += _section("Verify before acting", prompt.get("verify_line", ""), [])[1:]
     if body.alarm:
         parts += ["", f"ALARM: {body.alarm}"]
@@ -87,10 +93,7 @@ def render(body: WakeBody, prompt: dict) -> str:
                           [QUOTE + one_line(item) for item in body.board_blocked])
     if body.backends:
         parts += ["", *body.backends]
-    if "no-idle-violation" in body.reasons:
-        parts += _section("No-idle violation", prompt.get("no_idle_violation", ""), [], VIOLATION_POINTER)
-    if "backlog-review" in body.reasons:
-        parts += ["", f"Backlog review: {REVIEW_POINTER}"]
+    parts += _reviews(body, prompt)
     if body.running_review:
         parts += _section("Running review", prompt.get("running_review", ""), [], REVIEW_POINTER)
     if body.duties:
@@ -100,6 +103,16 @@ def render(body: WakeBody, prompt: dict) -> str:
     if not any(POINTER in part for part in parts):
         parts += ["", f"Standing instructions: {POINTER}"]
     return "\n".join(part if isinstance(part, Trusted) else one_line(part) for part in parts) + "\n"
+
+
+def _reviews(body: WakeBody, prompt: dict) -> list[str]:
+    """Render review and reminder content independently of the wake's trigger."""
+    parts = []
+    if body.no_idle_reminder or "no-idle-violation" in body.reasons:
+        parts += _section("No-idle violation", prompt.get("no_idle_violation", ""), [], VIOLATION_POINTER)
+    if body.backlog_review or "backlog-review" in body.reasons:
+        parts += ["", f"Backlog review: {REVIEW_POINTER}"]
+    return parts
 
 
 def _evidence(items: list[str | PaneOutput]) -> list[str]:

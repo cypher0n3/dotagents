@@ -18,7 +18,6 @@ if TYPE_CHECKING:
     from .lead_tick import Context
 
 VIOLATION = "no-idle-violation"
-REVIEW_REASONS = ("backlog-review", "running-review")
 HUNG_STATES = frozenset({"blocked", "unknown"})
 HUNG_UNWOKEN = "hung-unwoken"
 
@@ -100,11 +99,11 @@ def new_check(ctx: Context, reason: str, digest: str = "") -> dict:
 
 
 def record_lead_wake(ctx: Context, name: str, reasons: list[str], wake_file: str, tasks: list[dict], *,
-                     retry_id: str = "") -> list[Entry]:
-    """Write REVIEW-WAKE for a delivered review or violation wake and open the lead's check when none is open.
+                     retry_id: str = "", eligible: bool = True) -> list[Entry]:
+    """Open a check for an eligible delivered wake, or start the second window on reminder delivery.
 
-    A violation wake counts toward the open check and never starts another; a retried wake id writes REVIEW-RETRY
-    instead, so a wake counts once (spec: Wake Identity).
+    Reminder content shares the open ladder; a retried wake id writes REVIEW-RETRY instead, so a wake
+    counts once (spec: Wake Identity).
     """
     def line(reason: str) -> str:
         if retry_id:
@@ -113,11 +112,15 @@ def record_lead_wake(ctx: Context, name: str, reasons: list[str], wake_file: str
 
     check = ctx.outcome_checks.get(name)
     entries: list[Entry] = []
-    if VIOLATION in reasons and check:
+    if not eligible:
+        return entries
+    if check and check.get("violation"):
+        check.update(new_check(ctx, check["reason"], board_digest(tasks)))
         check["violation"] = False
         entries += event(ctx, name, line(VIOLATION))
-    reason = next((item for item in REVIEW_REASONS if item in reasons), "")
-    if not reason:
+        return entries
+    reason = reasons[0]
+    if check and not retry_id:
         return entries
     if not check:
         ctx.outcome_checks[name] = new_check(ctx, reason, board_digest(tasks))

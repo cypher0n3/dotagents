@@ -32,17 +32,17 @@ def card_entry(ctx: Context, name: str, reason: str, code: int, err: str, *,
                  skip_reason=f"decision-log exited {code}: {err.strip()}")
 
 
-def notify_card(ctx: Context, key: str, lead: dict, reason: str, *, recovered: bool = False) -> None:
+def notify_card(ctx: Context, key: str, lead: dict, notice: notify.Notice) -> None:
     """Send the one notification for a card just raised in the lead's fleet log, or for its episode's end."""
     where = str(ctx.decisions.fleet_log(lead["work_area"]))
-    notify_alert(ctx, key, lead["name"], reason, where, recovered=recovered)
+    notify_alert(ctx, key, notice, where)
 
 
-def notify_alert(ctx: Context, key: str, name: str, reason: str, where: str, *, recovered: bool = False) -> None:
+def notify_alert(ctx: Context, key: str, notice: notify.Notice, where: str) -> None:
     """Send the one notification for a card or alert file; best effort, after the card is written."""
     if ctx.notifier is None:
         return
-    title, body = notify.message(ctx.fleet, name, reason, where, key, recovered=recovered)
+    title, body = notify.message(ctx.fleet, notice, where, key)
     ctx.notifier.notify(key, title, body, ctx.now)
 
 
@@ -100,7 +100,9 @@ def stuck_input(ctx: Context, lead: dict, record: dict, box: InputBox) -> list[E
         code, _, err = ctx.decisions.open_card(lead["work_area"], key, lead["name"])
         if not code:
             stuck["key"] = key
-            notify_card(ctx, key, lead, "the input box holds a stuck draft")
+            notify_card(ctx, key, lead, notify.Notice(
+                "lead input stuck", f"{lead['name']}'s input box has held the same unsubmitted draft for several ticks",
+                f"Clear or submit the draft in {lead['name']}'s pane"))
         entries.append(_stuck_entry(ctx, lead, "stuck-input", code, err))
     return entries
 
@@ -147,7 +149,10 @@ def _open_board_card(ctx: Context, lead: dict, record: dict, detail: str) -> lis
     code, _, err = ctx.decisions.open_board_card(lead["work_area"], board_card_key(lead), lead["name"], detail)
     if not code:
         record["board_card"] = True
-        notify_card(ctx, board_card_key(lead), lead, f"the board does not parse: {detail}")
+        notify_card(ctx, board_card_key(lead), lead, notify.Notice(
+            "task board does not parse",
+            f"{lead['name']}'s task board does not parse: {detail}; the daemon reads its last good copy",
+            "Repair the board, or restore its last good copy"))
     return [*entries, card_entry(ctx, lead["name"], "board-unparsable-card", code, err)]
 
 
@@ -158,5 +163,6 @@ def _close_board_card(ctx: Context, lead: dict, record: dict) -> list[Entry]:
     code, _, err = ctx.decisions.close_card(lead["work_area"], board_card_key(lead), BOARD_RECOVERED)
     if not code:
         del record["board_card"]
-        notify_card(ctx, board_card_key(lead), lead, "the board parses again", recovered=True)
+        notify_card(ctx, board_card_key(lead), lead, notify.Notice(
+            "task board parses again", f"{lead['name']}'s task board parses again", "No action is needed"))
     return [card_entry(ctx, lead["name"], "board-unparsable-cleared", code, err)]
