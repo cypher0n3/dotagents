@@ -21,7 +21,7 @@ def captains(policy: dict) -> list[dict]:
 
 
 def errors(policy: dict) -> list[str]:
-    """Reject invalid identities, incomplete acting-captain settings, and two roles assigned to one agent."""
+    """Reject invalid identities, incomplete acting-captain settings, and a quartermaster block naming the admiral."""
     findings = []
     admiral = policy.get("admiral") or {}
     if admiral:
@@ -31,7 +31,7 @@ def errors(policy: dict) -> list[str]:
                         if key in admiral and not os.path.isabs(admiral[key]))
         quartermaster = policy.get("quartermaster") or {}
         if admiral["name"].casefold() == str(quartermaster.get("name") or "").casefold():
-            findings.append("$.admiral.name: admiral and quartermaster must be different agents")
+            findings.append("$.admiral.name: omit quartermaster; the admiral covers its duties")
         if not policy.get("captains") and not all(field in admiral for field in CAPTAIN_FIELDS):
             findings.append("$.admiral: acting as captain requires work_area, workspace_id, and worker_workspace_id")
     for index, captain in enumerate(policy.get("captains") or []):

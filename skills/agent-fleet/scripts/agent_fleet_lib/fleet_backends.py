@@ -9,7 +9,7 @@ from datetime import datetime
 from pathlib import Path
 from typing import TextIO
 
-from . import backend_ops, backend_usage, backends, cli_tolerance, quartermaster_role, eventlog
+from . import admiral_role, backend_ops, backend_usage, backends, cli_tolerance, quartermaster_role, eventlog
 from .backend_parser import build_parser
 from .errors import FleetError
 from .herdr import Herdr, Runner, subprocess_runner
@@ -140,7 +140,7 @@ def _event_log_target(args: argparse.Namespace, io: Io) -> tuple[Path, eventlog.
             pol = PolicyStore(directory).load_valid()
         except FleetError:
             continue
-        if (pol.get("quartermaster") or {}).get("name"):
+        if admiral_role.infrastructure(pol).get("name"):
             return state_dir(io.env, io.home, fleet_name) / eventlog.EVENT_LOG, eventlog.limits(pol)
     if len(fleets) == 1:
         fleet_name, directory = fleets[0]
@@ -155,7 +155,7 @@ def _event_log_target(args: argparse.Namespace, io: Io) -> tuple[Path, eventlog.
 def _guard_writer(io: Io) -> quartermaster_role.Caller:
     role_holder = quartermaster_role.host_quartermaster_name(io.env, io.home)
     who = role_holder or "the operator"
-    message = f"backend registry changes belong to the quartermaster ({who})"
+    message = f"backend registry changes belong to the admiral or configured quartermaster ({who})"
     return quartermaster_role.check_pane_caller(io.env, Herdr(io.herdr_run), role_holder, message)
 
 
