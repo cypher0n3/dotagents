@@ -7,7 +7,7 @@ import io
 import json
 import tempfile
 from contextlib import ExitStack
-from datetime import datetime, timezone
+from datetime import datetime, time, timezone
 from pathlib import Path
 from unittest import mock
 
@@ -140,7 +140,8 @@ class QueryFiles:
     def status(self, argv):
         module, notify = lib("fleet_monitor"), lib("notify")
         host = notify.Host(system="Unsupported", env={}, which=lambda _name: None,
-                           exists=lambda _path: False, osrelease="", run=self.unexpected, local_minutes=lambda _now: 0)
+                           exists=lambda _path: False, osrelease="", run=self.unexpected,
+                           local_time=lambda _now: time(0, 0))
         return call_main(module.main, list(argv), lambda out, err: module.Io(
             env=self.env, home=self.home, now=NOW.timestamp, sleep=self.unexpected,
             herdr_run=self.unexpected, proc=self.unexpected, units=self.unexpected,

@@ -6,8 +6,7 @@ from __future__ import annotations
 import unittest
 from pathlib import Path
 
-from herdr_test_support import EMPTY_SCREEN, TYPED_SCREEN, FakeHerdr, check_screen
-from test_herdr_queue import HerdrSendTestCase, headed
+from herdr_test_support import EMPTY_SCREEN, TYPED_SCREEN, FakeHerdr, HerdrSendTestCase, check_screen, headed
 
 from herdr_lib import pending
 from herdr_lib.checks import check_raw_screen

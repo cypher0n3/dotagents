@@ -13,7 +13,7 @@ from fleet_terms import pin_owner_role
 from .layout import FleetConfigError
 
 LAYOUTS = ("child-worktrees-in-meta", "siblings")
-IN_META, SIBLINGS = LAYOUTS
+IN_META = LAYOUTS[0]
 
 
 @dataclass(frozen=True)

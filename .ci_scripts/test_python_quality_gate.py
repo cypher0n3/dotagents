@@ -5,13 +5,12 @@ from __future__ import annotations
 
 import contextlib
 import io
-import tempfile
 import unittest
-from pathlib import Path
 from unittest import mock
 
 import python_quality_gate
 from python_quality_gate import uncovered_python_paths
+from scratch_env import make_temp_dir
 
 ROOTS = [".ci_scripts", "scripts", "skills"]
 
@@ -36,9 +35,7 @@ class PythonQualityGateTest(unittest.TestCase):
 
 class PythonQualityGateMainTest(unittest.TestCase):
     def setUp(self) -> None:
-        temp = tempfile.TemporaryDirectory()
-        self.addCleanup(temp.cleanup)
-        self.base = Path(temp.name)
+        self.base = make_temp_dir(self)
         (self.base / ".ci_scripts").mkdir()
         (self.base / "extra").mkdir()
         (self.base / "justfile").write_text('python_roots := ".ci_scripts"\n', encoding="utf-8")

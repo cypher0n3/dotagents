@@ -3,14 +3,13 @@
 
 from __future__ import annotations
 
-import tempfile
 import unittest
-from pathlib import Path
 from unittest import mock
 
 from agent_fleet_test_support import agent, lib
-from test_agent_fleet_daemon import DaemonCase
+from fleet_daemon_test_support import DaemonCase
 from test_agent_fleet_captain_missing import CaptainCase, tab, unnamed
+from scratch_env import make_temp_dir
 
 herdr_mod = lib("herdr")
 kinds_mod = lib("kinds")
@@ -205,9 +204,7 @@ class TitleStripTests(unittest.TestCase):
 
 class ServerInstanceTests(unittest.TestCase):
     def setUp(self) -> None:
-        self.tmp = tempfile.TemporaryDirectory()
-        self.addCleanup(self.tmp.cleanup)
-        self.proc = Path(self.tmp.name)
+        self.proc = make_temp_dir(self)
         (self.proc / "net").mkdir()
         (self.proc / "net" / "unix").write_text(
             "Num       RefCount Protocol Flags    Type St Inode Path\n"

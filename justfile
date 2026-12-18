@@ -13,6 +13,10 @@ root_dir := justfile_directory()
 # rejects Python anywhere else, so lint-python cannot miss a file.
 python_roots := ".ci_scripts scripts skills"
 
+# The PowerShell installer tests, as arguments to python3 -m. The glob is
+# escaped rather than quoted, so it stays literal at every quoting level below.
+powershell_tests := 'unittest discover --start-directory .ci_scripts --pattern test_install_powershell_\*.py -v'
+
 # Show list of available recipes (same as just --list).
 default:
     @just --list
@@ -170,8 +174,17 @@ lint-python:
 
 # Check that every tracked Python file is linted, compile everything, and run the
 # offline unit tests, except the PowerShell installer tests (see test-powershell).
+# Each test module runs in its own process, DOTAGENTS_TEST_JOBS at a time (default: the CPU count).
 # Uses .venv when present, else python3 on PATH; the tests need only the standard library.
-test-python:
+test-python: (_test-python "all")
+
+# The same checks with only the test modules that start a real herdr, as the CI real-herdr job runs.
+test-python-real-herdr: (_test-python "real-herdr")
+
+# The same checks with every other test module, as the main CI job runs.
+test-python-main: (_test-python "main")
+
+_test-python subset:
     #!/usr/bin/env bash
     set -euo pipefail
     cd "{{ root_dir }}"
@@ -183,15 +196,7 @@ test-python:
     roots=()
     while IFS= read -r root; do roots+=("$root"); done < <(python3 .ci_scripts/python_lint_roots.py {{ python_roots }})
     python3 -m compileall -q "${roots[@]}"
-    cd .ci_scripts
-    modules=()
-    for test in test_*.py; do
-        case "$test" in
-            test_install_powershell_*) ;;
-            *) modules+=("${test%.py}") ;;
-        esac
-    done
-    python3 -m unittest "${modules[@]}"
+    python3 .ci_scripts/run_tests.py --subset "{{ subset }}"
 
 # Run the PowerShell installer tests with the local pwsh, else in a container
 # through test-powershell-container when podman or docker is present. With neither,
@@ -211,7 +216,7 @@ test-powershell:
         exit 0
     fi
     python=$(command -v python3 || command -v python)
-    exec "$python" -m unittest discover --start-directory .ci_scripts --pattern 'test_install_powershell_*.py' -v
+    exec "$python" -m {{ powershell_tests }}
 
 # Run the PowerShell installer tests in a PowerShell container (podman, then docker), for machines without pwsh.
 # The installer writes generated/ into the clone, so the host checkout is mounted read-only at /src
@@ -239,7 +244,7 @@ test-powershell-container:
         --env PYTHONDONTWRITEBYTECODE=1 \
         --env POWERSHELL_TELEMETRY_OPTOUT=1 \
         "$image" \
-        bash -c 'set -euo pipefail; cp -a /src/. /repo/; exec python3 -m unittest discover --start-directory .ci_scripts --pattern "test_install_powershell_*.py" -v'
+        bash -c 'set -euo pipefail; cp -a /src/. /repo/; exec python3 -m {{ powershell_tests }}'
 
 # Run the PowerShell installer tests from a writable copy of a read-only source.
 # pwsh is required. A missing pwsh fails the recipe, and so does a run that skips
@@ -294,7 +299,7 @@ test-powershell-readonly:
         echo "Error: writable copy rejected a write." >&2
         exit 1
     fi
-    if ! as_tester "cd '$work_tree/repo' && export HOME='$tester_home' PYTHONDONTWRITEBYTECODE=1 POWERSHELL_TELEMETRY_OPTOUT=1 && python3 -m unittest discover --start-directory .ci_scripts --pattern 'test_install_powershell_*.py' -v" >"$log" 2>&1; then
+    if ! as_tester "cd '$work_tree/repo' && export HOME='$tester_home' PYTHONDONTWRITEBYTECODE=1 POWERSHELL_TELEMETRY_OPTOUT=1 && python3 -m {{ powershell_tests }}" >"$log" 2>&1; then
         cat "$log" >&2
         exit 1
     fi

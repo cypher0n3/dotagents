@@ -5,7 +5,7 @@ import subprocess
 import sys
 from pathlib import Path
 
-from test_fleet_config import ReaderCase
+from fleet_config_test_support import ReaderCase
 from yaml_lite_test_support import import_lib
 
 yaml_lite = import_lib("yaml_lite")
@@ -165,6 +165,15 @@ class LaneClaimTests(ReaderCase):
         code, output = self.command("juniper", "start", "task")
         self.assertEqual(code, 0, output)
         self.assertEqual(self.task()["claimed_by"], "juniper")
+
+    def test_invalid_fleet_config_during_a_claim_is_a_cli_error(self):
+        (self.work / "agents" / "fleet-config.yaml").write_text("bogus: true\n")
+        before = self.path.read_bytes()
+        code, output = self.command("juniper", "start", "task")
+        self.assertEqual(code, 1, output)
+        self.assertIn("Error:", output)
+        self.assertNotIn("Traceback", output)
+        self.assertEqual(self.path.read_bytes(), before)
 
     def test_invalid_default_fleet_config_is_a_cli_error(self):
         (self.work / "agents" / "fleet-config.yaml").write_text("bogus: true\n")

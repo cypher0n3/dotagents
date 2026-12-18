@@ -7,6 +7,7 @@ import signal
 import subprocess
 import time
 from collections.abc import Callable, Mapping
+from typing import IO
 
 from . import cli_tolerance
 
@@ -14,21 +15,31 @@ from . import cli_tolerance
 Completed = tuple[int, str, str]
 
 
-def run_bounded(argv: list[str], env: Mapping[str, str] | None, timeout: float) -> Completed:
+def run_bounded(argv: list[str], env: Mapping[str, str] | None, timeout: float, *,
+                output: IO[bytes] | None = None) -> Completed:
     """Run argv without a shell in its own session and return its exit code and output.
 
     On timeout the whole process group is killed, so a grandchild holding the pipes cannot keep the caller
     waiting, and subprocess.TimeoutExpired is raised.
+    Given output, an untrusted command writes stdout to that file, which the caller reads within its own cap,
+    reads no stdin, has its stderr discarded, and has its group killed when it exits, so nothing it started
+    keeps writing; the returned output strings are then empty.
     """
-    with subprocess.Popen(argv, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, env=env,
-                          start_new_session=True) as proc:
+    if output is None:
+        streams: dict = {"stdout": subprocess.PIPE, "stderr": subprocess.PIPE, "text": True}
+    else:
+        streams = {"stdin": subprocess.DEVNULL, "stdout": output, "stderr": subprocess.DEVNULL}
+    with subprocess.Popen(argv, env=env, start_new_session=True, **streams) as proc:
         try:
             stdout, stderr = proc.communicate(timeout=timeout)
         except subprocess.TimeoutExpired:
             _kill_group(proc)
             proc.communicate()
             raise
-    return proc.returncode, stdout, stderr
+        finally:
+            if output is not None:
+                _kill_group(proc)
+    return proc.returncode, stdout or "", stderr or ""
 
 
 class Rejected(cli_tolerance.ToolError):
@@ -63,5 +74,5 @@ def _kill_group(proc: subprocess.Popen) -> None:
         return
     try:
         killpg(proc.pid, signal.SIGKILL)
-    except ProcessLookupError:
+    except (ProcessLookupError, PermissionError):
         pass

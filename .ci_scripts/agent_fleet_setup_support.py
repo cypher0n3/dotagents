@@ -48,7 +48,6 @@ class World:
         self.on_path = {"herdr", "claude", "codex"}
         self.herdr = FakeHerdrRun({("agent", "list"): agent_list_json(agent("w:1", "captain", "claude"))})
         self.units = {"is-enabled": "enabled", "is-active": "active"}
-        self.reader_args: list = []
         for folder in ("captain", "envoy", "+builders/builder1", "+builders/builder2"):
             (self.agents / folder / "_inbox" / "read").mkdir(parents=True)
         for inbox in self.agents.rglob("_inbox"):

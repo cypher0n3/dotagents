@@ -7,20 +7,17 @@ import contextlib
 import io
 import json
 import os
-import shutil
 import sys
-import tempfile
 import unittest
 from pathlib import Path
 from typing import Any
 from unittest import mock
 
-from herdr_test_support import EMPTY_SCREEN, TYPED_SCREEN, FakeClock, FakeHerdr
+from herdr_test_support import ENV, EMPTY_SCREEN, TYPED_SCREEN, FakeHerdr, HerdrSendTestCase, headed
 
 import herdr_send
-from herdr_lib import backoff, commands, handoff, pending, report
+from herdr_lib import backoff, pending, report
 from herdr_lib import runner as herdr_runner
-from herdr_lib.errors import SendError
 from herdr_lib.exit_codes import (
     EXIT_BLOCKED,
     EXIT_BUSY,
@@ -32,63 +29,6 @@ from herdr_lib.exit_codes import (
     EXIT_USAGE_ERROR,
     EXIT_WORKING_REFUSED,
 )
-
-ENV = {"HERDR_ENV": "1", "HERDR_PANE_ID": "w1:p9", "HERDR_SOCKET_PATH": "/run/herdr-test.sock"}
-
-
-def headed(text: str) -> str:
-    """The line a prompt from role lead in pane w1:p9 delivers."""
-    return f"[agent lead@test@w1:p9, not operator] {text}"
-
-
-class HerdrSendTestCase(unittest.TestCase):
-    """Run commands against a fake herdr, a fake clock, and a private state directory."""
-
-    def setUp(self) -> None:
-        self.state = tempfile.mkdtemp(prefix="herdr-send-test-")
-        self.addCleanup(shutil.rmtree, self.state, True)
-        env = {**ENV, "HERDR_SEND_STATE_DIR": self.state}
-        patcher = mock.patch.dict(os.environ, env, clear=True)
-        patcher.start()
-        self.addCleanup(patcher.stop)
-        self.clock = FakeClock()
-        clock_patch = mock.patch.object(commands, "time", self.clock)
-        clock_patch.start()
-        self.addCleanup(clock_patch.stop)
-        # Never start a real background deliverer from a test; record the hand-off instead.
-        self.spawned: list[list[str]] = []
-        spawn_patch = mock.patch.object(handoff, "spawn_detached", lambda argv, _log: self.spawned.append(argv))
-        spawn_patch.start()
-        self.addCleanup(spawn_patch.stop)
-
-    def run_cmd(self, herdr: FakeHerdr, *argv: str) -> tuple[dict[str, Any], int]:
-        """Run one command through its handler; return (report, exit code)."""
-        args = herdr_send.setup_arg_parser().parse_args(list(argv))
-        name = f"pending {args.pending_command}" if args.command == "pending" else args.command
-        try:
-            return herdr_send.HANDLERS[name](args, herdr)
-        except SendError as e:
-            return commands.error_report(name, e)
-
-    def store(self, pane_id: str = "w1:p1") -> pending.PaneStore:
-        """Return the saved-message store for a pane."""
-        return pending.PaneStore(pane_id)
-
-    def save_old(self, text: str, pane_id: str = "w1:p1", age: float = 60.0, ttl: float = 1800.0,
-                 from_name: str | None = None) -> str:
-        """Save a message as if an earlier caller had left it waiting; no from_name saves the old format."""
-        created = self.clock.now - age
-        message_id = pending.new_message_id(created)
-        record = {
-            "message_id": message_id, "pane_id": pane_id, "target": "coder", "tui": "claude",
-            "text": text, "sender_pane": "w1:p7", "created": pending.iso(created),
-            "expires": pending.iso(created + ttl), "expires_ts": created + ttl, "attempts": 3,
-            "last_refusal": None,
-        }
-        if from_name is not None:
-            record["from_name"] = from_name if "@" in from_name else f"{from_name}@test"
-        self.store(pane_id).save(record)
-        return message_id
 
 
 class CheckTest(HerdrSendTestCase):
@@ -724,10 +664,14 @@ class FormatTest(unittest.TestCase):
         gen = backoff.delays(0.0)
         self.assertEqual([next(gen) for _ in range(3)], [0.0, 0.0, 0.0])
 
-    def test_yaml_quotes_ambiguous_strings(self) -> None:
-        text = report.to_yaml({"a": "true", "b": "x: y", "c": None, "d": [], "e": [{"k": 1}], "f": {}, "g": "w1:p1",
-                               "h": "note:"})
-        self.assertEqual(text, 'a: "true"\nb: "x: y"\nc: null\nd: []\ne:\n  - k: 1\nf: {}\ng: w1:p1\nh: "note:"')
+    def test_yaml_quotes_ambiguous_strings_and_writes_lines_as_a_block(self) -> None:
+        text = report.render({"a": "true", "b": "x: y", "c": None, "d": [], "e": [{"k": 1}], "f": {}, "g": "w1:p1",
+                              "h": "note:", "m": "two\nlines"}, yaml=True)
+        self.assertEqual(text, "a: 'true'\nb: 'x: y'\nc: null\nd: []\ne:\n  - k: 1\nf: {}\ng: w1:p1\nh: 'note:'\n"
+                               "m: |-\n  two\n  lines")
+
+    def test_json_is_one_line(self) -> None:
+        self.assertEqual(report.render({"a": "é", "b": [1]}, yaml=False), '{"a": "é", "b": [1]}')
 
 
 if __name__ == "__main__":

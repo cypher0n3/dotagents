@@ -10,6 +10,8 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import cast
 
+from fleet_config import unique_named
+
 from .errors import FleetError
 from .lockfile import locked, prune_backups
 from .names import NAME_PATTERN, is_safe_name
@@ -45,7 +47,8 @@ def entry_key(name: str) -> str:
 
 def entries_for(watch: dict[str, list[str]], captain: str) -> list[str]:
     """Return a captain's watched entries without regard to its name's spelling."""
-    return next((names for key, names in watch.items() if key.casefold() == captain.casefold()), [])
+    key = unique_named(watch, captain, error=FleetError)
+    return watch[key] if key is not None else []
 
 
 def _case_clashes(names: list[str], label: str) -> list[str]:
@@ -105,7 +108,7 @@ def backup(path: Path, now: datetime, tag: str) -> Path | None:
 
 def _edited(watch: dict[str, list[str]], action: str, captain: str, name: str) -> dict[str, list[str]] | None:
     """Return the list after the edit, or None when the edit changes nothing."""
-    captain = next((key for key in watch if key.casefold() == captain.casefold()), captain)
+    captain = unique_named(watch, captain, error=FleetError) or captain
     names = list(watch.get(captain, []))
     wanted = entry_key(name)
     if any(entry_key(value) == wanted for value in names) == (action == "add"):

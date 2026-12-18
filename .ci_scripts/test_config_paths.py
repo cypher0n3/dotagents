@@ -5,12 +5,12 @@ from __future__ import annotations
 
 import contextlib
 import os
-import tempfile
 import unittest
 from unittest import mock
 from pathlib import Path
 
 from yaml_lite_test_support import import_lib
+from scratch_env import make_temp_dir
 
 config_paths = import_lib("config_paths")
 locked_file = import_lib("locked_file")
@@ -23,11 +23,22 @@ class FolderTests(unittest.TestCase):
         self.assertEqual(config_paths.folder({}, Path("/given")), Path("/given/.config/agent-fleet"))
 
 
+class XdgHomeTests(unittest.TestCase):
+    def test_each_base_follows_its_variable_then_home_and_a_blank_value_counts_as_unset(self) -> None:
+        cases = (("CONFIG", ".config"), ("STATE", ".local/state"), ("DATA", ".local/share"))
+        for kind, default in cases:
+            with self.subTest(kind=kind):
+                variable = f"XDG_{kind}_HOME"
+                self.assertEqual(config_paths.xdg_home({variable: "/x"}, kind), Path("/x"))
+                self.assertEqual(config_paths.xdg_home({variable: "  ", "HOME": "/h"}, kind), Path("/h") / default)
+                self.assertEqual(config_paths.xdg_home({"HOME": " "}, kind, Path("/given")), Path("/given") / default)
+                with mock.patch.object(Path, "home", return_value=Path("/real")):
+                    self.assertEqual(config_paths.xdg_home({"HOME": " "}, kind), Path("/real") / default)
+
+
 class AdoptTests(unittest.TestCase):
     def setUp(self) -> None:
-        tmp = tempfile.TemporaryDirectory()
-        self.addCleanup(tmp.cleanup)
-        self.root = Path(tmp.name)
+        self.root = make_temp_dir(self)
         self.old = self.root / "fleet-monitor" / "alpha"
         self.new = self.root / "agent-fleet" / "fleets" / "alpha"
 

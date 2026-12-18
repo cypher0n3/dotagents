@@ -8,15 +8,15 @@ import io
 import json
 import os
 import runpy
-import subprocess
 import sys
 import tempfile
 import unittest
+from datetime import time
 from pathlib import Path
 from unittest import mock
 
 import scratch_env
-from git_test_support import clean_git_env
+from git_test_support import git
 
 
 def _case_sensitive_filesystem() -> bool:
@@ -94,18 +94,13 @@ def agent(pane: str, name: str, kind: str = "pi", status: str = "idle", **extra:
     return {"pane_id": pane, "name": name, "agent": kind, "agent_status": status, **extra}
 
 
-def git(*argv: str, cwd: Path) -> None:
-    """Run git quietly in cwd for test setup, ignoring any inherited GIT_* variable."""
-    subprocess.run(["git", "-C", str(cwd), *argv], cwd=cwd, env=clean_git_env(), check=True, capture_output=True)
-
-
 def make_repo(path: Path, branches: int = 1) -> Path:
     """Create a git repository with one commit and extra branches."""
     path.mkdir(parents=True)
-    git("init", "-q", "-b", "main", cwd=path)
-    git("-c", "user.email=t@t", "-c", "user.name=t", "commit", "-q", "--allow-empty", "-m", "init", cwd=path)
+    git(path, "init", "-q", "-b", "main")
+    git(path, "commit", "-q", "--allow-empty", "-m", "init")
     for index in range(1, branches):
-        git("branch", f"b{index}", cwd=path)
+        git(path, "branch", f"b{index}")
     return path
 
 
@@ -276,4 +271,5 @@ class FakeNotifyHost:
         return lib("notify").Host(system=self.system, env=self.env,
                                   which=lambda name: f"/usr/bin/{name}" if name in self.commands else None,
                                   exists=lambda path: self.bus and path == self.bus_path, osrelease=self.osrelease,
-                                  run=self.run, local_minutes=lambda _now: self.minutes)
+                                  run=self.run,
+                                  local_time=lambda _now: time(self.minutes // 60, self.minutes % 60))

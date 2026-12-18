@@ -4,10 +4,9 @@
 from __future__ import annotations
 
 import unittest
-from pathlib import Path
 
 from agent_fleet_test_support import make_work_root
-from test_agent_fleet_daemon import PENDING_TASK, DaemonCase, fleet_monitor
+from fleet_daemon_test_support import PENDING_TASK, DaemonCase, fleet_monitor
 
 
 class ReloadTests(DaemonCase):
@@ -37,7 +36,7 @@ class ReloadTests(DaemonCase):
 
     def test_work_area_change_resets_captain_state(self) -> None:
         self.run_ticks()
-        other = make_work_root(Path(self.tmp.name) / "other")
+        other = make_work_root(self.base / "other")
         self.policy["captains"][0]["work_area"] = str(other)
         self.policy["captains"][0]["inbox"] = str(other / "agents" / "captain" / "_inbox")
         self.write_policy()

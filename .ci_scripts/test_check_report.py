@@ -15,13 +15,12 @@ import unittest.mock
 from collections.abc import Iterator
 from pathlib import Path
 
-from git_test_support import scrubbed_os_environ
+from git_test_support import git, scrubbed_os_environ
 from yaml_lite_test_support import LIB, REPO, import_lib
 
 check_report = import_lib("check_report")
 SUMMARY_RE = re.compile(r"^Summary: (\d+) errors in (\d+) checks; (\d+) error lines above$")
 TEMPLATE = REPO / "skills" / "agent-fleet" / "scripts" / "meta_check_template.py"
-GIT = ["git", "-c", "user.name=t", "-c", "user.email=t@t.invalid", "-c", "commit.gpgsign=false"]
 
 
 class CollectorTest(unittest.TestCase):
@@ -234,24 +233,21 @@ class TemplateTest(unittest.TestCase):
         module.LAYOUT = layout
         return module
 
-    def git(self, cwd: Path, *args: str) -> None:
-        subprocess.run([*GIT, *args], cwd=cwd, check=True, capture_output=True)
-
     def test_layouts(self) -> None:
         with scrubbed_os_environ(), tempfile.TemporaryDirectory() as folder:
             top = Path(folder).resolve()
             meta, app = top / "meta", top / "meta" / "app"
             app.mkdir(parents=True)
-            self.git(app, "init", "-q", "-b", "main")
-            self.git(app, "commit", "-q", "--allow-empty", "-m", "first")
-            self.git(meta, "init", "-q", "-b", "main")
-            self.git(meta, "config", "-f", ".gitmodules", "submodule.app.path", "app")
+            git(app, "init", "-q", "-b", "main")
+            git(app, "commit", "-q", "--allow-empty", "-m", "first")
+            git(meta, "init", "-q", "-b", "main")
+            git(meta, "config", "-f", ".gitmodules", "submodule.app.path", "app")
             (meta / "meta_conflict.md").write_text("<<<<<<< x\n", encoding="utf-8")
             inside = meta / "app_worktrees" / "w1"
             beside = top / "app_wt-w2"
             stray = meta / "stray"
             for path, branch in ((inside, "b1"), (beside, "b2"), (stray, "b3")):
-                self.git(app, "worktree", "add", "-q", "-b", branch, str(path))
+                git(app, "worktree", "add", "-q", "-b", branch, str(path))
             (inside / "bad.md").write_text("<<<<<<< y\n", encoding="utf-8")
             template = self.load("child-worktrees-in-meta")
             self.assertEqual(template.children(meta), [app])
@@ -271,7 +267,7 @@ class TemplateTest(unittest.TestCase):
     def test_a_raising_check_does_not_end_the_run(self) -> None:
         with scrubbed_os_environ(), tempfile.TemporaryDirectory() as folder:
             meta = Path(folder).resolve()
-            self.git(meta, "init", "-q", "-b", "main")
+            git(meta, "init", "-q", "-b", "main")
             template = self.load("child-worktrees-in-meta")
 
             def boom(_root: Path) -> list[str]:
@@ -288,7 +284,7 @@ class TemplateTest(unittest.TestCase):
     def test_command_runs_in_each_root(self) -> None:
         with scrubbed_os_environ(), tempfile.TemporaryDirectory() as folder:
             meta = Path(folder).resolve()
-            self.git(meta, "init", "-q", "-b", "main")
+            git(meta, "init", "-q", "-b", "main")
             template = self.load("child-worktrees-in-meta")
             template.CHECKS = []
             template.COMMANDS = [("fail", f"{sys.executable} -c 'raise SystemExit(1)'")]

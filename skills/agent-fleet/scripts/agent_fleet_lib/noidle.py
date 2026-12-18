@@ -6,7 +6,7 @@ Spec: No-Idle Protocol, Outcome Checks and Escalation Ladder (R-FLEET-048, R-FLE
 from __future__ import annotations
 
 from collections.abc import Callable
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, NamedTuple
 
 from . import eventlog, noidle_log
 from .errors import FleetError
@@ -23,8 +23,8 @@ HUNG_UNWOKEN = "hung-unwoken"
 
 
 def window(policy: dict) -> float:
-    """Return no_idle.outcome_window_minutes in seconds; the mapping and the key are optional, default 10."""
-    return int((policy.get("no_idle") or {}).get("outcome_window_minutes", 10)) * 60
+    """Return no_idle.outcome_window_minutes of a validated policy in seconds."""
+    return int(policy["no_idle"]["outcome_window_minutes"]) * 60
 
 
 def note_pane(ctx: Context, name: str, readable: bool) -> None:
@@ -68,6 +68,39 @@ def ladder_event(ctx: Context, name: str, decide: Callable[[list[str]], str | No
     return line, []
 
 
+class Climb(NamedTuple):
+    """What one ladder step wrote: the line (empty when nothing), the MISS count and rung (0 and "" when no MISS),
+    and any error entry."""
+
+    line: str
+    count: int
+    rung: str
+    entries: list[Entry]
+
+
+def climb(ctx: Context, name: str, reason: str, due: float, pick_rung: Callable[[int], str], *,
+          settled: Callable[[list[str]], str | None] = lambda _lines: None) -> Climb:
+    """Write the next MISS for the window that closed at due, unless a ladder line since due already decided it.
+
+    settled may return a closing line, such as CHECKED, to write instead of a MISS; pick_rung maps the MISS count to
+    the rung its line names.
+    """
+    ladder = {"count": 0, "rung": ""}
+
+    def choose(lines: list[str]) -> str | None:
+        if noidle_log.decided_since(lines, name, due, reason):
+            return None
+        closing = settled(lines)
+        if closing:
+            return closing
+        ladder["count"] = noidle_log.miss_count(lines, name, reason) + 1
+        ladder["rung"] = pick_rung(ladder["count"])
+        return noidle_log.miss(ladder["count"], name, reason, ladder["rung"])
+
+    line, entries = ladder_event(ctx, name, choose)
+    return Climb(line, int(ladder["count"]), str(ladder["rung"]), entries)
+
+
 def hung_unwoken_miss(ctx: Context, name: str, *, reason: str = HUNG_UNWOKEN) -> tuple[int, list[Entry]]:
     """Write the operator-rung MISS for a pane hung one window before any delivered wake, once per episode.
 
@@ -75,17 +108,8 @@ def hung_unwoken_miss(ctx: Context, name: str, *, reason: str = HUNG_UNWOKEN) ->
     so the next window resumes the count; any ladder line written since the pane became hung means another check
     already decided it, and nothing is written.
     """
-    since = ctx.pane_bad[name] + window(ctx.policy)
-    written = {"count": 0}
-
-    def choose(lines: list[str]) -> str | None:
-        if noidle_log.decided_since(lines, name, since, reason):
-            return None
-        written["count"] = noidle_log.miss_count(lines, name, reason) + 1
-        return noidle_log.miss(written["count"], name, reason, "operator")
-
-    line, entries = ladder_event(ctx, name, choose)
-    return (written["count"] if line else 0), entries
+    step = climb(ctx, name, reason, ctx.pane_bad[name] + window(ctx.policy), lambda _count: "operator")
+    return (step.count if step.line else 0), step.entries
 
 
 def violation_found(missed: str) -> Found:

@@ -1,6 +1,6 @@
 """The real Hermes CLI for the installer tests, with a throwaway HERMES_HOME.
 
-Each test run resolves Hermes once: a hermes on PATH, else the Hermes image in
+Each test process resolves Hermes once: a hermes on PATH, else the Hermes image in
 podman or docker, else none, and the Hermes tests skip with the reason. The
 tests of faked failures use an offline double instead, so they always run. A test
 puts a launcher named hermes on the installer's PATH. The launcher records each
@@ -48,7 +48,7 @@ CALLS = "hermes-calls.jsonl"
 
 
 class RealHermes:
-    """Runs the real hermes, either on this host or in one container shared by the run."""
+    """Runs the real hermes, either on this host or in one container shared by the test process."""
 
     def __init__(self, program: str, engine: str | None = None, container: str | None = None,
                  engine_env: dict[str, str] | None = None) -> None:
@@ -193,7 +193,7 @@ config.write_text(json.dumps(data) + "\n", encoding="utf-8")
 
 @functools.lru_cache(maxsize=None)
 def offline() -> RealHermes | str:
-    """Return the offline Hermes double, written once for the run, or why it cannot run."""
+    """Return the offline Hermes double, written once per test process, or why it cannot run."""
     if os.name == "nt":
         return "the hermes launcher the tests put on PATH is a Unix script"
     folder = Path(tempfile.mkdtemp(prefix="dotagents-hermes-offline-"))

@@ -13,10 +13,10 @@ from typing import TextIO
 
 from . import cli_tolerance, quartermaster_role, eventlog, file_repair, grant_cli, meter_cli, repair_kinds
 from .errors import EXIT_ERROR, FleetError
-from .herdr import Herdr, Runner, subprocess_runner
+from .herdr import Herdr, Runner, caller_pane, subprocess_runner
 from .names import FLEET_SYNONYMS, default_fleet, require_fleet, require_name
 from .paths import config_dir, state_dir
-from .policy import (PolicyStore, backups_keep, get_key, ignored_settings, parse_value, render_wake_sample,
+from .policy import (PolicyStore, get_key, ignored_settings, parse_value, render_wake_sample, with_defaults,
                      require_valid, set_key)
 from .watchlist import WatchEdit, edit_watch, load_watch, require_watch_entry
 from .yamlio import dump_yaml, plain
@@ -92,7 +92,7 @@ def _is_operator_only_key(key: str) -> bool:
 
 def _refuse_operator_key(key: str, env: Mapping[str, str]) -> None:
     """Refuse an operator-only budget key from inside a herdr pane."""
-    if env.get("HERDR_PANE_ID") and _is_operator_only_key(key):
+    if caller_pane(env) and _is_operator_only_key(key):
         raise FleetError(f"{key} is an operator-only setting and cannot be changed from inside a herdr pane")
 
 
@@ -152,7 +152,7 @@ def _watch(store: PolicyStore, args: argparse.Namespace, now: datetime, stream: 
     else:
         policy = store.load_valid() if store.exists() else None
         known = frozenset(captain["name"] for captain in policy["captains"]) if policy else None
-        keep = backups_keep(policy)
+        keep = (policy or with_defaults({}))["backups"]["keep"]
         watch = edit_watch(path, WatchEdit(args.watch_command, require_name("captain", args.lead.lower()),
                                            require_watch_entry(args.name), now, keep, known))
     return dump_yaml(watch) if watch else "{}\n"

@@ -3,15 +3,12 @@
 from __future__ import annotations
 
 import re
-from datetime import time
 
-from . import wallclock
 from .errors import FleetError
 from .names import NAME_PATTERN, is_safe_name
 
 CLOCK = re.compile(r"([01]\d|2[0-3]):[0-5]\d")
 ALLOWANCE_DEFAULTS = {"reserve_percent": 15, "reset_eve_hours": 0, "burn_check_minutes": 15}
-DEFAULT_OVER_PACE = 5
 
 
 def is_clock(value: object) -> bool:
@@ -38,8 +35,8 @@ def find_pool(policy: dict, name: str) -> dict:
 
 
 def over_pace_percent(policy: dict) -> int:
-    """Return budget.over_pace_percent, default 5."""
-    return int((policy.get("budget") or {}).get("over_pace_percent", DEFAULT_OVER_PACE))
+    """Return budget.over_pace_percent of a validated policy."""
+    return int(policy["budget"]["over_pace_percent"])
 
 
 def meter_settings(pool: dict) -> tuple[list[str], int, int]:
@@ -126,8 +123,3 @@ def effective_allowance(pool: dict) -> dict | None:
         listed = {_model_key(entry) for entry in base["cheap_models"]}
         result["cheap_models"] = [entry for entry in override["cheap_models"] if _model_key(entry) in listed]
     return result
-
-
-def in_quiet_hours(policy: dict, local: time) -> bool:
-    """Return whether the local wall-clock time falls in budget.quiet_hours; a window may cross midnight."""
-    return wallclock.in_quiet_hours((policy.get("budget") or {}).get("quiet_hours"), local.hour * 60 + local.minute)

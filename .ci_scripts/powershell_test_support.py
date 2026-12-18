@@ -6,25 +6,17 @@ import json
 import os
 import shutil
 import subprocess
-import tempfile
 import unittest
-from pathlib import Path
 
 import hermes_test_support
 from repo_copy import USER_LOCATIONS, repo_copy
+from scratch_env import make_temp_dir
 
 # A copy: the installer changes the checkout it runs from.
 REPO = repo_copy()
 INSTALLER = REPO / "scripts" / "install.ps1"
 PWSH = shutil.which("pwsh")
 STAMP = r"\d{8}T\d{6}\.\d{6}[+-]\d{4}"
-
-
-def make_temp_dir(test: unittest.TestCase, prefix: str | None = None) -> Path:
-    """Create a temporary directory that is removed when the test ends."""
-    path = Path(tempfile.mkdtemp(prefix=prefix)).resolve()
-    test.addCleanup(shutil.rmtree, path, ignore_errors=True)
-    return path
 
 
 @unittest.skipUnless(PWSH, "PowerShell 7 (pwsh) is not installed")

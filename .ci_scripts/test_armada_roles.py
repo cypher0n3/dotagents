@@ -8,8 +8,8 @@ import unittest
 from pathlib import Path
 
 from agent_fleet_test_support import agent, lib
-from test_agent_fleet_noidle import QuartermasterCase
-from test_agent_fleet_grants import GrantCliTests
+from fleet_daemon_test_support import QuartermasterCase
+from fleet_budget_test_support import GrantCase
 
 role = lib("quartermaster_role")
 
@@ -19,12 +19,12 @@ class ArmadaRoleTests(unittest.TestCase):
 
     def test_admiral_covers_an_absent_quartermaster(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
-            self.assertEqual(role.resolve_role_holder({"admiral": {"name": "strategy"}}, {}, Path(directory)),
-                             "strategy")
+            policy = {"captains": [], "admiral": {"name": "strategy"}}
+            self.assertEqual(role.resolve_role_holder(policy, {}, Path(directory)), "strategy")
 
     def test_quartermaster_has_resource_authority_before_admiral(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
-            policy = {"quartermaster": {"name": "stores"}, "admiral": {"name": "strategy"}}
+            policy = {"captains": [], "quartermaster": {"name": "stores"}, "admiral": {"name": "strategy"}}
             self.assertEqual(role.resolve_role_holder(policy, {}, Path(directory)), "stores")
 
     def test_without_either_role_no_agent_inherits_resource_authority(self) -> None:
@@ -59,7 +59,7 @@ class ArmadaPolicyTests(QuartermasterCase):
     """Exercise acting captains and independent strategic and resource duty delivery."""
 
     def admiral(self) -> dict:
-        return {"name": "strategy", "inbox": str(Path(self.tmp.name) / "strategy_inbox"),
+        return {"name": "strategy", "inbox": str(self.base / "strategy_inbox"),
                 "operator_inbox": str(self.operator_inbox), "urgent_push": []}
 
     def test_admiral_is_the_captain_when_captains_is_empty(self) -> None:
@@ -158,7 +158,7 @@ class ArmadaPolicyTests(QuartermasterCase):
         self.assertIn("hygiene-count", self.daemon.state["quartermaster"]["duties"])
 
 
-class ArmadaGrantTests(GrantCliTests):
+class ArmadaGrantTests(GrantCase):
     """Use the existing real policy writer for the admiral resource audit record."""
 
     def test_admiral_resource_move_is_recorded_under_its_actual_role(self) -> None:

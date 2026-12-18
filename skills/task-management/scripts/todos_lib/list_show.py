@@ -2,14 +2,13 @@
 
 from __future__ import annotations
 
-import sys
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
 from .display import print_task_line, print_task_tree
-from .loading import load_and_validate_file
-from .models import OPEN_STATUSES, TaskFilters, Todo, find_task_by_id, parse_todo, priority_sort_key
+from .loading import load_view
+from .models import OPEN_STATUSES, TaskFilters, Todo, parse_todo, priority_sort_key, require_task
 
 
 def list_todos(
@@ -17,10 +16,7 @@ def list_todos(
     priority_filter: str | None = None, tag_filter: str | None = None, repo_filter: str | None = None,
 ) -> int:
     """List tasks matching the filters; only open tasks unless a status is given."""
-    data = load_and_validate_file(file_path)
-    if isinstance(data, int):
-        return data
-
+    data = load_view(file_path)
     filters = TaskFilters(kind=kind_filter, status=status_filter, priority=priority_filter, tag=tag_filter,
                           repo=repo_filter)
     todos: list[Todo] = []
@@ -73,15 +69,6 @@ def _collect_tasks(tasks: list[dict[str, Any]], filters: TaskFilters, todos: lis
 
 def show_todo(file_path: Path, task_id: str) -> int:
     """Print one task with every field that is set, and its subtasks."""
-    data = load_and_validate_file(file_path)
-    if isinstance(data, int):
-        return data
-
-    task_result = find_task_by_id(data["todos"], task_id)
-    if not task_result:
-        print(f"Error: Task '{task_id}' not found", file=sys.stderr)
-        return 1
-
-    task, _ = task_result
+    task, _ = require_task(load_view(file_path), task_id)
     print_task_tree(task, show_subtasks=True)
     return 0

@@ -15,6 +15,18 @@ def messages(instance: object, schema: dict) -> list[str]:
     return [str(error) for error in schema_lite.iter_errors(instance, schema)]
 
 
+class ResolveTest(unittest.TestCase):
+    def test_follows_local_refs_until_a_schema_names_no_other(self) -> None:
+        root = {"$defs": {"a/b": {"$ref": "#/$defs/c"}, "c": {"type": "string"}}}
+        self.assertEqual(schema_lite.resolve({"$ref": "#/$defs/a~1b"}, root), {"type": "string"})
+        self.assertEqual(schema_lite.resolve({"type": "integer"}, root), {"type": "integer"})
+
+    def test_a_ref_that_is_not_local_or_does_not_resolve_is_a_schema_error(self) -> None:
+        for ref in ("http://x", "#/$defs/none"):
+            with self.subTest(ref=ref), self.assertRaises(schema_lite.SchemaError):
+                schema_lite.resolve({"$ref": ref}, {"$defs": {}})
+
+
 class KeywordTest(unittest.TestCase):
     def test_passing_and_failing_values(self) -> None:
         cases = [

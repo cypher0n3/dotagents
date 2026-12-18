@@ -11,6 +11,8 @@ from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import TextIO
 
+from fleet_config import unique_named
+
 from . import agent_run, backends, cli_tolerance, eventlog, fleet_config, kinds, yaml_lite
 from .errors import EXIT_ERROR, EXIT_USAGE, FleetError
 from .names import FLEET_SYNONYMS, require_fleet
@@ -67,7 +69,7 @@ def main(argv: list[str], io: Io) -> int:
         if args.group == "agent":
             return _agent(io, args, fleet)
         _COMMANDS[args.entry_command](io, args, fleet)
-    except (FleetError, fleet_config.FleetConfigError) as error:
+    except cli_tolerance.ToolError as error:
         print(f"Error: {error}", file=io.err)
         return getattr(error, "exit_code", EXIT_ERROR)
     return 0
@@ -270,7 +272,7 @@ def _add(io: Io, args, fleet: str) -> None:
         fields[LIST_KEY] = list(args.arg)
 
     def change(entries: dict) -> tuple[object, object]:
-        if any(name.casefold() == args.name.casefold() for name in entries):
+        if unique_named(entries, args.name, error=FleetError) is not None:
             raise FleetError(f"agent {args.name!r} already exists; use entry set")
         entries[args.name] = fields
         return None, dict(fields)
@@ -403,14 +405,14 @@ def _entries(document: dict) -> dict:
 
 
 def _find(entries: dict, name: str) -> str:
-    matches = [key for key in entries if key.casefold() == name.casefold()]
-    if not matches:
+    key = unique_named(entries, name, error=FleetError)
+    if key is None:
         peers = [key for key, entry in entries.items() if str(entry.get("lane", "")).casefold() == name.casefold()]
         if peers:
             raise FleetError(f"lane {name!r} is not an agent address; agents: {', '.join(peers)}")
         known = ", ".join(entries) if entries else "(none)"
         raise FleetError(f"unknown agent {name!r}; known: {known}")
-    return matches[0]
+    return key
 
 
 def _view(config, name: str, entry: dict) -> dict:
@@ -472,10 +474,8 @@ def _load_registry_and_problems(entries: dict, io: Io, fleet: str) -> tuple[list
 
 
 def _kind(merged: dict, name: str) -> dict | None:
-    for key, spec in merged.items():
-        if key.casefold() == name.casefold():
-            return spec
-    return None
+    key = unique_named(merged, name, error=FleetError)
+    return merged[key] if key is not None else None
 
 
 def _registry(io: Io, fleet: str) -> list[dict]:

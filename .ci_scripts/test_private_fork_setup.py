@@ -4,11 +4,11 @@ from __future__ import annotations
 
 import shutil
 import subprocess
-import tempfile
 import unittest
-from pathlib import Path
 
-from private_fork_test_support import PUBLIC_URL, SETUP, commit, git, git_env
+from git_test_support import git, git_env
+from private_fork_test_support import PUBLIC_URL, SETUP, commit
+from scratch_env import make_temp_dir
 
 MARKER = "dotagents private-fork pre-push hook"
 
@@ -18,8 +18,7 @@ class SetupTest(unittest.TestCase):
     """Setup configures a clone once, changes nothing on a rerun, and never clobbers a foreign hook."""
 
     def setUp(self) -> None:
-        self.tmp = Path(tempfile.mkdtemp())
-        self.addCleanup(shutil.rmtree, self.tmp, True)
+        self.tmp = make_temp_dir(self)
         self.backups = self.tmp / "backups"
         self.backups.mkdir()
         self.clone = self.tmp / "clone"

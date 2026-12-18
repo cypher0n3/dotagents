@@ -12,11 +12,12 @@ from __future__ import annotations
 import os
 import shutil
 import subprocess
-import tempfile
 import unittest
 from pathlib import Path
 
-from private_fork_test_support import GUARD, SCHEDULE, SYNC, commit, git, git_env
+from git_test_support import git, git_env
+from private_fork_test_support import GUARD, SCHEDULE, SYNC, commit
+from scratch_env import make_temp_dir
 
 MERGE_MESSAGE = "Merge upstream main into priv"
 
@@ -43,8 +44,7 @@ class SyncCases:
     committer = ""
 
     def setUp(self) -> None:
-        self.tmp = Path(tempfile.mkdtemp())
-        self.addCleanup(shutil.rmtree, self.tmp, True)
+        self.tmp = make_temp_dir(self)
         self.upstream = self.tmp / "upstream"
         self.origin = self.tmp / "private" / "origin.git"
         git(self.tmp, "init", "--quiet", "--initial-branch=main", str(self.upstream))

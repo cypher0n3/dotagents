@@ -6,20 +6,19 @@ from __future__ import annotations
 import contextlib
 import io
 import shutil
-import tempfile
 import unittest
 from pathlib import Path
 
 from agent_fleet_test_support import agent, agent_list_json, lib, run_script
 from agent_fleet_setup_support import CONFIG, World, findings, item, yaml_lite
+from scratch_env import make_temp_dir
 
 
 class SetupCheckTest(unittest.TestCase):
 
     def setUp(self) -> None:
-        self.temp = tempfile.TemporaryDirectory()
-        self.addCleanup(self.temp.cleanup)
-        self.world = World(Path(self.temp.name))
+        temp = make_temp_dir(self)
+        self.world = World(temp)
 
     def test_clean_fleet_exits_zero(self) -> None:
         code, document, lines, _ = self.world.run("--fleet", "demo")
@@ -418,6 +417,32 @@ class SetupCheckTest(unittest.TestCase):
         code, _, err = run_script("fleet_setup_check.py", ["--bogus"], self.world.env, self.world.root)
         self.assertEqual(code, 2)
         self.assertIn("usage", err)
+
+
+class LegacyDiscoveryTests(unittest.TestCase):
+    def setUp(self):
+        temp = make_temp_dir(self)
+        self.world = World(temp)
+
+    def test_discovered_legacy_files_are_refused_before_repairs_or_registration(self) -> None:
+        for root, legacy in (("agents", "agent-kinds.yaml"),
+                             ("agents", "agents/agent-kinds.yaml"),
+                             ("agents/team", "agents/team/agent-kinds.yaml")):
+            for flags in ((), ("--dry-run",)):
+                with self.subTest(root=root, legacy=legacy, flags=flags):
+                    config = self.world.write_config(CONFIG + f"root: {root}\n")
+                    old = self.world.write_config("agent_kinds: {}\n", legacy)
+                    before = {path: path.read_bytes() if path.is_file() else None
+                              for path in self.world.base.rglob("*")}
+                    code, document, _, err = self.world.run("--fleet", "demo", *flags)
+                    self.assertEqual((code, document), (1, {}), err)
+                    self.assertIn("Error: legacy", err)
+                    self.assertIn(str(old), err)
+                    self.assertIn("move its agent_kinds map into kinds in fleet-config.yaml", err)
+                    self.assertEqual({path: path.read_bytes() if path.is_file() else None
+                                      for path in self.world.base.rglob("*")}, before)
+                    old.unlink()
+                    config.write_text(CONFIG, encoding="utf-8")
 
 
 if __name__ == "__main__":

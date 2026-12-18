@@ -14,7 +14,7 @@ from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from . import board
 from .errors import FleetError
-from .paths import DECISION_LOG, agents_root, installed_tool
+from .paths import DECISION_LOG, agents_root, installed_tool, user_home
 from .setup_layout import Layout
 from .setup_report import INFO, MISSING, PRESENT, WRONG, Report, step
 from .yamlio import load_mapping
@@ -43,7 +43,7 @@ def check_task_board(layout: Layout, report: Report) -> None:
 
 def _decision_store(env: Mapping[str, str]) -> ModuleType | None:
     """Return the installed decision-log skill's store module, or None when the skill is not installed."""
-    tool = installed_tool(agents_root(env, Path(env.get("HOME") or Path.home())), *DECISION_LOG)
+    tool = installed_tool(agents_root(env, user_home(env)), *DECISION_LOG)
     if not tool.is_file():
         return None
     if str(tool.parent) not in sys.path:

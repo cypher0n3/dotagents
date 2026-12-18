@@ -25,7 +25,7 @@ from .kinds import load_kinds
 from .lockfile import single_instance
 from .names import FLEET_SYNONYMS, default_fleet, is_safe_name, require_fleet
 from .paths import config_dir, state_dir
-from .policy import PolicyStore, backups_keep, miss_ticks
+from .policy import PolicyStore
 from .watchlist import WatchEdit, edit_watch, entries_for, entry_key, load_watch
 from .workroot import config_for
 
@@ -89,8 +89,8 @@ class Watcher:
         reserved = {name.casefold() for name in self.reserved}
         current = {}
         configured = {}
-        for lead in self.policy["captains"]:
-            work = Path(lead["work_area"])
+        for captain in self.policy["captains"]:
+            work = Path(captain["work_area"])
             configured.update(config_for(self.io.env, work, work_root=work).entries)
         names = {}
         for seat in listing:
@@ -110,7 +110,7 @@ class Watcher:
         print(line[2:], file=self.io.out)
 
     def _edit(self, action: str, captain: str, name: str) -> None:
-        edit = WatchEdit(action, captain, name, datetime.fromtimestamp(self.io.now()), backups_keep(self.policy))
+        edit = WatchEdit(action, captain, name, datetime.fromtimestamp(self.io.now()), self.policy["backups"]["keep"])
         edit_watch(self.store.hang_watch_path(self.policy), edit)
 
     def seat_new(self, seat: Seat) -> None:
@@ -171,7 +171,7 @@ class Watcher:
         for name in sorted(name for name in current if name.casefold() not in known):
             self.seat_new(current[name])
         missing = self._count_misses(current)
-        gone = sorted(name for name in missing if self.misses[name] >= miss_ticks(self.policy))
+        gone = sorted(name for name in missing if self.misses[name] >= self.policy["hang_watch"]["miss_ticks"])
         self.known = {**{name: self.known[name] for name in missing if name not in gone}, **current}
         for name in gone:
             del self.misses[name]

@@ -6,8 +6,9 @@ from __future__ import annotations
 import unittest
 
 from agent_fleet_test_support import lib
-from test_agent_fleet_budget import FakeGate, base_policy, task
-from test_agent_fleet_daemon import PENDING_TASK, DaemonCase
+from fleet_budget_test_support import base_policy
+from test_agent_fleet_budget import FakeGate, task
+from fleet_daemon_test_support import PENDING_TASK, DaemonCase
 
 board = lib("board")
 wakefile = lib("wakefile")

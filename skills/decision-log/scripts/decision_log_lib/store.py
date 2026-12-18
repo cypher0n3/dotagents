@@ -22,11 +22,16 @@ def load(path: Path) -> dict[str, Any]:
     try:
         data = yaml_lite.load(path)
     except FileNotFoundError as e:
-        raise DecisionLogError(f"File not found: {path} (run init first)") from e
+        raise not_found(path) from e
     except yaml_lite.YamlLiteError as e:
         raise DecisionLogError(f"Cannot parse {path}: {e}") from e
     validate(data)
     return data
+
+
+def not_found(path: Path) -> DecisionLogError:
+    """Return the error for a log that does not exist yet."""
+    return DecisionLogError(f"File not found: {path} (run init first)")
 
 
 def validate(data: Any) -> None:

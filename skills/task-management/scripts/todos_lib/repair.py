@@ -2,12 +2,11 @@
 
 from __future__ import annotations
 
-import json
 import re
 from typing import Any
 
-from . import file_repair, locked_file
-from .io_ops import SCHEMA_PATH, dump_yaml, validate_todos_structure
+from . import file_repair
+from .io_ops import SCHEMA, dump_yaml, lock, validate_todos_structure
 
 # The forms todos.py itself writes: ...Z, and ISO 8601 with +00:00 and an optional fraction.
 _WRITTEN = re.compile(r"\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(Z|(\.\d+)?\+00:00)")
@@ -38,7 +37,6 @@ def _locate(text: str, message: str) -> int | None:
     return None
 
 
-KIND = file_repair.Kind(lock=locked_file.locked, write=dump_yaml,
-                        schema=json.loads(SCHEMA_PATH.read_text(encoding="utf-8")), check=_check, locate=_locate,
+KIND = file_repair.Kind(lock=lock, write=dump_yaml, schema=SCHEMA, check=_check, locate=_locate,
                         timestamp_keys=frozenset({"created", "updated", "completed"}),
                         timestamp_written=lambda value: bool(_WRITTEN.fullmatch(value)))

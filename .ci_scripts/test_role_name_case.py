@@ -1,12 +1,13 @@
 """Case-insensitive agent identities in role resolution and guards (R-PEER-012)."""
 
+import tempfile
 import unittest
 from pathlib import Path
 from types import SimpleNamespace
 from unittest import mock
 
 from agent_fleet_test_support import lib
-from test_agent_fleet_budget import base_policy, pool_entry
+from fleet_budget_test_support import base_policy, pool_entry
 from test_agent_fleet_policy import CliCase
 
 
@@ -71,8 +72,22 @@ class RoleNameCaseTests(unittest.TestCase):
     def test_budget_guard_matches_quartermaster_without_case(self):
         policy = base_policy(pool_entry())
         policy["quartermaster"] = {"name": "boss"}
-        actor = lib("grant_cli").guard(policy, "pro", {"HERDR_PANE_ID": "w1:p1"}, self.client("BOSS"))
+        actor = lib("grant_cli").guard(policy, "pro", {"HERDR_PANE_ID": "w1:p1"}, self.client("BOSS"), Path("/unused"))
         self.assertEqual(actor, {"role": "quartermaster", "name": "boss", "pane": "w1:p1"})
+
+    def test_agent_action_refuses_a_captain_when_the_policy_is_invalid(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            home = Path(tmp)
+            env = {"XDG_CONFIG_HOME": str(home / "cfg"), "HERDR_PANE_ID": "w1:p1"}
+            store = lib("policy").PolicyStore(lib("paths").config_dir(env, home, "alpha"))
+            store.directory.mkdir(parents=True)
+            store.policy_path.write_text("captains:\n  - name: boss\nquartermaster: 5\n", encoding="utf-8")
+            io = SimpleNamespace(env=env, home=home)
+            target = SimpleNamespace(name="coder", entry={})
+            seat = SimpleNamespace(name="boss", pane="w1:p1")
+            with self.assertRaises(lib("errors").FleetError) as caught:
+                lib("agent_permit").caller(io, target, [seat], "alpha", action="stop")
+            self.assertIn("invalid", str(caught.exception))
 
 
 class WatchCliNameCaseTests(CliCase):

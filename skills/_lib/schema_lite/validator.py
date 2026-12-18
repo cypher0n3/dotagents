@@ -38,6 +38,27 @@ def iter_errors(instance: object, schema: dict) -> list[SchemaValidationError]:
     return list(_Validator(schema).check(instance, schema, "$"))
 
 
+def resolve(schema: object, root: dict) -> object:
+    """Follow local $ref pointers from schema until it names no other schema; raise SchemaError for a $ref that
+    is not local or does not resolve."""
+    while isinstance(schema, dict) and "$ref" in schema:
+        schema = _target(schema["$ref"], root)
+    return schema
+
+
+def _target(ref: object, root: dict) -> object:
+    """Return the schema one local $ref points at in root."""
+    if not isinstance(ref, str) or not ref.startswith("#"):
+        raise SchemaError(f"only local $ref values such as '#/$defs/name' are supported, got {ref!r}")
+    target: object = root
+    for part in filter(None, ref[1:].split("/")):
+        part = part.replace("~1", "/").replace("~0", "~")
+        if not isinstance(target, dict) or part not in target:
+            raise SchemaError(f"$ref {ref!r} does not resolve")
+        target = target[part]
+    return target
+
+
 def _type_matches(name: str, value: object) -> bool:
     """Return whether value is of the JSON Schema type name; a bool is never a number."""
     is_number = isinstance(value, (int, float)) and not isinstance(value, bool)
@@ -105,15 +126,7 @@ class _Validator:
             yield from self.keywords[keyword](value, argument, schema, path)
 
     def _ref(self, value: object, ref: object, _schema: dict, path: str) -> Iterator[SchemaValidationError]:
-        if not isinstance(ref, str) or not ref.startswith("#"):
-            raise SchemaError(f"only local $ref values such as '#/$defs/name' are supported, got {ref!r}")
-        target: object = self.root
-        for part in filter(None, ref[1:].split("/")):
-            part = part.replace("~1", "/").replace("~0", "~")
-            if not isinstance(target, dict) or part not in target:
-                raise SchemaError(f"$ref {ref!r} does not resolve")
-            target = target[part]
-        yield from self.check(value, target, path)
+        yield from self.check(value, _target(ref, self.root), path)
 
     @staticmethod
     def _type(value: object, names: object, _schema: dict, path: str) -> Iterator[SchemaValidationError]:

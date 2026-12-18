@@ -6,7 +6,8 @@ import shutil
 import subprocess
 
 from git_test_support import STRAY_NAMES, scrubbed_os_environ, write_strays
-from powershell_test_support import REPO, PowerShellTestCase, make_temp_dir
+from powershell_test_support import REPO, PowerShellTestCase
+from scratch_env import make_temp_dir
 
 QUIET = ("-NoStatusline", "-NoAttribution", "-NoHermes")
 START = "# >>> dotagents external skills (managed by the installer; do not edit)"

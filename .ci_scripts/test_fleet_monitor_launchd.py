@@ -7,7 +7,7 @@ from pathlib import Path
 from unittest import mock
 
 from agent_fleet_test_support import SKILL, lib
-from test_agent_fleet_daemon import DaemonCase
+from fleet_daemon_test_support import DaemonCase
 from test_agent_fleet_watchdog import WatchdogCase
 
 units = lib("units")

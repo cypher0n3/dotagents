@@ -10,12 +10,12 @@ import os
 import shutil
 import subprocess
 import sys
-import tempfile
 import unittest
 from pathlib import Path
 from unittest import mock
 
 from git_test_support import clean_git_env, write_strays
+from scratch_env import make_temp_dir
 
 import validate_skills
 import validate_skills_spec
@@ -80,9 +80,7 @@ class ScaffoldTest(unittest.TestCase):
     """The scaffold refuses bad or existing names, notes a tracked name, and keeps extra_python_roots right."""
 
     def setUp(self) -> None:
-        temp = tempfile.TemporaryDirectory()
-        self.addCleanup(temp.cleanup)
-        self.repo = Path(temp.name).resolve()
+        self.repo = make_temp_dir(self)
         (self.repo / "skills/tracked-one").mkdir(parents=True)
         self.roots = self.repo / ".ci_scripts/extra_python_roots"
 
@@ -149,9 +147,7 @@ class SkeletonGatesTest(unittest.TestCase):
     """The shipped skeleton, with a sample description, passes the skill gates and the Markdown lint."""
 
     def setUp(self) -> None:
-        temp = tempfile.TemporaryDirectory()
-        self.addCleanup(temp.cleanup)
-        self.repo = Path(temp.name).resolve()
+        self.repo = make_temp_dir(self)
         shutil.copytree(REPO / "skills/docs-only-convo", self.repo / "skills/docs-only-convo")
         template = (REPO / private_skill_new.TEMPLATE).read_text(encoding="utf-8")
         self.skill = self.repo / "private-skills/sample-notes/SKILL.md"

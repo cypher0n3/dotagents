@@ -5,17 +5,15 @@ from __future__ import annotations
 
 import unittest
 
-import test_agent_fleet_noidle as noidle_tests
 from agent_fleet_test_support import agent, lib
-from test_agent_fleet_daemon import PENDING_TASK
+from fleet_daemon_test_support import PENDING_TASK, WINDOW, LadderCase
 
 sender = lib("sender")
 wakefile = lib("wakefile")
 yamlio = lib("yamlio")
-WINDOW = noidle_tests.WINDOW
 
 
-class WakeIdCase(noidle_tests.LadderCase):
+class WakeIdCase(LadderCase):
     def setUp(self) -> None:
         super().setUp()
         self.board([])
@@ -103,7 +101,7 @@ class WakeIdTests(WakeIdCase):
         self.assertEqual(self.pending()["first_attempt"], first)
 
 
-class QuartermasterRetryTests(noidle_tests.LadderCase):
+class QuartermasterRetryTests(LadderCase):
     def setUp(self) -> None:
         super().setUp()
         inbox = self.root / "coord_inbox"

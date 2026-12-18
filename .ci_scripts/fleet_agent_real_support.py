@@ -22,6 +22,11 @@ ROOT = Path(__file__).resolve().parent
 
 
 NOW = 1_800_000_000.0
+SCREENS = ROOT / "fixtures" / "herdr_screens"
+CODEX_UUID = "4aa87815-c896-4f7b-bcb3-7edc7cda77dc"
+OLD_UUID = "11111111-2222-4333-8444-555555555555"
+AGY_ID = "conv-live-fixture"
+EXIT_LINE = "from the exit line"
 FLEET = "alpha"
 KINDS = """\
 kinds:
@@ -73,6 +78,12 @@ agents:
     seat_dir: /work/seat
     captain: FleetCaptain
 """
+
+
+def config_text(name: str, kind: str) -> str:
+    """Return a minimal fleet map with one captain and the named worker."""
+    return (f"root: agents\nagents:\n  FleetCaptain:\n    purpose: Dispatches the fleet.\n    kind: pi\n"
+            f"  {name}:\n    purpose: Does the work.\n    kind: {kind}\n")
 
 
 class RealRunCase(unittest.TestCase):

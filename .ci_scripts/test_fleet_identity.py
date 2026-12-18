@@ -5,7 +5,7 @@ from __future__ import annotations
 
 import unittest
 
-from test_fleet_config import ReaderCase
+from fleet_config_test_support import ReaderCase
 from yaml_lite_test_support import import_lib
 
 identity = import_lib("fleet_config.identity")
@@ -44,6 +44,11 @@ class IdentityTests(ReaderCase):
         self.config.entries["ADA"] = self.config.entries["Ada"]
         with self.assertRaisesRegex(fleet_config.FleetConfigError, "--from"):
             self.resolve()
+
+    def test_explicit_sender_matching_names_that_differ_only_in_case_names_both(self) -> None:
+        self.config.entries["ADA"] = self.config.entries["Ada"]
+        with self.assertRaisesRegex(fleet_config.FleetConfigError, "ambiguous agent names: Ada, ADA"):
+            self.resolve("ada")
 
     def test_external_sender_requires_a_name_and_fleet(self) -> None:
         self.assertEqual(self.resolve("fleet-monitor@myfleet", external=True).full, "fleet-monitor@myfleet")

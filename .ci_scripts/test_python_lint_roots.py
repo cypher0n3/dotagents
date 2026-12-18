@@ -9,12 +9,12 @@ import os
 import re
 import subprocess
 import sys
-import tempfile
 import unittest
 from pathlib import Path
 
 from git_test_support import scrubbed_os_environ
 import python_lint_roots
+from scratch_env import make_temp_dir
 
 
 class LintRootsTests(unittest.TestCase):
@@ -22,9 +22,7 @@ class LintRootsTests(unittest.TestCase):
         patcher = scrubbed_os_environ()
         patcher.start()
         self.addCleanup(patcher.stop)
-        temp = tempfile.TemporaryDirectory()
-        self.addCleanup(temp.cleanup)
-        self.base = Path(temp.name).resolve()
+        self.base = make_temp_dir(self)
         for path in ("scripts", "skills/alpha/scripts", "skills/_lib", "skills/synced/vendor", "outside"):
             (self.base / path).mkdir(parents=True)
         (self.base / "skills/README.md").write_text("# Skills\n", encoding="utf-8")
@@ -62,9 +60,7 @@ class LintRootsTests(unittest.TestCase):
 
 class ExtraRootsTests(unittest.TestCase):
     def setUp(self) -> None:
-        temp = tempfile.TemporaryDirectory()
-        self.addCleanup(temp.cleanup)
-        self.base = Path(temp.name).resolve()
+        self.base = make_temp_dir(self)
         for path in (".ci_scripts", "scripts", "extra/tool"):
             (self.base / path).mkdir(parents=True)
         (self.base / "justfile").write_text('root := "."\npython_roots := ".ci_scripts scripts"\n', encoding="utf-8")

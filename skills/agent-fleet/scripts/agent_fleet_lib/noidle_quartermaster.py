@@ -62,24 +62,19 @@ def decide(ctx: captain_tick.Context) -> list[Entry]:
     if ctx.now < float(open_check["due"]):
         return _retry_hung_alert(ctx, quartermaster, open_check)
     is_hung = noidle.hung(ctx, name)
-    ladder = {"count": 0, "rung": ""}
 
-    def choose(lines: list[str]) -> str | None:
-        if noidle_log.decided_since(lines, name, open_check["due"], duty_reason(ctx)):
-            return None
+    def settled(lines: list[str]) -> str | None:
         if noidle_log.quartermaster_outcome(lines, name, open_check["ids"], open_check["wake"], open_check["flagged"]):
             return noidle_log.checked(name, duty_reason(ctx), "quartermaster-line")
-        ladder["count"] = noidle_log.miss_count(lines, name, duty_reason(ctx)) + 1
-        ladder["rung"] = pick_rung(ladder["count"], is_hung)
-        return noidle_log.miss(ladder["count"], name, duty_reason(ctx), ladder["rung"])
+        return None
 
-    line, entries = noidle.ladder_event(ctx, name, choose)
+    line, count, rung, entries = noidle.climb(ctx, name, duty_reason(ctx), open_check["due"],
+                                              lambda number: pick_rung(number, is_hung), settled=settled)
     if entries:
         return entries
-    if line and not ladder["count"]:
+    if line and not count:
         del ctx.outcome_checks[name]
         return []
-    rung, count = ladder["rung"], ladder["count"]
     open_check.update(wake=ctx.now, due=ctx.now + noidle.window(ctx.policy), violation=rung == "reprompt")
     if rung == "operator" and not open_check.get("alerted"):
         entry = _alert_operator(ctx, quartermaster, (open_check["ids"] or [""])[-1], count)

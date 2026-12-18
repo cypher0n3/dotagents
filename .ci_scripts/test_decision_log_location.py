@@ -43,6 +43,7 @@ class ContextTests(LogTestCase):
             ({}, self.fleet, self.fleet_log),
             ({"XDG_DATA_HOME": "/data"}, self.outside, Path("/data/decision-log/decisions.yaml")),
             ({"XDG_DATA_HOME": "", "HOME": "/u"}, self.outside, Path("/u/.local/share/decision-log/decisions.yaml")),
+            ({"XDG_DATA_HOME": " ", "HOME": "/u"}, self.outside, Path("/u/.local/share/decision-log/decisions.yaml")),
         )
         for env, cwd, expected in cases:
             with self.subTest(env=env, cwd=cwd):

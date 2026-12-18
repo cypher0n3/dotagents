@@ -9,7 +9,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from pathlib import Path
 
-from . import eventlog, notes, notify, wallclock
+from . import eventlog, notes, notify
 from .errors import FleetError
 
 URGENCY = {"urgent": "critical", "fyi": "normal"}
@@ -34,15 +34,11 @@ class Fleet:
                  if (note := notes.read_card(card, self.name, outcome_of, outcome_at)) is not None}
         return sorted(found.values(), key=lambda note: (note.at, note.key))
 
-    def quiet(self, now: float) -> bool:
-        """Return whether now falls in the policy's notify.quiet_hours."""
-        return wallclock.in_quiet_hours(self.notifier.settings["quiet_hours"], self.notifier.host.local_minutes(now))
-
 
 def deliver(fleet: Fleet, note: notes.Recorded, now: float) -> str:
     """Show one note when its level's gate lets it through, else record why not; return the NOTIFY outcome."""
     history = [other.past() for other in fleet.recorded() if other.key != note.key]
-    gate = notes.gate(note.level, note.sender, now, quiet=fleet.quiet(now), history=history,
+    gate = notes.gate(note.level, note.sender, now, quiet=fleet.notifier.quiet(now), history=history,
                       limits=notes.settings(fleet.policy))
     if not gate.show:
         outcome = f"skipped: {gate.reason}" + ("" if gate.held else ", dropped")
@@ -59,7 +55,7 @@ def deliver(fleet: Fleet, note: notes.Recorded, now: float) -> str:
 
 def deliver_held(fleet: Fleet, now: float) -> list[str]:
     """Outside quiet hours, show the notes held for them, oldest first; return each key with its outcome."""
-    if fleet.quiet(now):
+    if fleet.notifier.quiet(now):
         return []
     held = [note for note in fleet.recorded() if note.outcome == QUIET_HELD]
     return [f"{note.key} {deliver(fleet, note, now)}" for note in held]

@@ -6,15 +6,14 @@ import contextlib
 import importlib
 import io
 import os
-import shutil
 import sys
-import tempfile
 import unittest
 from datetime import datetime, timezone
 from pathlib import Path
 from unittest import mock
 
 import scratch_env
+from scratch_env import make_temp_dir
 
 scratch_env.isolate()
 
@@ -37,8 +36,7 @@ class LogTestCase(unittest.TestCase):
     """A test case with a fresh decision log path and a CLI runner."""
 
     def setUp(self) -> None:
-        self.root = Path(tempfile.mkdtemp()).resolve()
-        self.addCleanup(shutil.rmtree, self.root)
+        self.root = make_temp_dir(self)
         self.path = self.root / "decisions.yaml"
         self.adds = 0
         env = {f"XDG_{name}_HOME": str(self.root / "xdg" / name.lower()) for name in ("DATA", "STATE", "CONFIG")}

@@ -9,13 +9,15 @@ from datetime import datetime
 from pathlib import Path
 from typing import TextIO
 
+from fleet_config import unique_named
+
 from . import board, cli_tolerance, eventlog, fleet_config, hygiene
 from .audit import raw_herdr_hits
 from .errors import FleetError
 from .herdr import Herdr, seats
 from .kinds import load_kinds
 from .names import FLEET_SYNONYMS, require_fleet
-from .paths import agents_root, config_dir, state_dir
+from .paths import agents_root, config_dir, state_dir, user_home
 from .policy import PolicyStore
 from .wakefile import NO_IDLE
 from .workroot import resolve_config
@@ -31,7 +33,8 @@ RULES = {
     "sources_of_truth": (
         "Liveness: herdr agent list (liveness key). Work: the todo board (todos key), pool tasks included.\n"
         "Standing rules: the work-area AGENTS.md and your home AGENTS.md.\n"
-        "Dispatch mechanics: captain/dispatch-protocol.md under the agent root.\n"
+        "Dispatch mechanics: ~/.agents/skills/agent-fleet/references/fleet-rules.md#lane-limits "
+        "through #no-idle-protocol.\n"
         "No fleet.yaml or other status mirror exists: a second copy of state is a stale copy.\n"),
     "submitted_only": "Every message lands submitted, through the wrapper's submitting send for the target kind.\n",
     "safe_send_gate": (
@@ -95,7 +98,7 @@ def identity_section(ctx: Context) -> dict:
             "work_root": str(ctx.work_root),
             "home_agents_md": _relative(ctx, ctx.config.agents_file_path(ctx.agent)),
             "instructions": [str(path) for path in ctx.config.instruction_paths(
-                ctx.agent, agents_root(ctx.env, _home(ctx.env)) / "AGENTS.md")]}
+                ctx.agent, agents_root(ctx.env, user_home(ctx.env)) / "AGENTS.md")]}
 
 
 def liveness_section(ctx: Context) -> dict:
@@ -267,16 +270,11 @@ def fleet_settings(fleet: str | None, env: Mapping[str, str], work_root: Path) -
     """
     if not fleet and not env.get("FLEET_MONITOR_FLEET"):
         return FleetSettings()
-    policy = PolicyStore(config_dir(env, _home(env), require_fleet(fleet, env))).load_valid()
+    policy = PolicyStore(config_dir(env, user_home(env), require_fleet(fleet, env))).load_valid()
     for captain in policy["captains"]:
         if Path(captain["work_area"]).resolve() == work_root.resolve():
             return FleetSettings(captain_name=captain["name"], board=policy["work"].get("todos", ""))
     return FleetSettings()
-
-
-def _home(env: Mapping[str, str]) -> Path:
-    """Return $HOME, else the user's home directory."""
-    return Path(env.get("HOME") or Path.home())
 
 
 @dataclass
@@ -306,7 +304,7 @@ def _identify(args: argparse.Namespace, io: Io) -> tuple[fleet_config.FleetConfi
     env = {**io.env, **({"FLEET_MONITOR_FLEET": args.fleet} if args.fleet else {})}
     config = resolve_config(env, io.cwd, args.config)
     agent = config.infer_agent(io.cwd)
-    if agent is None or not any(key.casefold() == agent.casefold() for key in config.entries):
+    if agent is None or unique_named(config.entries, agent, error=FleetError) is None:
         raise FleetError(f"cwd is outside a known agent folder; known agents: {', '.join(config.entries)}")
     return config, config.message_agent(agent)
 
@@ -329,7 +327,7 @@ def main(argv: list[str], io: Io) -> int:
     except FleetError as error:
         errors.append(f"fleet policy unusable, using the defaults: {error}")
         settings = FleetSettings()
-    event_log = state_dir(io.env, _home(io.env), args.fleet) / eventlog.EVENT_LOG if args.fleet else None
+    event_log = state_dir(io.env, user_home(io.env), args.fleet) / eventlog.EVENT_LOG if args.fleet else None
     ctx = Context(config=config, work_root=work_root, agent=agent, identity_from="cwd",
                   captain_name=args.captain_name or settings.captain_name, herdr=io.herdr, git=io.git, env=io.env,
                   now=io.now, kinds=kinds, board=settings.board or f"{config.root}/_data/todos.yaml", errors=errors,

@@ -11,6 +11,7 @@ from pathlib import Path
 from . import admiral_role, board, content, excerpt, captain_capacity, captain_tick, noidle, noidle_log, notify, sender
 from .captain_cards import card_entry, ensure_fleet_log, notify_card
 from .errors import FleetError
+from .herdr import unique_named_seat
 from .noidle_outcome import board_digest, fleet_cards, captain_outcome
 from .reasons import WORKING
 from .wakefile import stamp
@@ -70,7 +71,7 @@ def hung_notice(ctx: captain_tick.Context, name: str) -> notify.Notice:
     output when herdr returns it in time (Desktop Notifications, Notifications Carry Detail)."""
     since = ctx.pane_bad.get(name)
     held = f" for {int((ctx.now - since) // 60)} min" if since is not None else ""
-    output = last_output(ctx, name) if (ctx.policy.get("notify") or {}).get("hung_excerpt", True) else ""
+    output = last_output(ctx, name) if ctx.policy["notify"]["hung_excerpt"] else ""
     return notify.Notice("captain not responding", f"{name} has not responded{held} before any delivered wake",
                          f"Check its pane, or run fleet_agents.py agent relaunch {name}", excerpt=output)
 
@@ -78,7 +79,10 @@ def hung_notice(ctx: captain_tick.Context, name: str) -> notify.Notice:
 def last_output(ctx: captain_tick.Context, name: str) -> str:
     """Return the captain pane's excerpt, its last real lines cut short, or '' when herdr does not return them within
     TAIL_SECONDS or cannot read the pane."""
-    seat = next((seat for seat in ctx.seats if seat.name.casefold() == name.casefold()), None)
+    try:
+        seat = unique_named_seat(ctx.seats, name)
+    except FleetError:
+        return ""
     if seat is None:
         return ""
     read: list[list[str]] = []
@@ -158,19 +162,11 @@ def _miss(ctx: captain_tick.Context, captain: dict, check: dict, digest: str) ->
     captain = admiral_role.escalation(ctx.policy, captain)
     name = captain["name"]
     is_hung = noidle.hung(ctx, name)
-    ladder = {"count": 0, "rung": ""}
-
-    def choose(lines: list[str]) -> str | None:
-        if noidle_log.decided_since(lines, name, check["due"], check["reason"]):
-            return None
-        ladder["count"] = noidle_log.miss_count(lines, name, check["reason"]) + 1
-        ladder["rung"] = pick_rung(ladder["count"], is_hung, bool(captain.get("admiral_inbox")))
-        return noidle_log.miss(ladder["count"], name, check["reason"], ladder["rung"])
-
-    line, entries = noidle.ladder_event(ctx, name, choose)
+    admiral = bool(captain.get("admiral_inbox"))
+    line, count, rung, entries = noidle.climb(ctx, name, check["reason"], check["due"],
+                                              lambda number: pick_rung(number, is_hung, admiral))
     if entries:
         return entries
-    rung, count = ladder["rung"], ladder["count"]
     check.update(noidle.new_check(ctx, check["reason"], digest), violation=rung == "reprompt",
                  card=bool(check.get("card")))
     if not line:
@@ -188,12 +184,12 @@ def _alert_admiral(ctx: captain_tick.Context, captain: dict, reason: str, count:
     if not target:
         return [Entry(time=ctx.time, decision="error", captain=captain["name"],
                       skip_reason="no-idle admiral has no addressable recipient; escalate to operator")]
-    seat = next((seat for seat in ctx.seats if seat.name.casefold() == target.casefold()), None)
-    kind = {**(ctx.kinds.get(seat.kind) or {}), "name": seat.kind} if seat else {"name": "unknown"}
     text = (f"no-idle: captain {captain['name']} missed {count} outcome windows after a {reason} wake.\n"
             f"From: fleet-monitor daemon of fleet {ctx.fleet}.\n"
             "You may steer or restart the captain.\n")
     try:
+        seat = unique_named_seat(ctx.seats, target)
+        kind = {**(ctx.kinds.get(seat.kind) or {}), "name": seat.kind} if seat else {"name": "unknown"}
         line = content.inline(text, kind)
         if line is None:
             path = Path(captain["admiral_inbox"]) / f"{stamp(ctx.now)}-no-idle-{captain['name']}.md"
@@ -237,8 +233,8 @@ def missing_card_key(captain: dict, refire: int = 0) -> str:
 
 
 def refire_seconds(policy: dict) -> float:
-    """Return no_idle.missing_captain_refire_hours in seconds; the mapping and the key are optional, default 4."""
-    return int((policy.get("no_idle") or {}).get("missing_captain_refire_hours", 4)) * 3600
+    """Return no_idle.missing_captain_refire_hours of a validated policy in seconds."""
+    return int(policy["no_idle"]["missing_captain_refire_hours"]) * 3600
 
 
 def check_missing_captain(ctx: captain_tick.Context, captain: dict) -> list[Entry]:

@@ -4,14 +4,14 @@
 from __future__ import annotations
 
 import copy
-import io
 import tempfile
 import time
 import unittest
 from pathlib import Path
 
-from agent_fleet_test_support import (NO_XDG_ENV, RULE, FakeNotifyHost, FleetWorld, agent, lib, make_work_root,
-                                      run_script, script)
+from agent_fleet_test_support import RULE, agent, lib, run_script, script
+from fleet_daemon_test_support import PENDING_TASK, DaemonCase
+from herdr_test_support import message
 
 fleet_monitor = lib("fleet_monitor")
 daemon_mod = lib("daemon")
@@ -22,88 +22,6 @@ screen = lib("screen")
 quartermaster_tick = lib("quartermaster_tick")
 
 FIXTURES = Path(__file__).parent / "fixtures" / "herdr_screens"
-PENDING_TASK = {"id": "t1", "title": "Build", "status": "pending", "assignee": {"kind": "agent", "agent_type": "coder"}}
-
-
-class DaemonCase(unittest.TestCase):
-    def setUp(self) -> None:
-        self.tmp = tempfile.TemporaryDirectory()
-        base = Path(self.tmp.name)
-        self.world = FleetWorld(base)
-        self.notify = FakeNotifyHost()
-        self.root = make_work_root(base)
-        self.inbox = self.root / "agents" / "captain" / "_inbox"
-        (self.root / "agents" / "fleet-config.yaml").write_text(yamlio.dump_yaml({"agents": {
-            name: {"purpose": "Works.", "kind": "pi"} for name in ("captain", "coder")}}), encoding="utf-8")
-        self.config = base / "cfg" / "agent-fleet" / "fleets" / "alpha"
-        # The host-shared backend registry (docs/specs/config-paths.md, Layout).
-        self.registry_file = base / "cfg" / "agent-fleet" / "backends.yaml"
-        self.registry_file.parent.mkdir(parents=True)
-        self.state = base / "state" / "fleet-monitor" / "alpha"
-        self.policy = copy.deepcopy(policy_mod.DEFAULT_POLICY)
-        self.policy["gates"]["min_other_agents_working"] = 3
-        self.policy["captains"] = [policy_mod.new_captain("work_area", str(self.root), NO_XDG_ENV)]
-        self.policy["prompting"]["cooldown_seconds"] = 300
-        self.write_policy()
-        self.registry_file.write_text("backends: []\n", encoding="utf-8")
-        self.world.agents = [agent("w1:p1", "captain", status="idle"), agent("w1:p2", "coder", status="idle")]
-        self.world.tails = {"w1:p1": "captain output\n", "w1:p2": "coder output\n"}
-        self.board([PENDING_TASK])
-
-    def tearDown(self) -> None:
-        self.tmp.cleanup()
-
-    def write_policy(self) -> None:
-        self.config.mkdir(parents=True, exist_ok=True)
-        (self.config / "policy.yaml").write_text(yamlio.dump_yaml(self.policy), encoding="utf-8")
-
-    def kinds_override(self, overrides: dict) -> None:
-        path = self.root / "agents" / "fleet-config.yaml"
-        data = yamlio.load_mapping(path)
-        data["kinds"] = overrides
-        path.write_text(yamlio.dump_yaml(data), encoding="utf-8")
-
-    def board(self, tasks: list[dict]) -> None:
-        (self.root / "agents" / "_data" / "todos.yaml").write_text(yamlio.dump_yaml({"todos": tasks}),
-                                                                   encoding="utf-8")
-
-    def io(self) -> fleet_monitor.Io:
-        return fleet_monitor.Io(
-            env=self.world.env, home=self.world.home, herdr_run=self.world.herdr_run, proc=self.world.proc,
-            now=self.world.now, sleep=self.world.sleep, err=io.StringIO(), notify_host=self.notify.host(),
-            units=lambda _argv: (0, "inactive", ""))
-
-    def run_ticks(self, ticks: int = 1, argv: list[str] | None = None) -> tuple[int, str]:
-        streams = self.io()
-        code = fleet_monitor.main(argv if argv is not None else ["--fleet", "alpha"], streams, max_ticks=ticks)
-        return code, streams.err.getvalue()
-
-    def live_daemon(self):
-        daemon = fleet_monitor.build_daemon("alpha", self.io())
-        daemon.start()
-        return daemon
-
-    def log(self) -> list[dict]:
-        path = self.state / "wake_log.yaml"
-        return yamlio.plain(yamlio.load_yaml(path)) if path.is_file() else []
-
-    def decisions(self, captain: str = "captain") -> list[dict]:
-        return [entry for entry in self.log() if entry.get("captain") == captain]
-
-    def last(self, captain: str = "captain") -> dict:
-        return self.decisions(captain)[-1]
-
-    def wake_files(self) -> list[Path]:
-        return sorted(self.inbox.glob("*-wake.md"))
-
-    def wake_text(self, target: str | None = None) -> str:
-        """Read the last wake body from its inline message or notified file."""
-        calls = [call for call in self.world.prompts() if target is None or call[3] == target]
-        text = self.world.prompt_text(calls[-1])
-        if text.startswith("WAKE: "):
-            return text
-        path = text.removeprefix("WAKE ").split(": ", 1)[0]
-        return (self.root / path).read_text(encoding="utf-8")
 
 
 class InboxRepairTests(DaemonCase):
@@ -111,7 +29,7 @@ class InboxRepairTests(DaemonCase):
         self.write_configured_agents()
         ignore = self.inbox / ".gitignore"
         ignore.unlink()
-        outside = Path(self.tmp.name) / "outside-ignore"
+        outside = self.base / "outside-ignore"
         ignore.symlink_to(outside)
         code, _ = self.run_ticks()
         self.assertEqual(code, 0)
@@ -525,6 +443,128 @@ class EntryPointTests(unittest.TestCase):
             self.assertEqual(code, 78)
             self.assertIn("fleet_monitor.py: error: the following arguments are required: --fleet", err)
             self.assertTrue(hasattr(script("fleet_monitor"), "__doc__"))
+
+
+class FleetSelectionTests(DaemonCase):
+    def multiple_fleets(self, names=("alpha", "beta")):
+        """Install distinct per-user fleet layouts and return the file and original mappings."""
+        path = self.registry_file.parent / "fleets.yaml"
+        fleets = {name: {"root": f"agents/{name}", "agents": {"captain": {"purpose": "Leads.", "kind": "pi"}}}
+                  for name in names}
+        path.write_text(yamlio.dump_yaml({"fleets": fleets}), encoding="utf-8")
+        data = self.root / "agents/alpha/_data"
+        data.mkdir(parents=True, exist_ok=True)
+        (data / "todos.yaml").write_text("todos: []\n", encoding="utf-8")
+        self.world.agents.append(agent("w1:p3", "Juniper"))
+        self.world.tails["w1:p3"] = "ready"
+        return path, copy.deepcopy(fleets)
+
+    def test_flag_selects_registration_and_paths_with_absent_or_conflicting_env(self):
+        for selector in (None, "beta"):
+            with self.subTest(selector=selector):
+                path, original = self.multiple_fleets()
+                if selector is None:
+                    self.world.env.pop("FLEET_MONITOR_FLEET", None)
+                else:
+                    self.world.env["FLEET_MONITOR_FLEET"] = selector
+                code, err = self.run_ticks()
+                self.assertEqual(code, 0, err)
+                fleets = yamlio.plain(yamlio.load_mapping(path))["fleets"]
+                self.assertIn("Juniper", fleets["alpha"]["agents"])
+                self.assertEqual(fleets["beta"], original["beta"])
+                self.assertTrue((self.root / "agents/alpha/juniper/_inbox/read").is_dir())
+                self.assertFalse((self.root / "agents/beta").exists())
+                self.assertFalse(any(entry["decision"] == "error" for entry in self.log()), self.log())
+
+    def test_unselectable_multi_fleet_config_is_an_error(self):
+        path, original = self.multiple_fleets(("beta", "gamma"))
+        code, err = self.run_ticks()
+        self.assertNotEqual(code, 0)
+        self.assertIn("Error:", err)
+        self.assertIn("alpha", err)
+        self.assertEqual(yamlio.plain(yamlio.load_mapping(path))["fleets"], original)
+
+
+class EphemeralMonitorTests(DaemonCase):
+    def test_ephemeral_is_watched_but_not_saved_in_state(self) -> None:
+        self.world.agents.append(agent("w1:p3", "pi-unit1", status="working"))
+        self.world.tails["w1:p3"] = "same output\n"
+        daemon = self.live_daemon()
+        daemon.tick()
+        self.assertIn("pi-unit1", daemon.state["captains"]["captain"]["agents"])
+        saved = lib("yamlio").load_mapping(daemon.state_path)
+        self.assertNotIn("pi-unit1", saved["captains"]["captain"]["agents"])
+        self.assertNotIn("pi-unit1", (self.root / "agents" / "fleet-config.yaml").read_text())
+        self.assertFalse((self.root / "agents" / "pi-unit1").exists())
+        self.world.advance(1800)
+        daemon.tick()
+        self.assertIn("stall-likely:pi-unit1", self.last().get("reasons", []))
+        saved = lib("yamlio").load_mapping(daemon.state_path)
+        self.assertNotIn("pi-unit1", saved["captains"]["captain"]["agents"])
+
+
+class WatcherLifetimeTests(DaemonCase):
+    def configure_scout(self, lifetime: str = "persistent") -> None:
+        path = self.root / "agents" / "fleet-config.yaml"
+        document = yamlio.load_mapping(path)
+        document["agents"]["Scout"] = {"purpose": "Watches events.", "kind": "pi", "role": "watcher",
+                                       "lifetime": lifetime}
+        path.write_text(yamlio.dump_yaml(document), encoding="utf-8")
+        self.board([])
+
+    def test_waiting_watcher_is_not_flagged_for_an_unchanged_screen(self) -> None:
+        self.configure_scout()
+        self.world.agents.append(agent("w1:p3", "scout", status="working"))
+        self.world.tails["w1:p3"] = "waiting for events\n"
+        daemon = self.live_daemon()
+        daemon.tick()
+        self.world.advance(1800)
+        daemon.tick()
+        self.assertNotIn("stall-likely:scout", self.last().get("reasons", []))
+
+    def test_persistent_watcher_missing_pane_is_reported(self) -> None:
+        self.configure_scout()
+        daemon = self.live_daemon()
+        daemon.tick()
+        self.assertTrue(any("watch-miss: Scout" in warning for warning in self.last().get("warnings", [])))
+
+    def test_on_call_absence_is_not_reported_even_on_a_watch_list(self) -> None:
+        self.configure_scout("on-call")
+        (self.config / "hang_watch.yaml").write_text("lead: [Scout]\n", encoding="utf-8")
+        daemon = self.live_daemon()
+        daemon.tick()
+        self.assertFalse(any("watch-miss: Scout" in warning for warning in self.last().get("warnings", [])))
+
+    def test_watcher_stopped_mid_task_is_reported(self) -> None:
+        self.configure_scout()
+        self.world.agents.append(agent("w1:p3", "scout", status="done"))
+        self.board([{"id": "watch-task", "title": "Relay an event", "status": "in_progress",
+                     "assignee": {"kind": "agent", "name": "Scout"}}])
+        daemon = self.live_daemon()
+        daemon.tick()
+        self.assertIn("blocked:scout", self.last().get("reasons", []))
+
+
+def headed(line: str) -> str:
+    """Format the line as the daemon's gate sends it: external caller, name fleet-monitor@alpha, standard header."""
+    return message.format_message(line, f"{sender.ROLE}@alpha", None, False, False, external=True)
+
+
+class DaemonPingContractTests(unittest.TestCase):
+    """The daemon's ping helpers and herdr's headed rule agree, so a ping is never refused with exit 2."""
+
+    def test_wake_ping_passes_the_headed_rule(self) -> None:
+        for path, reasons in (("agents/captain/_inbox/20261213T120000-wake.md", ["idle"]),
+                              ("/home/op/My Fleets/agents/captain/_inbox/w.md", ["idle", "stale"])):
+            line = sender.wake_ping(path, reasons)
+            with self.subTest(line=line):
+                self.assertEqual(headed(line), "[agent fleet-monitor@alpha@ext, not operator] " + line)
+
+    def test_report_ping_passes_the_headed_rule(self) -> None:
+        for path in ("/srv/fleet/agents/coord/_inbox/no-idle-captain.md", "/home/op/My Fleets/coord inbox/r.md"):
+            line = sender.report_ping(path)
+            with self.subTest(line=line):
+                self.assertEqual(headed(line), "[agent fleet-monitor@alpha@ext, not operator] " + line)
 
 
 if __name__ == "__main__":

@@ -7,12 +7,12 @@ import importlib
 import os
 import subprocess
 import sys
-import tempfile
 import unittest
 from pathlib import Path
 
 from git_test_support import clean_git_env
 from yaml_lite_test_support import REPO, import_lib, yaml_lite
+from scratch_env import make_temp_dir
 
 SKILLS = REPO / "skills"
 TODOS = SKILLS / "task-management" / "scripts" / "todos.py"
@@ -22,9 +22,7 @@ FLEET = SKILLS / "agent-fleet" / "scripts"
 
 class ScriptCase(unittest.TestCase):
     def setUp(self) -> None:
-        tmp = tempfile.TemporaryDirectory()
-        self.addCleanup(tmp.cleanup)
-        self.root = Path(tmp.name)
+        self.root = make_temp_dir(self)
         self.env = clean_git_env({"PATH": os.environ.get("PATH", ""), "HOME": str(self.root / "home"),
                                   "XDG_CONFIG_HOME": str(self.root / "config"),
                                   "XDG_STATE_HOME": str(self.root / "state"),

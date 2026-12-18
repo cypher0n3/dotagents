@@ -11,6 +11,8 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 from agent_fleet_test_support import NO_XDG_ENV, call_main, lib, run_script, script
+from backends_test_support import CustomRegistryCase
+from scratch_env import make_temp_dir
 
 policy = lib("policy")
 policy_cli = lib("policy_cli")
@@ -25,13 +27,9 @@ NOW = datetime(2026, 12, 11, 9, 30, 15, tzinfo=timezone.utc)
 
 class CliCase(unittest.TestCase):
     def setUp(self) -> None:
-        self.tmp = tempfile.TemporaryDirectory()
-        self.home = Path(self.tmp.name)
+        self.home = make_temp_dir(self)
         self.env = {"XDG_CONFIG_HOME": str(self.home / "cfg"), "FLEET_MONITOR_FLEET": "alpha"}
         self.dir = self.home / "cfg" / "agent-fleet" / "fleets" / "alpha"
-
-    def tearDown(self) -> None:
-        self.tmp.cleanup()
 
     def cli(self, *argv: str) -> tuple[int, str, str]:
         """Run the policy CLI; the note that --fleet defaulted to $FLEET_MONITOR_FLEET is checked and dropped."""
@@ -359,10 +357,29 @@ class PolicyFunctionTests(unittest.TestCase):
         self.assertEqual(policy.policy_errors(self.valid(prompt={"no_idle_violation": "Act now."})), [])
         self.assertNotEqual(policy.policy_errors(self.valid(prompt={"no_idle_violation": 1})), [])
 
-    def test_optional_defaults(self) -> None:
-        self.assertEqual(policy.backups_keep(None), 10)
-        self.assertEqual(policy.backups_keep({"backups": {"keep": 4}}), 4)
-        self.assertEqual(policy.miss_ticks({"hang_watch": {}}), 3)
+    def test_validation_fills_absent_settings_from_the_schema(self) -> None:
+        filled = policy.require_valid(self.valid(), "test")
+        self.assertEqual(filled["backups"], {"keep": 10})
+        self.assertEqual(filled["hang_watch"]["miss_ticks"], 3)
+        self.assertEqual(filled["no_idle"], {"outcome_window_minutes": 10, "missing_captain_refire_hours": 4})
+        self.assertEqual(filled["notify"]["notes"]["urgent"], {"per_sender_seconds": 900, "quiet_hours": "send"})
+        self.assertEqual(filled["budget"], {"over_pace_percent": 5})
+        self.assertNotIn("quartermaster", filled)
+        self.assertNotIn("schedule", filled)
+        kept = policy.require_valid(self.valid(backups={"keep": 4}), "test")
+        self.assertEqual(kept["backups"], {"keep": 4})
+
+    def test_validation_leaves_list_items_as_given(self) -> None:
+        pool = {"name": "pro", "allowance": {"weekly_percent": 50}}
+        filled = policy.with_defaults({"budget": {"pools": [pool]}})
+        self.assertEqual(filled["budget"]["pools"], [pool])
+
+    def test_a_schema_default_reaches_the_daemon(self) -> None:
+        schema = policy.policy_schema()
+        schema["properties"]["no_idle"]["properties"]["outcome_window_minutes"]["default"] = 25
+        with unittest.mock.patch.object(lib("policy_defaults"), "policy_schema", return_value=schema):
+            filled = policy.require_valid(self.valid(), "test")
+        self.assertEqual(lib("noidle").window(filled), 25 * 60)
 
     def test_get_key_errors(self) -> None:
         with self.assertRaises(errors.FleetError):
@@ -421,6 +438,39 @@ class EntryPointTests(unittest.TestCase):
             self.assertEqual(code, 1)
             self.assertIn("Error: no policy", err)
             self.assertTrue(hasattr(script("fleet_monitor_policy"), "__doc__"))
+
+
+class OperatorOnlyBudgetKeyTests(CustomRegistryCase):
+    def test_policy_set_refuses_operator_only_budget_keys_from_a_pane(self) -> None:
+        pane = "ws-a:p0"
+        for key, value in (
+            ("budget.pools.0.allowance.reserve_percent", "40"),
+            ("budget.pools.0.allowance.reset_eve_hours", "4"),
+            ("budget.pools.0.allowance.cheap_models.0.model", "tiny"),
+            ("budget.pools.0.money", "true"),
+        ):
+            with self.subTest(key=key):
+                env = {**self.env, "HERDR_PANE_ID": pane}
+                code, _, err = call_main(
+                    policy_cli.main,
+                    ["--fleet", "alpha", "set", key, value],
+                    lambda out, err, e=env: policy_cli.Io(
+                        env=e, home=self.home, now=lambda: NOW, out=out, err=err,
+                        cwd=self.home, herdr_run=self.herdr_run,
+                    ),
+                )
+                self.assertEqual(code, 1, f"expected operator-only refusal for {key}")
+                self.assertIn("operator", err.lower())
+        # Operator (outside herdr, no HERDR_PANE_ID) is still allowed.
+        code, _, err = call_main(
+            policy_cli.main,
+            ["--fleet", "alpha", "set", "budget.pools.0.allowance.reserve_percent", "40"],
+            lambda out, err: policy_cli.Io(
+                env=self.env, home=self.home, now=lambda: NOW, out=out, err=err,
+                cwd=self.home, herdr_run=self.herdr_run,
+            ),
+        )
+        self.assertEqual(code, 0, err)
 
 
 if __name__ == "__main__":

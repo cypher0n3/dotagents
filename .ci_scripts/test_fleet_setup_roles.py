@@ -9,12 +9,13 @@ import unittest
 from pathlib import Path
 
 from agent_fleet_test_support import agent, agent_list_json, lib
-import test_agent_fleet_setup_check as setup_support
+import agent_fleet_setup_support as setup_support
+from yaml_lite_test_support import import_lib
 
 setup_agents = lib("setup_agents")
 settings_mod = lib("setup_config")
 report_mod = lib("setup_report")
-roles = lib("roles")
+roles = import_lib("fleet_config")
 
 
 class SetupRoleTests(unittest.TestCase):

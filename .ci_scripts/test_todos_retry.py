@@ -3,11 +3,8 @@
 
 import unittest
 
-import scratch_env
-from test_todos_coverage import CliTestCase
+from todos_test_support import CliTestCase
 from todos_lib import yaml_lite
-
-scratch_env.isolate()
 
 RETURNED = "Note: returned the existing task, which already holds this request\n"
 

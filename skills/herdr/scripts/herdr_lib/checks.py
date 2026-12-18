@@ -23,8 +23,8 @@ from .exit_codes import (
     EXIT_TARGET_ERROR,
     EXIT_WORKING_REFUSED,
 )
-from .runner import HerdrError, HerdrRunner
-from .address import local_fleet, qualify
+from .runner import HerdrError, HerdrRunner, list_agents
+from .address import FleetSelection, local_fleet, qualify
 
 _PROFILES_PATH = Path(__file__).parent.parent.parent / "assets" / "tui-profiles.json"
 
@@ -33,15 +33,6 @@ def check_herdr_env() -> None:
     """Check HERDR_ENV=1 is set."""
     if os.environ.get("HERDR_ENV") != "1":
         raise SendError(EXIT_NOT_IN_HERDR, "Not running inside Herdr (HERDR_ENV != 1)")
-
-
-def list_agents(runner: HerdrRunner) -> list[dict[str, Any]]:
-    """List agents via herdr agent list."""
-    try:
-        result = runner.run(["agent", "list"])
-    except HerdrError as e:
-        raise SendError(EXIT_HERDR_ERROR, f"Failed to list agents: {e.message}") from e
-    return result.get("result", {}).get("agents", [])
 
 
 def _build_agent_list(agents: list[dict[str, Any]]) -> list[tuple[str, str, str]]:
@@ -92,12 +83,12 @@ def _validate_resolved_target(
         )
 
 
-def _fleet_address(runner, target: str, own_pane: str | None, dry_run: bool = False) -> None:
+def _fleet_address(runner, target: str, own_pane: str | None, fleet: FleetSelection, dry_run: bool) -> None:
     """Refuse lane addresses before native delivery and prepare known peers' inboxes."""
     if ":" in target:
         return
     try:
-        config = fleet_config.load(os.environ, Path.cwd())
+        config = fleet.config
         if config.work_root is not None and config.entries:
             name, separator, fleet = target.partition("@")
             configured = local_fleet(runner, config, own_pane) if separator else None
@@ -109,13 +100,14 @@ def _fleet_address(runner, target: str, own_pane: str | None, dry_run: bool = Fa
         raise SendError(EXIT_INVALID_INPUT, str(error)) from error
 
 
-def _target_agents(runner, target: str, own_pane: str | None, dry_run: bool) -> tuple[str, list[dict]]:
+def _target_agents(runner, target: str, own_pane: str | None, fleet: FleetSelection,
+                   dry_run: bool) -> tuple[str, list[dict]]:
     """Reject bare lane names before Herdr I/O, but qualify remote fleets before local inbox checks."""
     if "@" not in target:
-        _fleet_address(runner, target, own_pane, dry_run)
+        _fleet_address(runner, target, own_pane, fleet, dry_run)
         return target, list_agents(runner)
-    bare, agents = qualify(runner, target, list_agents(runner))
-    _fleet_address(runner, target, own_pane, dry_run)
+    bare, agents = qualify(runner, target, list_agents(runner), fleet)
+    _fleet_address(runner, target, own_pane, fleet, dry_run)
     return bare, agents
 
 
@@ -125,9 +117,10 @@ def resolve_target(
     expect_kind: str | None,
     own_pane: str | None,
     *, dry_run: bool = False,
+    fleet: FleetSelection | None = None,
 ) -> tuple[str, str, str]:
-    """Resolve target to pane ID, name, and agent kind."""
-    bare, agents = _target_agents(runner, target, own_pane, dry_run)
+    """Resolve target to pane ID, name, and agent kind; fleet is the command's selection, else a new one."""
+    bare, agents = _target_agents(runner, target, own_pane, fleet or FleetSelection(), dry_run)
     if not agents:
         if "@" in target:
             raise SendError(EXIT_TARGET_ERROR, f"Target '{target}' not found", "target_missing")

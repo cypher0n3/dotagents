@@ -4,68 +4,15 @@ Budget Allowance Policy)."""
 
 from __future__ import annotations
 
-import json
-import tempfile
 import unittest
-from datetime import datetime, timezone
-from pathlib import Path
 
-from agent_fleet_test_support import call_main, lib
-from test_agent_fleet_budget import base_policy, pool_entry
+from agent_fleet_test_support import call_main
+from fleet_budget_test_support import NOW, FakeHerdr, GrantCase, policy_cli, yamlio
 
-policy_cli = lib("policy_cli")
-yamlio = lib("yamlio")
-herdr = lib("herdr")
-policy = lib("policy")
-file_repair = policy.file_repair
-
-NOW = datetime(2026, 12, 12, 12, 0, 0, tzinfo=timezone.utc)
 REFUSED = "Error: budget decisions belong to the quartermaster (boss)\n"
 
 
-class FakeHerdr:
-    """Lists the quartermaster's live agent row, or fails like an unreachable server."""
-
-    def __init__(self, pane: str | None = "w9:p1", reachable: bool = True) -> None:
-        self.pane = pane
-        self.reachable = reachable
-        self.calls: list[list[str]] = []
-
-    def __call__(self, argv: list[str]) -> str:
-        self.calls.append(argv)
-        if not self.reachable:
-            raise herdr.HerdrUnavailable("herdr not found in PATH")
-        return json.dumps({"result": {"agents": [{"name": "boss", "pane_id": self.pane}] if self.pane else []}})
-
-
-class GrantCliTests(unittest.TestCase):
-    def setUp(self) -> None:
-        self.tmp = tempfile.TemporaryDirectory()
-        self.addCleanup(self.tmp.cleanup)
-        self.home = Path(self.tmp.name)
-        data = base_policy(pool_entry(), {**pool_entry(), "name": "cash", "money": True})
-        data["captains"][0]["quartermaster"] = "boss"
-        data["captains"][0]["quartermaster_inbox"] = "/w/coord"
-        self.policy_path = self.home / "cfg" / "agent-fleet" / "fleets" / "alpha" / "policy.yaml"
-        self.policy_path.parent.mkdir(parents=True)
-        self.policy_path.write_text(yamlio.dump_yaml(file_repair.schema_order(data, policy.policy_schema())),
-                                    encoding="utf-8")
-        self.log = self.home / "state" / "fleet-monitor" / "alpha" / "event_log.yaml"
-        self.env = {"XDG_CONFIG_HOME": str(self.home / "cfg"), "XDG_STATE_HOME": str(self.home / "state"),
-                    "HOME": str(self.home)}
-        self.herdr = FakeHerdr()
-
-    def run_cli(self, *argv: str, pane: str | None = None) -> tuple[int, str, str]:
-        env = {**self.env, **({"HERDR_PANE_ID": pane} if pane is not None else {})}
-        return call_main(policy_cli.main, ["--fleet", "alpha", "grant", *argv], lambda out, err: policy_cli.Io(
-            env=env, home=self.home, now=lambda: NOW, out=out, err=err, cwd=self.home, herdr_run=self.herdr))
-
-    def grants(self) -> list[dict]:
-        return (yamlio.load_yaml(self.policy_path).get("budget") or {}).get("grants") or []
-
-    def events(self) -> list[str]:
-        return yamlio.load_yaml(self.log) if self.log.is_file() else []
-
+class GrantCliTests(GrantCase):
     def test_operator_adds_lists_and_removes_a_grant(self) -> None:
         code, out, err = self.run_cli("add", "pro", "10", "--expires", "24h", "--models", "big, fast")
         self.assertEqual(code, 0, err)

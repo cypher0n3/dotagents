@@ -119,5 +119,17 @@ class NoIdleSingleHomeTest(unittest.TestCase):
         self.assertIn(lib("wakefile").NO_IDLE, text)
 
 
+class CrossHostRelayDocsTest(unittest.TestCase):
+    def test_cross_host_relay_is_absent_from_r_fleet_039_and_the_skill_docs(self) -> None:
+        reqs = (SKILL.parents[1] / "docs" / "specs" / "agent-fleet-requirements.md").read_text(encoding="utf-8")
+        r039_start = reqs.index("### R-FLEET-039:")
+        r040_start = reqs.index("### R-FLEET-040:")
+        self.assertNotIn("cross-host relay", reqs[r039_start:r040_start].lower())
+        interfaces = (SKILL / "references" / "quartermaster-interfaces.md").read_text(encoding="utf-8")
+        self.assertNotIn("cross-host relay", interfaces.lower())
+        skill_text = (SKILL / "SKILL.md").read_text(encoding="utf-8")
+        self.assertNotIn("cross-host relay", skill_text.lower())
+
+
 if __name__ == "__main__":
     unittest.main()

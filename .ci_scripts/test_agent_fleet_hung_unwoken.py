@@ -6,12 +6,10 @@ from __future__ import annotations
 import time
 import unittest
 import unittest.mock
-from pathlib import Path
 from types import SimpleNamespace
 
 from agent_fleet_test_support import RULE, agent, lib
-from test_agent_fleet_daemon import PENDING_TASK
-from test_agent_fleet_noidle import WINDOW, QuartermasterCase, LadderCase, eventlog
+from fleet_daemon_test_support import PENDING_TASK, WINDOW, LadderCase, QuartermasterCase, eventlog
 from test_agent_fleet_notify import enable
 
 TICK = 60
@@ -23,7 +21,7 @@ class HungMessageTests(unittest.TestCase):
         name = "control-alpha-captain"
         action = f"Check its pane, or run fleet_agents.py agent relaunch {name}"
         key = f"no-idle:{name}"
-        ctx = SimpleNamespace(pane_bad={name: 0}, now=1200, policy={})
+        ctx = SimpleNamespace(pane_bad={name: 0}, now=1200, policy=lib("policy").with_defaults({}))
         for extra in ("", "/" + "project/" * 14):
             where = ("/home/operator/projects/github/dotagents_fleet-batch-wip" + extra
                      + f"/agents/{name}/decisions.yaml")
@@ -94,7 +92,7 @@ class CaptainHungUnwokenTests(LadderCase):
 
     def test_a_retried_hung_card_after_unblocking_keeps_the_hung_text_and_skips_the_quartermaster(self) -> None:
         self.policy["captains"][0].update(quartermaster="coord",
-                                          quartermaster_inbox=str(Path(self.tmp.name) / "coord_in"))
+                                          quartermaster_inbox=str(self.base / "coord_in"))
         self.write_policy()
         self.world.agents[0] = agent("w1:p1", "captain", status="blocked")
         self.world.proc_codes["add"] = 2
@@ -108,7 +106,7 @@ class CaptainHungUnwokenTests(LadderCase):
         retry = " ".join(self.cards("add")[-1])
         self.assertIn("before any delivered wake", retry)
         self.assertNotIn("hung-unwoken wake", retry)
-        self.assertFalse((Path(self.tmp.name) / "coord_in").exists())
+        self.assertFalse((self.base / "coord_in").exists())
         self.assertTrue(self.daemon.state["outcome_checks"]["captain"]["card"])
 
     def test_a_retried_hung_card_notifies_with_the_hung_text(self) -> None:

@@ -20,7 +20,6 @@ REFERENCES = SKILL_ROOT / "references"
 # Every skill tool is invoked by its installed path, never a relative skills/ path (R-FLEET-024).
 HERDR_SEND = ("herdr", "herdr_send.py")
 DECISION_LOG = ("decision-log", "decision_log.py")
-FLEET_MONITOR_POLICY = ("agent-fleet", "fleet_monitor_policy.py")
 
 # The daemon's state file in the per-fleet state directory; only the daemon writes it.
 STATE_FILE = "state.yaml"
@@ -106,9 +105,14 @@ def state_root(env: Mapping[str, str], home: Path) -> Path:
     return state_home(env, home) / "fleet-monitor"
 
 
+def user_home(env: Mapping[str, str]) -> Path:
+    """Return $HOME, else the user's home directory; an empty HOME is no home."""
+    return Path(env.get("HOME") or Path.home())
+
+
 def state_home(env: Mapping[str, str], home: Path) -> Path:
     """Return $XDG_STATE_HOME, or ~/.local/state."""
-    return Path(env["XDG_STATE_HOME"]) if env.get("XDG_STATE_HOME") else home / ".local" / "state"
+    return config_paths.xdg_home(env, "STATE", home)
 
 
 def state_dir(env: Mapping[str, str], home: Path, fleet: str) -> Path:

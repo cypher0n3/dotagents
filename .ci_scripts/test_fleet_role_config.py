@@ -6,7 +6,7 @@ from __future__ import annotations
 import unittest
 from unittest import mock
 
-from test_fleet_config import ReaderCase
+from fleet_config_test_support import ReaderCase
 from yaml_lite_test_support import import_lib
 
 shared_roles = import_lib("fleet_config.roles")

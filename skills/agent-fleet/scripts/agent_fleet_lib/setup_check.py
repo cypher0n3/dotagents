@@ -7,7 +7,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import TextIO
 
-from . import cli_tolerance, fleet_config, units
+from . import cli_tolerance, units
 from .errors import EXIT_ERROR, FleetError
 from .herdr import Runner
 from .meta_repo import Git, Run, default_run
@@ -97,6 +97,6 @@ def main(argv: list[str], io: Io) -> int:
         cli_tolerance.note_default(io.err, "--fleet", args.fleet)
     try:
         return run(args, io)
-    except (FleetError, fleet_config.FleetConfigError) as error:
+    except cli_tolerance.ToolError as error:
         print(f"Error: {error}", file=io.err)
         return getattr(error, "exit_code", EXIT_ERROR) or EXIT_ERROR

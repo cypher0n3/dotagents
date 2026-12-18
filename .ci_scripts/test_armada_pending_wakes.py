@@ -4,11 +4,9 @@
 from __future__ import annotations
 
 import unittest
-from pathlib import Path
 
 from agent_fleet_test_support import agent, lib, make_work_root
-from test_agent_fleet_noidle import QuartermasterCase
-from test_agent_fleet_daemon import PENDING_TASK
+from fleet_daemon_test_support import PENDING_TASK, QuartermasterCase
 
 sender = lib("sender")
 yamlio = lib("yamlio")
@@ -117,7 +115,7 @@ class ArmadaPendingWakeTests(QuartermasterCase):
         initial = self.sent_ids()
         captain_reasons = next(reason for reason in initial if reason[0] == "backlog-review")
         old_captain_id = initial[captain_reasons][0]
-        other = make_work_root(Path(self.tmp.name) / "other", agents=("strategy", "coder"))
+        other = make_work_root(self.base / "other", agents=("strategy", "coder"))
         self.policy["admiral"]["work_area"] = str(other)
         self.policy["admiral"]["inbox"] = str(other / "agents" / "strategy" / "_inbox")
         self.write_policy()

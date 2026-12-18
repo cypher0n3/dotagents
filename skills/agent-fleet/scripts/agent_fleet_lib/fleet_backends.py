@@ -75,6 +75,41 @@ def _explicit_path(args: argparse.Namespace, io: Io) -> Path | None:
     return None
 
 
+@dataclass(frozen=True)
+class ReadTarget:
+    """The registries a read command reads and the fleets it reports on and cross-checks.
+
+    explicit is set when --registry or --fleet named the registry: list, show, and usage then read it directly,
+    without the unknown-fleet or registry-tag handling (docs/specs/backend-capacity.md); validate still
+    cross-checks the fleets.
+    """
+
+    paths: list[Path]
+    fleets: list[FleetRegistry]
+    explicit: bool = False
+
+
+def _read_target(args: argparse.Namespace, io: Io) -> ReadTarget:
+    """Return the registries and fleets for a read: one explicit registry, else every fleet's own registry."""
+    explicit = _explicit_path(args, io)
+    if explicit is None:
+        infos = _inspect_fleets(io)
+        return ReadTarget(_distinct_paths(infos) if infos else [backends.default_registry_path(io.env, io.home)],
+                          infos)
+    fleet_name = getattr(args, "usage_fleet", None) or args.fleet
+    pairs = [(fleet_name, config_dir(io.env, io.home, fleet_name))] if fleet_name else configured_fleets(
+        io.env, io.home)
+    fleets = []
+    for name, directory in pairs:
+        try:
+            if PolicyStore(directory).exists():
+                PolicyStore(directory).load_valid()
+            fleets.append(FleetRegistry(name, directory, explicit, None))
+        except FleetError as error:
+            fleets.append(FleetRegistry(name, directory, None, str(error)))
+    return ReadTarget([explicit], fleets, explicit=True)
+
+
 def _resolve_write_path(args: argparse.Namespace, io: Io) -> Path:
     explicit = _explicit_path(args, io)
     if explicit is not None:
@@ -144,121 +179,97 @@ def _run_mutation(args: argparse.Namespace, io: Io) -> str:
     return output
 
 
-def _warn_invalid(infos: list[FleetRegistry], err: TextIO) -> list[dict]:
+def _warn_invalid(target: ReadTarget, err: TextIO) -> list[dict]:
+    """Warn about each fleet whose policy is invalid and return them as unknown; none for an explicit registry."""
     unknown: list[dict] = []
-    for info in infos:
+    for info in [] if target.explicit else target.fleets:
         if info.error is not None:
             print(f"Warning: fleet {info.fleet}: {info.error}", file=err)
             unknown.append({"fleet": info.fleet, "registry": "unknown", "error": info.error})
     return unknown
 
 
-def _run_read_list(args: argparse.Namespace, io: Io, infos: list[FleetRegistry]) -> str:
-    unknown = _warn_invalid(infos, io.err)
-    paths = _distinct_paths(infos)
-    entries: list[dict] = []
+def _registries(paths: list[Path], err: TextIO, unknown: list[dict]) -> list[tuple[Path, list[dict]]]:
+    """Load each registry; an unreadable one is an error when it is the only one, else a warning."""
+    loaded = []
     for path in paths:
         try:
-            loaded = backends.load_registry(path)
+            loaded.append((path, backends.load_registry(path)))
         except FleetError as error:
-            print(f"Warning: registry {path}: {error}", file=io.err)
-            continue
-        for entry in loaded:
-            if args.backend_type and entry.get("type") != args.backend_type:
-                continue
-            entries.append({**entry, "registry": str(path)})
+            if len(paths) == 1:
+                raise
+            print(f"Warning: registry {path}: {error}", file=err)
+            unknown.append({"registry": str(path), "status": "unknown", "error": str(error)})
+    return loaded
+
+
+def _tag_registry(target: ReadTarget) -> bool:
+    """Tag entries with their registry when they come from more than one, or a fleet's registry is unknown."""
+    return not target.explicit and (len(target.paths) > 1 or any(info.error is not None for info in target.fleets))
+
+
+def _tagged(entry: dict, path: Path, target: ReadTarget) -> dict:
+    """Return the entry, with its registry path when _tag_registry says so."""
+    return {**entry, "registry": str(path)} if _tag_registry(target) else dict(entry)
+
+
+def _run_read_list(args: argparse.Namespace, io: Io, target: ReadTarget) -> str:
+    unknown = _warn_invalid(target, io.err)
+    entries = [_tagged(entry, path, target) for path, loaded in _registries(target.paths, io.err, [])
+               for entry in loaded if not args.backend_type or entry.get("type") == args.backend_type]
     doc: dict = {"backends": entries}
     if unknown:
         doc["unknown_fleets"] = unknown
     return dump_yaml(doc)
 
 
-def _run_read_show(args: argparse.Namespace, io: Io, infos: list[FleetRegistry]) -> str:
-    unknown = _warn_invalid(infos, io.err)
-    matches: list[dict] = []
-    known: set[str] = set()
-    for path in _distinct_paths(infos):
-        try:
-            loaded = backends.load_registry(path)
-        except FleetError as error:
-            print(f"Warning: registry {path}: {error}", file=io.err)
-            unknown.append({"registry": str(path), "status": "unknown", "error": str(error)})
-            continue
-        for entry in loaded:
-            known.add(str(entry.get("name", "")))
-            if entry.get("name") == args.name:
-                matches.append({**entry, "registry": str(path)})
+def _run_read_show(args: argparse.Namespace, io: Io, target: ReadTarget) -> str:
+    unknown = _warn_invalid(target, io.err)
+    loaded = _registries(target.paths, io.err, unknown)
+    matches = [_tagged(entry, path, target) for path, entries in loaded
+               for entry in entries if entry.get("name") == args.name]
     if not matches:
         if unknown:
             return dump_yaml({"name": args.name, "status": "unknown", "unknown_fleets": unknown})
-        known_text = ", ".join(sorted(known)) if known else "(none)"
-        raise FleetError(f"unknown backend {args.name!r}; known backends: {known_text}")
-    doc: dict = dict(matches[0]) if len(matches) == 1 else {"backends": matches}
+        backend_ops.find_entry([entry for _path, entries in loaded for entry in entries], args.name)
+    doc: dict = matches[0] if len(matches) == 1 else {"backends": matches}
     if unknown:
         doc["unknown_fleets"] = unknown
     return dump_yaml(doc)
 
 
-def _run_read_validate(io: Io, infos: list[FleetRegistry]) -> str:
-    problems: list[str] = []
-    for info in infos:
-        if info.error is not None:
-            problems.append(f"fleet {info.fleet}: {info.error}")
-    valid_infos = [info for info in infos if info.path is not None]
-    if len(_distinct_paths(valid_infos)) > 1:
-        details = ", ".join(f"{info.fleet}={info.path}" for info in valid_infos)
+def _run_read_validate(io: Io, target: ReadTarget) -> str:
+    problems = [f"fleet {info.fleet}: {info.error}" for info in target.fleets if info.error is not None]
+    if len(target.paths) > 1:
+        details = ", ".join(f"{info.fleet}={info.path}" for info in target.fleets if info.path is not None)
         problems.append(f"configured fleets resolve to different backend registries ({details})")
-    for path in _distinct_paths(valid_infos):
+    for path in target.paths:
         try:
             registry = backends.load_registry(path)
         except FleetError as error:
             problems.append(str(error))
             continue
-        for info in valid_infos:
-            if info.path is not None and info.path.resolve() == path.resolve():
-                pol = PolicyStore(info.directory).load_valid()
-                problems.extend(backends.entry_backend_problems(pol, registry, path, io.env))
+        for info in target.fleets:
+            store = PolicyStore(info.directory)
+            if info.path is not None and info.path.resolve() == path.resolve() and store.exists():
+                problems.extend(backends.entry_backend_problems(store.load_valid(), registry, path, io.env))
     if problems:
         raise FleetError("; ".join(problems))
-    return f"backend registry OK: {valid_infos[0].path}\n"
-
-
-def _run_read_single(path: Path, args: argparse.Namespace, io: Io) -> tuple[int, str]:
-    if args.command == "list":
-        entries = backends.load_registry(path)
-        if args.backend_type:
-            entries = [entry for entry in entries if entry.get("type") == args.backend_type]
-        return 0, dump_yaml({"backends": entries})
-    if args.command == "show":
-        return 0, dump_yaml(backend_ops.find_entry(backends.load_registry(path), args.name))
-    if args.command == "validate":
-        return 0, backend_ops.validate_registry(path, args.fleet, io.env, io.home)
-    fleet_filter = args.usage_fleet or args.fleet
-    return backend_usage.render_usage(
-        path, io.env, io.home, herdr=Herdr(io.herdr_run), fetch=io.fetch, fleet_filter=fleet_filter,
-    )
+    return f"backend registry OK: {target.paths[0]}\n"
 
 
 def _run_read(args: argparse.Namespace, io: Io) -> tuple[int, str]:
-    explicit = _explicit_path(args, io)
-    if explicit is not None:
-        return _run_read_single(explicit, args, io)
-    infos = _inspect_fleets(io)
-    if not infos:
-        return _run_read_single(backends.default_registry_path(io.env, io.home), args, io)
-    has_errors = any(info.error is not None for info in infos)
-    paths = _distinct_paths(infos)
-    if not has_errors and len(paths) == 1:
-        return _run_read_single(paths[0], args, io)
+    target = _read_target(args, io)
     if args.command == "list":
-        return 0, _run_read_list(args, io, infos)
+        return 0, _run_read_list(args, io, target)
     if args.command == "show":
-        return 0, _run_read_show(args, io, infos)
+        return 0, _run_read_show(args, io, target)
     if args.command == "validate":
-        return 0, _run_read_validate(io, infos)
-    _warn_invalid(infos, io.err)
-    fleet_tuples = [(info.fleet, info.directory, info.path, info.error) for info in infos]
-    return backend_usage.render_usage_multi(fleet_tuples, io.env, herdr=Herdr(io.herdr_run), fetch=io.fetch)
+        return 0, _run_read_validate(io, target)
+    _warn_invalid(target, io.err)
+    fleets = [(info.fleet, info.directory, None if target.explicit else info.error) for info in target.fleets]
+    return backend_usage.render_usage(target.paths, fleets, io.env, herdr=Herdr(io.herdr_run), fetch=io.fetch,
+                                      tag_registry=_tag_registry(target))
 
 
 def main(argv: list[str], io: Io) -> int:

@@ -3,10 +3,12 @@
 
 from __future__ import annotations
 
+import inspect
 import unittest
+from unittest import mock
 
 from agent_fleet_test_support import agent, lib
-from test_agent_fleet_daemon import DaemonCase
+from fleet_daemon_test_support import DaemonCase
 
 yamlio = lib("yamlio")
 
@@ -40,6 +42,23 @@ class BackendWakeTests(DaemonCase):
 
     def wake_text(self) -> str:
         return super().wake_text()
+
+    def test_a_tick_reads_each_fleet_config_once_for_its_own_decisions(self) -> None:
+        self.write_registry()
+        fleet_config = lib("daemon").fleet_config
+        real = fleet_config.load
+        callers: list[str] = []
+
+        def load(*args, **kwargs):
+            names = (frame.frame.f_globals.get("__name__", "") for frame in inspect.stack())
+            callers.append(next(name for name in names if name.startswith("agent_fleet_lib.")))
+            return real(*args, **kwargs)
+
+        with mock.patch.object(fleet_config, "load", side_effect=load):
+            self.run_ticks()
+        self.assertIn("backlog-review", self.last()["reasons"])
+        # The decision log's own path lookup (workroot, through sender) is outside the tick's decisions.
+        self.assertEqual([name for name in callers if name != "agent_fleet_lib.workroot"], ["agent_fleet_lib.daemon"])
 
     def test_review_wake_carries_one_line_per_backend(self) -> None:
         self.write_registry()
@@ -96,6 +115,25 @@ class BackendWakeTests(DaemonCase):
         self.assertIn("agents must be a mapping", text)
         self.assertNotIn("Backends:", text)
         self.assertIn("degraded: fleet-monitor: backend registry unreadable", text)
+
+
+class AllUnassignedWakeTests(DaemonCase):
+    def test_an_all_unassigned_fleet_still_gets_the_backends_section(self) -> None:
+        self.board([])
+        self.policy["prompting"]["cooldown_seconds"] = 0
+        self.write_policy()
+        (self.root / "agents").mkdir(parents=True, exist_ok=True)
+        (self.root / "agents" / "fleet-config.yaml").write_text(
+            yamlio.dump_yaml({"agents": {"coder": {"purpose": "code", "kind": "pi"}}}),
+            encoding="utf-8",
+        )
+        self.world.agents = [agent("w1:p1", "captain", status="idle"), agent("w1:p2", "coder", status="working")]
+        self.world.tails["w1:p2"] = "busy\n"
+        self.run_ticks()
+        text = self.wake_text()
+        self.assertIn("  unassigned: agents 1 (1 working)\n", text)
+        self.assertIn(lib("backends").WAKE_HEADING, text)
+        self.assertNotIn("backend registry unreadable", text)
 
 
 if __name__ == "__main__":

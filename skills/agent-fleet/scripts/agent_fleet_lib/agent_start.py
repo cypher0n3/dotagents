@@ -1,8 +1,7 @@
-"""Fail a refused agent start from the pane text, and confirm a naming send took."""
+"""Fail a refused agent start from the pane text."""
 
 from __future__ import annotations
 
-import fnmatch
 import json
 import shutil
 import subprocess
@@ -20,38 +19,6 @@ def run(io, argv: list[str], *, text, invoke, at_shell, rows, process, bound: fl
         _injected(io, argv, pane, before, text=text, invoke=invoke)
         return
     _live(io, argv, pane, before, text=text, at_shell=at_shell, rows=rows, process=process, bound=bound)
-
-
-def confirm_named(io, target, *, seats, named, text, mono, sleep, bound: float, poll: float,
-                  before: list[str] | None = None) -> None:
-    """Wait until the title matches the kind's rule, or a line printed after before says it was renamed."""
-    if not target.spec.get("session_naming"):
-        return
-    deadline = mono(io) + bound
-    wanted = target.name.casefold()
-    while True:
-        seat = named(seats(io, target.kinds, name=target.name), target.name)
-        lines = text(io, seat.pane) if seat else []
-        if before is not None:
-            lines = trust.lines_after(before, lines)
-        titled = bool(seat and _title_matches(target.spec, target.name, seat.title))
-        said = any(wanted in line.casefold() and "renamed" in line.casefold() for line in lines)
-        if titled or said:
-            return
-        if mono(io) >= deadline:
-            raise FleetError("naming did not take")
-        sleep(io, min(poll, max(0.0, deadline - mono(io))))
-
-
-def _title_matches(spec: dict, name: str, title: str) -> bool:
-    """Return whether title matches the kind's title rule. `{name} | *` does not match the bare name."""
-    rule = str(spec.get("title") or "{name}")
-    pattern = rule.replace("{name}", _glob_escape(name))
-    return fnmatch.fnmatchcase(title.casefold(), pattern.casefold())
-
-
-def _glob_escape(name: str) -> str:
-    return name.replace("[", "[[]").replace("*", "[*]").replace("?", "[?]")
 
 
 def agent_not_ready(argv: list[str], error: herdr.HerdrUnavailable) -> bool:

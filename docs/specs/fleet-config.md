@@ -170,6 +170,13 @@ It takes the flag value, the environment, cwd, and the work root, and returns th
 Every tool that needs an agent's home, lane, identity, or inbox gets it from this reader; there is no second path resolver.
 `decision-log` reads shared paths and agent identity, including the map and lane folders, and ignores kinds and launch settings.
 
+### Tool Context
+
+`ToolContext` is the part of the reader that a tool keeping its own file, such as `decision-log` and `work-log`, builds from the environment, cwd, the strict-fleet flag, and the `--config` value.
+It loads the configuration once, on first use, and reports a configuration error as the tool's own error class.
+`locate` resolves the tool's file or folder from, highest first, the tool's flag, its environment variable, its path inside the fleet, and its path under `${XDG_DATA_HOME:-~/.local/share}`; strict fleet mode refuses the last.
+`FleetConfig.entry_key(name)` returns the configured agent key that matches a name in any case, and `FleetConfig.agent_at(cwd)` the configured agent whose home holds a folder.
+
 ## Consumers
 
 These paths follow the configured layout:

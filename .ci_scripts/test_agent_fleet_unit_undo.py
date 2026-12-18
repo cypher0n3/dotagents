@@ -8,7 +8,7 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-import test_agent_fleet_unit_move as move_tests
+import fleet_unit_test_support as move_tests
 
 unit_move = move_tests.unit_move
 FLEET, UID = move_tests.FLEET, move_tests.UID

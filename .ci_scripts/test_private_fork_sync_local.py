@@ -12,13 +12,14 @@ import os
 import plistlib
 import shutil
 import subprocess
-import tempfile
 import time
 import unittest
 from pathlib import Path
 
-from private_fork_test_support import SYNC, commit, git, git_env
+from git_test_support import git, git_env
+from private_fork_test_support import SYNC, commit
 from test_private_fork_sync import make_checkout
+from scratch_env import make_temp_dir
 
 STUB = '#!/bin/sh\necho "$(basename "$0") $*" >> "$STUB_LOG"\nexit "${STUB_EXIT:-0}"\n'
 
@@ -28,8 +29,7 @@ class LocalRunnerTest(unittest.TestCase):
     """The local runner works in its own clone, takes a lock, and manages its own scheduler files only."""
 
     def setUp(self) -> None:
-        self.tmp = Path(tempfile.mkdtemp())
-        self.addCleanup(shutil.rmtree, self.tmp, True)
+        self.tmp = make_temp_dir(self)
         self.upstream = self.tmp / "upstream"
         git(self.tmp, "init", "--quiet", "--initial-branch=main", str(self.upstream))
         commit(self.upstream, "shared.txt", "base\n")

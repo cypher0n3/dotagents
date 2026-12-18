@@ -2,21 +2,11 @@
 
 from __future__ import annotations
 
-import os
-from dataclasses import replace
-from pathlib import Path
-
 from . import fleet_config
-from .checks import list_agents
+from .address import FleetSelection
 from .errors import SendError
 from .exit_codes import EXIT_USAGE_ERROR
-
-
-def _configuration():
-    """Read the selected configuration and the daemon's explicit fleet selection."""
-    config = fleet_config.load(os.environ, Path.cwd())
-    selected = os.environ.get("FLEET_MONITOR_FLEET")
-    return replace(config, fleet=selected) if selected and not (config.fleet or config.fleet_name) else config
+from .runner import list_agents, list_workspaces
 
 
 def _seat(seats: list[dict], own_pane: str | None, target: str, external: bool) -> dict | None:
@@ -32,14 +22,14 @@ def _live_context(runner, config, name: str | None) -> tuple[list[dict], list[di
     seats = list_agents(runner) if needs_fleet or name is None else []
     if not needs_fleet:
         return seats, []
-    result = runner.run(["workspace", "list"]).get("result", {})
-    return seats, result.get("workspaces", []) if isinstance(result, dict) else result
+    return seats, list_workspaces(runner)
 
 
-def resolve_sender(runner, name: str | None, own_pane: str | None, *, external: bool, target: str):
+def resolve_sender(runner, name: str | None, own_pane: str | None, *, external: bool, target: str,
+                   fleet: FleetSelection | None = None):
     """Use the selected configuration and live workspace names to identify a sender."""
     try:
-        config = _configuration()
+        config = (fleet or FleetSelection()).config
         seats, workspaces = _live_context(runner, config, name)
         seat = _seat(seats, own_pane, target, external)
         return fleet_config.resolve_identity(config, name, seat, workspaces, external=external,

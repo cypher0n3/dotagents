@@ -7,6 +7,9 @@ from dataclasses import dataclass
 from datetime import datetime, timezone
 from typing import Any
 
+from . import cli_tolerance
+from .errors import TodosError
+
 
 # Allowed values, kept in step with assets/todos-schema.json.
 STATUSES = ("pending", "in_progress", "blocked", "done", "cancelled")
@@ -42,18 +45,17 @@ class TaskFilters:
 
 def parse_datetime(value: Any) -> datetime | None:
     """Return value as a UTC-aware datetime, or None if it is missing or not a recognized format."""
-    if value is None:
-        return None
     if isinstance(value, datetime):
         return value if value.tzinfo else value.replace(tzinfo=timezone.utc)
-    if isinstance(value, str):
-        for fmt in ["%Y-%m-%dT%H:%M:%SZ", "%Y-%m-%dT%H:%M:%S%z", "%Y-%m-%d %H:%M:%S", "%Y-%m-%d"]:
-            try:
-                dt = datetime.strptime(value, fmt)
-                return dt if dt.tzinfo else dt.replace(tzinfo=timezone.utc)
-            except ValueError:
-                continue
-    return None
+    if not isinstance(value, str):
+        return None
+    moment = cli_tolerance.parse_timestamp(value)
+    if moment is not None:
+        return moment
+    try:
+        return datetime.strptime(value.strip(), "%Y-%m-%d").replace(tzinfo=timezone.utc)
+    except ValueError:
+        return None
 
 
 def parse_todo(raw: dict[str, Any]) -> Todo:
@@ -125,6 +127,14 @@ def find_task_by_id(tasks: list[dict[str, Any]], task_id: str) -> tuple[dict[str
             if result:
                 return result
     return None
+
+
+def require_task(data: dict[str, Any], task_id: str) -> tuple[dict[str, Any], list[dict[str, Any]]]:
+    """Return what find_task_by_id returns for task_id, or raise TodosError naming the missing task."""
+    found = find_task_by_id(data["todos"], task_id)
+    if found is None:
+        raise TodosError(f"Task '{task_id}' not found")
+    return found
 
 
 def prune_dependencies(tasks: list[dict[str, Any]], removed_ids: set[str]) -> list[tuple[str, list[str]]]:

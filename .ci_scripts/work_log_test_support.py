@@ -6,15 +6,14 @@ import contextlib
 import importlib
 import io
 import os
-import shutil
 import sys
-import tempfile
 import unittest
 from datetime import datetime, timezone
 from pathlib import Path
 from unittest import mock
 
 import scratch_env
+from scratch_env import make_temp_dir
 
 scratch_env.isolate()
 
@@ -37,8 +36,7 @@ class WorkLogTestCase(unittest.TestCase):
     """A test case with a fresh work log root, a host zone of America/New_York, and a CLI runner."""
 
     def setUp(self) -> None:
-        self.base = Path(tempfile.mkdtemp()).resolve()
-        self.addCleanup(shutil.rmtree, self.base)
+        self.base = make_temp_dir(self)
         self.root = self.base / "worklog"
         env = {f"XDG_{name}_HOME": str(self.base / "xdg" / name.lower()) for name in ("DATA", "CONFIG")}
         env.update({"HOME": str(self.base / "home"), "TZ": "America/New_York"})

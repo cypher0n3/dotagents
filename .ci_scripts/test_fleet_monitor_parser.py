@@ -9,7 +9,7 @@ from unittest import mock
 
 from agent_fleet_test_support import agent, lib
 from herdr_test_support import FakeHerdr
-from test_agent_fleet_daemon import DaemonCase
+from fleet_daemon_test_support import DaemonCase
 
 import herdr_send
 

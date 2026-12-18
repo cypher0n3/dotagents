@@ -2,27 +2,27 @@
 
 from __future__ import annotations
 
-from . import admiral_role
+from . import admiral_role, quartermaster_role
 from .agent_target import Target
 from .errors import FleetError
-from .grant_cli import quartermaster_name
+from .herdr import caller_pane, seat_on
 from .paths import config_dir
 from .policy import PolicyStore
 
 
 def caller(io, target: Target, found: list, fleet: str, *, action: str) -> str:
     """Return an authorized caller; captains cannot run other captains."""
-    pane = io.env.get("HERDR_PANE_ID") or ""
+    pane = caller_pane(io.env)
     if not pane:
         return "operator"
-    who = next((seat for seat in found if seat.pane == pane), None)
+    who = seat_on(found, pane)
     if who is None:
         raise FleetError(f"caller pane {pane} is not a live agent")
     if who.name.casefold() == target.name.casefold():
         raise FleetError("an agent may not act on itself")
     loaded = policy(io, fleet)
-    quartermaster = named_quartermaster(loaded, io.env, io.home)
-    permitted = who_else(target, captain_names(loaded))
+    quartermaster = quartermaster_role.resolve_role_holder(loaded, io.env, io.home) if loaded else None
+    permitted = who_else(target, [captain["name"] for captain in (loaded or {}).get("captains", [])])
     allowed = {name.casefold() for name in permitted}
     if quartermaster:
         allowed.add(quartermaster.casefold())
@@ -35,33 +35,9 @@ def caller(io, target: Target, found: list, fleet: str, *, action: str) -> str:
 
 
 def policy(io, fleet: str) -> dict | None:
-    """Return the fleet policy, or None when it is missing or unreadable."""
+    """Return the validated fleet policy, or None when it is missing; an invalid one raises FleetError."""
     store = PolicyStore(config_dir(io.env, io.home, fleet))
-    if not store.exists():
-        return None
-    try:
-        loaded = store.load()
-    except FleetError:
-        return None
-    return loaded if isinstance(loaded, dict) else None
-
-
-def named_quartermaster(loaded: dict | None, env, home) -> str | None:
-    """Return the quartermaster name, or None when the policy names none and no single-fleet captain holds the role."""
-    if not loaded:
-        return None
-    try:
-        return quartermaster_name(loaded, env, home)
-    except (KeyError, TypeError):
-        return None
-
-
-def captain_names(loaded: dict | None) -> list[str]:
-    """Return captain names from the policy. Entries do not decide who the fleet's captains are."""
-    captains = (loaded or {}).get("captains")
-    if not isinstance(captains, list):
-        return []
-    return [str(captain["name"]) for captain in captains if isinstance(captain, dict) and captain.get("name")]
+    return store.load_valid() if store.exists() else None
 
 
 def who_else(target: Target, captains: list[str]) -> list[str]:

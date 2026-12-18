@@ -2,21 +2,23 @@
 
 from __future__ import annotations
 
+import fnmatch
 import json
 import re
 import shlex
 import subprocess
 import sys
 import time
-from collections.abc import Mapping
 from pathlib import Path
 
-from . import agent_permit, agent_start, command_gen, herdr, sender
+from fleet_config import unique_named
+
+from . import agent_start, command_gen, herdr, sender, trust
 from .agent_target import Target
 from .bounded import run_bounded
 from .daemon import load_profiles
 from .errors import FleetError
-from .herdr import Herdr, Seat
+from .herdr import Herdr, Seat, unique_named_seat
 from .paths import HERDR_SEND, agents_root, resolve_tool
 from .reasons import READY, WORKING
 from .screen import read_input_box
@@ -49,20 +51,6 @@ def seats(io, kinds_map: dict, *, name: str | None = None, reported: list[dict] 
         if not _at_shell(pane, panes, _process(io, pane)):
             active.append(row)
     return herdr.seats(active, kinds_map)
-
-
-def named(found: list[Seat], name: str) -> Seat | None:
-    """Return the seat whose name matches, ignoring case."""
-    folded = name.casefold()
-    matches = [seat for seat in found if seat.name.casefold() == folded]
-    if len(matches) > 1:
-        raise FleetError(f"ambiguous agent name {name!r}; found: {', '.join(seat.name for seat in matches)}")
-    return matches[0] if matches else None
-
-
-def allow(io, target: Target, _entries: Mapping, found: list[Seat], fleet: str, *, action: str) -> str:
-    """Return an authorized caller; captains cannot run other captains."""
-    return agent_permit.caller(io, target, found, fleet, action=action)
 
 
 def pane_for_launch(io, target: Target, requested: str | None) -> tuple[str, tuple[str, ...]]:
@@ -116,10 +104,10 @@ def require_rename(io, spec: dict) -> None:
 def until_idle(io, target: Target, wait: float) -> Seat | None:
     """Poll while the seat is working, up to wait seconds. None means it exited during the wait."""
     deadline = _mono(io) + wait
-    current = named(seats(io, target.kinds, name=target.name), target.name)
+    current = unique_named_seat(seats(io, target.kinds, name=target.name), target.name)
     while current is not None and current.state == WORKING and _mono(io) < deadline:
         _sleep(io, min(POLL_SECONDS, deadline - _mono(io)))
-        current = named(seats(io, target.kinds, name=target.name), target.name)
+        current = unique_named_seat(seats(io, target.kinds, name=target.name), target.name)
     return current
 
 
@@ -165,10 +153,29 @@ def execute(io, command: str) -> None:
     _require_sent(io, argv, stdout)
 
 
-def confirm_named(io, target: Target, *, before: list[str]) -> None:
-    """Wait until the naming send took. The title matches, or a line added after before says it was renamed."""
-    agent_start.confirm_named(io, target, seats=seats, named=named, text=pane_history, mono=_mono, sleep=_sleep,
-                              bound=BOUND_SECONDS, poll=POLL_SECONDS, before=before)
+def confirm_named(io, target: Target, *, before: list[str]) -> bool:
+    """Return whether the naming send took within the herdr timeout: the title matches the kind's rule, or a line
+    added after before says the session was renamed. A kind without session naming has nothing to confirm."""
+    if not target.spec.get("session_naming"):
+        return True
+    deadline = _mono(io) + BOUND_SECONDS
+    wanted = target.name.casefold()
+    while True:
+        seat = unique_named_seat(seats(io, target.kinds, name=target.name), target.name)
+        lines = trust.lines_after(before, pane_history(io, seat.pane)) if seat else []
+        titled = bool(seat and _title_matches(target.spec, target.name, seat.title))
+        if titled or any(wanted in line.casefold() and "renamed" in line.casefold() for line in lines):
+            return True
+        if _mono(io) >= deadline:
+            return False
+        _sleep(io, min(POLL_SECONDS, max(0.0, deadline - _mono(io))))
+
+
+def _title_matches(spec: dict, name: str, title: str) -> bool:
+    """Return whether title matches the kind's title rule. `{name} | *` does not match the bare name."""
+    rule = str(spec.get("title") or "{name}")
+    escaped = name.replace("[", "[[]").replace("*", "[*]").replace("?", "[?]")
+    return fnmatch.fnmatchcase(title.casefold(), rule.replace("{name}", escaped).casefold())
 
 
 def close_send(io, command: str) -> None:
@@ -206,15 +213,10 @@ def wait_registered(io, pane: str) -> bool:
     return _until(io, registered)
 
 
-def wait_shell(io, pane: str) -> bool:
-    """Poll until the pane is a shell, or the herdr timeout elapses."""
-    return _until(io, lambda: shell_foreground(io, pane))
-
-
 def wait_box(io, target: Target, pane: str) -> bool:
     """Poll until the visible screen is a verified empty input box, or the herdr timeout elapses."""
     def ready() -> bool:
-        seat = named(seats(io, target.kinds, name=target.name), target.name)
+        seat = unique_named_seat(seats(io, target.kinds, name=target.name), target.name)
         return bool(seat and seat.pane == pane and _empty_box(io, target, seat))
 
     return _until(io, ready)
@@ -290,7 +292,7 @@ def wait_ready(io, target: Target, *, watch_dialog: bool) -> str:
         raise FleetError(f"kind {kind} ready wait is unverified")
     deadline = _mono(io) + BOUND_SECONDS
     while True:
-        seat = named(seats(io, target.kinds, name=target.name), target.name)
+        seat = unique_named_seat(seats(io, target.kinds, name=target.name), target.name)
         if seat and watch_dialog and _opens_dialog(io, target, seat):
             return "needs_trust"
         if seat and _launch_ready(io, target, seat):
@@ -443,10 +445,8 @@ def _profiles(io) -> dict:
 
 def kind_spec(target: Target, kind: str) -> dict:
     """Return the live seat's kind spec, or the entry's kind when that live kind is not known."""
-    for key, spec in target.kinds.items():
-        if key.casefold() == kind.casefold():
-            return spec
-    return target.spec
+    key = unique_named(target.kinds, kind, error=FleetError)
+    return target.kinds[key] if key is not None else target.spec
 
 
 def _mono(io) -> float:

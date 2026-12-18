@@ -15,9 +15,10 @@ import unittest.mock
 from datetime import datetime
 from pathlib import Path
 
-from agent_fleet_test_support import (NO_XDG_ENV, FakeHerdrRun, agent, agent_list_json, call_main, git, lib,
+from agent_fleet_test_support import (NO_XDG_ENV, SKILL, FakeHerdrRun, agent, agent_list_json, call_main, lib,
                                       make_repo, make_work_root, run_script, script)
-from git_test_support import scrubbed_os_environ
+from git_test_support import git, scrubbed_os_environ
+from scratch_env import make_temp_dir
 
 kickoff = lib("kickoff")
 herdr = lib("herdr")
@@ -71,8 +72,8 @@ BOARD = """todos:
 class KickoffCase(unittest.TestCase):
     def setUp(self) -> None:
         self.enterContext(scrubbed_os_environ())
-        self.tmp = tempfile.TemporaryDirectory()
-        self.root = make_work_root(Path(self.tmp.name))
+        self.base = make_temp_dir(self)
+        self.root = make_work_root(self.base)
         (self.root / "agents" / "fleet-config.yaml").write_text(yamlio.dump_yaml({"agents": {
             name: {"purpose": "Works.", "kind": "pi"} for name in ("captain", "coder")}}), encoding="utf-8")
         (self.root / "agents" / "_data" / "todos.yaml").write_text(BOARD, encoding="utf-8")
@@ -80,9 +81,6 @@ class KickoffCase(unittest.TestCase):
         self.run = FakeHerdrRun({("agent", "list"): agent_list_json(agent("w1:p1", "captain"),
                                                                     agent("w1:p2", "coder", status="working"))})
         self.env = {"HERDR_ENV": "1", **NO_XDG_ENV}
-
-    def tearDown(self) -> None:
-        self.tmp.cleanup()
 
     def kick(self, argv: list[str], cwd: Path | None = None, git_runner=hygiene.git_runner) -> tuple[int, str, str]:
         return call_main(kickoff.main, argv, lambda out, err: kickoff.Io(
@@ -128,7 +126,7 @@ class KickoffTests(KickoffCase):
         self.assertIn("evergreen", doc)
 
     def fleet_policy(self, **work: object) -> None:
-        base = Path(self.tmp.name)
+        base = self.base
         policy = copy.deepcopy(policy_mod.DEFAULT_POLICY)
         policy["captains"] = [policy_mod.new_captain("work_area", str(self.root), NO_XDG_ENV),
                               policy_mod.new_captain("work_area", "/x", NO_XDG_ENV)]
@@ -183,11 +181,14 @@ class KickoffTests(KickoffCase):
                 self.assertEqual(doc["inbox"]["convention"],
                                  "drain with python3 ~/.agents/skills/agent-fleet/scripts/agent_mail.py drain, "
                                  "which moves each printed item to agents/boss/_inbox/read/")
-                self.assertIn("captain/dispatch-protocol.md", doc["rules"]["sources_of_truth"])
+                truth = doc["rules"]["sources_of_truth"]
+                self.assertIn("~/.agents/skills/agent-fleet/references/fleet-rules.md#lane-limits", truth)
+                self.assertTrue((SKILL / "references" / "fleet-rules.md").is_file())
+                self.assertNotIn("dispatch-protocol.md", truth)
 
     def test_a_work_root_outside_the_fleet_or_a_bad_policy_keeps_the_defaults(self) -> None:
         self.fleet_policy(todos="agents/board.yaml")
-        other = make_work_root(Path(self.tmp.name) / "elsewhere")
+        other = make_work_root(self.base / "elsewhere")
         (other / "agents" / "fleet-config.yaml").write_text(yamlio.dump_yaml({"agents": {
             "captain": {"purpose": "Captains.", "kind": "pi"}}}), encoding="utf-8")
         (other / "agents" / "_data" / "todos.yaml").write_text(BOARD, encoding="utf-8")
@@ -289,7 +290,7 @@ class KickoffTests(KickoffCase):
         self.assertIn("cwd is outside a known agent folder", err)
         code, _, err = self.kick([], cwd=self.root / "agents" / "_data")
         self.assertIn("cwd is outside a known agent folder", err)
-        code, _, err = self.kick([], cwd=Path(self.tmp.name))
+        code, _, err = self.kick([], cwd=self.base)
         self.assertIn("no work root", err)
 
     def test_invalid_kinds_override_stops(self) -> None:
@@ -302,7 +303,7 @@ class KickoffTests(KickoffCase):
 
     def test_work_root_from_env_still_requires_an_agent_folder(self) -> None:
         self.env["AGENT_WORK_ROOT"] = str(self.root)
-        code, out, err = self.kick([], cwd=Path(self.tmp.name))
+        code, out, err = self.kick([], cwd=self.base)
         self.assertEqual((code, out), (1, ""))
         self.assertIn("known agent folder", err)
 
@@ -450,11 +451,8 @@ class HerdrReaderTests(unittest.TestCase):
 class RepoHygieneTests(unittest.TestCase):
     def setUp(self) -> None:
         self.enterContext(scrubbed_os_environ())
-        self.tmp = tempfile.TemporaryDirectory()
-        self.root = make_work_root(Path(self.tmp.name))
-
-    def tearDown(self) -> None:
-        self.tmp.cleanup()
+        self.base = make_temp_dir(self)
+        self.root = make_work_root(self.base)
 
     def run_cli(self, argv: list[str], cwd: Path | None = None,
                 env: dict | None = None) -> tuple[int, dict | None, str]:
@@ -466,7 +464,7 @@ class RepoHygieneTests(unittest.TestCase):
 
     def test_counts_and_over_cap_flag(self) -> None:
         app = make_repo(self.root / "repos" / "app", branches=4)
-        git("worktree", "add", "-q", str(Path(self.tmp.name) / "app_wt"), "-b", "wt", cwd=app)
+        git(app, "worktree", "add", "-q", str(self.base / "app_wt"), "-b", "wt")
         make_repo(self.root / "repos" / "meta")
         code, doc, _ = self.run_cli(["--branch-cap", "4", "--worktree-cap", "1"])
         self.assertEqual(code, repo_hygiene.OVER_CAP_EXIT)
@@ -477,7 +475,7 @@ class RepoHygieneTests(unittest.TestCase):
 
     def test_a_worktree_under_repos_counts_its_repository_once(self) -> None:
         app = make_repo(self.root / "repos" / "app")
-        git("worktree", "add", "-q", str(self.root / "repos" / "app_wt"), "-b", "wt", cwd=app)
+        git(app, "worktree", "add", "-q", str(self.root / "repos" / "app_wt"), "-b", "wt")
         code, doc, _ = self.run_cli([])
         self.assertEqual(code, 0)
         self.assertEqual([entry["name"] for entry in doc["repos"]], ["app"])
@@ -497,14 +495,14 @@ class RepoHygieneTests(unittest.TestCase):
         self.assertIn("Error:", err)
 
     def test_no_work_root_and_bad_cap(self) -> None:
-        code, doc, err = self.run_cli([], cwd=Path(self.tmp.name))
+        code, doc, err = self.run_cli([], cwd=self.base)
         self.assertEqual((code, doc), (1, None))
         self.assertIn("no work root", err)
         with self.assertRaises(SystemExit), unittest.mock.patch("sys.stderr", io.StringIO()):
             repo_hygiene.parse_args(["--branch-cap", "-1"])
 
     def fleet_env(self, hygiene_caps: dict | None) -> dict:
-        base = Path(self.tmp.name)
+        base = self.base
         policy = copy.deepcopy(policy_mod.DEFAULT_POLICY)
         policy["captains"] = [policy_mod.new_captain("work_area", str(self.root), NO_XDG_ENV)]
         if hygiene_caps is not None:
@@ -530,7 +528,7 @@ class RepoHygieneTests(unittest.TestCase):
     def test_fleet_default_caps_flag_override_and_absolute_result(self) -> None:
         make_repo(self.root / "repos" / "app")
         env = self.fleet_env(None)
-        absolute = Path(self.tmp.name) / "abs.yaml"
+        absolute = self.base / "abs.yaml"
         code, doc, _ = self.run_cli(["--fleet", "alpha", "--worktree-cap", "0", "--result", str(absolute)], env=env)
         self.assertEqual(code, repo_hygiene.OVER_CAP_EXIT)
         self.assertEqual((doc["repos"][0]["branch_cap"], doc["repos"][0]["worktree_cap"]), (20, 0))
@@ -541,7 +539,7 @@ class RepoHygieneTests(unittest.TestCase):
         code, doc, err = self.run_cli(["--fleet", "beta"], env=env)
         self.assertEqual((code, doc), (1, None))
         self.assertIn("Error:", err)
-        blocker = Path(self.tmp.name) / "file"
+        blocker = self.base / "file"
         blocker.write_text("", encoding="utf-8")
         code, doc, err = self.run_cli(["--fleet", "alpha", "--result", str(blocker / "r.yaml")], env=env)
         self.assertEqual((code, doc), (1, None))

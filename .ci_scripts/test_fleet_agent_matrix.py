@@ -7,9 +7,8 @@ import json
 
 from agent_fleet_test_support import lib
 
-from fleet_agent_real_support import RealRunCase
+from fleet_agent_real_support import RealRunCase, config_text
 import test_fleet_agent_trust as trust_cases
-from test_fleet_agent_trust import _config
 
 
 class KindLifecycleTests(RealRunCase):
@@ -18,7 +17,7 @@ class KindLifecycleTests(RealRunCase):
     def lifecycle(self, kind: str) -> None:
         name = 'Implementer'
         home = self.work / 'agents' / name
-        self.write_config(_config(name, kind))
+        self.write_config(config_text(name, kind))
         if kind == 'claude':
             self.home.mkdir(parents=True, exist_ok=True)
             (self.home / '.claude.json').write_text(
@@ -46,7 +45,7 @@ class KindLifecycleTests(RealRunCase):
 
     def test_verified_actions_adopt_only_the_selected_fleet(self) -> None:
         """Actual launch, ordinary resume and stop adopt; shared peer lookups stay read-only (R-FLEET-158)."""
-        self.write_config(_config('Implementer', 'pi'))
+        self.write_config(config_text('Implementer', 'pi'))
         old = self.config_home / 'fleet-monitor' / 'alpha'
         new = self.config_home / 'agent-fleet' / 'fleets' / 'alpha'
         old.mkdir(parents=True)
@@ -85,7 +84,7 @@ class KindLifecycleTests(RealRunCase):
         self.lifecycle('agy')
 
     def test_unverified_grok_is_only_previewed(self) -> None:
-        self.write_config(_config('Implementer', 'grok'))
+        self.write_config(config_text('Implementer', 'grok'))
         for action, flags in (('launch', []), ('relaunch', ['--fresh'])):
             if action == 'relaunch':
                 self.session.command(['tab', 'create', '--workspace', self.session.workspace,
@@ -102,7 +101,7 @@ class KindLifecycleTests(RealRunCase):
         self.assertEqual(self.sends, [])
 
     def test_xorc_without_a_launch_template_is_refused(self) -> None:
-        self.write_config(_config('Implementer', 'xorc'))
+        self.write_config(config_text('Implementer', 'xorc'))
         for action, flags in (('launch', []), ('relaunch', ['--fresh'])):
             code, _out, err = self.command('agent', action, 'Implementer', *flags)
             self.assertEqual(code, 1)

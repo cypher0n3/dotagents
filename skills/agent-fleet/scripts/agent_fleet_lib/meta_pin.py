@@ -11,7 +11,7 @@ from pathlib import Path
 
 from . import fleet_config, locked_file
 from .errors import FleetError
-from .herdr import Herdr, HerdrUnavailable
+from .herdr import Herdr, HerdrUnavailable, caller_pane, seat_on, seats
 from .meta_board import evidence_problem, latest, load_task, unit_children
 from .meta_repo import Child, Git, MetaRefusal, reachable, require_initialized, resolve, target_tip
 
@@ -24,7 +24,7 @@ def pin_owner(owner: str, entries: Mapping[str, dict]) -> str | None:
     if fleet_config.meta.pin_owner_role(owner) != "captain":
         return owner
     by_role = next((name for name, entry in entries.items() if entry.get("role") == "captain"), None)
-    by_name = next((name for name in entries if name.casefold() == "captain"), None)
+    by_name = fleet_config.unique_named(entries, "captain")
     admiral = next((name for name, entry in entries.items() if entry.get("role") == "admiral"), None)
     return by_role or by_name or admiral
 
@@ -34,14 +34,14 @@ def check_caller(env: Mapping[str, str], herdr: Herdr, owner: str | None, fleet:
 
     A seat named <agent>@<fleet> must name this fleet.
     """
-    pane = env.get("HERDR_PANE_ID") or ""
+    pane = caller_pane(env)
     if not pane:
         return "operator"
     try:
-        seat = next((agent for agent in herdr.agents() if agent.get("pane_id") == pane), None)
+        seat = seat_on(seats(herdr.agents(), {}), pane)
     except HerdrUnavailable as error:
         raise MetaRefusal(f"cannot identify the caller on pane {pane}: {error}") from error
-    name, at, suffix = str((seat or {}).get("name") or "").partition("@")
+    name, at, suffix = (seat.name if seat else "").partition("@")
     if at and (fleet is None or suffix.casefold() != fleet.casefold()):
         raise MetaRefusal(f"the caller on pane {pane} is {name}@{suffix}, not an agent of fleet "
                           f"{fleet or '(unnamed; set the fleet key)'}")

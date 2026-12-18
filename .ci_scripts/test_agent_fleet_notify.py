@@ -6,15 +6,13 @@ from __future__ import annotations
 import base64
 import io
 import subprocess
-import tempfile
 import unittest
-from datetime import datetime, timezone
-from pathlib import Path
+from datetime import datetime, time, timezone
 
 from agent_fleet_test_support import NO_XDG_ENV, RULE, FakeNotifyHost, agent, lib
-from test_agent_fleet_daemon import DaemonCase
+from fleet_daemon_test_support import WINDOW, CaptainLadderCase, DaemonCase, QuartermasterCase
 from test_agent_fleet_captain_missing import CaptainCase
-from test_agent_fleet_noidle import WINDOW, QuartermasterLadderTests, CaptainLadderTests
+from scratch_env import make_temp_dir
 
 wallclock = lib("wallclock")
 notify = lib("notify")
@@ -29,20 +27,17 @@ INJECTION = "x\"; rm -rf ~ #\n$(reboot) `id` ' & | <b>bold</b>\x1b[31m"
 
 class NotifierCase(unittest.TestCase):
     def setUp(self) -> None:
-        self.tmp = tempfile.TemporaryDirectory()
-        self.log_path = Path(self.tmp.name) / "event_log.yaml"
+        temp = make_temp_dir(self)
+        self.log_path = temp / "event_log.yaml"
         self.lines: list[str] = []
         self.fake = FakeNotifyHost(commands=("notify-send",), bus=True)
-
-    def tearDown(self) -> None:
-        self.tmp.cleanup()
 
     def write(self, text: str) -> None:
         self.lines.append(text)
         eventlog.append(self.log_path, text, 1_800_000_000.0, eventlog.Limits())
 
     def notifier(self, **settings: object) -> object:
-        policy = {"notify": settings} if settings else {}
+        policy = lib("policy").with_defaults({"notify": settings} if settings else {})
         return notify.Notifier(policy, self.fake.host(), self.write, degraded.DegradedStates(self.log_path, self.write))
 
     def send(self, notifier, urgent: bool = False) -> str:
@@ -206,7 +201,8 @@ class NotifierTests(NotifierCase):
         for quiet, minutes, inside in ((day, 9 * 60, True), (day, 17 * 60, False), (day, 8 * 60, False),
                                        (night, 23 * 60, True), (night, 6 * 60, True), (night, 7 * 60, False),
                                        (None, 0, False)):
-            self.assertEqual(wallclock.in_quiet_hours(quiet, minutes), inside, (quiet, minutes))
+            local = time(minutes // 60, minutes % 60)
+            self.assertEqual(wallclock.in_quiet_hours(quiet, local), inside, (quiet, minutes))
 
     def test_unwritable_event_log_never_raises(self) -> None:
         def broken(_text: str) -> None:
@@ -227,7 +223,7 @@ class NotifierTests(NotifierCase):
     def test_real_host_shape(self) -> None:
         host = notify.real_host({})
         self.assertIsInstance(host.osrelease, str)
-        self.assertIn(host.local_minutes(0.0), range(24 * 60))
+        self.assertIsInstance(host.local_time(0.0), time)
 
 
 class PolicyTests(unittest.TestCase):
@@ -298,7 +294,7 @@ class StuckInputNotifyTests(DaemonCase):
                       "Clear or submit the draft in captain's pane.", self.notify.runs[0][-1])
 
 
-class NoIdleNotifyTests(CaptainLadderTests):
+class NoIdleNotifyTests(CaptainLadderCase):
     def test_operator_rung_notifies_once_per_episode(self) -> None:
         enable(self)
         self.tick()
@@ -310,7 +306,7 @@ class NoIdleNotifyTests(CaptainLadderTests):
         self.assertIn("Inspect captain's pane, then steer or restart it.", self.notify.runs[0][-1])
 
 
-class QuartermasterNotifyTests(QuartermasterLadderTests):
+class QuartermasterNotifyTests(QuartermasterCase):
     def test_quartermaster_alert_notifies_with_its_key(self) -> None:
         enable(self)
         self.tick()

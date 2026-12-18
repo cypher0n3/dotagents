@@ -80,6 +80,19 @@ def _offset(match: re.Match[str]) -> timedelta:
     return -offset if match["sign"] == "-" else offset
 
 
+def normalise_timestamp(parser: Any, args: argparse.Namespace, switch: str) -> None:
+    """Replace a timestamp switch's value with its UTC form, noting the change, or report a usage error (exit 1)."""
+    dest = switch[2:].replace("-", "_")
+    text = getattr(args, dest)
+    moment = parse_timestamp(text)
+    if moment is None:
+        parser.error(f"argument {switch}: invalid timestamp {text!r}: use a timestamp such as YYYY-MM-DDTHH:MM:SSZ", 1)
+    value = moment.strftime("%Y-%m-%dT%H:%M:%SZ")
+    if value != text:
+        note_default(sys.stderr, switch, value)
+        setattr(args, dest, value)
+
+
 def note_default(stream: TextIO, switch: str, value: object) -> bool:
     """Write the one line that reports a defaulted or normalised switch value; return whether it was written."""
     return note_fix(stream, f"defaulted {switch} to {value}")

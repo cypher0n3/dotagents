@@ -6,13 +6,13 @@ from __future__ import annotations
 import importlib
 import json
 import socket
-import tempfile
 import threading
 import unittest
 from pathlib import Path
 
 from agent_fleet_test_support import lib
 from herdr_test_support import SCRIPTS
+from scratch_env import make_temp_dir
 
 herdr_events = importlib.import_module("herdr_lib.events")
 
@@ -52,11 +52,8 @@ class Server:
 
 class HerdrEventsTests(unittest.TestCase):
     def setUp(self) -> None:
-        self.tmp = tempfile.TemporaryDirectory()
-        self.path = Path(self.tmp.name) / "herdr.sock"
-
-    def tearDown(self) -> None:
-        self.tmp.cleanup()
+        temp = make_temp_dir(self)
+        self.path = temp / "herdr.sock"
 
     def serve(self, replies: list[bytes], hold: bool = False) -> Server:
         server = Server(self.path, replies, hold)
@@ -120,6 +117,8 @@ class HerdrEventsTests(unittest.TestCase):
         self.assertEqual(herdr_events.socket_path({"HERDR_SOCKET_PATH": "/s"}, home), Path("/s"))
         self.assertEqual(herdr_events.socket_path({"XDG_CONFIG_HOME": "/c"}, home), Path("/c/herdr/herdr.sock"))
         self.assertEqual(herdr_events.socket_path({}, home), home / ".config" / "herdr" / "herdr.sock")
+        self.assertEqual(herdr_events.socket_path({"XDG_CONFIG_HOME": "  "}, home),
+                         home / ".config" / "herdr" / "herdr.sock")
 
     def test_client_ships_in_the_herdr_skill_and_agent_fleet_uses_that_copy(self) -> None:
         self.assertEqual(Path(herdr_events.__file__).resolve(), (SCRIPTS / "herdr_lib" / "events.py").resolve())

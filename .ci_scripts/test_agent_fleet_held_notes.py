@@ -7,7 +7,7 @@ import unittest
 import unittest.mock
 
 from agent_fleet_test_support import lib
-from test_agent_fleet_daemon import DaemonCase
+from fleet_daemon_test_support import DaemonCase
 
 errors = lib("errors")
 eventlog = lib("eventlog")

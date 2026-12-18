@@ -14,6 +14,7 @@ from pathlib import Path
 from unittest import mock
 
 from yaml_lite_test_support import LIB, import_lib, yaml_lite
+from scratch_env import make_temp_dir
 
 locked_file = import_lib("locked_file")
 
@@ -34,9 +35,7 @@ WRITER = textwrap.dedent("""
 
 class DumpCheckedTest(unittest.TestCase):
     def setUp(self) -> None:
-        temp = tempfile.TemporaryDirectory()
-        self.addCleanup(temp.cleanup)
-        self.root = Path(temp.name)
+        self.root = make_temp_dir(self)
         self.path = self.root / "todos.yaml"
 
     def good(self) -> Path:
@@ -48,8 +47,9 @@ class DumpCheckedTest(unittest.TestCase):
             self.assertEqual(self.good(), self.root / "state" / "agent-tool-good" / f"{digest}-todos.yaml")
             yaml_lite.dump_checked({"n": 1}, self.path)
             self.assertEqual(yaml_lite.load(self.good()), {"n": 1})
-        with mock.patch.dict(os.environ, {"XDG_STATE_HOME": "", "HOME": str(self.root)}):
-            self.assertEqual(self.good().parent, self.root / ".local" / "state" / "agent-tool-good")
+        for blank in ("", "  "):
+            with mock.patch.dict(os.environ, {"XDG_STATE_HOME": blank, "HOME": str(self.root)}):
+                self.assertEqual(self.good().parent, self.root / ".local" / "state" / "agent-tool-good")
         self.assertEqual(sorted(p.name for p in self.root.iterdir()), ["state", "todos.yaml"])
 
     def test_first_write_creates_the_file_and_its_good_copy(self) -> None:

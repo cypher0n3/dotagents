@@ -260,6 +260,70 @@ class TimestampTests(unittest.TestCase):
         self.assertEqual(stream.getvalue(), "Note: defaulted --evidence-when to 2026-12-11T09:59:00Z\n")
 
 
+class NormaliseTimestampTests(unittest.TestCase):
+    def test_a_timestamp_is_rewritten_to_its_utc_form_with_a_note(self) -> None:
+        args = argparse.Namespace(evidence_when="2026-12-11T04:59:00-05:00")
+        err = io.StringIO()
+        with contextlib.redirect_stderr(err):
+            cli_tolerance.normalise_timestamp(build(), args, "--evidence-when")
+        self.assertEqual(args.evidence_when, "2026-12-11T09:59:00Z")
+        self.assertEqual(err.getvalue(), "Note: defaulted --evidence-when to 2026-12-11T09:59:00Z\n")
+
+    def test_a_canonical_timestamp_is_kept_without_a_note(self) -> None:
+        args = argparse.Namespace(evidence_when="2026-12-11T09:59:00Z")
+        err = io.StringIO()
+        with contextlib.redirect_stderr(err):
+            cli_tolerance.normalise_timestamp(build(), args, "--evidence-when")
+        self.assertEqual((args.evidence_when, err.getvalue()), ("2026-12-11T09:59:00Z", ""))
+
+    def test_an_invalid_timestamp_is_a_usage_error_with_exit_code_1(self) -> None:
+        parser = build()
+        run(["answer", "A", "--evidence", "e", "--evidence-when", "soon"], parser)
+        err = io.StringIO()
+        with contextlib.redirect_stderr(err), self.assertRaises(SystemExit) as stop:
+            cli_tolerance.normalise_timestamp(parser, argparse.Namespace(evidence_when="soon"), "--evidence-when")
+        self.assertEqual(stop.exception.code, 1)
+        self.assertIn("argument --evidence-when: invalid timestamp 'soon': use a timestamp such as "
+                      "YYYY-MM-DDTHH:MM:SSZ", err.getvalue())
+
+
+class ReportToolErrorTests(unittest.TestCase):
+    def report(self, error: Exception, argv: list[str]) -> tuple[object, str]:
+        """Report error for a parser that parsed argv; return the exit code and stderr."""
+        parser = build()
+        run(argv, parser)
+        err = io.StringIO()
+        with contextlib.redirect_stderr(err):
+            try:
+                code: object = cli_tolerance.report_tool_error(parser, error)
+            except SystemExit as stop:
+                code = stop.code
+        return code, err.getvalue()
+
+    def test_a_tool_error_is_an_error_line_with_exit_code_1(self) -> None:
+        self.assertEqual(self.report(cli_tolerance.ToolError("no such card"), ["list"]),
+                         (1, "Error: no such card\n"))
+
+    def test_a_tool_error_class_can_name_its_own_lead_in(self) -> None:
+        class WriteError(cli_tolerance.ToolError):
+            label = "Error writing file"
+
+        self.assertEqual(self.report(WriteError("disk full"), ["list"]), (1, "Error writing file: disk full\n"))
+
+    def test_a_usage_error_is_reported_with_its_corrected_example(self) -> None:
+        error = cli_tolerance.UsageError("bad option", fix=("--option", "B"))
+        code, err = self.report(error, ["answer", "a", "--evidence", "e", "--option", "z"])
+        self.assertEqual(code, 1)
+        self.assertIn("bad option", err)
+        self.assertIn("--option B", err)
+        self.assertNotIn("--option Z", err)
+
+    def test_a_usage_error_without_a_fix_keeps_the_command_line(self) -> None:
+        code, err = self.report(cli_tolerance.UsageError("bad"), ["list", "--count", "3"])
+        self.assertEqual(code, 1)
+        self.assertIn("--count 3", err)
+
+
 class ExampleTests(unittest.TestCase):
     def stopped(self, argv: list[str]) -> str:
         with self.assertRaises(Stopped) as stopped:

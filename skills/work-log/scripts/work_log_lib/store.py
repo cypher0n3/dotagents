@@ -74,18 +74,6 @@ def instant(text: str) -> datetime:
     return datetime.fromisoformat(text)
 
 
-def load(path: Path, codes: Codes) -> dict[str, Any]:
-    """Load and validate a day file; raise WorkLogError when it is missing or invalid."""
-    try:
-        data = yaml_lite.load(path)
-    except FileNotFoundError as error:
-        raise WorkLogError(f"File not found: {path}") from error
-    except yaml_lite.YamlLiteError as error:
-        raise WorkLogError(f"Cannot parse {path}: {error}") from error
-    validate(data, path, codes)
-    return data
-
-
 def problem(data: Any, path: Path, codes: Codes) -> str | None:
     """Return why data is not a valid day file at path, or None when it is."""
     try:

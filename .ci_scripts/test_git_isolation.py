@@ -10,17 +10,10 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from git_test_support import clean_git_env
+from git_test_support import clean_git_env, git
 
 HERE = Path(__file__).resolve().parent
 GIT_TEST = "test_agent_fleet_kickoff.RepoHygieneTests.test_counts_and_over_cap_flag"
-
-
-def git(repo: Path, *argv: str) -> str:
-    """Run git -C repo with a scrubbed environment and return its stdout."""
-    result = subprocess.run(["git", "-C", str(repo), *argv], env=clean_git_env(), check=True,
-                            capture_output=True, text=True)
-    return result.stdout
 
 
 def snapshot(repo: Path) -> tuple[str, str, str, str]:
@@ -35,7 +28,7 @@ class GitIsolationTests(unittest.TestCase):
             sentinel = Path(tmp) / "sentinel"
             sentinel.mkdir()
             git(sentinel, "init", "-q", "-b", "main")
-            git(sentinel, "-c", "user.email=t@t", "-c", "user.name=t", "commit", "-q", "--allow-empty", "-m", "s")
+            git(sentinel, "commit", "-q", "--allow-empty", "-m", "s")
             before = snapshot(sentinel)
             env = dict(os.environ, GIT_DIR=str(sentinel / ".git"), GIT_WORK_TREE=str(sentinel),
                        GIT_INDEX_FILE=str(sentinel / ".git" / "index"))

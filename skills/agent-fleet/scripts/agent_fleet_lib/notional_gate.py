@@ -7,7 +7,7 @@ from dataclasses import dataclass, field
 from datetime import datetime, time
 from pathlib import Path
 
-from . import backends, board, budget, cli_tolerance, grants, meter
+from . import backends, board, budget, cli_tolerance, grants, meter, wallclock
 from .errors import FleetError
 from .noidle_outcome import NOTIONAL_TAG
 
@@ -69,7 +69,7 @@ def _is_local(io: GateIo, name: str) -> bool:
             registry = backends.load_registry(io.registry_path)
         except FleetError:
             registry = None
-    return backends.local_backend(backends.agent_entry(io.env, io.policy, name), registry) is not None
+    return backends.agent_backend(io.env, io.policy, name, registry) is not None
 
 
 def _pool(policy: dict, facts: Facts) -> dict:
@@ -89,7 +89,7 @@ def _no_grant_limits(io: GateIo, pool: dict) -> dict:
     allowance = budget.effective_allowance(pool)
     if allowance is None:
         raise Denied(f"pool {pool['name']} has no allowance and no grant", command)
-    if budget.in_quiet_hours(io.policy, io.local_time):
+    if wallclock.in_quiet_hours(io.policy["budget"].get("quiet_hours"), io.local_time):
         raise Denied("quiet hours: notional work needs a grant", command)
     return allowance
 

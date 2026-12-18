@@ -4,36 +4,15 @@
 import argparse
 import contextlib
 import io
-import sys
-import tempfile
 import unittest
-from pathlib import Path
 
-import scratch_env
+from todos_test_support import MINIMAL, TodosCase
 
-scratch_env.isolate()
-
-sys.path.insert(0, str(Path(__file__).parent.parent / "skills" / "task-management" / "scripts"))
-
-from todos_lib import advanced_commands, basic_commands, io_ops, list_show, update_command  # noqa: E402
-
-MINIMAL = """---
-todos:
-  - id: task-1
-    title: Test task
-    status: pending
-    assignee:
-      kind: human
-"""
+from todos_lib import advanced_commands, basic_commands, cli_tolerance, io_ops, list_show, update_command
 
 
-class TagsTest(unittest.TestCase):
+class TagsTest(TodosCase):
     """Test tag operations."""
-
-    def setUp(self) -> None:
-        self._tempdir = tempfile.TemporaryDirectory()
-        self.root = Path(self._tempdir.name)
-        self.addCleanup(self._tempdir.cleanup)
 
     def test_add_tags_on_create(self) -> None:
         path = self.root / "todos.yaml"
@@ -96,12 +75,10 @@ class TagsTest(unittest.TestCase):
                     path = self.root / "todos.yaml"
                     content = MINIMAL.replace("kind: human", f"kind: human\n    {line}")
                     path.write_text(content, encoding="utf-8")
-                    out = io.StringIO()
-                    with contextlib.redirect_stderr(out):
-                        result = update_command.update_todo(path, "task-1", argparse.Namespace(**flags), dry_run=False)
-                    self.assertEqual(result, 1)
                     # A flow list is also repaired to block style, so its schema error comes from the repair.
-                    self.assertRegex(out.getvalue(), r"^Error: .*\btags\b.* is not of type")
+                    with contextlib.redirect_stderr(io.StringIO()), \
+                            self.assertRaisesRegex(cli_tolerance.ToolError, r"\btags\b.* is not of type"):
+                        update_command.update_todo(path, "task-1", argparse.Namespace(**flags), dry_run=False)
                     self.assertEqual(path.read_text(encoding="utf-8"), content)
 
     def test_add_onto_null_tags_writes_a_list(self) -> None:
@@ -117,11 +94,11 @@ class TagsTest(unittest.TestCase):
         for name, command in (("show", lambda: list_show.show_todo(path, "task-1")),
                               ("list", lambda: list_show.list_todos(path, "all", tag_filter="pool"))):
             with self.subTest(command=name):
-                out, err = io.StringIO(), io.StringIO()
-                with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
-                    self.assertEqual(command(), 1)
+                out = io.StringIO()
+                with contextlib.redirect_stdout(out), \
+                        self.assertRaisesRegex(cli_tolerance.ToolError, "^Validation failed:"):
+                    command()
                 self.assertEqual(out.getvalue(), "")
-                self.assertIn("Error: Validation failed:", err.getvalue())
 
     def test_null_tags_count_as_no_tags_on_any_write(self) -> None:
         path = self.root / "todos.yaml"
@@ -131,13 +108,8 @@ class TagsTest(unittest.TestCase):
         self.assertNotIn("tags", io_ops.load_yaml(path)["todos"][0])
 
 
-class DependenciesTest(unittest.TestCase):
+class DependenciesTest(TodosCase):
     """Test dependency operations."""
-
-    def setUp(self) -> None:
-        self._tempdir = tempfile.TemporaryDirectory()
-        self.root = Path(self._tempdir.name)
-        self.addCleanup(self._tempdir.cleanup)
 
     def test_add_dependency(self) -> None:
         path = self.root / "todos.yaml"
@@ -179,13 +151,8 @@ todos:
         self.assertEqual(data["todos"][0]["depends_on"], ["keep"])
 
 
-class AcceptanceCriteriaTest(unittest.TestCase):
+class AcceptanceCriteriaTest(TodosCase):
     """Test acceptance criteria operations."""
-
-    def setUp(self) -> None:
-        self._tempdir = tempfile.TemporaryDirectory()
-        self.root = Path(self._tempdir.name)
-        self.addCleanup(self._tempdir.cleanup)
 
     def test_add_acceptance_criteria(self) -> None:
         path = self.root / "todos.yaml"
@@ -199,13 +166,8 @@ class AcceptanceCriteriaTest(unittest.TestCase):
         self.assertIn("Must pass tests", data["todos"][0]["acceptance_criteria"])
 
 
-class FilesTest(unittest.TestCase):
+class FilesTest(TodosCase):
     """Test file entry operations."""
-
-    def setUp(self) -> None:
-        self._tempdir = tempfile.TemporaryDirectory()
-        self.root = Path(self._tempdir.name)
-        self.addCleanup(self._tempdir.cleanup)
 
     def test_add_file(self) -> None:
         path = self.root / "todos.yaml"
@@ -222,13 +184,8 @@ class FilesTest(unittest.TestCase):
         self.assertEqual(files[0]["op"], "update")
 
 
-class ScalarFieldsTest(unittest.TestCase):
+class ScalarFieldsTest(TodosCase):
     """Test scalar field operations."""
-
-    def setUp(self) -> None:
-        self._tempdir = tempfile.TemporaryDirectory()
-        self.root = Path(self._tempdir.name)
-        self.addCleanup(self._tempdir.cleanup)
 
     def test_set_due_date(self) -> None:
         path = self.root / "todos.yaml"
@@ -277,18 +234,17 @@ class ScalarFieldsTest(unittest.TestCase):
         self.assertNotIn("description", data["todos"][0])
 
 
-class ValidationTest(unittest.TestCase):
+class ValidationTest(TodosCase):
     """Test that invalid input is rejected and leaves the file unchanged."""
 
     def setUp(self) -> None:
-        self._tempdir = tempfile.TemporaryDirectory()
-        self.path = Path(self._tempdir.name) / "todos.yaml"
-        self.addCleanup(self._tempdir.cleanup)
+        super().setUp()
         self.path.write_text(MINIMAL.replace("todos:", "todos:\n  - id: task-2\n    title: Other"), encoding="utf-8")
 
     def assert_rejected(self, args: argparse.Namespace) -> None:
         before = self.path.read_text(encoding="utf-8")
-        self.assertEqual(update_command.update_todo(self.path, "task-1", args), 1)
+        with self.assertRaises(cli_tolerance.ToolError):
+            update_command.update_todo(self.path, "task-1", args)
         self.assertEqual(self.path.read_text(encoding="utf-8"), before)
 
     def test_rejects_self_dependency(self) -> None:
@@ -315,7 +271,8 @@ class ValidationTest(unittest.TestCase):
     def test_rejects_assignee_name_without_assignee(self) -> None:
         before = self.path.read_text(encoding="utf-8")
         args = argparse.Namespace(assignee_name="Bob")
-        self.assertEqual(update_command.update_todo(self.path, "task-2", args), 1)
+        with self.assertRaises(cli_tolerance.ToolError):
+            update_command.update_todo(self.path, "task-2", args)
         self.assertEqual(self.path.read_text(encoding="utf-8"), before)
 
     def test_rejects_agent_type_on_human(self) -> None:
@@ -330,7 +287,8 @@ class ValidationTest(unittest.TestCase):
     def test_add_rejects_unknown_dependency(self) -> None:
         args = argparse.Namespace(title="New", id="task-3", add_depends_on=["ghost"], parent=None)
         before = self.path.read_text(encoding="utf-8")
-        self.assertEqual(basic_commands.add_todo(self.path, args), 1)
+        with self.assertRaises(cli_tolerance.ToolError):
+            basic_commands.add_todo(self.path, args)
         self.assertEqual(self.path.read_text(encoding="utf-8"), before)
 
     def test_remove_and_move_stamp_updated(self) -> None:
@@ -341,13 +299,8 @@ class ValidationTest(unittest.TestCase):
         self.assertIn("updated", io_ops.load_yaml(self.path)["meta"])
 
 
-class FullCrudTest(unittest.TestCase):
+class FullCrudTest(TodosCase):
     """Test file creation and the remaining field edits."""
-
-    def setUp(self) -> None:
-        self._tempdir = tempfile.TemporaryDirectory()
-        self.path = Path(self._tempdir.name) / "todos.yaml"
-        self.addCleanup(self._tempdir.cleanup)
 
     def update(self, **kwargs: object) -> int:
         return update_command.update_todo(self.path, "task-1", argparse.Namespace(**kwargs))
@@ -364,7 +317,8 @@ class FullCrudTest(unittest.TestCase):
 
     def test_init_refuses_existing_file(self) -> None:
         self.path.write_text(MINIMAL, encoding="utf-8")
-        self.assertEqual(basic_commands.init_file(self.path, None), 1)
+        with self.assertRaises(cli_tolerance.ToolError):
+            basic_commands.init_file(self.path, None)
         self.assertEqual(self.path.read_text(encoding="utf-8"), MINIMAL)
 
     def test_add_with_files_and_reason(self) -> None:
@@ -384,7 +338,8 @@ class FullCrudTest(unittest.TestCase):
 
     def test_file_modifier_rejects_unknown_path(self) -> None:
         self.path.write_text(MINIMAL, encoding="utf-8")
-        self.assertEqual(self.update(file_reason=["missing.py=x"]), 1)
+        with self.assertRaises(cli_tolerance.ToolError):
+            self.update(file_reason=["missing.py=x"])
         self.assertEqual(self.path.read_text(encoding="utf-8"), MINIMAL)
 
     def test_clear_priority(self) -> None:

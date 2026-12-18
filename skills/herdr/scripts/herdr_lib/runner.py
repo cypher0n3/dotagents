@@ -57,3 +57,21 @@ class HerdrRunner:
     def send(self, argv: list[str]) -> None:
         """Run herdr send command and check only the return code."""
         self._exec(argv)
+
+
+def list_agents(runner: HerdrRunner) -> list[dict[str, Any]]:
+    """List agents via herdr agent list."""
+    try:
+        result = runner.run(["agent", "list"])
+    except HerdrError as e:
+        raise SendError(EXIT_HERDR_ERROR, f"Failed to list agents: {e.message}") from e
+    return result.get("result", {}).get("agents", [])
+
+
+def list_workspaces(runner: HerdrRunner) -> list[dict[str, Any]]:
+    """List workspaces via herdr workspace list, which herdr gives as a list or under "workspaces"."""
+    try:
+        result = runner.run(["workspace", "list"]).get("result", {})
+    except HerdrError as e:
+        raise SendError(EXIT_HERDR_ERROR, f"Failed to list workspaces: {e.message}") from e
+    return result.get("workspaces", []) if isinstance(result, dict) else result

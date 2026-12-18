@@ -11,15 +11,16 @@ from dataclasses import dataclass, field, replace
 from datetime import datetime
 from pathlib import Path
 
-from . import (backends, board, quartermaster_role, captain_capacity, captain_cards, captain_lookup, lifetimes, noidle,
-               notify, sender, wake_delivery)
+from fleet_config import unique_named
+
+from . import (backends, board, quartermaster_role, captain_capacity, captain_cards, captain_lookup, fleet_config,
+               fleet_scope, lifetimes, noidle, notify, paths, sender, wake_delivery)
 from .degraded import DegradedStates
 from .errors import ConfigFatal, FleetError
 from .herdr import Herdr, HerdrUnavailable, Seat
 from .kinds import ignore_patterns
 from .captain_cards import read_board, stuck_input
 from .captain_find import find_captain, tab_labels
-from .policy import backups_keep, miss_ticks
 from .reasons import HANG_REASONS, READY, WORKING, Found, Snapshot, evaluate, hang_window_open, stamp_cadence
 from .screen import InputBox, is_compacting, read_input_box
 from .server_instance import Instance
@@ -86,6 +87,7 @@ class Context:
     unresolved_wakes: list[str] = field(default_factory=list)
     capacity: captain_capacity.Capacity | None = None
     agent_entries: dict = field(default_factory=dict)
+    configs: dict[str, tuple[fleet_config.FleetConfig, str | None]] = field(default_factory=dict)
     duty_role: str = ""
 
 
@@ -99,33 +101,28 @@ class Wake:
     retry_id: str = ""
 
 
-def pane_entry(seat: Seat) -> str:
-    """Return the hang watch entry that names a seat by its pane ID: pane:<pane id>."""
-    return f"pane:{seat.pane}"
-
-
 def scope(ctx: Context, captain: dict) -> list[Seat]:
-    """Return the captain's agents: seats in its worker workspace plus its watched names and panes, never a captain.
+    """Return the captain's agents under fleet_scope.captain_scope, never a seat the captain lookup finds.
 
     A seat found as a captain by the fallback lookup is a captain too, so it is never tracked as a worker.
     """
-    watched = {entry_key(name) for name in entries_for(ctx.watch, captain["name"])}
-    reserved = {name.casefold() for name in ctx.reserved}
-    captains = {found.seat.pane for found in (find_captain(ctx, item) for item in ctx.policy["captains"]) if found.seat}
-    return [seat for seat in ctx.seats if seat.name.casefold() not in reserved and seat.pane not in captains
-            and (seat.workspace == captain["worker_workspace_id"] or entry_key(seat.name) in watched
-                 or pane_entry(seat) in watched)]
+    return fleet_scope.captain_scope(ctx.seats, captain, ctx.watch, ctx.reserved, captain_panes(ctx))
+
+
+def captain_panes(ctx: Context) -> set[str]:
+    """Return the panes the captain lookup finds for every captain in the policy."""
+    return {found.seat.pane for found in (find_captain(ctx, item) for item in ctx.policy["captains"]) if found.seat}
 
 
 def watch_misses(ctx: Context, captain: dict, record: dict) -> list[str]:
     """Count consecutive misses of watched names in the live listing and drop a name after miss_ticks."""
-    live = {entry_key(seat.name) for seat in ctx.seats} | {pane_entry(seat) for seat in ctx.seats}
+    live = {entry_key(seat.name) for seat in ctx.seats} | {fleet_scope.pane_entry(seat) for seat in ctx.seats}
     misses = record.setdefault("misses", {})
     warnings = []
-    limit = miss_ticks(ctx.policy)
+    limit = ctx.policy["hang_watch"]["miss_ticks"]
     watched = lifetimes.watch_names(ctx.agent_entries, entries_for(ctx.watch, captain["name"]), captain["name"])
     for name in watched:
-        key = next((key for key in misses if entry_key(key) == entry_key(name)), name)
+        key = unique_named(misses, name, error=FleetError) or name
         if entry_key(name) in live:
             misses.pop(key, None)
             continue
@@ -133,7 +130,8 @@ def watch_misses(ctx: Context, captain: dict, record: dict) -> list[str]:
         warnings.append(f"watch-miss: {name} ({misses[key]}/{limit})")
         warnings.append(rename_fix(ctx, name))
         if misses[key] >= limit:
-            drop = WatchEdit("remove", captain["name"], name, datetime.fromtimestamp(ctx.now), backups_keep(ctx.policy))
+            drop = WatchEdit("remove", captain["name"], name, datetime.fromtimestamp(ctx.now),
+                             ctx.policy["backups"]["keep"])
             try:
                 edit_watch(ctx.watch_path, drop)
             except FleetError as error:
@@ -383,8 +381,7 @@ def _assess_and_wake(ctx: Context, captain: dict, record: dict, seat: Seat, warn
                                 skip_reason=skip, warnings=warnings, focused=seat.focused)]
     alarm = "" if ctx.capacity.full else under_dispatch(record, found, snap.workers_running)
     section = captain_capacity.section(ctx, found, warnings, snap.workers_running)
-    home = Path(ctx.env["HOME"]) if ctx.env.get("HOME") else Path.home()
-    role_holder = quartermaster_role.single_fleet_captain(ctx.policy, ctx.env, home)
+    role_holder = quartermaster_role.single_fleet_captain(ctx.policy, ctx.env, paths.user_home(ctx.env))
     coord_label = captain["name"] if (role_holder or "").casefold() == captain["name"].casefold() else ""
     body = WakeBody(reasons=found.reasons, evidence=found.evidence, board_blocked=found.board_blocked,
                     duties=found.duties, running_review=found.running_review, warnings=warnings, alarm=alarm,

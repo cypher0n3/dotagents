@@ -9,8 +9,7 @@ from argparse import Namespace
 from pathlib import Path
 from unittest import mock
 
-from herdr_test_support import EMPTY_SCREEN, TYPED_SCREEN, FakeHerdr
-from test_herdr_queue import HerdrSendTestCase
+from herdr_test_support import EMPTY_SCREEN, TYPED_SCREEN, FakeHerdr, HerdrSendTestCase
 
 from herdr_lib import commands, deliverer, handoff, pending
 from herdr_lib.exit_codes import EXIT_BUSY, EXIT_SUCCESS

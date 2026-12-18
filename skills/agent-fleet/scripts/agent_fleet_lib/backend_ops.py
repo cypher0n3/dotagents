@@ -10,7 +10,7 @@ from pathlib import Path
 from . import backends, quartermaster_role
 from .errors import FleetError
 from .lockfile import locked
-from .paths import config_dir, configured_fleets
+from .paths import configured_fleets
 from .policy import PolicyStore
 from .yamlio import atomic_write, dump_yaml, load_mapping, plain_mapping
 
@@ -246,10 +246,8 @@ def referencing_agents(backend_name: str, env, home: Path) -> list[str]:
             pol = PolicyStore(directory).load_valid()
         except FleetError as error:
             raise FleetError(f"cannot check backend references for fleet {fleet_name}: {error}") from error
-        for captain in pol.get("captains") or []:
-            if not isinstance(captain, dict):
-                continue
-            entries, error = backends.work_area_entries(env, str(captain.get("work_area", "")))
+        for captain in pol["captains"]:
+            entries, error = backends.work_area_entries(env, captain["work_area"])
             if error:
                 continue
             for agent_name, agent_entry in entries.items():
@@ -274,18 +272,3 @@ def remove_entry(path: Path, args: argparse.Namespace, env, home: Path,
     ruling_part = f" ruling={ruling}" if ruling else ""
     event = f"BACKEND-REMOVE {args.name} old={old_snapshot}{ruling_part} by {caller.name}"
     return f"removed backend {args.name} from {path}\n", event
-
-
-def validate_registry(path: Path, fleet: str | None, env, home: Path) -> str:
-    """Validate the registry and cross-check configured fleets' agent entries."""
-    registry = backends.load_registry(path)
-    fleet_list = [(fleet, config_dir(env, home, fleet))] if fleet else configured_fleets(env, home)
-    problems: list[str] = []
-    for _fleet_name, directory in fleet_list:
-        store = PolicyStore(directory)
-        if not store.exists():
-            continue
-        problems.extend(backends.entry_backend_problems(store.load_valid(), registry, path, env))
-    if problems:
-        raise FleetError("; ".join(problems))
-    return f"backend registry OK: {path}\n"

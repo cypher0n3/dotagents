@@ -10,7 +10,8 @@ import sys
 import unittest
 
 from git_test_support import clean_git_env
-from install_test_support import REPO, make_temp_dir
+from install_test_support import REPO
+from scratch_env import make_temp_dir
 
 # One test per class that runs an installer, each with a full install.
 TESTS = ("test_install_settings.InstallSettingsTest.test_skipping_both_steps_does_not_require_python",

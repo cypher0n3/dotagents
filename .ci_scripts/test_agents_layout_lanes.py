@@ -7,7 +7,7 @@ from types import SimpleNamespace
 from unittest import mock
 
 from agent_fleet_test_support import lib
-from test_fleet_config import ReaderCase
+from fleet_config_test_support import ReaderCase
 from yaml_lite_test_support import import_lib
 
 fleet_config = import_lib("fleet_config")

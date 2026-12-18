@@ -2,12 +2,13 @@
 
 from __future__ import annotations
 
+import contextlib
 import importlib
 import os
 import re
 import tempfile
-from collections.abc import Callable
-from dataclasses import dataclass
+from collections.abc import Callable, Iterator
+from dataclasses import dataclass, replace
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, ContextManager, TextIO
@@ -75,13 +76,26 @@ def load_repaired(path: Path, kind: Kind, tool: str, stream: TextIO, dry_run: bo
         if not repairs:
             return data
         _validate(path, kind, data, original.decode("utf-8-sig", errors="replace"))
-        copy = _copy(path, tool, original)
+        copy = save_copy(path, tool, original)
         kind.write(data, path)
     for repair in repairs:
         cli_tolerance.note_fix(stream, f"repaired {path}: {repair}")
     cli_tolerance.note_fix(stream, f"saved the original as {copy}; the temporary directory may be cleared, so move "
                                    "the copy to a permanent location if you want to keep it")
     return data
+
+
+def load_held(path: Path, kind: Kind, tool: str, stream: TextIO, dry_run: bool = False) -> Any:
+    """Run load_repaired for a caller that already holds kind.lock(path), so the lock is not taken twice."""
+    return load_repaired(path, replace(kind, lock=contextlib.nullcontext), tool, stream, dry_run)
+
+
+@contextlib.contextmanager
+def editing(path: Path, kind: Kind, tool: str, stream: TextIO, dry_run: bool = False) -> Iterator[Any]:
+    """Hold kind.lock(path) while the block edits the file; yield its data with drift repaired, the repairs already
+    written unless dry_run, so the caller neither locks nor reads the file again."""
+    with kind.lock(path):
+        yield load_held(path, kind, tool, stream, dry_run)
 
 
 def _normalised(path: Path, kind: Kind) -> tuple[Any, list[str], bytes]:
@@ -199,19 +213,9 @@ def _remedy(key: str | None) -> str:
     return "fix that line so the file is valid YAML"
 
 
-def _resolve(schema: dict, root: dict) -> dict:
-    """Follow local $ref pointers from schema until it names no other schema."""
-    while "$ref" in schema:
-        node: Any = root
-        for part in schema["$ref"].removeprefix("#/").split("/"):
-            node = node[part]
-        schema = node
-    return schema
-
-
 def _walk(value: Any, schema: dict, root: dict, where: str, *, kind: Kind, repairs: list[str]) -> Any:
     """Repair key order, enum case, and timestamp form below value in place; return the repaired value."""
-    schema = _resolve(schema, root)
+    schema = schema_lite.resolve(schema, root)
     if isinstance(value, dict):
         _schema_order(value, schema, where, repairs)
         for key, item in list(value.items()):
@@ -232,7 +236,7 @@ def _walk(value: Any, schema: dict, root: dict, where: str, *, kind: Kind, repai
 def schema_order(value: Any, schema: dict, root: dict | None = None) -> Any:
     """Put every mapping in value in its schema's properties order, in place, so a tool writes no drift."""
     root = schema if root is None else root
-    schema = _resolve(schema, root)
+    schema = schema_lite.resolve(schema, root)
     if isinstance(value, dict):
         _schema_order(value, schema, "", [])
         for key, item in value.items():
@@ -323,7 +327,7 @@ def _plain(data: Any) -> Any:
     return data
 
 
-def _copy(path: Path, tool: str, original: bytes) -> Path:
+def save_copy(path: Path, tool: str, original: bytes) -> Path:
     """Copy the original bytes to ${TMPDIR:-/tmp}/agent-tool-repair/<tool>/<UTC stamp>-<name>, user-only."""
     base = Path(os.environ.get("TMPDIR") or tempfile.gettempdir()) / "agent-tool-repair" / tool
     try:

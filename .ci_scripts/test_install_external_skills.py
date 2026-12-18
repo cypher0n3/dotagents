@@ -7,7 +7,8 @@ import subprocess
 import unittest
 
 from git_test_support import clean_git_env
-from install_test_support import SKILL_TARGETS, LinkTestCase, make_temp_dir, tools_without_python
+from install_test_support import SKILL_TARGETS, LinkTestCase, tools_without_python
+from scratch_env import make_temp_dir
 
 
 class ExternalSkillLinksTest(LinkTestCase):

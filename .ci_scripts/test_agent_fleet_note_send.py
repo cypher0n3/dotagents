@@ -3,13 +3,13 @@
 
 from __future__ import annotations
 
-import tempfile
 import unittest
 from unittest import mock
 from datetime import datetime, timezone
 from pathlib import Path
 
 from agent_fleet_test_support import FakeNotifyHost, lib
+from scratch_env import make_temp_dir
 
 note_send = lib("note_send")
 notes = lib("notes")
@@ -24,9 +24,7 @@ QUIET = {"start": "22:00", "end": "07:00"}
 
 class SendCase(unittest.TestCase):
     def setUp(self) -> None:
-        tmp = tempfile.TemporaryDirectory()
-        self.addCleanup(tmp.cleanup)
-        self.root = Path(tmp.name)
+        self.root = make_temp_dir(self)
         self.log = self.root / "decisions.yaml"
         self.event_log = self.root / "event_log.yaml"
         self.cards: list[dict] = []
@@ -40,9 +38,9 @@ class SendCase(unittest.TestCase):
         def event(text: str) -> None:
             eventlog.append(self.event_log, text, NOW, eventlog.Limits())
 
-        notifier = notify.Notifier(self.policy, self.host.host(), event,
-                                   degraded.DegradedStates(self.event_log, event))
-        return note_send.Fleet("alpha", self.policy, [self.log, self.log], self.event_log, notifier)
+        policy = lib("policy").with_defaults(self.policy)
+        notifier = notify.Notifier(policy, self.host.host(), event, degraded.DegradedStates(self.event_log, event))
+        return note_send.Fleet("alpha", policy, [self.log, self.log], self.event_log, notifier)
 
     def add(self, at: float, level: str = "fyi", sender: str = "captain", outcome: str = "", *, body: str = "body",
             link: str = "", captain_line: str = "", key_at: float | None = None) -> object:

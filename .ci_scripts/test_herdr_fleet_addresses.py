@@ -8,7 +8,7 @@ import unittest
 from unittest import mock
 
 from herdr_test_support import FakeHerdr
-from test_fleet_config import ReaderCase
+from fleet_config_test_support import ReaderCase
 from herdr_lib import address, checks, sender
 from herdr_lib.errors import SendError
 

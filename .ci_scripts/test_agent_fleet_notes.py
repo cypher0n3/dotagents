@@ -20,24 +20,28 @@ def policy_with(notes_value: object) -> dict:
                 notify={"notes": notes_value})
 
 
+def settings(policy: dict) -> dict:
+    return notes.settings(policy_mod.with_defaults(policy))
+
+
 class SettingsTests(unittest.TestCase):
     def test_defaults_when_absent(self) -> None:
         expected = {"title_max": 60, "body_max": 300,
                     "urgent": {"per_sender_seconds": 900, "quiet_hours": "send"},
                     "fyi": {"per_fleet_seconds": 3600, "quiet_hours": "hold"}}
-        self.assertEqual(notes.settings({}), expected)
-        self.assertEqual(notes.settings({"notify": {"desktop": "on"}}), expected)
+        self.assertEqual(settings({}), expected)
+        self.assertEqual(settings({"notify": {"desktop": "on"}}), expected)
 
     def test_each_key_overrides_alone(self) -> None:
-        merged = notes.settings({"notify": {"notes": {"body_max": 200, "fyi": {"quiet_hours": "drop"}}}})
+        merged = settings({"notify": {"notes": {"body_max": 200, "fyi": {"quiet_hours": "drop"}}}})
         self.assertEqual(merged["body_max"], 200)
         self.assertEqual(merged["title_max"], 60)
         self.assertEqual(merged["fyi"], {"per_fleet_seconds": 3600, "quiet_hours": "drop"})
         self.assertEqual(merged["urgent"], {"per_sender_seconds": 900, "quiet_hours": "send"})
 
     def test_settings_never_change_the_defaults(self) -> None:
-        notes.settings({"notify": {"notes": {"urgent": {"per_sender_seconds": 0}}}})
-        self.assertEqual(notes.settings({})["urgent"]["per_sender_seconds"], 900)
+        settings({"notify": {"notes": {"urgent": {"per_sender_seconds": 0}}}})
+        self.assertEqual(settings({})["urgent"]["per_sender_seconds"], 900)
 
 
 class PolicyValidationTests(unittest.TestCase):
@@ -70,7 +74,7 @@ class PolicySetTests(CliCase):
 
 
 class ContentTests(unittest.TestCase):
-    limits = notes.settings({})
+    limits = settings({})
 
     def test_title_and_body_within_limits_are_kept_whole(self) -> None:
         title, body = "t" * 60, "line one\nline two" + "b" * 283
@@ -86,7 +90,7 @@ class ContentTests(unittest.TestCase):
             self.assertEqual(str(caught.exception), f"argument {message}")
 
     def test_policy_limits_apply(self) -> None:
-        limits = notes.settings({"notify": {"notes": {"title_max": 5}}})
+        limits = settings({"notify": {"notes": {"title_max": 5}}})
         self.assertEqual(notes.content("12345", "b", "", limits).title, "12345")
         with self.assertRaises(notes.NoteError):
             notes.content("123456", "b", "", limits)
@@ -130,7 +134,7 @@ def past(at: float, level: str = "fyi", sender: str = "captain", *, shown: bool 
 
 
 class GateTests(unittest.TestCase):
-    limits = notes.settings({})
+    limits = settings({})
 
     def gate(self, level: str, history: list, *, sender: str = "captain", now: float = 10_000.0, quiet: bool = False,
              limits: dict | None = None):
@@ -162,12 +166,12 @@ class GateTests(unittest.TestCase):
 
     def test_zero_interval_turns_the_limit_off(self) -> None:
         off = {"urgent": {"per_sender_seconds": 0}, "fyi": {"per_fleet_seconds": 0}}
-        limits = notes.settings({"notify": {"notes": off}})
+        limits = settings({"notify": {"notes": off}})
         for level in notes.LEVELS:
             self.assertEqual(self.gate(level, [past(9_999.0, level)], limits=limits), notes.Gate(True))
 
     def test_policy_interval_applies(self) -> None:
-        limits = notes.settings({"notify": {"notes": {"fyi": {"per_fleet_seconds": 60}}}})
+        limits = settings({"notify": {"notes": {"fyi": {"per_fleet_seconds": 60}}}})
         self.assertEqual(self.gate("fyi", [past(10_000.0 - 61)], limits=limits), notes.Gate(True))
         self.assertFalse(self.gate("fyi", [past(10_000.0 - 59)], limits=limits).show)
 
@@ -180,7 +184,7 @@ class GateTests(unittest.TestCase):
                  ("fyi", "send", notes.Gate(True)),
                  ("fyi", "drop", notes.Gate(False, "quiet hours", held=False))]
         for level, choice, expected in cases:
-            limits = notes.settings({"notify": {"notes": {level: {"quiet_hours": choice}}}})
+            limits = settings({"notify": {"notes": {level: {"quiet_hours": choice}}}})
             with self.subTest(level=level, choice=choice):
                 self.assertEqual(self.gate(level, [], quiet=True, limits=limits), expected)
                 self.assertEqual(self.gate(level, [], quiet=False, limits=limits), notes.Gate(True))
@@ -210,7 +214,7 @@ class HeldLineTests(unittest.TestCase):
 
 
 class ShownBodyTests(unittest.TestCase):
-    limits = notes.settings({})
+    limits = settings({})
 
     def test_link_over_its_limit_is_refused(self) -> None:
         url = "https://ci.example.com/" + "x" * (notes.LINK_MAX - 23)

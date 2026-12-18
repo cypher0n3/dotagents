@@ -6,9 +6,11 @@ from collections.abc import Mapping
 from dataclasses import dataclass
 from pathlib import Path
 
+from fleet_config import unique_named
+
 from . import admiral_role
 from .errors import FleetError
-from .herdr import Herdr, HerdrUnavailable
+from .herdr import Herdr, HerdrUnavailable, caller_pane
 from .paths import configured_fleets
 from .policy import PolicyStore
 
@@ -31,10 +33,8 @@ def _shared_name(names: list[str | None]) -> str | None:
 
 def named_pane(herdr: Herdr, name: str) -> str | None:
     """Resolve an agent name from the live list without changing opaque pane IDs."""
-    found = [row for row in herdr.agents() if str(row.get("name") or "").casefold() == name.casefold()]
-    if len(found) > 1:
-        raise FleetError(f"ambiguous agent names: {', '.join(str(row.get('name')) for row in found)}")
-    return found[0]["pane_id"] if found else None
+    row = unique_named(herdr.agents(), name, lambda item: str(item.get("name") or ""), FleetError)
+    return row["pane_id"] if row else None
 
 
 def policy_quartermaster_name(policy: dict) -> str | None:
@@ -42,7 +42,7 @@ def policy_quartermaster_name(policy: dict) -> str | None:
     name = (policy.get("quartermaster") or {}).get("name")
     if name:
         return str(name)
-    names = [captain.get("quartermaster") for captain in policy.get("captains") or [] if isinstance(captain, dict)]
+    names = [captain.get("quartermaster") for captain in policy["captains"]]
     return _shared_name(names)
 
 
@@ -88,8 +88,7 @@ def check_notes(policy: dict, env: Mapping[str, str], home: Path) -> list[str]:
     if resolve_role_holder(policy, env, home) is not None:
         return []
     fleets = configured_fleets(env, home, adopt=False)
-    captains = [captain for captain in policy.get("captains") or [] if isinstance(captain, dict)]
-    if len(fleets) == 1 and len(captains) > 1 and not policy.get("quartermaster_captain"):
+    if len(fleets) == 1 and len(policy["captains"]) > 1 and not policy.get("quartermaster_captain"):
         return ["Warning: multiple captains and no quartermaster_captain set; "
                 "no quartermaster or admiral is configured"]
     if len(fleets) >= 2:
@@ -100,7 +99,7 @@ def check_notes(policy: dict, env: Mapping[str, str], home: Path) -> list[str]:
 def check_pane_caller(env: Mapping[str, str], herdr: Herdr, role_holder: str | None,
                       refusal_message: str) -> Caller:
     """Return Caller if operator (outside herdr) or live role_holder pane, else raise FleetError."""
-    pane = env.get("HERDR_PANE_ID") or ""
+    pane = caller_pane(env)
     if not pane:
         return Caller(role="operator", name="operator", pane="outside herdr")
     refusal = FleetError(refusal_message)

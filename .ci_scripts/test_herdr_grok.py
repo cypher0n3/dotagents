@@ -5,9 +5,8 @@ from __future__ import annotations
 
 import unittest
 
-from herdr_test_support import FakeHerdr, check_screen
+from herdr_test_support import FakeHerdr, HerdrSendTestCase, check_screen
 from test_herdr_profiles import fixture
-from test_herdr_queue import HerdrSendTestCase
 
 from herdr_lib.checks import check_raw_screen
 from herdr_lib.errors import SendError

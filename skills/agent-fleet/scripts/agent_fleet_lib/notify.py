@@ -12,7 +12,7 @@ import os
 import platform
 import shutil
 import subprocess
-import time
+from datetime import datetime, time
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from pathlib import Path
@@ -55,12 +55,11 @@ class Host:
     exists: Callable[[str], bool]
     osrelease: str
     run: Callable[[list[str]], Completed]
-    local_minutes: Callable[[float], int]
+    local_time: Callable[[float], time]
 
 
-def _local_minutes(now: float) -> int:
-    moment = time.localtime(now)
-    return moment.tm_hour * 60 + moment.tm_min
+def _local_time(now: float) -> time:
+    return datetime.fromtimestamp(now).time()
 
 
 def _osrelease() -> str:
@@ -74,7 +73,7 @@ def real_host(env: Mapping[str, str]) -> Host:
     """Return the running machine as a Host."""
     return Host(system=platform.system(), env=env, which=shutil.which, exists=os.path.exists,
                 osrelease=_osrelease(), run=lambda argv: run_bounded(argv, None, TIMEOUT_SECONDS),
-                local_minutes=_local_minutes)
+                local_time=_local_time)
 
 
 @dataclass
@@ -140,8 +139,8 @@ def resolve(host: Host, urgency: str = "") -> tuple[Backend | None, str]:
 
 def settings(policy: dict) -> dict:
     """Return the policy's notify mapping with its defaults."""
-    section = policy.get("notify") or {}
-    return {"desktop": section.get("desktop", "auto"), "urgency": section.get("urgency", ""),
+    section = policy["notify"]
+    return {"desktop": section["desktop"], "urgency": section.get("urgency", ""),
             "quiet_hours": section.get("quiet_hours")}
 
 
@@ -211,12 +210,16 @@ class Notifier:
             pass
         return outcome
 
+    def quiet(self, now: float) -> bool:
+        """Return whether now falls in the policy's notify.quiet_hours."""
+        return wallclock.in_quiet_hours(self.settings["quiet_hours"], self.host.local_time(now))
+
     def _outcome(self, title: str, body: str, now: float, urgent: bool, urgency: str) -> str:
         """Send unless off, in quiet hours, or without a notifier; record degraded or recovered state."""
         desktop = self.settings["desktop"]
         if desktop == "off":
             return "skipped: off"
-        if not urgent and wallclock.in_quiet_hours(self.settings["quiet_hours"], self.host.local_minutes(now)):
+        if not urgent and self.quiet(now):
             return "skipped: quiet-hours"
         backend, reason = resolve(self.host, urgency)
         if backend is None:

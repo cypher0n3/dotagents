@@ -6,7 +6,6 @@ from __future__ import annotations
 import os
 import subprocess
 import sys
-import tempfile
 import textwrap
 import threading
 import time
@@ -15,6 +14,7 @@ from pathlib import Path
 from unittest import mock
 
 from yaml_lite_test_support import LIB, REPO, import_lib
+from scratch_env import make_temp_dir
 
 locked_file = import_lib("locked_file")
 TODOS = REPO / "skills" / "task-management" / "scripts" / "todos.py"
@@ -37,9 +37,7 @@ COUNTER = textwrap.dedent("""
 
 class TempDirCase(unittest.TestCase):
     def setUp(self) -> None:
-        temp = tempfile.TemporaryDirectory()
-        self.addCleanup(temp.cleanup)
-        self.root = Path(temp.name).resolve()
+        self.root = make_temp_dir(self)
 
 
 class ConcurrencyTest(TempDirCase):
@@ -215,6 +213,14 @@ class WriteTest(TempDirCase):
         path.chmod(0o600)
         locked_file.write_text_atomic(path, "two\n")
         self.assertEqual((path.read_text(), path.stat().st_mode & 0o777), ("two\n", 0o600))
+
+    def test_write_with_mode_sets_that_mode_on_new_and_existing_files(self) -> None:
+        path = self.root / "f"
+        locked_file.write_text_atomic(path, "one", mode=0o600)
+        self.assertEqual(path.stat().st_mode & 0o777, 0o600)
+        path.chmod(0o644)
+        locked_file.write_text_atomic(path, "two", mode=0o600)
+        self.assertEqual((path.read_text(), path.stat().st_mode & 0o777), ("two", 0o600))
 
     def test_failed_sync_or_rename_keeps_original_and_no_temp(self) -> None:
         path = self.root / "f"

@@ -167,19 +167,6 @@ def _quit_after(spec: dict, lines: list[str], last: int, added: set[int] | None)
     return found
 
 
-def quit_session(spec: dict, lines: list[str]) -> str:
-    """Return the session id on a quit line, or empty when the pane has none."""
-    pattern = _quit_pattern(spec)
-    if pattern is None:
-        return ""
-    found = ""
-    for line in lines:
-        match = pattern.search(line)
-        if match:
-            found = match.group(1)
-    return found
-
-
 def _trust(target: Target) -> dict:
     trust = target.spec.get("trust") or {}
     return trust if isinstance(trust, dict) else {}

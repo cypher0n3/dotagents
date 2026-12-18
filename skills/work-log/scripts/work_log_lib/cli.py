@@ -9,10 +9,9 @@ from collections.abc import Callable
 from datetime import datetime, timezone
 from pathlib import Path
 
-from . import cli_tolerance, file_repair
+from . import cli_tolerance
 from .commands import HANDLERS, Run
 from .entries import APPEND_KINDS, KINDS
-from .errors import ArgumentError, WorkLogError
 from .location import Context
 from .zones import load_codes
 
@@ -136,8 +135,5 @@ def main(argv: list[str] | None = None, now: datetime | None = None) -> int:
         run = Run(args, context, now or datetime.now(timezone.utc), load_codes(), context.root(args.root),
                   list(parser.vector))
         return HANDLERS[args.command](run)
-    except (WorkLogError, file_repair.RepairError) as error:
-        if isinstance(error, ArgumentError):
-            parser.error(str(error), 1)
-        print(f"Error: {error}", file=sys.stderr)
-        return 1
+    except cli_tolerance.ToolError as error:
+        return cli_tolerance.report_tool_error(parser, error)

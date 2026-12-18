@@ -2,6 +2,6 @@
 
 from __future__ import annotations
 
-from .repair import Kind, RepairError, load_repaired, schema_order
+from .repair import Kind, RepairError, editing, load_held, load_repaired, save_copy, schema_order
 
-__all__ = ["Kind", "RepairError", "load_repaired", "schema_order"]
+__all__ = ["Kind", "RepairError", "editing", "load_held", "load_repaired", "save_copy", "schema_order"]

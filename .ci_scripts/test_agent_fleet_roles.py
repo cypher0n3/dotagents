@@ -7,10 +7,9 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from agent_fleet_test_support import lib
+from yaml_lite_test_support import import_lib
 
-roles = lib("roles")
-errors = lib("errors")
+roles = import_lib("fleet_config")
 
 
 class RoleCatalogTests(unittest.TestCase):
@@ -37,7 +36,7 @@ class RoleCatalogTests(unittest.TestCase):
         for override in ({"builder": "coder"}, {"builder": {"dispatched": "yes"}},
                          {"builder": {"subagent": "does-not-exist"}},
                          {"builder": {"specializations": ["go"]}}):
-            with self.subTest(override=override), self.assertRaises(errors.FleetError):
+            with self.subTest(override=override), self.assertRaises(roles.FleetConfigError):
                 roles.load_roles(override)
 
     def test_project_definition_and_invalid_definition_paths(self) -> None:
@@ -50,7 +49,7 @@ class RoleCatalogTests(unittest.TestCase):
             self.assertEqual(roles.load_roles(override, project)["auditor"]["subagent"], "auditor")
             for subagent in ("", "..", "../coder"):
                 override["auditor"]["subagent"] = subagent
-                with self.subTest(subagent=subagent), self.assertRaises(errors.FleetError):
+                with self.subTest(subagent=subagent), self.assertRaises(roles.FleetConfigError):
                     roles.load_roles(override, project)
 
 

@@ -17,6 +17,8 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from urllib.parse import urlsplit
 
+from fleet_config import unique_named
+
 from . import config_paths, fleet_config, schema_lite
 from .errors import FleetError
 from .paths import REFERENCES, new_place, note_moved
@@ -164,6 +166,11 @@ def work_area_entries(env: Mapping[str, str], work_area: str) -> tuple[dict, str
         config = fleet_config.load(env, root, work_root=root)
     except fleet_config.FleetConfigError as error:
         return {}, str(error)
+    return config_entries(config, work_area)
+
+
+def config_entries(config: fleet_config.FleetConfig, work_area: str) -> tuple[dict, str | None]:
+    """Return a loaded configuration's agents map under work_area_entries' rule for a missing project file."""
     if config.project_path is None:
         return {}, f"no {fleet_config.CONFIG_NAME} for {work_area}"
     return dict(config.entries), None
@@ -198,16 +205,13 @@ def agent_entry(env: Mapping[str, str], policy: dict, name: str) -> dict | None:
     The first captain whose file contains the name, compared case-insensitively, decides.
     A missing or invalid file is skipped.
     """
-    folded = name.casefold()
-    for captain in policy.get("captains") or []:
-        if not isinstance(captain, dict):
-            continue
-        entries, error = work_area_entries(env, str(captain.get("work_area", "")))
+    for captain in policy["captains"]:
+        entries, error = work_area_entries(env, captain["work_area"])
         if error:
             continue
-        match = _matching_entry(entries, folded)
-        if match is not None:
-            return match
+        key = unique_named(entries, name, error=FleetError)
+        if key is not None and isinstance(entries[key], dict):
+            return entries[key]
     return None
 
 
@@ -217,14 +221,6 @@ def agent_backend(env: Mapping[str, str], policy: dict, name: str,
     return local_backend(agent_entry(env, policy, name), registry)
 
 
-def _matching_entry(entries: dict, folded: str) -> dict | None:
-    """Return the entry whose name matches, compared case-insensitively."""
-    for key, entry in entries.items():
-        if str(key).casefold() == folded and isinstance(entry, dict):
-            return entry
-    return None
-
-
 def entry_backend_problems(policy: dict, registry: Iterable[dict], path: Path, env: Mapping[str, str]) -> list[str]:
     """Return invalid entry files and entries whose backend the registry does not hold (R-FLEET-137).
 
@@ -232,16 +228,14 @@ def entry_backend_problems(policy: dict, registry: Iterable[dict], path: Path, e
     """
     known = {item["name"] for item in registry}
     problems: list[str] = []
-    for captain in policy.get("captains") or []:
-        if not isinstance(captain, dict):
-            continue
+    for captain in policy["captains"]:
         problems.extend(_captain_backend_problems(captain, known, path, env))
     return problems
 
 
 def _captain_backend_problems(captain: dict, known: set[str], path: Path, env: Mapping[str, str]) -> list[str]:
     """Return one captain's invalid-file or unknown-backend problems."""
-    entries, error = work_area_entries(env, str(captain.get("work_area", "")))
+    entries, error = work_area_entries(env, captain["work_area"])
     if error:
         return [] if error.startswith(f"no {fleet_config.CONFIG_NAME}") else [error]
     problems = []
