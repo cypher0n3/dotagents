@@ -1,0 +1,114 @@
+"""Known-agent home and inbox completion at each fleet entry point (R-PEER-010)."""
+
+import contextlib
+import io
+import os
+from datetime import datetime
+from unittest import mock
+
+from agent_fleet_test_support import FakeHerdrRun, lib
+from test_fleet_config import ReaderCase
+from yaml_lite_test_support import import_lib
+
+fleet_config = import_lib("fleet_config")
+
+
+class InboxCallerTests(ReaderCase):
+    def setUp(self):
+        super().setUp()
+        self.write(self.work / "agents" / "fleet-config.yaml",
+                   "agents:\n  coder:\n    purpose: Builds.\n    kind: codex\n")
+        self.write(self.work / "agents" / "_data" / "todos.yaml", "todos: []\n")
+        self.write(self.work / "agents" / "_data" / "decisions.yaml", "")
+        self.home = self.work / "agents" / "coder"
+        self.inbox = self.home / "_inbox"
+        self.notes = io.StringIO()
+        self.enterContext(mock.patch.dict(os.environ, self.env, clear=True))
+        self.enterContext(contextlib.redirect_stderr(self.notes))
+
+    def assert_complete(self):
+        self.assertTrue(self.home.is_dir())
+        self.assertTrue((self.inbox / "read").is_dir())
+        self.assertEqual((self.inbox / ".gitignore").read_text(), "*")
+
+    def test_daemon_wake_write_completes_known_home_and_inbox(self):
+        path = lib("wakefile").write_wake(self.inbox, "id", "WAKE: review\n")
+        self.assertEqual(path.read_text(), "WAKE: review\n")
+        self.assert_complete()
+        self.assertEqual(self.notes.getvalue().count("Note: created"), 4)
+
+    def test_daemon_alert_write_completes_existing_inbox(self):
+        self.inbox.mkdir(parents=True)
+        path = lib("alerts").write_alert(self.inbox, "alert", 1, "Needs attention\n")
+        self.assertIn("Needs attention", path.read_text())
+        self.assert_complete()
+        self.assertEqual(self.notes.getvalue().count("Note: created"), 2)
+
+    def test_daemon_writes_refuse_unknown_agent_without_creating_paths(self):
+        inbox = self.work / "agents" / "unknown" / "_inbox"
+        for module, args in (("wakefile", ("id", "text")), ("alerts", ("key", 1, "text"))):
+            with self.subTest(module=module), self.assertRaises(fleet_config.FleetConfigError):
+                getattr(lib(module), "write_wake" if module == "wakefile" else "write_alert")(inbox, *args)
+            self.assertFalse(inbox.parent.exists())
+
+    def test_daemon_never_creates_unknown_paths_without_a_map_or_outside_custom_root(self):
+        selected = self.work / "agents" / "fleet-config.yaml"
+        for contents in (None, "root: agents/team\nagents: {}\n"):
+            with self.subTest(contents=contents):
+                if contents is None:
+                    selected.unlink()
+                else:
+                    selected.write_text(contents)
+                inbox = self.work / "agents" / "unknown" / "_inbox"
+                with self.assertRaises(fleet_config.FleetConfigError):
+                    lib("wakefile").write_wake(inbox, "id", "text", self.env)
+                self.assertFalse(inbox.parent.exists())
+
+    def test_daemon_never_creates_unknown_paths_when_the_agents_root_is_absent(self):
+        inbox = self.base / "new-work" / "agents" / "unknown" / "_inbox"
+        with self.assertRaises(fleet_config.FleetConfigError):
+            lib("alerts").write_alert(inbox, "key", 1, "text", self.env)
+        self.assertFalse(inbox.parent.exists())
+
+    def test_audit_completes_known_home_before_scanning(self):
+        result = lib("audit").raw_herdr_hits(self.load())
+        self.assertEqual(result["unexplained"], [])
+        self.assert_complete()
+
+    def test_fleet_agents_validation_completes_known_home(self):
+        module = lib("fleet_agents")
+        out, err = io.StringIO(), io.StringIO()
+        edges = module.Io(self.env, self.work, self.base / "home", lambda: 0, out, err)
+        code = module.main(["entry", "validate", "--fleet", "demo"], edges)
+        self.assertEqual(code, 0, err.getvalue())
+        self.assert_complete()
+        self.assertIn("Note: created", err.getvalue())
+
+    def test_kickoff_completes_known_home_and_hides_ignore_file(self):
+        module = lib("kickoff")
+        out, err = io.StringIO(), io.StringIO()
+        edges = module.Io(self.env, self.home, lib("herdr").Herdr(FakeHerdrRun()), lib("hygiene").git_runner,
+                          datetime.now, out, err)
+        self.assertEqual(module.main([], edges), 0, err.getvalue())
+        self.assert_complete()
+        self.assertNotIn('".gitignore"', out.getvalue())
+        document = lib("yamlio").yaml_lite.loads(out.getvalue())
+        self.assertEqual(document["inbox"]["unread"], [])
+
+    def test_herdr_send_completes_known_agent_inbox(self):
+        checks = import_lib("herdr_lib.checks")
+        runner = mock.Mock()
+        runner.run.return_value = {"result": {"agents": [
+            {"pane_id": "w1:p1", "name": "coder", "agent": "codex"}]}}
+        with mock.patch.object(checks.Path, "cwd", return_value=self.work):
+            self.assertEqual(checks.resolve_target(runner, "coder", None, None)[0], "w1:p1")
+        self.assert_complete()
+
+    def test_herdr_send_dry_run_does_not_create_paths(self):
+        checks = import_lib("herdr_lib.checks")
+        runner = mock.Mock()
+        runner.run.return_value = {"result": {"agents": [
+            {"pane_id": "w1:p1", "name": "coder", "agent": "codex"}]}}
+        with mock.patch.object(checks.Path, "cwd", return_value=self.work):
+            checks.resolve_target(runner, "coder", None, None, dry_run=True)
+        self.assertFalse(self.home.exists())
