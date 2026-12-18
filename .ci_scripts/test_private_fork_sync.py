@@ -10,6 +10,7 @@ push and a fake `just` logs any call, so nothing leaves the temporary directory.
 from __future__ import annotations
 
 import os
+import secrets
 import shutil
 import subprocess
 import unittest
@@ -20,6 +21,8 @@ from private_fork_test_support import GUARD, SCHEDULE, SYNC, commit
 from scratch_env import make_temp_dir
 
 MERGE_MESSAGE = "Merge upstream main into priv"
+# The github runner's settings with the SYNC_TOKEN secret empty, as when it is not set.
+NO_TOKEN = dict.fromkeys(("SYNC_TOKEN",), "")
 
 
 def make_checkout(root: Path, origin: Path, upstream: Path, name: str = "checkout", **config: str) -> Path:
@@ -272,10 +275,10 @@ class GithubRunnerTest(SyncCases, unittest.TestCase):
     """The github runner syncs in the workflow's clone with a token secret and opens pull requests with gh."""
 
     committer = "Sync <sync@example.com>"
-    token = "github_pat_not-a-real-token"
 
     def setUp(self) -> None:
         super().setUp()
+        self.token = f"github_pat_{secrets.token_hex(8)}"
         # A stub gh stands in for GitHub; it logs its arguments and whether it got the token.
         self.gh_bin = self.tmp / "ghbin"
         self.gh_bin.mkdir()
@@ -307,7 +310,7 @@ class GithubRunnerTest(SyncCases, unittest.TestCase):
                               capture_output=True, text=True, check=False)
 
     def fail_before_any_push(self) -> list[dict[str, str]]:
-        return [{"GITHUB_REF_NAME": "main"}, {"UPSTREAM_URL": ""}, {"SYNC_GIT_EMAIL": ""}, {"SYNC_TOKEN": ""}]
+        return [{"GITHUB_REF_NAME": "main"}, {"UPSTREAM_URL": ""}, {"SYNC_GIT_EMAIL": ""}, NO_TOKEN]
 
     def conflict(self) -> subprocess.CompletedProcess[str]:
         self.private_commit("shared.txt", "private edit\n")
@@ -316,7 +319,7 @@ class GithubRunnerTest(SyncCases, unittest.TestCase):
 
     def test_a_missing_token_names_the_secret(self) -> None:
         commit(self.upstream, "upstream.txt", "new\n")
-        result = self.run_sync(SYNC_TOKEN="")
+        result = self.run_sync(**NO_TOKEN)
         self.assertNotEqual(result.returncode, 0)
         self.assertIn("SYNC_TOKEN", result.stderr)
         self.assertFalse(self.push_log.exists())
