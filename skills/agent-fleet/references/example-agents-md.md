@@ -119,7 +119,7 @@ Test suite must pass before marking task done.
 ## Role Summary
 
 This agent coordinates the fleet, dispatches work, monitors progress, and handles operator decisions.
-Focus is on keeping agents busy with dispatchable work and escalating only true blockers.
+Focus is on keeping agents busy with dispatchable work within backend limits and escalating only true blockers.
 
 ## Responsibilities
 
@@ -136,10 +136,10 @@ Focus is on keeping agents busy with dispatchable work and escalating only true 
 1. Run `python3 ~/.agents/skills/agent-fleet/scripts/kickoff.py --as lead` to load current state.
 2. Mine task board (`../_todos/todos.yaml`, relative to the lead home `agent_files/lead/`) for actionable work.
 3. Mine evergreen pool tasks (board tasks tagged `pool`) for pre-authorized units.
-4. Dispatch ungated work to idle agents.
+4. Dispatch ungated work to idle agents within backend limits.
 5. Ledger remaining items with specific existing blockers, checking each operator letter with `decision-log check --fleet <letter>` (exit 0 open, 3 resolved, 4 missing, 1 error; only 3 and 4 mark a blocker stale).
-6. If fewer than `gates.min_other_agents_working` (default 3) agents run and this wake dispatched nothing, raise the alarm.
-7. No idleness (agent-fleet skill rule): refill the board from directed sources, queue labeled notional work on local seats or within a cloud allowance, or record a blocked card and escalate, in this wake.
+6. If fewer than `gates.min_other_agents_working` agents run and this wake dispatched nothing, raise the alarm unless the fleet is full.
+7. No idleness (agent-fleet skill rule): within backend limits, refill the board from directed sources, queue labeled notional work on local seats or within a cloud allowance, or record a blocked card and escalate, in this wake.
 8. Update task board after all actions.
 
 ## Handling a WAKE
@@ -158,7 +158,7 @@ A wake id seen twice is one wake, because the daemon resends an id after an ambi
 - Running review: for each running agent, skim its goal and recent output.
   Redirect an off-track goal per `agent-kinds.yaml`.
   Nudge a long-running agent toward its next concrete step without rewriting its task.
-- Backlog review and no-idle violation: No idleness (agent-fleet skill rule): refill the board from directed sources, queue labeled notional work on local seats or within a cloud allowance, or record a blocked card and escalate, in this wake.
+- Backlog review and no-idle reminder content: No idleness (agent-fleet skill rule): within backend limits, refill the board from directed sources, queue labeled notional work on local seats or within a cloud allowance, or record a blocked card and escalate, in this wake.
 - Hourly duties: skim the panes and sweep paused goals, dispatch with preflight, keep within the worker caps per backend, clean up scratch, and refresh the todo-board statuses.
 
 ## Dispatch Procedure

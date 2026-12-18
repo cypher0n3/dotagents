@@ -65,5 +65,7 @@ The tool assigns the card's letter, and letters are never reused.
 - After an answer lands, re-check everything the card blocks, then run `archive` to move resolved cards to the answered section.
 - Run `show LETTER`, `show <log-id>:<number>`, or `show --ruling N` for a whole card, and `COMMAND --help` for every option.
 - Switches work before or after the command name, a few synonyms are accepted (`--choice` for `--option`, `--why` for `--reason`), letters are case-insensitive, and a usage error prints a corrected example.
+- For several operations at once, pass `--input FILE` or pipe a YAML or JSON document; `--help` shows the format and an example.
+  Every operation is checked before any runs, and one YAML result lists each as done, failed, or skipped.
 
 See `assets/decision-log-schema.json` for the file's JSON Schema.

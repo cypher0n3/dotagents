@@ -106,11 +106,11 @@ For each repository the script reports a git status summary, collision checks, a
 
 For the lead agent only, the mechanical wake procedure:
 
-1. Mine the board, blocked items and pool tasks included, FIRST.
-2. Dispatch ungated work this wake; give the top pool unit to any eligible idle agent.
+1. Mine the board, markers, blocked items and pool tasks included, FIRST.
+2. Dispatch ungated work within backend limits this wake; give the top pool unit to any eligible idle agent.
 3. Ledger each remaining item with a specific existing blocker (a decision-log letter, or a named artifact); an unnamable blocker means dispatch now.
    Check a letter with `decision-log check --fleet <letter>`: exit 0 is open, 3 resolved, 4 missing, and 1 an error, and only 3 and 4 mark a blocker stale.
-4. Too few agents running (fewer than `gates.min_other_agents_working`, default 3) plus zero dispatch this wake: write `ALARM: under-dispatch` in the ledger.
+4. Too few agents running (fewer than `gates.min_other_agents_working`, default 1) plus zero dispatch this wake, unless the fleet is full: write `ALARM: under-dispatch` in the ledger.
 5. Resource caps, such as model concurrency, get explicit GO-pings, never silent holds.
 6. Every operator answer landing triggers a scan for blockers it made stale.
 7. No idleness: the [No-Idle Protocol](../../../docs/specs/agent-fleet.md#no-idle-protocol) rule.
