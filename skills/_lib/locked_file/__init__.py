@@ -153,11 +153,12 @@ def _sweep_temp_files(real: Path) -> None:
         leftover.unlink(missing_ok=True)
 
 
-def write_text_atomic(path: Path, text: str, check: Callable[[Path], None] | None = None) -> None:
+def write_text_atomic(path: Path, text: str, check: Callable[[Path], None] | None = None,
+                      mode: int | None = None) -> None:
     """Replace the file path resolves to with text in one rename, synced to disk.
 
-    The text goes to a temporary file beside the target with the target's permissions,
-    or the umask's for a new file; the temporary file and then the directory are synced
+    The text goes to a temporary file beside the target with mode when given, else the target's
+    permissions, or the umask's for a new file; the temporary file and then the directory are synced
     so the rename survives a crash. On failure the target is unchanged.
 
     check, when given, is called with the synced temporary file before the rename; an exception it raises
@@ -178,7 +179,9 @@ def write_text_atomic(path: Path, text: str, check: Callable[[Path], None] | Non
     try:
         if check is not None:
             check(tmp_path)
-        tmp_path.chmod(real.stat().st_mode if real.exists() else _new_file_mode())
+        if mode is None:
+            mode = real.stat().st_mode if real.exists() else _new_file_mode()
+        tmp_path.chmod(mode)
         os.replace(tmp_path, real)
     finally:
         tmp_path.unlink(missing_ok=True)

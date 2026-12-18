@@ -2,6 +2,6 @@
 
 from __future__ import annotations
 
-from .validator import SchemaError, SchemaValidationError, iter_errors, validate
+from .validator import SchemaError, SchemaValidationError, iter_errors, resolve, validate
 
-__all__ = ["SchemaError", "SchemaValidationError", "iter_errors", "validate"]
+__all__ = ["SchemaError", "SchemaValidationError", "iter_errors", "resolve", "validate"]

@@ -10,12 +10,17 @@ import posixpath
 import re
 from pathlib import Path, PurePosixPath
 
+from cli_tolerance import ToolError
+
 TOKEN = re.compile(r"\{[^{}]*\}")
 NAME_TOKENS = ("{Name}", "{name}")
 
 
-class FleetConfigError(ValueError):
-    """The fleet configuration is missing, invalid, or names folders that differ only in case."""
+class FleetConfigError(ToolError, ValueError):
+    """The fleet configuration is missing, invalid, or names folders that differ only in case.
+
+    A ToolError, so a tool that reports its own errors as one line reports this one too.
+    """
 
 
 class FleetSelectionError(FleetConfigError):

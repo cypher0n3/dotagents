@@ -81,9 +81,9 @@ class FleetConfig:
     def agents_file_path(self, name: str) -> Path:
         """Return the resolved AGENTS.md path of an agent."""
         names.require_name(name.lower())
-        homes = [home for key, home in self.agents() if key.casefold() == name.casefold()]
-        if homes:
-            return self._contained(homes[0] / Path(self.agents_file).name)
+        found = names.unique_named(self.agents(), name, lambda row: row[0])
+        if found is not None:
+            return self._contained(found[1] / Path(self.agents_file).name)
         template = self._lane_template(self.agents_file, name)
         return self._contained(layout.resolve(self.require_work_root(), layout.expand(template, self.root, name)))
 
@@ -102,8 +102,8 @@ class FleetConfig:
     def _lane_template(self, template: str, name: str) -> str:
         """Insert the discovered lane, or a configured missing home's lane, before the name component."""
         folder = self.lane_dir(name)
-        declared = next((entry.get("lane") for key, entry in self.entries.items()
-                         if key.casefold() == name.casefold()), None)
+        key = self.entry_key(name)
+        declared = self.entries[key].get("lane") if key else None
         lane = folder.name if folder else f"+{declared.lower()}" if declared else None
         if lane is None:
             return template
@@ -114,10 +114,16 @@ class FleetConfig:
             parts.insert(index, lane)
         return "/".join(parts)
 
-    def canonical_name(self, name: str) -> str:
-        """Return the agent name as its home is found on disk, or name itself when the home does not exist."""
-        found = self.infer_agent(self.home(name))
-        return found if found is not None and found.casefold() == name.casefold() else name
+    def entry_key(self, name: str) -> str | None:
+        """Return the configured agent key equal to name ignoring case, or None."""
+        return names.unique_named(self.entries, name)
+
+    def agent_at(self, cwd: Path) -> str | None:
+        """Return the configured agent key whose home holds cwd, or None outside a fleet or any configured home."""
+        if self.work_root is None:
+            return None
+        found = self.infer_agent(cwd)
+        return self.entry_key(found) if found is not None else None
 
     def infer_agent(self, cwd: Path) -> str | None:
         """Return the agent whose home holds cwd, or None."""
@@ -130,9 +136,9 @@ class FleetConfig:
 
     def lane_dir(self, name: str) -> Path | None:
         """Return the lane folder captured at the template's name component, or None."""
-        found = next((lane for key, _, lane in layout.discover(self.require_work_root(), self.agents_file, self.root)
-                      if key.casefold() == name.casefold()), None)
-        return self._contained(found) if found is not None else None
+        row = names.unique_named(layout.discover(self.require_work_root(), self.agents_file, self.root), name,
+                                 lambda item: item[0])
+        return self._contained(row[2]) if row is not None and row[2] is not None else None
 
     def lane_problems(self, entries: dict | None = None, check_folders: bool = True) -> list[str]:
         """Return mismatches between configured agents and the folders on disk."""

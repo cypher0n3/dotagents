@@ -69,16 +69,16 @@ def resolve(config, sender: str | None, seat: Mapping | None, workspaces: Sequen
     """Resolve an explicit or pane-derived sender, preserving the configured name's spelling."""
     if sender is None:
         pane_name = str((seat or {}).get("name") or "")
-        matches = [name for name in config.entries if name.casefold() == pane_name.casefold()]
-        if external or len(matches) != 1:
+        try:
+            found = None if external else names.unique_named(config.entries, pane_name)
+        except FleetConfigError:
+            found = None
+        if found is None:
             raise FleetConfigError(f"pane {(seat or {}).get('pane_id', '?')} name {pane_name!r} has no unique "
                                    "configured agent; pass --from NAME@FLEET")
-        sender = matches[0]
+        sender = found
     name, fleet = _parts(sender)
-    matches = [key for key in config.entries if key.casefold() == name.casefold()]
-    if len(matches) > 1:
-        raise FleetConfigError(f"ambiguous sender {name!r}; agent names differ only in case")
-    name = matches[0] if matches else name
+    name = names.unique_named(config.entries, name) or name
     if name.casefold().startswith("operator"):
         raise FleetConfigError(f"sender name {name!r} is reserved")
     if name.casefold() == "fleet-monitor" and not external:

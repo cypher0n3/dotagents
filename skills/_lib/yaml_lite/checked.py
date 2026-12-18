@@ -13,6 +13,7 @@ from .parser import Parser
 
 # locked_file is a sibling top-level package in skills/_lib, which every caller puts on sys.path.
 locked_file = importlib.import_module("locked_file")
+config_paths = importlib.import_module("config_paths")
 GOOD_DIR = "agent-tool-good"
 # Older tools kept the good copy beside the file as <name>.good; it is still read until the next good write.
 LEGACY_GOOD_SUFFIX = ".good"
@@ -30,9 +31,8 @@ def good_path(path: Path | str) -> Path:
     the same copy from the path alone (spec: agent-fleet.md, Board and State Writes).
     """
     real = Path(path).resolve()
-    state = os.environ.get("XDG_STATE_HOME") or str(Path.home() / ".local" / "state")
     digest = hashlib.sha256(str(real).encode()).hexdigest()[:12]
-    return Path(state) / GOOD_DIR / f"{digest}-{real.name}"
+    return config_paths.xdg_home(os.environ, "STATE") / GOOD_DIR / f"{digest}-{real.name}"
 
 
 def legacy_good_path(path: Path | str) -> Path:

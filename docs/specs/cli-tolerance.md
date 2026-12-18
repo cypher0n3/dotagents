@@ -41,11 +41,14 @@ It provides these parts, and a tool uses nothing else for tolerance.
 - `parse(parser, argv)`, which rewrites `argv` as [Argument Rewrite](#argument-rewrite) orders, keeps the rewritten vector on the root parser, points every parser in the tree at that root, and calls the parser's own `parse_args` on the vector.
 - `fold_choice(choices)` and `fold_letter`, the `type` callables of [Case Folding](#case-folding).
 - `parse_timestamp(text)`, of [Timestamps](#timestamps).
+- `normalise_timestamp(parser, args, switch)`, which replaces a timestamp switch's value with its `YYYY-MM-DDTHH:MM:SSZ` form and reports it with `note_default`, or reports `argument SWITCH: invalid timestamp ...` as a usage error with exit code 1.
 - `note_default(stream, switch, value)`, which writes the line of [Derived Defaults](#derived-defaults).
 - `read_escaped_breaks(switch, value, stream)` and `fold_breaks(value)`, of [Escaped Line Breaks](#escaped-line-breaks) and [Single-Line Text](#single-line-text).
 - `note_fix(stream, text)`, which writes `Note: <text>` for any other fix, as [Golden Rule](#golden-rule) requires.
 - `run_with_input(run, argv)`, which reads a document of operations and runs them, as [Command Input](#command-input) describes.
-- `ToolError`, the base class of every tool's own errors, so a batch records a tool's failure as a failed operation.
+- `ToolError`, the base class of every tool's own errors, so a batch records a tool's failure as a failed operation; its `label`, `Error` unless a tool's spec pins another lead-in, starts the line the error prints.
+- `UsageError`, the `ToolError` for an argument the command line reports as a usage error, with an optional switch and value that the corrected example puts in place of the one given.
+- `report_tool_error(parser, error)`, which each tool's `main` calls once for any `ToolError`: a `UsageError` goes to the parser's `error` with exit code 1, and any other prints `<label>: <message>` on standard error and returns 1.
 
 A tool's table is data passed to these parts, and its code adds no tolerance logic of its own.
 

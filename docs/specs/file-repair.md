@@ -35,6 +35,8 @@ The fleet-monitor daemon and every other non-owning reader keep refusing a file 
 
 The helper is the package `skills/_lib/file_repair/`, standard library only, imported by each tool the way it imports its other `skills/_lib` packages.
 It provides `load_repaired(path, kind, tool, stream, dry_run)`, which a tool calls in place of its own load, and which returns the repaired data and leaves the file as the tool's own writer then writes it.
+`load_held` runs it for a caller that already holds the kind's lock, so that the lock is not taken twice, and `editing(path, kind, tool, stream, dry_run)` holds the lock while a command edits the file and yields the repaired data, so a mutating command locks and reads the file once.
+`save_copy(path, tool, original)` makes the [repair copy](#repair-copy) for a tool that repairs a file outside `load_repaired`, such as the work log's root file.
 It builds on `yaml_lite` for reading and writing and on `schema_lite` for validating, and it holds no logic that is specific to a tool.
 A kind is data: a schema or a validation function, a canonical timestamp form, and the derivable fields the file lists below.
 

@@ -1,4 +1,4 @@
-"""Fleet configuration paths and the move from a live legacy fleet folder, standard library only.
+"""XDG base folders, fleet configuration paths, and the move from a live legacy fleet folder, standard library only.
 
 docs/specs/config-paths.md is the contract.
 """
@@ -25,15 +25,27 @@ Note = Callable[[str], "bool | None"]
 _REPORTED: set[tuple[Path, Path]] = set()
 
 
-def config_home(env: Mapping[str, str], home: Path | None = None) -> Path:
-    """Return ${XDG_CONFIG_HOME:-~/.config}; XDG_CONFIG_HOME counts when it is set and not empty."""
-    base = env.get("XDG_CONFIG_HOME", "").strip()
+# Each XDG base directory kind and its default under the home directory.
+_XDG_DEFAULTS = {"CONFIG": ".config", "STATE": ".local/state", "DATA": ".local/share"}
+
+
+def xdg_home(env: Mapping[str, str], kind: str, home: Path | None = None) -> Path:
+    """Return $XDG_<kind>_HOME, else its default under home, $HOME, or the user's home directory.
+
+    kind is CONFIG, STATE, or DATA; a variable counts only when it is set and not blank.
+    """
+    base = env.get(f"XDG_{kind}_HOME", "").strip()
     if base:
         return Path(base)
     if home is None:
         given = env.get("HOME", "").strip()
         home = Path(given) if given else Path.home()
-    return home / ".config"
+    return home / _XDG_DEFAULTS[kind]
+
+
+def config_home(env: Mapping[str, str], home: Path | None = None) -> Path:
+    """Return ${XDG_CONFIG_HOME:-~/.config}."""
+    return xdg_home(env, "CONFIG", home)
 
 
 def folder(env: Mapping[str, str], home: Path | None = None) -> Path:

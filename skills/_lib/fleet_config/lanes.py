@@ -90,7 +90,7 @@ def message_agent(config, name: str) -> str:
     members = [key for key, entry in config.entries.items() if str(entry.get("lane", "")).casefold() == name.casefold()]
     if members:
         raise FleetConfigError(f"lane {name!r} is not a message address; agents: {', '.join(members)}")
-    for key in config.entries:
-        if key.casefold() == name.casefold():
-            return key
+    key = names.unique_named(config.entries, name)
+    if key is not None:
+        return key
     raise FleetConfigError(f"unknown agent {name!r}; known: {', '.join(config.entries)}")

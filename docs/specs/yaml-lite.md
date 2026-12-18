@@ -121,6 +121,7 @@ Hand-written flow collections are read and written back in block style, rather t
 
 `schema_lite.validate(instance, schema)` raises `SchemaValidationError` for the first failure, with the JSON path of the failing value.
 `schema_lite.iter_errors` returns every failure.
+`schema_lite.resolve(schema, root)` follows local `$ref` pointers until the schema names no other, for a caller that walks a schema itself.
 A subschema that uses a keyword outside this list raises `SchemaError` when validation reaches it, so an unsupported rule is never skipped silently for a value it applies to; a subschema validation never reaches, such as one under `$defs` that no `$ref` uses or under a property the instance lacks, is not inspected.
 
 - Annotations, which never fail: `$schema`, `$id`, `$comment`, `title`, `description`, `default`, `examples`, and `format`.
@@ -147,7 +148,7 @@ A subschema that uses a keyword outside this list raises `SchemaError` when vali
 - The fallback does not refresh the sidecar while the lock is held, so a holder must finish within the stale timeout; one that runs longer can lose the lock to a waiter, and the two then overlap until it releases.
 - A writer waits for the lock up to a timeout, 30 seconds by default, then fails with `LockTimeout` and changes nothing.
 - Once the lock is held, temporary files a dead writer left beside the target are removed.
-- `write_text_atomic(path, text)` writes a temporary file beside the target, syncs it to disk, gives it the target's permissions, renames it over the target, then syncs the directory, so a crash leaves either the old file or the new one.
+- `write_text_atomic(path, text, mode=None)` writes a temporary file beside the target, syncs it to disk, gives it `mode` when given and otherwise the target's permissions, renames it over the target, then syncs the directory, so a crash leaves either the old file or the new one.
 - Readers take no lock; they read whichever whole file the last rename left.
 
 `todos.py` holds the lock for every command except `list` and `show`, including the existence check in `init`.
