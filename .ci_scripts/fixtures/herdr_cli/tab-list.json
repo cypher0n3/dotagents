@@ -1,0 +1,17 @@
+{
+  "id": "cli:tab:list",
+  "result": {
+    "tabs": [
+      {
+        "agent_status": "unknown",
+        "focused": false,
+        "label": "shell",
+        "number": 2,
+        "pane_count": 1,
+        "tab_id": "w1:t2",
+        "workspace_id": "w1"
+      }
+    ],
+    "type": "tab_list"
+  }
+}

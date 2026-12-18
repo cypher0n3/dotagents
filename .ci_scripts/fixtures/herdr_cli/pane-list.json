@@ -1,0 +1,26 @@
+{
+  "id": "cli:pane:list",
+  "result": {
+    "panes": [
+      {
+        "agent_status": "unknown",
+        "cwd": "/work/shell",
+        "focused": false,
+        "foreground_cwd": "/work/shell",
+        "pane_id": "w1:p2",
+        "revision": 1,
+        "scroll": {
+          "max_offset_from_bottom": 0,
+          "offset_from_bottom": 0,
+          "viewport_rows": 55
+        },
+        "tab_id": "w1:t2",
+        "terminal_id": "term-2",
+        "terminal_title": "shell",
+        "terminal_title_stripped": "shell",
+        "workspace_id": "w1"
+      }
+    ],
+    "type": "pane_list"
+  }
+}

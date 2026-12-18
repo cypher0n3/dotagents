@@ -118,3 +118,25 @@ jobs:
       - name: Run PowerShell installer tests
         run: pwsh --version && just test-powershell
         shell: bash
+
+  real-herdr:
+    name: Real herdr lifecycle tests (required)
+    runs-on: ubuntu-latest
+    container: python:3.14-slim-trixie
+    env:
+      FLEET_REQUIRE_REAL_HERDR: "1"
+    steps:
+      - name: Install just and herdr dependencies
+        run: apt-get update && apt-get install -y --no-install-recommends ca-certificates curl git just
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: Mark the checkout safe for Git
+        run: git config --global --add safe.directory "$GITHUB_WORKSPACE"
+      - name: Install real herdr
+        run: |
+          curl --fail --silent --show-error --location https://herdr.dev/install.sh --output /tmp/install-herdr.sh
+          HERDR_INSTALL_DIR=/usr/local/bin sh /tmp/install-herdr.sh
+          herdr --version
+      - name: Require real herdr lifecycle tests
+        run: just test-python

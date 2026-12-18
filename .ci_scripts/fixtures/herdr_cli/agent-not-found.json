@@ -1,0 +1,7 @@
+{
+  "id": "cli:agent:get",
+  "error": {
+    "code": "agent_not_found",
+    "message": "agent target implementer not found"
+  }
+}
