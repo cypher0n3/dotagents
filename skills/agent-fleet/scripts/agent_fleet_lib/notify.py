@@ -7,6 +7,7 @@ TIMEOUT_SECONDS, and untrusted text only ever reaches it as a separate argument,
 from __future__ import annotations
 
 import base64
+import html
 import os
 import platform
 import shutil
@@ -97,8 +98,10 @@ def is_wsl(host: Host) -> bool:
 
 
 def notify_send_argv(urgency: str) -> Callable[[str, str], list[str]]:
-    """Return the notify-send argv builder, with --urgency when one is set."""
-    return lambda title, body: ["notify-send", *(["--urgency", urgency] if urgency else []), "--", title, body]
+    """Return the notify-send argv builder; &, <, and > are escaped, since desktops such as KDE Plasma render body
+    markup (Desktop Notifications, Notifier Module)."""
+    return lambda title, body: ["notify-send", *(["--urgency", urgency] if urgency else []), "--",
+                                html.escape(title, quote=False), html.escape(body, quote=False)]
 
 
 def osascript_argv(title: str, body: str) -> list[str]:
@@ -142,11 +145,36 @@ def settings(policy: dict) -> dict:
             "quiet_hours": section.get("quiet_hours")}
 
 
-def message(fleet: str, lead: str, reason: str, where: str, key: str, *, recovered: bool = False) -> tuple[str, str]:
-    """Return the capped one-line title and body; both start with fixed text, never with untrusted text."""
-    title = f"fleet-monitor {one_line(fleet)}: {'recovered' if recovered else 'operator card'}"
-    body = f"Lead {one_line(lead)}: {one_line(reason)}. See {one_line(key)} in {one_line(where)}."
-    return title[:TITLE_CAP], body[:BODY_CAP]
+@dataclass(frozen=True)
+class Notice:
+    """What one notification says: a short summary of what happened, what is wrong, and what the operator can do."""
+
+    summary: str
+    detail: str
+    action: str
+    excerpt: str = ""
+
+
+def message(fleet: str, notice: Notice, where: str, key: str) -> tuple[str, str]:
+    """Return the capped one-line title and body: the title names the fleet and what happened, and the body says
+    what is wrong, what the operator can do, and where the card is (Desktop Notifications, Notifications Carry
+    Detail)."""
+    title = f"{one_line(fleet)}: {one_line(notice.summary)}"
+    suffix = f". {one_line(notice.action)}. Card {one_line(key)} in {one_line(where)}."
+    detail = one_line(notice.detail)[:max(0, BODY_CAP - len(suffix))]
+    shown = _pane_excerpt(one_line(notice.excerpt), BODY_CAP - len(detail) - len(suffix))
+    return title[:TITLE_CAP], (detail + shown + suffix)[:BODY_CAP]
+
+
+def _pane_excerpt(text: str, room: int) -> str:
+    """Fit optional pane output after reserving the required notification text."""
+    prefix = '; last output "'
+    available = room - len(prefix) - 1
+    if not text or available <= 0:
+        return ""
+    if len(text) > available:
+        text = text[:available - 1] + "…"
+    return prefix + text + '"'
 
 
 class Notifier:
@@ -169,29 +197,34 @@ class Notifier:
         return {"desktop": desktop, "resolved": "off" if desktop == "auto" else "on", "backend": None,
                 "reason": reason}
 
-    def notify(self, key: str, title: str, body: str, now: float, urgent: bool = False) -> str:
-        """Send one notification; never raise. Return the outcome: sent, failed: ..., or skipped: ..."""
-        outcome = self._outcome(title, body, now, urgent)
+    def notify(self, key: str, title: str, body: str, now: float, urgent: bool = False, *, urgency: str = "",
+               body_cap: int = BODY_CAP) -> str:
+        """Send one notification; never raise. Return the outcome: sent, failed: ..., or skipped: ...
+
+        urgency, when given, replaces notify.urgency for this call, and body_cap replaces the body cap, so an agent
+        note is shown whole (Desktop Notifications, Note Content).
+        """
+        outcome = self._outcome(title, body[:body_cap], now, urgent, urgency or self.settings["urgency"])
         try:
             self.event(f"NOTIFY {one_line(key)} {outcome}")
         except FleetError:
             pass
         return outcome
 
-    def _outcome(self, title: str, body: str, now: float, urgent: bool) -> str:
+    def _outcome(self, title: str, body: str, now: float, urgent: bool, urgency: str) -> str:
         """Send unless off, in quiet hours, or without a notifier; record degraded or recovered state."""
         desktop = self.settings["desktop"]
         if desktop == "off":
             return "skipped: off"
         if not urgent and wallclock.in_quiet_hours(self.settings["quiet_hours"], self.host.local_minutes(now)):
             return "skipped: quiet-hours"
-        backend, reason = resolve(self.host, self.settings["urgency"])
+        backend, reason = resolve(self.host, urgency)
         if backend is None:
             if desktop == "auto":
                 return f"skipped: {reason}"
             self._degrade(UNAVAILABLE, reason)
             return f"failed: {reason}"
-        detail = self._run(backend.argv(title[:TITLE_CAP], body[:BODY_CAP]))
+        detail = self._run(backend.argv(title[:TITLE_CAP], body))
         if detail:
             self._degrade(backend.name, detail)
             return f"failed: {detail}"

@@ -3,15 +3,41 @@
 
 from __future__ import annotations
 
+import time
 import unittest
+import unittest.mock
 from pathlib import Path
+from types import SimpleNamespace
 
-from agent_fleet_test_support import agent
+from agent_fleet_test_support import RULE, agent, lib
 from test_agent_fleet_daemon import PENDING_TASK
 from test_agent_fleet_noidle import WINDOW, CoordinatorCase, LadderCase, eventlog
 from test_agent_fleet_notify import enable
 
 TICK = 60
+noidle_lead = lib("noidle_lead")
+
+
+class HungMessageTests(unittest.TestCase):
+    def test_long_names_and_paths_keep_the_action_and_complete_card_location(self) -> None:
+        name = "control-alpha-lead"
+        action = f"Check its pane, or run fleet_agents.py agent relaunch {name}"
+        key = f"no-idle:{name}"
+        ctx = SimpleNamespace(pane_bad={name: 0}, now=1200, policy={})
+        for extra in ("", "/" + "project/" * 14):
+            where = ("/home/operator/projects/github/dotagents_fleet-batch-wip" + extra
+                     + f"/agent_files/{name}/decisions.yaml")
+            with self.subTest(where=where), \
+                    unittest.mock.patch.object(noidle_lead, "last_output", return_value="working " * 15):
+                notice = noidle_lead.hung_notice(ctx, name)
+                _, body = noidle_lead.notify.message("alpha", notice, where, key)
+            self.assertLessEqual(len(body), 400)
+            self.assertIn(action, body)
+            self.assertTrue(body.endswith(f"Card {key} in {where}."), body)
+            if extra:
+                self.assertNotIn("last output", body)
+            else:
+                self.assertIn("last output", body)
 
 
 class LeadHungUnwokenTests(LadderCase):
@@ -86,6 +112,7 @@ class LeadHungUnwokenTests(LadderCase):
 
     def test_a_retried_hung_card_notifies_with_the_hung_text(self) -> None:
         enable(self)
+        self.world.tails["w1:p1"] = "earlier\nrunning tests\n\nwaiting on approval\n"
         self.world.agents[0] = agent("w1:p1", "lead", status="blocked")
         self.world.proc_codes["add"] = 2
         self.tick()
@@ -93,7 +120,62 @@ class LeadHungUnwokenTests(LadderCase):
         del self.world.proc_codes["add"]
         self.tick(TICK)
         [body] = [run[-1] for run in self.notify.runs]
-        self.assertIn("its pane is hung before any delivered wake", body)
+        self.assertRegex(body, r"^lead has not responded for \d+ min before any delivered wake; "
+                               r"last output \"running tests / waiting on approval\"\. "
+                               r"Check its pane, or run fleet_agents\.py agent relaunch lead\. Card no-idle:lead in ")
+        self.assertEqual(self.notify.runs[0][-2], "alpha: lead not responding")
+        self.assertNotIn("hung-unwoken wake", body)
+
+    def test_a_long_or_chrome_filled_pane_keeps_the_action_and_card_in_the_alert(self) -> None:
+        enable(self)
+        self.world.agents[0] = agent("w1:p1", "lead", status="blocked")
+        self.world.tails["w1:p1"] = "\n".join(["x " * 150, RULE, "> ", "─" * 80, ""])
+        self.tick()
+        self.tick(WINDOW)
+        [body] = [run[-1] for run in self.notify.runs]
+        self.assertLessEqual(len(body), 400)
+        self.assertIn(f'last output "{"x " * 59}x…"', body)
+        self.assertIn("Check its pane, or run fleet_agents.py agent relaunch lead. Card no-idle:lead in ", body)
+        self.assertTrue(body.endswith("decisions.yaml."), body)
+
+    def test_the_excerpt_masks_a_secret_and_the_policy_switch_removes_it(self) -> None:
+        enable(self)
+        self.world.agents[0] = agent("w1:p1", "lead", status="blocked")
+        self.world.tails["w1:p1"] = "export GH_TOKEN=ghp_FAKE0000FAKE0000\nrunning tests\n"
+        self.tick()
+        self.tick(WINDOW)
+        self.assertIn('last output "export GH_TOKEN=[masked] / running tests"', self.notify.runs[0][-1])
+        self.assertNotIn("FAKE0000", self.notify.runs[0][-1])
+
+    def test_the_policy_can_turn_the_excerpt_off(self) -> None:
+        enable(self)
+        self.policy.setdefault("notify", {})["hung_excerpt"] = False
+        self.write_policy()
+        self.world.agents[0] = agent("w1:p1", "lead", status="blocked")
+        self.world.tails["w1:p1"] = "running tests\n"
+        self.tick()
+        self.tick(WINDOW)
+        [body] = [run[-1] for run in self.notify.runs]
+        self.assertNotIn("last output", body)
+        self.assertFalse([call for call in self.world.herdr_calls if call[:3] == ["pane", "read", "w1:p1"]
+                          and call[3:5] == ["--source", "recent"] and call[-1] == str(noidle_lead.READ_LINES)])
+
+    def test_a_slow_pane_read_leaves_the_output_out(self) -> None:
+        enable(self)
+        self.world.agents[0] = agent("w1:p1", "lead", status="blocked")
+        fast = self.world.herdr_run
+
+        def slow(argv: list[str]) -> str:
+            if argv[:3] == ["pane", "read", "w1:p1"] and argv[3:5] == ["--source", "recent"]:
+                time.sleep(0.3)
+            return fast(argv)
+
+        self.world.herdr_run = slow
+        with unittest.mock.patch.object(noidle_lead, "TAIL_SECONDS", 0.05):
+            self.tick()
+            self.tick(WINDOW)
+        [body] = [run[-1] for run in self.notify.runs]
+        self.assertRegex(body, r"^lead has not responded for \d+ min before any delivered wake\. Check its pane")
         self.assertNotIn("hung-unwoken wake", body)
 
     def test_a_missing_lead_gets_no_hung_card(self) -> None:
