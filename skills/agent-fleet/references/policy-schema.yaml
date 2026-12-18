@@ -2,7 +2,7 @@
 
 # This is a JSON Schema document written in YAML.
 # It is seeded as policy.schema.json beside the policy and enforced by the in-repository validator.
-# Location of the policy it describes: ~/.config/fleet-monitor/<fleet>/policy.yaml
+# Location of the policy it describes: ~/.config/agent-fleet/fleets/<fleet>/policy.yaml
 # Validation runs at write time (fleet-monitor-policy set), at daemon start, and on every hot reload;
 # an invalid reload keeps the last good policy and is recorded in wake_log.yaml.
 #
@@ -63,6 +63,9 @@ properties:
         coordinator_inbox:
           type: string
           description: Optional absolute path of a coordinator's inbox; without it the lead has no coordinator, and the no-idle ladder skips the coordinator rung.
+  coordinator_lead:
+    type: string
+    description: Optional lead name (matching an entry in leads) that holds the coordinator role on a single-fleet host with several leads and no coordinator.
   work:
     type: object
     required:
@@ -79,7 +82,7 @@ properties:
         default:
           - pending
           - in_progress
-        description: Task statuses that count as actionable work; blocked never counts and is read only by board-blocked.
+        description: Task statuses that count as actionable work; blocked never counts and is listed as wake content.
       assignee_kinds:
         type: array
         items:
@@ -91,16 +94,11 @@ properties:
     type: object
     required:
       - min_other_agents_working
-      - running_review_max_agents
     properties:
       min_other_agents_working:
         type: integer
         minimum: 0
         description: Minimum worker agents (not counting the lead) that should be running when pending actionable work exists.
-      running_review_max_agents:
-        type: integer
-        minimum: 0
-        description: Maximum worker agents running before running-review stops firing.
   stall:
     type: object
     required:
@@ -126,9 +124,7 @@ properties:
     required:
       - cooldown_seconds
       - max_prompts_per_hour
-      - backlog_review_seconds
       - duty_seconds
-      - review_seconds
       - stuck_input_ticks
       - wake_file_ttl_seconds
       - wake_file_retention_days
@@ -141,18 +137,10 @@ properties:
         type: integer
         minimum: 1
         description: Maximum prompts delivered to lead in any rolling hour.
-      backlog_review_seconds:
-        type: integer
-        minimum: 60
-        description: Seconds between backlog-review prompts when no actionable work exists.
       duty_seconds:
         type: integer
         minimum: 60
-        description: Seconds between hourly-duties checklist appends.
-      review_seconds:
-        type: integer
-        minimum: 60
-        description: Seconds between running-review prompts.
+        description: Seconds between independent hourly-duties wakes.
       stuck_input_ticks:
         type: integer
         minimum: 1
@@ -324,33 +312,6 @@ properties:
               type: integer
               minimum: 1
               description: A result file older than this is a missed run, logged as missed in wake_log.yaml and reported in the next wake file.
-  seats:
-    type: object
-    additionalProperties: false
-    description: Optional seat settings.
-    properties:
-      local:
-        type: array
-        default: []
-        description: Seats that run on local inference; the first entry that matches a seat, in list order, names its backend, and a seat no entry matches counts as cloud. Each entry names either name_pattern, or both kind and model.
-        items:
-          type: object
-          additionalProperties: false
-          required:
-            - backend
-          properties:
-            backend:
-              type: string
-              description: The name of a backend in the backend registry; fleet-monitor-policy set refuses a name the registry does not hold.
-            kind:
-              type: string
-              description: An agent kind from the agent-kinds data.
-            model:
-              type: string
-              description: The model a seat of that kind runs; a seat whose model cannot be read matches only a name_pattern entry.
-            name_pattern:
-              type: string
-              description: A shell-style pattern matched against the seat's herdr name.
   backends:
     type: object
     additionalProperties: false
@@ -358,7 +319,7 @@ properties:
     properties:
       registry:
         type: string
-        description: Absolute or ~-relative path of the backend registry YAML (default ~/.config/fleet-monitor/<fleet>/backends.yaml, beside the policy); its schema is backend-registry-schema.yaml.
+        description: Absolute or ~-relative path of the backend registry YAML (default ~/.config/agent-fleet/backends.yaml, shared across fleets on the host); its schema is backend-registry-schema.yaml.
       holders:
         type: array
         items:
@@ -584,6 +545,10 @@ properties:
           - normal
           - critical
         description: notify-send urgency; absent means the notifier's default.
+      hung_excerpt:
+        type: boolean
+        default: true
+        description: Whether a hung lead's notification carries its pane's last output, redacted and cut short.
       quiet_hours:
         type: object
         additionalProperties: false
@@ -596,6 +561,56 @@ properties:
             type: string
           end:
             type: string
+      notes:
+        type: object
+        additionalProperties: false
+        description: Optional limits and quiet-hours behavior of agent notes to the operator; every key has a default.
+        properties:
+          title_max:
+            type: integer
+            minimum: 1
+            maximum: 200
+            default: 60
+            description: Most characters a note title may hold; a longer title is refused, never truncated.
+          body_max:
+            type: integer
+            minimum: 1
+            maximum: 400
+            default: 300
+            description: Most characters a note body may hold; a longer body is refused, never truncated.
+          urgent:
+            type: object
+            additionalProperties: false
+            properties:
+              per_sender_seconds:
+                type: integer
+                minimum: 0
+                default: 900
+                description: One urgent note per sender per interval; 0 turns the limit off.
+              quiet_hours:
+                type: string
+                enum:
+                  - send
+                  - hold
+                default: send
+                description: Whether an urgent note is sent or held during quiet hours.
+          fyi:
+            type: object
+            additionalProperties: false
+            properties:
+              per_fleet_seconds:
+                type: integer
+                minimum: 0
+                default: 3600
+                description: One FYI note per fleet per interval; 0 turns the limit off.
+              quiet_hours:
+                type: string
+                enum:
+                  - hold
+                  - send
+                  - drop
+                default: hold
+                description: Whether an FYI note is held, sent, or dropped during quiet hours.
   tick_seconds:
     type: integer
     minimum: 10
@@ -619,7 +634,7 @@ properties:
       running_review:
         type: string
         default: ""
-        description: Running review recipe written in place of the pointer line when running-review fires.
+        description: Running review content written in place of its pointer line in applicable hourly wakes.
       board_blocked:
         type: string
         default: ""
@@ -627,11 +642,11 @@ properties:
       no_idle_violation:
         type: string
         default: ""
-        description: Violation prompt body written in place of the no-idle short form when no-idle-violation fires.
+        description: Reminder content written in place of the no-idle short form in the next lead wake after a miss.
 
 # Example policy:
 #
-# Location: ~/.config/fleet-monitor/<fleet>/policy.yaml
+# Location: ~/.config/agent-fleet/fleets/<fleet>/policy.yaml
 # leads:
 #   - name: lead
 #     work_area: /home/user/projects/example
@@ -646,8 +661,7 @@ properties:
 #   assignee_kinds:
 #     - agent
 # gates:
-#   min_other_agents_working: 3
-#   running_review_max_agents: 3
+#   min_other_agents_working: 1
 # evergreen:
 #   min_units: 3
 # stall:
@@ -657,9 +671,7 @@ properties:
 # prompting:
 #   cooldown_seconds: 300
 #   max_prompts_per_hour: 6
-#   backlog_review_seconds: 21600
 #   duty_seconds: 3600
-#   review_seconds: 3600
 #   stuck_input_ticks: 2
 #   wake_file_ttl_seconds: 3600
 #   wake_file_retention_days: 7

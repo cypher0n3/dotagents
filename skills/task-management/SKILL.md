@@ -37,3 +37,6 @@ Switches work before or after the command name, a few synonyms are accepted (`--
 An argument error the parser catches exits with 2, and one the tool detects itself exits with 1.
 
 The behavior this tool guarantees is specified in [Task Management](../../docs/specs/task-management.md).
+
+For several operations at once, pass `--input FILE` or pipe a YAML or JSON document; `--help` shows the format and an example.
+Every operation is checked before any runs, and one YAML result lists each as done, failed, or skipped.

@@ -41,6 +41,7 @@ Run `herdr_send.py check TARGET` to test readiness without sending, and `herdr_s
 Every command prints one JSON line (`--yaml` for YAML); act on its `next_step`.
 `prompt` waits at most 10 seconds by default; a message still refused then is `queued` (exit 0) for a background deliverer that sends it with every check once the target is ready, so do not wait on it or resend it; check `pending list` when delivery matters, and pass `--wait N` to wait for confirmation instead.
 An identical `prompt` within 60 seconds returns the existing `message_id` instead.
+`--again` sends a new copy instead of returning that message.
 Change saved messages, kept under `$HERDR_SEND_STATE_DIR` (else `$XDG_STATE_HOME/herdr-send`, default `~/.local/state/herdr-send`), only with `herdr_send.py` (`prompt` saves them; `pending list` and `pending drop` manage them); never edit or delete them directly or with any other tool.
 Never clear or submit someone's typed text, and never answer another agent's blocked dialog without the user's approval.
 Silence is not receipt; confirm delivery when it matters.
@@ -70,3 +71,5 @@ Check `herdr status` before relying on newer features; a missing method is not p
 Change machine profiles only when asked.
 
 `herdr_send.py` accepts switches in any position, a few synonyms, and enumerated values in any case, and shows a corrected example on a usage error (`docs/specs/cli-tolerance.md`).
+Several sends can come from one YAML or JSON document with `--input FILE`; `--help` shows the format and an example.
+Piped text with no `--text`, `--file`, or `-` is the message.

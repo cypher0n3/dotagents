@@ -57,7 +57,8 @@ kinds: {}
 The `mkdir` commands in this guide use the default layout, so adjust them to a configured one.
 
 When the project has a meta repository, declare it as one of the checkouts; it records cross-repo landings with pinned SHAs.
-An inter-fleet coordinator above project leads owns shared resources and cross-host messaging under [Coordinator Role](../../../docs/specs/agent-fleet.md#coordinator-role); [Coordinator Interfaces](coordinator-interfaces.md) defines its durable state formats and tool interfaces.
+An inter-fleet coordinator above project leads owns shared host resources under [Coordinator Role](../../../docs/specs/agent-fleet.md#coordinator-role); [Coordinator Interfaces](coordinator-interfaces.md) defines its durable state formats and tool interfaces.
+On a host with one configured fleet and no coordinator, the fleet's designated lead holds the coordinator role (see [Backend Capacity](../../../docs/specs/backend-capacity.md#host-scoped-coordination-and-single-fleet-hosts)).
 
 ## Step 2: Seed Fleet-Wide `AGENTS.md`
 
@@ -132,7 +133,7 @@ Coordinate the fleet, dispatch work, monitor progress, handle operator decisions
 3. Mine evergreen pool tasks on the board
 4. Dispatch ungated work to idle agents
 5. Ledger remaining items with specific existing blockers
-6. Alarm if fewer than `gates.min_other_agents_working` (default 3) agents running and zero dispatch
+6. Alarm if fewer than `gates.min_other_agents_working` agents running and zero dispatch, unless the fleet is full
 7. Update task board after all actions
 
 ## Dispatch
@@ -196,7 +197,7 @@ Start a new lead with its work area, then set the other keys:
 export FLEET_MONITOR_FLEET=<fleet>
 python3 ~/.agents/skills/agent-fleet/scripts/fleet_monitor_policy.py set leads.0.work_area "$FLEET_ROOT"
 python3 ~/.agents/skills/agent-fleet/scripts/fleet_monitor_policy.py set work.todos agent_files/_todos/todos.yaml
-python3 ~/.agents/skills/agent-fleet/scripts/fleet_monitor_policy.py set gates.min_other_agents_working 3
+python3 ~/.agents/skills/agent-fleet/scripts/fleet_monitor_policy.py set gates.min_other_agents_working 1
 python3 ~/.agents/skills/agent-fleet/scripts/fleet_monitor_policy.py set tick_seconds 600
 ```
 
@@ -341,7 +342,7 @@ python3 ~/.agents/skills/task-management/scripts/todos.py list agent --file "$FL
 
 The daemon evaluates wake reasons based on:
 
-- Actionable work count (pending + in_progress, agent-assigned; blocked is read only by `board-blocked`)
+- Actionable work count (pending + in_progress, agent-assigned; blocked tasks appear as wake content)
 - Number of running agents (from `herdr agent list`)
 - Policy thresholds (`gates.min_other_agents_working`)
 - Unstarted pool task count against `evergreen.min_units`, which warns when low

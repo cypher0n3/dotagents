@@ -16,7 +16,7 @@ The rules behind these steps live in the specifications:
 
 The fleet name comes from `--fleet <fleet>` or the `FLEET_MONITOR_FLEET` environment variable.
 
-- Policy: `$XDG_CONFIG_HOME/fleet-monitor/<fleet>/policy.yaml` (default `~/.config`), with the hang watch list `hang_watch.yaml` beside it.
+- Policy: `$XDG_CONFIG_HOME/agent-fleet/fleets/<fleet>/policy.yaml` (default `~/.config`), with the hang watch list `hang_watch.yaml` beside it.
 - State: `state.yaml`, `wake_log.yaml`, `event_log.yaml`, and the default result files under `$XDG_STATE_HOME/fleet-monitor/<fleet>/` (default `~/.local/state`).
 - Policy schema: `skills/agent-fleet/references/policy-schema.yaml`.
 
@@ -37,17 +37,14 @@ Set a derived `leads.0.*` key afterward only to override it, then set the remain
 export FLEET_MONITOR_FLEET=<fleet>
 python3 ~/.agents/skills/agent-fleet/scripts/fleet_monitor_policy.py set leads.0.work_area /path/to/your/project
 python3 ~/.agents/skills/agent-fleet/scripts/fleet_monitor_policy.py set work.todos agent_files/_todos/todos.yaml
-python3 ~/.agents/skills/agent-fleet/scripts/fleet_monitor_policy.py set gates.min_other_agents_working 3
-python3 ~/.agents/skills/agent-fleet/scripts/fleet_monitor_policy.py set gates.running_review_max_agents 3
+python3 ~/.agents/skills/agent-fleet/scripts/fleet_monitor_policy.py set gates.min_other_agents_working 1
 python3 ~/.agents/skills/agent-fleet/scripts/fleet_monitor_policy.py set evergreen.min_units 3
 python3 ~/.agents/skills/agent-fleet/scripts/fleet_monitor_policy.py set stall.seconds 1800
 python3 ~/.agents/skills/agent-fleet/scripts/fleet_monitor_policy.py set stall.hash_lines 20
 python3 ~/.agents/skills/agent-fleet/scripts/fleet_monitor_policy.py set stall.evidence_lines 6
 python3 ~/.agents/skills/agent-fleet/scripts/fleet_monitor_policy.py set prompting.cooldown_seconds 300
 python3 ~/.agents/skills/agent-fleet/scripts/fleet_monitor_policy.py set prompting.max_prompts_per_hour 6
-python3 ~/.agents/skills/agent-fleet/scripts/fleet_monitor_policy.py set prompting.backlog_review_seconds 21600
 python3 ~/.agents/skills/agent-fleet/scripts/fleet_monitor_policy.py set prompting.duty_seconds 3600
-python3 ~/.agents/skills/agent-fleet/scripts/fleet_monitor_policy.py set prompting.review_seconds 3600
 python3 ~/.agents/skills/agent-fleet/scripts/fleet_monitor_policy.py set prompting.stuck_input_ticks 2
 python3 ~/.agents/skills/agent-fleet/scripts/fleet_monitor_policy.py set prompting.wake_file_ttl_seconds 3600
 python3 ~/.agents/skills/agent-fleet/scripts/fleet_monitor_policy.py set prompting.wake_file_retention_days 7
@@ -67,6 +64,9 @@ python3 ~/.agents/skills/agent-fleet/scripts/fleet_monitor_policy.py set leads.0
 
 The `prompt.*` keys are optional overrides of the wake body's pointer lines, and the fixed instructions live in the lead's `AGENTS.md` (see [`example-agents-md.md`](./example-agents-md.md)).
 Set multi-line text from a file, one key at a time, and print the text a wake body carries:
+
+Only low work with an idle lead, independent hourly duties, and hang reasons trigger lead wakes; see [Wake Triggers](../../../docs/specs/backend-capacity.md#wake-triggers).
+Old review cadence and running-review threshold settings load but policy `check` and the daemon log report them as ignored.
 
 ```bash
 python3 ~/.agents/skills/agent-fleet/scripts/fleet_monitor_policy.py set prompt.running_review --file running_review.txt
@@ -131,15 +131,20 @@ systemctl --user start coordinator-seat-watch@<fleet>.timer
 
 Starting a job at login is a separate choice, made with `systemctl --user enable` on the service or timer, for example `systemctl --user enable fleet-monitor@<fleet>.service`.
 
-## `macOS` User Agents
+## macOS User Agents
 
 The templates in `references/launchd/` cover `fleet-monitor`, `fleet-monitor-watchdog`, `coordinator-hygiene`, and `coordinator-seat-watch`, with labels `<job>.<fleet>`.
 [Outside Watchdog](../../../docs/specs/agent-fleet.md#outside-watchdog) gives their schedules, their restart rules, and the daemon's `--launchd` flag.
-A Mac test confirmed job PATH resolution, launchctl exit 113 and the `state =` parse, the BSD sed and plutil render loop, and the start, stop, kill, exit 78, and watchdog lifecycle; other launchd behavior is unverified, and a `state = xpcproxy` line still parses as unknown.
+A Mac test confirmed job PATH resolution, launchctl exit 113 and the `state =` parse, the BSD sed and plutil render loop, and the start, stop, kill, exit 78, and watchdog lifecycle.
+THETA also captured a successful print with `state = SIGTERMed` during an unload.
+A valid outer state means the service is loaded: only `running` means running, and any other value, including `SIGTERMed` or `xpcproxy`, means not running; failed or malformed queries remain unknown.
+Other launchd behavior is unverified.
 Interval firings can be missed while the Mac sleeps or the job is already running, so check result freshness after a gap.
 
 Render the plists outside `~/Library/LaunchAgents`, for example beside the fleet's policy.
 The loop takes the XDG directories from your shell, so the jobs use the same `XDG_CONFIG_HOME` as a herdr server started from it; when they differ, set `HERDR_SOCKET_PATH` in the job to the server's socket.
+A fleet folder still at the old `~/.config/fleet-monitor/<fleet>/` moves to `~/.config/agent-fleet/fleets/<fleet>/` when an operational or mutation command explicitly adopts it.
+On macOS, the move rebinds loaded jobs to their new plist paths and permits one normal RunAtLoad run for an originally idle job before it returns to idle; [Installed Units](../../../docs/specs/config-paths.md#installed-units) describes state checks, preflight refusals, and recovery.
 
 ```bash
 set -eu
@@ -148,7 +153,7 @@ config_home="${XDG_CONFIG_HOME:-$HOME/.config}"
 state_home="${XDG_STATE_HOME:-$HOME/.local/state}"
 data_home="${XDG_DATA_HOME:-$HOME/.local/share}"
 cache_home="${XDG_CACHE_HOME:-$HOME/.cache}"
-jobs="$config_home/fleet-monitor/$fleet/launchd"
+jobs="$config_home/agent-fleet/fleets/$fleet/launchd"
 fleet_state="$state_home/fleet-monitor/$fleet"
 mkdir -p "$jobs" "$fleet_state"
 plist_value() {
@@ -191,7 +196,7 @@ This wait uses `/bin/sh` and BSD tools, gives up after 10 tries, and names the l
 
 ```sh
 fleet=example
-jobs="${XDG_CONFIG_HOME:-$HOME/.config}/fleet-monitor/$fleet/launchd"
+jobs="${XDG_CONFIG_HOME:-$HOME/.config}/agent-fleet/fleets/$fleet/launchd"
 job=fleet-monitor
 label="gui/$(id -u)/$job.$fleet"
 launchctl bootout "$label"
@@ -210,6 +215,108 @@ launchctl bootstrap "gui/$(id -u)" "$jobs/$job.$fleet.plist"
 To stop a job and keep it unloaded, run the same bootout, then remove its login plist.
 After fixing a configuration-fatal cause shown in stderr, start a daemon that is still loaded with `launchctl kickstart "gui/$(id -u)/fleet-monitor.$fleet"`.
 
+When a folder move hands a job to its helper and the helper fails, the move is put back and the next fleet tool writes `Note: could not finish moving ...`.
+The manual fallback below supports only loaded jobs that are running and enabled; it refuses loaded idle or disabled jobs before any unload or folder move.
+For a loaded idle job, use an operational fleet command so the maintained mover can perform the permitted RunAtLoad run and verify its return to idle at the new plist path.
+An unreadable state also stops this fallback; only an explicit missing-service reply means unloaded.
+The commands run in a subshell, so a stop ends the subshell and never the terminal.
+Each attempted unload is recorded before calling bootout, since a failed or interrupted call may still unload its job.
+On failure, restoration leaves an already running job alone, waits within the same bound for a terminating job to disappear, then bootstraps it from the old folder before the move or the new one after it.
+An unreadable state, exhausted wait, or failed bootstrap reports that restoration failed:
+
+```sh
+(
+set -eu
+fleet=example
+config="${XDG_CONFIG_HOME:-$HOME/.config}"
+old="$config/fleet-monitor/$fleet"
+new="$config/agent-fleet/fleets/$fleet"
+domain="gui/$(id -u)"
+disabled=$(launchctl print-disabled "$domain")
+running=""
+for plist in "$old"/launchd/*.plist; do
+  label=$(basename "$plist" .plist)
+  [ -f "$plist" ] || continue
+  if state=$(launchctl print "$domain/$label" 2>&1); then
+    case "$disabled" in *"\"$label\" => disabled"*|*"\"$label\" => true"*)
+      echo "$label is loaded and disabled; use the fleet tool" >&2
+      exit 1 ;;
+    esac
+    if printf '%s\n' "$state" | grep -q "$(printf '^\tstate = running$')"; then
+      running="$running $label"
+    else
+      echo "$label is loaded but not running; use the fleet tool" >&2
+      exit 1
+    fi
+  else
+    code=$?
+    if [ "$code" -ne 113 ] || ! printf '%s\n' "$state" | grep -q 'Could not find service'; then
+      echo "cannot read $label; use the fleet tool" >&2
+      exit 1
+    fi
+  fi
+done
+attempted=""
+from="$old"
+restore() {
+  failed=0
+  for done in $attempted; do
+    tries=0
+    while :; do
+      if state=$(launchctl print "$domain/$done" 2>&1); then
+        if printf '%s\n' "$state" | grep -q "$(printf '^\tstate = running$')"; then break; fi
+      else
+        code=$?
+        if [ "$code" -eq 113 ] && printf '%s\n' "$state" | grep -q 'Could not find service'; then
+          if ! launchctl bootstrap "$domain" "$from/launchd/$done.plist"; then
+            echo "could not restore $done from $from" >&2
+            failed=1
+          fi
+        else
+          echo "cannot read $done during restoration" >&2
+          failed=1
+        fi
+        break
+      fi
+      tries=$((tries + 1))
+      if [ "$tries" -ge 30 ]; then
+        echo "could not restore $done: it stayed loaded without running" >&2
+        failed=1
+        break
+      fi
+      sleep 1
+    done
+  done
+  return "$failed"
+}
+trap restore EXIT
+for label in $running; do
+  attempted="$attempted $label"
+  launchctl bootout "$domain/$label"
+  tries=0
+  while launchctl print "$domain/$label" >/dev/null 2>&1; do
+    tries=$((tries + 1))
+    if [ "$tries" -ge 30 ]; then
+      echo "launchctl bootout left $label loaded; loading the stopped jobs again from $from" >&2
+      exit 1
+    fi
+    sleep 1
+  done
+done
+mkdir -p "$config/agent-fleet/fleets"
+mv -n "$old" "$new"
+[ ! -e "$old" ] || exit 1
+[ -d "$new" ] || exit 1
+from="$new"
+for label in $running; do
+  launchctl bootstrap "$domain" "$new/launchd/$label.plist"
+done
+trap - EXIT
+)
+```
+
+For a move that already reached the new folder, use the maintained mover's recovery record rather than rerunning this old-folder fallback.
+
 The [launchctl(1) manual](https://keith.github.io/xcode-man-pages/launchctl.1.html) defines GUI targets and path-based bootstrap and bootout, and warns that print output is not a stable API.
 The [launchd.plist(5) manual](https://keith.github.io/xcode-man-pages/launchd.plist.5.html) defines restart conditions, throttling, scheduling, environment, and log paths, and [Apple's launchd guide](https://developer.apple.com/library/archive/documentation/MacOSX/Conceptual/BPSystemStartup/Chapters/CreatingLaunchdJobs.html) confirms that the user's LaunchAgents directory is loaded at login.
 
@@ -222,7 +329,7 @@ systemctl --user status fleet-monitor@<fleet>.service
 python3 ~/.agents/skills/agent-fleet/scripts/fleet_monitor.py status --fleet <fleet>
 ```
 
-`status` prints YAML with the heartbeat, its age, whether it is stale, the herdr unit's state, and, under `notify`, the resolved notification mode and any notifier problem.
+`status` prints YAML with the heartbeat, its age, whether it is stale, the herdr unit's state, and, under `notify`, the resolved notification mode and any notifier problem, and, under `notes`, the agent notes sent and held in the last 24 hours.
 It exits 0 when the heartbeat is fresh, 3 when it is stale, absent, or unreadable, and 1 on a bad fleet name or policy; [Heartbeat](../../../docs/specs/agent-fleet.md#heartbeat) defines stale.
 
 Set desktop notifications to `auto`, `on`, or `off`, and the other `notify` keys that [Policy and Environment](../../../docs/specs/fleet-notifications.md#policy-and-environment) lists, the same way:
@@ -230,6 +337,22 @@ Set desktop notifications to `auto`, `on`, or `off`, and the other `notify` keys
 ```bash
 python3 ~/.agents/skills/agent-fleet/scripts/fleet_monitor_policy.py set notify.desktop auto
 ```
+
+Set `notify.hung_excerpt` to `false` to omit a hung lead's last pane output, which is redacted and cut to 120 characters, from its notification.
+
+A lead or the coordinator sends the operator a note with `fleet_notify.py note`, as [Agent Notes](../../../docs/specs/fleet-notifications.md#agent-notes) describes.
+Its limits sit under `notify.notes`, each optional with the default shown:
+
+```bash
+python3 ~/.agents/skills/agent-fleet/scripts/fleet_monitor_policy.py set notify.notes.title_max 60
+python3 ~/.agents/skills/agent-fleet/scripts/fleet_monitor_policy.py set notify.notes.body_max 300
+python3 ~/.agents/skills/agent-fleet/scripts/fleet_monitor_policy.py set notify.notes.urgent.per_sender_seconds 900
+python3 ~/.agents/skills/agent-fleet/scripts/fleet_monitor_policy.py set notify.notes.urgent.quiet_hours send
+python3 ~/.agents/skills/agent-fleet/scripts/fleet_monitor_policy.py set notify.notes.fyi.per_fleet_seconds 3600
+python3 ~/.agents/skills/agent-fleet/scripts/fleet_monitor_policy.py set notify.notes.fyi.quiet_hours hold
+```
+
+An interval of `0` turns its rate limit off; an urgent note's `quiet_hours` is `send` or `hold`, and an FYI note's is `hold`, `send`, or `drop`.
 
 ## Read Logs
 
