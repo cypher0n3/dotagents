@@ -10,8 +10,6 @@ Run every tool by its installed path, `~/.agents/skills/<skill>/scripts/<tool>`;
 To test a branch before install, run its scripts by absolute path from its checkout.
 Every fleet tool takes [tolerant switches](references/fleet-rules.md#tolerant-cli) and several operations at once through `--input FILE` or a piped YAML or JSON document; `--help` shows the format.
 
-Read `references/agent-mail-usage.md` before managing inbox messages with `agent_mail.py`.
-
 ## Sources of Truth
 
 - Liveness: `herdr agent list` and `herdr agent get`.
@@ -27,7 +25,7 @@ Keep a fleet on one host, and keep each repository as a sibling checkout under `
 
 ## Layout and Configuration
 
-Follow `references/fleet-setup.md` for the layout, lanes, and inboxes.
+Follow `references/fleet-layout-rules.md` for the layout, lanes, and inboxes, and `references/fleet-setup.md` for the setup templates.
 Each agent works in its own folder, `agents/<name>/` or `agents/+<lane>/<name>/`; folder and agent names ignore case.
 Instruction files apply from user-wide to repo root, `agents/AGENTS.md`, the lane's, then the agent's own; the most specific wins.
 Seed an agent's instructions and briefs from its role's definition, per `references/fleet-lifetimes.md`; use `references/example-agents-md.md` when the role has none.
@@ -45,11 +43,10 @@ Launch, relaunch, and stop configured persistent and on-call agents only with `f
 Relaunch resumes the last session; `--fresh` starts a new one.
 When the tool stops with an `Error:` because it has no session to resume, ask the operator for `--session ID` or `--fresh`; never start fresh on your own.
 When a launch reports `needs_trust`, accept the dialog in the pane, then run the remaining command the tool printed; the tool never answers a trust dialog itself.
-Session, ready-wait, and exit rules are in `references/fleet-setup.md`.
 
 ## Kickoff
 
-On first use in a work area, run `fleet_setup_check.py` before kickoff and follow the setup flow linked from `references/fleet-setup.md`.
+On first use in a work area, run `fleet_setup_check.py` before kickoff and follow its questions.
 Use `grill-me` to ask its questions one at a time; never assume answers, and rerun the check until it is clean.
 Run `kickoff.py` from your agent folder at the start of every task and after any compaction; identity comes from the folder.
 Run `fleet_agents.py agent check` too, and settle each difference before dispatching.
@@ -75,9 +72,9 @@ Handle each wake per "Handling a WAKE" in your `AGENTS.md`; its wake id identifi
 
 1. Mine the board, including blocked items and tasks tagged `pool`.
 2. Dispatch ungated work in the same wake, and give the top pool task to any eligible idle agent.
-3. Record each remaining item with a specific blocker; check operator letters with `decision-log check --fleet <letter>` (exit 3 resolved or 4 missing means the blocker is stale); with no nameable blocker, dispatch now.
+3. Record each remaining item with a specific blocker; check each operator letter with `decision_log.py check --fleet <letter>`, and treat a resolved or missing letter as a stale blocker; with no nameable blocker, dispatch now.
 4. Write `ALARM: under-dispatch` when fewer than `gates.min_other_agents_working` agents run and this wake dispatched nothing, unless the fleet is full.
-5. Send explicit go-pings at resource caps; never hold silently.
+5. Send an explicit go-ahead message at resource caps; never hold silently.
 6. Keep at least `evergreen.min_units` unstarted pool tasks, refilled from gated parents and "should also" notes in reports.
 
 Recheck blockers whenever an operator answer lands.
@@ -94,7 +91,7 @@ When the gate denies for lack of a grant, ask the quartermaster for one, naming 
 
 Install the daemon by hand from `references/systemd/` or `references/launchd/`, per `references/fleet-monitor-setup.md`; when replacing an older install, follow `references/migrate-leader-wake.md`.
 Run it as `fleet_monitor.py --fleet <fleet>`, or set `FLEET_MONITOR_FLEET`.
-Change the policy and the hang watch list only with `fleet_monitor_policy.py` (`show`, `get`, `set`, `check`, `watch add|remove|show`); never edit them any other way.
+Change the policy and the hang watch list only with `fleet_monitor_policy.py`; never edit them any other way.
 Add a captain with `fleet_monitor_policy.py set captains.0.work_area <absolute path>`.
 
 Expect captain wakes only for low work with an idle captain and spare capacity, hourly duties, or hung agents; low-work wakes wait while the fleet is full ([wake triggers](references/fleet-rules.md#wake-triggers), [full fleets](references/fleet-rules.md#full-fleets)).
@@ -111,8 +108,8 @@ Stay within your fleet's lane limit on each backend, shown in the `Backends:` se
 
 ## Operator Decisions
 
-Keep the operator's decision queue with the `decision-log` skill, one card per decision with a recommendation and a silent default (`references/decision-log-card-reference.md`), plus open questions and unfixed review findings.
-Recheck open cards against landed work before publishing a cut, and never let silence strand work.
+Keep the operator's decision queue with the `decision-log` skill, one card per decision with a recommendation and a silent default, plus open questions and unfixed review findings; fleet specifics are in [Decision Log Rulings](references/fleet-rules.md#decision-log-rulings).
+Recheck open cards against landed work before sending the operator the list of open cards, and never let silence strand work.
 When the operator must know now, send `fleet_notify.py note --level urgent|fyi --title TEXT --body TEXT [--link PATH-OR-URL]`.
 Only a captain, the quartermaster, or the admiral sends notes, and a coder only while its captain is missing or hung; exit 4 means the card was written but the note was not shown.
 
@@ -129,7 +126,7 @@ Escalate the [operator-only actions](references/fleet-rules.md#operator-only-act
 
 ## Armada and Task Forces
 
-Follow [Armada](../../docs/specs/armada.md) for the hierarchy.
+The hierarchy is owner, admiral, captain; the quartermaster manages shared resources.
 As admiral, set objectives, priorities, and resource policy, monitor progress, and route denials and refusals to the owner.
 Treat direction from the owner directly or through any envoy as owner direction.
 Act as captain for a fleet with no captain.
