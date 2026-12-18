@@ -61,7 +61,7 @@ The change from sender roles to sender names SHALL be one cutover, with no accep
 
 ### R-ROLE-DRAFT-011: Lifetime Field
 
-Each agent SHALL have a lifetime, separate from its name, role, and kind, with the values `persistent` and `on-call` on `agents` map entries, defaulting to `persistent`, and an agent that is not listed in the map as persistent or on-call SHALL be ephemeral by definition.
+Each agent SHALL have a lifetime, separate from its name, role, and kind, with the values `persistent` and `on-call` on `agents` map entries, defaulting to `persistent`, and live agents absent from the map SHALL follow [Detected Agents](../specs/fleet-config.md#detected-agents).
 
 ### R-ROLE-DRAFT-012: One Kind Vocabulary
 
@@ -70,7 +70,7 @@ A fleet `kind` value SHALL be the herdr kind value, one vocabulary passed straig
 ### R-ROLE-DRAFT-013: Ephemeral Agents Are Never Recorded
 
 An ephemeral agent SHALL have no configuration entry, home, `AGENTS.md`, inbox, or todos list, and fleet tooling SHALL NOT write it into the configuration or into any tracking record.
-Tools SHALL know an agent is ephemeral only because it is not listed in the map.
+Tools SHALL classify unlisted live agents using the ephemeral name exclusion in [Detected Agents](../specs/fleet-config.md#detected-agents).
 
 ### R-ROLE-DRAFT-014: Results by File
 
@@ -160,7 +160,7 @@ The subagent names are the files of `agent_sources/`, which [Shared Agent Templa
 Traces To: R-ROLE-DRAFT-002
 
 The fleet configuration may hold a `roles` map in the same shape.
-The merged list is the shipped list with the user-wide file, then the project file, merged over it key by key by role name, so a more specific source wins, as the `kinds` map merges.
+The list starts with shipped roles and applies the selected configuration file by role name; file selection follows [Fleet Configuration and Agent File Layout](../specs/fleet-config.md#discovery-and-precedence), while this role schema remains a proposal.
 A project role may also redefine a shipped one, and a role that names a subagent not in `agent_sources/` or in the project's own agent directory is a configuration error.
 The shared reader returns the merged list, and the schema gains the `roles` key.
 
@@ -188,7 +188,7 @@ agents:
   It is the agent's job, and it is never a map key and never part of the identity.
 - No tool derives the name from the role or the role from the name, except the defaults of Setup, which only suggest a name.
 - Several agents may hold one role, and one name belongs to one agent.
-- The peers of one lane, as [Numbered Peer Agents](peer-agents.md) defines, share one role, and the check reports peers whose roles differ.
+- The peers of one lane, as [Lane Validation](../specs/fleet-config.md#lane-validation) defines, share one role, and the check reports peers whose roles differ.
 - A map with no `role` keys falls back to the default names `captain` and `Envoy` for those two roles (until the shipped specs are renamed, `captain` reads as the shipped default `lead`), as [Fleet Setup Check](fleet-setup-check.md#open-questions) answers, and every other agent has no role.
 
 ### Kind
@@ -220,7 +220,7 @@ Traces To: R-ROLE-DRAFT-011
 - `on-call`: a known agent that is started on demand and stopped when done, so its process is not kept running; see On-Call Agents.
 
 `ephemeral` is not a value anyone writes.
-An agent is ephemeral when it is not listed in the map as persistent or on-call, so tools tell by its absence, and nothing about an ephemeral agent is stored.
+Unlisted live seats follow [Detected Agents](../specs/fleet-config.md#detected-agents); an ephemeral name is excluded from registration and nothing about that seat is stored.
 
 The three lifetimes, plainly:
 
@@ -271,7 +271,7 @@ Known pitfalls the design covers:
 - Idle is not finished: the result file decides, not the pane.
 - A long-lived seat fills its context: start a fresh seat on the same brief rather than compact.
 - Every seat costs budget, and the captain counts each ephemeral seat in its budget lines.
-- A persistent agent mistyped or left out of the map looks ephemeral to the tools; the setup check lists live agents that are not in the map, as Open Question 10 decides.
+- A persistent agent omitted from the map is registered under [Detected Agents](../specs/fleet-config.md#detected-agents), and setup asks for its role.
 
 ### On-Call Agents
 
@@ -397,7 +397,7 @@ A promotion changes these in the same change, and this proposal edits none of th
 - The agent-fleet skill references: `fleet-setup.md` near line 261, `example-agents-md.md` where it shows a send, and `migrate-leader-wake.md` near line 7.
 - Fleet Configuration and Agent File Layout: the `agents` map entry gains `role` and the optional `specializations` field, and the file gains `roles`, in the schema file and the shared reader.
 - [Fleet Setup Check](fleet-setup-check.md): the `role` key is a name from the merged role list, not a closed set of two.
-- [Numbered Peer Agents](peer-agents.md): peers share a role, and the check reports a lane whose roles differ.
+- [Lane Validation](../specs/fleet-config.md#lane-validation): peers share a role, and the check reports a lane whose roles differ.
 - The `agents` map check refuses a key that is a reserved name.
 - [Agent Fleet Coordination Requirements](../specs/agent-fleet-requirements.md): the native-message requirement R-FLEET-040 near line 426 points to Channels for the channel order, and its first line carries the same `<name> (<role>)` identity as the header.
 - The `agents` map entry gains `lifetime` (`persistent` by default, or `on-call`, started on demand), and the schema and shared reader gain it; `ephemeral` is never a value, and ephemeral seats have no entry.
@@ -433,8 +433,7 @@ A promotion changes these in the same change, and this proposal edits none of th
 9. The default name rule for ephemeral seats.
    Answered by the owner: the captain chooses the name, and the tool checks only for collisions; when the captain gives none, the default is `<kind>-<unit>` lowercase, with a short suffix for a second seat on the unit.
 10. How the setup check treats a live herdr agent that is not in the map.
-    Answered by the owner: A; the setup check lists it as an informational item, an ephemeral seat with its pane, workspace, and fleet, and writes nothing, so a mistyped persistent agent shows up.
-    Superseded by the owner (2026-12-18): a named herdr agent in the fleet's workspace that is not in the map and does not match the ephemeral `<kind>-<unit>` pattern is added to the map automatically, with its herdr kind, `lifetime: persistent`, and no role, plus a Note; the next setup check asks for its role.
+    Superseded by the owner's auto-add decision: [Detected Agents](../specs/fleet-config.md#detected-agents) governs registration, workspace scope, and the ephemeral exclusion.
 11. Whether a read-only reviewer is a role property or a lifetime variant.
     Answered by the owner: a role property, `read_only: true` on the `reviewer` role.
 12. Whether `@` is forbidden in agent and fleet names, since `<name>@<fleet>` would otherwise parse more than one way.

@@ -102,7 +102,7 @@ The log is one YAML file per day, in a folder per month, under the work log root
 - The only setting is the work log root.
   It comes from, highest first, the `--root PATH` flag, the environment variable `WORK_LOG_ROOT`, the `work_log.root` key of the fleet configuration, and the default root.
   The fleet configuration is found with the same `--config` flag, `AGENT_FLEET_CONFIG` variable, and precedence as for the [decision log](../specs/decision-log.md#storage), and its schema gains the `work_log` key on promotion.
-- The default root, inside a fleet work root, is `{root}/lead/worklog/`, beside the decision log in the shipped `lead/` folder, which the later rename of [Armada](armada.md) changes, where `root` comes from the fleet configuration and defaults to `agent_files`.
+- The default root, inside a fleet work root, is `{root}/_data/worklog/`, beside the decision log in the shared `_data/` folder, where `root` comes from the fleet configuration and defaults to `agents`.
   Outside a fleet work root it is the per-user folder `work-log/` under `$XDG_DATA_HOME`, with the usual fallback to `~/.local/share`.
 - `--fleet`, or `WORK_LOG_FLEET` set to a non-empty value, is strict fleet mode: a command that finds no work root and no root override fails with exit `1` instead of using the per-user folder.
 - There is no option that names a single file.
@@ -264,7 +264,7 @@ The log is not a status mirror file under R-FLEET-019: it holds a record of past
 2. The identifier form.
    Answered by the owner: positive integers cited as `<log-id>:<number>`, and with one file per day the log id is the date, as in `2026-12-17:3`.
 3. The default work log root, the only location a user can set.
-   Answered by the owner: `{root}/lead/worklog/` under the fleet work root, beside the decision log (see [Storage](#storage)).
+   Answered by the owner: `{root}/_data/worklog/` under the fleet work root, beside the decision log (see [Storage](#storage)).
 4. Whether `delete` of one entry leaves a tombstone.
    Answered by the owner: no; the entry is removed and its number is never reused.
 5. Who may append to an entry.

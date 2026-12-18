@@ -15,7 +15,7 @@ The configuration folders hold these files, each optional:
 ```text
 ~/.config/
   agent-fleet/
-    fleet-config.yaml       # user-wide fleet defaults
+    fleet-config.yaml       # selected whole file; or fleets.yaml for several fleets
     backends.yaml           # host-shared backend registry
     fleets/<fleet>/
       policy.yaml
@@ -127,12 +127,14 @@ So a move needs no `systemctl` call, and a running daemon follows the move at it
 ## Changes Elsewhere
 
 Every specification, skill, reference, template, and test that names an old path names the new one, in the same change.
-The project-level `fleet-config.yaml` at a repository root and the `--config` and `AGENT_FLEET_CONFIG` overrides are unchanged.
+Tracked configuration lives at `agents/fleet-config.yaml` or `agents/fleets.yaml`, never both.
+Selection, whole-file precedence, and creation exclusivity follow [Fleet Configuration and Agent File Layout](fleet-config.md#discovery-and-precedence); `--config` and `AGENT_FLEET_CONFIG` remain explicit overrides.
 
 ## Removing the Old Paths
 
 The draft of this design said reading the old paths is removed one release after it ships.
-The repository has no releases, so the fallback stays until a later, separate change removes it, as for the legacy kinds file of R-FLEET-071.
+The repository has no releases, so the fallback stays until a later, separate change removes it.
+This fallback covers per-user fleet configuration folders only, not the retired `agent_files/` work layout.
 
 ## Out of Scope
 

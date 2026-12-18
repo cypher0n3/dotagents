@@ -4,10 +4,10 @@
 
 Traces To: R-TODOS-001
 
-Implemented.
+The standalone task tool is implemented; lane assignment and claims are the approved extension specified below.
 The requirements are in [Task Management Requirements](task-management-requirements.md).
 
-This specification describes the task-management skill as the code does it today: the entry point [`todos.py`](../../skills/task-management/scripts/todos.py), the `todos_lib` package beside it, the schema [`todos-schema.json`](../../skills/task-management/assets/todos-schema.json), and the example [`todos-example.yaml`](../../skills/task-management/assets/todos-example.yaml).
+This specification describes the task-management skill and its lane extension: the entry point [`todos.py`](../../skills/task-management/scripts/todos.py), the `todos_lib` package beside it, the schema [`todos-schema.json`](../../skills/task-management/assets/todos-schema.json), and the example [`todos-example.yaml`](../../skills/task-management/assets/todos-example.yaml).
 The agent-facing instructions are in [`SKILL.md`](../../skills/task-management/SKILL.md).
 The tool uses only the standard library and the shared [`skills/_lib`](../../skills/README.md) packages.
 
@@ -42,6 +42,7 @@ Every run goes through the same steps in this order.
 4. For every command but `init`, when the file exists, `file_repair.load_repaired` repairs it as [Repair](#repair) describes.
 5. `done` and `start` run `update` with only a status, `done` or `in_progress`.
    Every other command runs its own handler.
+   Fleet starts also apply [Lane Assignment and Claims](#lane-assignment-and-claims).
 6. `list` and `show` run unlocked; every other command runs inside the file lock, as [Locking and Writing](#locking-and-writing) describes.
 
 A handler returns its exit code; [Exit Codes](#exit-codes) lists them.
@@ -54,6 +55,7 @@ Traces To: R-TODOS-009
 
 The file is a YAML mapping read and written through `yaml_lite`.
 [`todos-schema.json`](../../skills/task-management/assets/todos-schema.json) is the one definition of the fields, their types, and their allowed values, and it is checked with `schema_lite`; this specification does not list them again.
+`claimed_by` is an optional string naming the agent holding a fleet task claim.
 The example [`todos-example.yaml`](../../skills/task-management/assets/todos-example.yaml) shows a valid file, and a unit test keeps it valid.
 
 Facts the schema does not carry:
@@ -231,7 +233,7 @@ A status given with `--status` is one of `pending`, `in_progress`, `blocked`, `d
 Without `--status`, `--blocked-reason` sets `blocked`; with a different status it is an argument error, as [Command Flow](#command-flow) lists.
 Setting `done` adds `completed` as the current time unless the task has one; setting another status on a task whose status was `done` deletes `completed`.
 Setting a status other than `blocked` on a task whose status was `blocked` deletes `blocked_reason`, reported as `blocked_reason removed`; any other status change leaves it as it was.
-`done` and `start` pass only a status, so they apply this rule and nothing else.
+`done` and `start` use this status rule; fleet starts also claim the task as [Lane Assignment and Claims](#lane-assignment-and-claims) defines.
 An absent status counts as `pending` when the old status is read.
 
 ### Text and Date Fields
@@ -247,9 +249,10 @@ A literal `\n` in a free-text value becomes a line break, as [Tolerant CLI](cli-
 
 ### Assignee
 
-Traces To: R-TODOS-043, R-TODOS-044, R-TODOS-045, R-TODOS-046
+Traces To: R-TODOS-043, R-TODOS-044, R-TODOS-045, R-TODOS-046, R-PEER-005
 
-`build_assignee` decides the assignee from the flags in this order.
+Fleet scalar assignees follow [Lane Assignment and Claims](#lane-assignment-and-claims).
+For the existing mapping form, `build_assignee` decides the assignee from the flags in this order.
 
 1. With none of `--assignee-kind`, `--assignee-name`, `--agent-type`, and `--requires-human-review`, nothing changes.
 2. Without `--assignee-kind`, the current assignee supplies the kind; a task with none is `Task has no assignee; pass --assignee-kind`.
@@ -300,6 +303,32 @@ This tool only stores them.
 `--lands-together` sets `lands_together: true` when it is not already true, and `--no-lands-together` deletes the key, so an absent key means false; the unset form on a task without the key changes nothing.
 The schema check of [Loading and Validation](#loading-and-validation), on load and on write, is the tool's side of R-FLEET-062.
 
+## Lane Assignment and Claims
+
+Traces To: R-PEER-005, R-PEER-006, R-TODOS-036, R-TODOS-076
+
+Fleet todos share one board, defaulting to `agents/_data/todos.yaml` under [Fleet Configuration and Agent File Layout](fleet-config.md#unchanged-paths).
+An assignee may be a scalar agent name or lane name, for example `assignee: builder1` or `assignee: builders`.
+The existing human and agent assignee mappings remain supported; an agent mapping's `agent_type` may likewise name one agent or a lane.
+A lane and an agent cannot share a name, as [Lane Validation](fleet-config.md#lane-validation) defines.
+Every peer sees lane-assigned tasks at kickoff; an individually assigned task is visible only to that agent.
+Standalone task listing and human assignment keep their existing behavior.
+
+A fleet `start` uses the shared reader's cwd identity and the existing file lock:
+
+1. Load the current task while holding the task lock.
+2. Confirm the caller is the named agent or a peer of the assigned lane.
+3. Refuse an `in_progress` task whose `claimed_by` names another peer, naming that claimant and writing nothing.
+4. Set `status: in_progress` and `claimed_by` to the caller's own agent name in the same locked write.
+5. Permit the same claimant to start again, including after compaction.
+
+An individually assigned task is claimed the same way; only its assigned agent can start it, so the competing-peer case cannot occur.
+The same checks apply when `update --status in_progress` starts the task.
+The lead dispatching the lane (the captain in the approved proposal) releases a claim by setting the task to `pending`, which clears `claimed_by` in the same locked write.
+Use that rule after a peer dies or is replaced; peers do not steal claims based on pane state.
+Dry runs perform the same checks without writing, as [Dry Run](#dry-run) defines.
+The task schema and functional tests cover scalar assignees, `claimed_by`, concurrent starts, same-peer retries, and lead release.
+
 ## Listing and Showing
 
 Traces To: R-TODOS-057, R-TODOS-058, R-TODOS-059, R-TODOS-060, R-TODOS-061, R-TODOS-062, R-TODOS-063, R-TODOS-064, R-TODOS-065, R-TODOS-066, R-TODOS-067, R-TODOS-068, R-TODOS-069, R-TODOS-070
@@ -317,7 +346,7 @@ Times are read from the forms `YYYY-MM-DDTHH:MM:SSZ`, ISO 8601 with a numeric of
 The output is a heading line, `Open todos (FILTERS):` or, with `--status`, `Todos (FILTERS):`, where `FILTERS` is `assignee=KIND` followed by each other filter given as `name=value`; then a blank line; then each task as two lines and a blank line.
 The first line is a marker, the priority padded to 8 characters in brackets, the status padded to 12, the ID padded to 20, and the assignee in parentheses; the second is the title indented two spaces.
 The marker is a warning sign for `blocked`, a check mark for `done`, a cross for `cancelled`, and a circle for the rest.
-The assignee shows as `human:NAME`, `human` with no name, `agent:TYPE`, or `unassigned`.
+The assignee shows as `human:NAME`, `human` with no name, `agent:TYPE`, or `unassigned`; a fleet scalar assignee is shown by its name.
 A task with a `blocked_reason` has a `BLOCKED:` line under its title.
 No match prints `No open todos found (FILTERS)` or `No todos found (FILTERS)` with exit code 0.
 

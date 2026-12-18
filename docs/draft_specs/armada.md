@@ -122,7 +122,7 @@ The renames below are a separate later change, made after the pending batch chan
   The two are permanent aliases of each other, not a deprecation, so both keep working.
   Whether aliasing goes beyond flags is Open Question 7.
 - Backend Capacity and Fleet Budget: the resource duties are the quartermaster's, in wording only.
-- The other drafts: [Fleet Roles](fleet-roles.md), [Envoy Agents](envoy-agents.md), [Meta Repositories](meta-repos.md), [Numbered Peer Agents](peer-agents.md), [Work Log](work-log.md), and [Fleet Setup Check](fleet-setup-check.md) already use the new terms, and the cites of shipped text in them stay as the shipped specs word them until this later change.
+- The other drafts: [Fleet Roles](fleet-roles.md), [Envoy Agents](envoy-agents.md), [Meta Repositories](meta-repos.md), [Work Log](work-log.md), and [Fleet Setup Check](fleet-setup-check.md) already use the new terms, and the cites of shipped text in them stay as the shipped specs word them until this later change.
 
 ## Open Questions
 

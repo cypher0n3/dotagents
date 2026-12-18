@@ -13,50 +13,59 @@ Traces To: R-FLEET-001 through R-FLEET-125 in [Agent Fleet Coordination Requirem
 
 Traces To: R-FLEET-002, R-FLEET-003, R-FLEET-004, R-FLEET-006, R-FLEET-010, R-FLEET-011, R-FLEET-019, R-FLEET-028, R-FLEET-067, R-FLEET-068
 
-A project work area using the agent fleet system organizes files as follows, with the built-in defaults of the [Fleet Configuration and Agent File Layout](#fleet-configuration-and-agent-file-layout) section; a project can move agent homes and inboxes there:
+A project work area uses the [Fleet Configuration and Agent File Layout](fleet-config.md) contract.
 
-```text
-<work-root>/
-  AGENTS.md                       fleet-wide rules (auto-loaded by every agent)
-  repos/
-    <name>/                       declared repository checkout (sibling worktree, never nested inside another checkout)
-  agent_files/
-    <agent-name>/                 per-agent home: AGENTS.md + runtime dir
-    _todos/todos.yaml             task board (THE work source, including evergreen pool tasks, managed by task-management CLI)
-    _inbox/<target>/              inbox for file drops, one directory per agent
-      read/                       drained inbox items
-    fleet-config.yaml             optional per-project fleet configuration (root, layout, kinds)
-    lead/
-      dispatch-protocol.md        standing dispatch mechanics for lead
-```
+The canonical [agent and lane layout](fleet-config.md#agent-folders-and-lanes) defines all fleet folders and shared records.
+Repository checkouts remain siblings under `repos/<name>/`; they are never nested inside another checkout.
 
 The layout has no `lead/evergreen-units.md` and no `lead/decision-queue.md`.
 Evergreen pool units are board tasks tagged `pool` (`tags: [pool]`), because the task board is already the single work source and a second work list would duplicate it.
-The operator decision queue is a decision log kept by the `decision-log` skill at `agent_files/lead/decisions.yaml`, as the [Decision Log storage rules](decision-log.md#storage) define.
+The operator decision queue is a decision log kept by the `decision-log` skill at `agents/_data/decisions.yaml`, as the [Decision Log storage rules](decision-log.md#storage) define.
 
-Durable agent material lives in `agent_files/`, never in the repo and never in `/tmp`.
+Durable agent material lives in the work root's `agents/`, never in `/tmp`; configuration may be tracked under the repository's `agents/`.
 Agents are launched with cwd set to their home directory so the runtime auto-loads that agent's AGENTS.md.
 Briefs carry only current state plus task; doctrine lives in AGENTS.md files and skill references.
 
 The system does NOT create or maintain `fleet.yaml`, `fleet.py`, roster files, or cached pane maps:
 
 - Liveness comes from `herdr agent list` and `herdr agent get`, read live.
-- Work comes from the task board (default `{root}/_todos/todos.yaml`, so `agent_files/_todos/todos.yaml`), managed by `skills/task-management`.
+- Work comes from the task board (default `{root}/_data/todos.yaml`, so `agents/_data/todos.yaml`), managed by `skills/task-management`.
 - Doctrine comes from AGENTS.md files, skill references, and `dispatch-protocol.md`.
 - Repository inventory comes from the declared `repos/<name>/` checkouts (see Multi-Repo Fleets).
 - Pane addressing comes from herdr session names and pane IDs.
 
 The `AGENT_WORK_ROOT` environment variable specifies the project work root.
 Tools resolve the work root in this order: `AGENT_WORK_ROOT` when set, since an explicit setting beats inference, otherwise the directory the fleet configuration discovery finds by walking up from cwd (which works from agent homes and from inside `repos/<name>/` checkouts), otherwise an error naming both.
-With no fleet configuration anywhere, discovery finds the nearest directory holding `agent_files/`.
+With no fleet configuration anywhere, discovery finds the nearest directory holding `agents/`.
 Nested work roots are not supported; the sibling-worktree rule prevents them.
 
 ## Fleet Configuration and Agent File Layout
 
 Traces To: R-FLEET-003, R-FLEET-004, R-FLEET-006, R-FLEET-067, R-FLEET-068, R-FLEET-069, R-FLEET-070, R-FLEET-071, R-FLEET-072, R-FLEET-073, R-FLEET-076
 
-The [Fleet Configuration and Agent File Layout](fleet-config.md) specification defines `fleet-config.yaml`, its schema, path resolution, discovery, precedence, the agents map, and the legacy kinds file.
+The [Fleet Configuration and Agent File Layout](fleet-config.md) specification defines `fleet-config.yaml`, its schema, path resolution, discovery, precedence, the agents map, and refusal of removed configuration files.
 This document's other sections use the default layout in their examples, and each place that names an agent home, an inbox, or the work root resolves it through that specification.
+
+## Peers in Lanes
+
+Traces To: R-PEER-005, R-PEER-006, R-PEER-007, R-PEER-011
+
+[Agent Folders and Lanes](fleet-config.md#agent-folders-and-lanes) defines lane and peer names and homes.
+[Lane Assignment and Claims](task-management.md#lane-assignment-and-claims) owns assignment, visibility, and locked claiming.
+
+The send tool and native agent channels use individual agent names under [Safe-Send Integration](#safe-send-integration).
+A lane address is a usage error that lists its agents; delivery never guesses a peer.
+A peer's resolved inbox is its own `_inbox/` in its lane subfolder.
+The file `from` header and the first line of a native message carry the sender's own agent name; this does not rename the existing `--from-role` option.
+
+Each peer has its own lowercase herdr name and pane; launch, rename, and relaunch use that name and its own session and folder.
+Herdr names are per server, and a lane's peers stay on the fleet's one host.
+Note sender names and per-sender urgent-note intervals count each peer separately.
+`recorded_by.agent` is the sender's configured agent name, never an unknown name; [Decision Log](decision-log.md#storage) owns the log.
+Each peer counts separately under its own backend for budget and [Backend Capacity](backend-capacity.md).
+Hang watch tracks each herdr name separately: a stalled peer does not mark its lane's other peers stalled.
+Wake reasons from peers are batched per dispatching lead as before, rather than creating extra wakes.
+Idle and no-work checks count todos by lane; ready lane work with an idle peer is a missed dispatch for that peer, within existing backend limits.
 
 ## Skill Structure
 
@@ -265,7 +274,7 @@ Each agent kind defines:
 
 - Task commands: templates for new precise brief, new draft, redirect running goal, resume idle goal.
 - Relaunch command: resume by default; omit the session arguments only when explicitly told to start fresh (R-FLEET-124).
-  The `{pane}` value comes from `herdr agent get <name>`.
+  The `{pane}` value comes from the live agent matched by [Name Matching](fleet-config.md#name-matching).
   The `{session_uuid}` value comes from the kind's `session_source`, which names a `herdr agent get` field or a regex matched against the pane's resume line.
   A resume without a session value stops with an `Error:` line and asks the operator instead of starting fresh.
   Either mode reuses the same tab, pane, name, and home and sets the thread name again.
@@ -307,21 +316,21 @@ The script is `skills/agent-fleet/scripts/kickoff.py` with logic in `agent_fleet
 
 The kickoff script prints YAML, which people read as easily as plain text and tests parse to check that every section is present, produced with the in-repository YAML library, one top-level key per section, with rules as block scalars and "read the file" pointers as path values:
 
-1. Agent identity (from the launch cwd matched against the layout's agents file directory, by default `agent_files/<name>/`, or from `--as <name>` in any case)
+1. Agent identity from the launch cwd in its standalone or lane folder, without `--as`
 2. Live fleet liveness from `herdr agent list` (authoritative; never cached)
-3. The agent's todo-board items from the default board `{root}/_todos/todos.yaml`, or from the fleet policy's `work.todos` as described below
-4. Unread lead briefs in the agent's resolved inbox, by default `agent_files/_inbox/<name>/`
+3. The agent's and its lane's todo-board items from the default board `{root}/_data/todos.yaml`, or from the fleet policy's `work.todos` as described below
+4. Unread lead briefs in the agent's resolved inbox, by default `agents/<name>/_inbox/`
 5. Standing rules: submitted messages, todo hygiene, reporting and pane-send gate, persistence, commit style, plus a pointer to the fleet rules and dispatch-protocol
 6. In-flight repo work so agents don't collide: git status, collision checks, and branch and worktree hygiene counts per declared repository under `repos/<name>/`, summarized to keep output short
 7. `evergreen` block: for the lead only (chosen with `--lead-name`, else the fleet policy's lead for this work root, else `lead`), a pointer to the pool tasks on the board plus a wake-discipline summary, and the raw-herdr audit result defined in [Documented Direct-Herdr Last Resort](#documented-direct-herdr-last-resort)
 
 The script uses `AGENT_WORK_ROOT` when it is set; otherwise it discovers the work root by walking up from cwd as the fleet configuration rules define; if both fail it exits with an error naming both.
-When the legacy kinds file is in use, the output carries the deprecation warning of R-FLEET-071.
-Because the walk-up works from inside `repos/<name>/` checkouts, the script runs there as well as from agent homes.
+A legacy kinds file is refused with the migration diagnostic of R-FLEET-071; it never supplies identities.
+Work-root discovery works inside repository checkouts, but kickoff identity requires running from the agent's own folder.
 When a fleet is named with `--fleet` or `FLEET_MONITOR_FLEET` and one of its leads has the work root as its `work_area`, the script takes the lead name and the board path, the policy's `work.todos`, from that fleet's policy; a work root no lead of the fleet uses keeps the defaults, and a missing or invalid policy is an `Error:` line, with the defaults applied.
-The top-level keys are `kickoff`, `liveness`, `todos`, `inbox`, `rules` (which also holds `gates` and `task_start_ritual`), `repos`, `evergreen` for the lead, `warnings` only when the legacy kinds file is in use, `decision_log` only when `agent_files/lead/decisions.yaml` is missing, and `done`.
+The top-level keys are `kickoff`, `liveness`, `todos`, `inbox`, `rules` (which also holds `gates` and `task_start_ritual`), `repos`, `evergreen` for the lead, `decision_log` only when `agents/_data/decisions.yaml` is missing, and `done`.
 Liveness is skipped with a note outside herdr (`HERDR_ENV` not `1`), and the script exits 1 when any section failed, still printing the YAML.
-The script is pure reads, with truncation and explicit "read the file" pointers.
+Kickoff reads live state, with truncation and explicit "read the file" pointers; its only layout repair is the shared [known-agent inbox creation](fleet-config.md#missing-inboxes).
 
 ## Fleet Monitor Daemon
 
@@ -637,10 +646,11 @@ It is fleet usage guidance only; the [Decision Log](decision-log.md) specificati
 
 Traces To: R-FLEET-003
 
-Each agent home contains its own AGENTS.md with agent-specific instructions.
+Each agent home may contain its own AGENTS.md with agent-specific instructions.
+The complete instruction chain and precedence are defined by [Instruction Order](fleet-config.md#instruction-order).
 The structure reference is at `skills/agent-fleet/references/example-agents-md.md`.
 
-Each agent's AGENTS.md includes:
+When present, an agent's AGENTS.md includes:
 
 - Role summary
 - Responsibilities
@@ -651,7 +661,7 @@ Each agent's AGENTS.md includes:
 - Tool and skill usage
 - Specific constraints for the role
 
-The runtime auto-loads the AGENTS.md from the agent's launch cwd, so briefs need not repeat standing instructions.
+Kickoff prints the instruction paths in the canonical order so the agent reads them; briefs need not repeat standing instructions.
 
 ## Multi-Repo Fleets
 
@@ -1103,7 +1113,8 @@ The guard decides who may run `grant add` and `grant remove`, in this order, and
 
 1. A caller whose `HERDR_PANE_ID` is unset or empty is outside herdr, which is the operator, and is allowed.
 2. The coordinator role holder's name is `coordinator.name` of the policy, else the one name that every lead's `coordinator` entry shares, else on a single-fleet host with no coordinator the designated lead under R-FLEET-146 (`leads[0].name` for a one-lead fleet or `coordinator_lead` for a multi-lead fleet); with none or several names no pane caller is allowed.
-3. The coordinator's seat is read live, as `herdr agent get <name>` reports its pane; a caller whose `HERDR_PANE_ID` equals that pane is allowed.
+3. Match the coordinator role holder against the live `herdr agent list` names without regard to case; reject multiple matches and name their conflicting spellings.
+   A caller whose `HERDR_PANE_ID` equals the matched pane exactly is allowed; pane IDs remain case-sensitive.
    When herdr cannot be reached or the name is not a live seat, the guard cannot confirm the seat and refuses.
 4. Any other caller is refused with exit code `1` and the message `budget decisions belong to the coordinator (<name>)`, where `<name>` is the coordinator's name, or `the operator` when there is none.
 

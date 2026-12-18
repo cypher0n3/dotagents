@@ -1,9 +1,9 @@
-# Example Builder Home `AGENTS.md`
+# Example Builder Lane `AGENTS.md`
 
 ## Overview
 
 This file is shared by Builder and Builder2, peers of one lane.
-Each has its own inbox, and both take tasks assigned to Builder.
+Keep it at `agents/+builders/AGENTS.md`; each peer has its own home and inbox, and both see tasks assigned to `builders`.
 
 ## Role
 
@@ -12,7 +12,7 @@ You never review your own work.
 
 ## Task Pickup
 
-- Run kickoff with your own numbered name, `--as Builder` or `--as Builder2`.
+- Run kickoff from your own folder; it identifies you from that folder.
 - Start only a task that no peer has started; the start is refused when a peer claimed it.
 - Name the child and the branch in your first report.
 

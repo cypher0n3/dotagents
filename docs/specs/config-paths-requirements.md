@@ -11,9 +11,9 @@ Each requirement below carries the next free `R-FLEET` number, continuing the [A
 
 ### R-FLEET-157: Fleet Configuration Folder
 
-Configuration SHALL use `${XDG_CONFIG_HOME:-~/.config}/agent-fleet/` for the user-wide `fleet-config.yaml`, the host-shared backend registry `backends.yaml`, and one folder per fleet at `fleets/<fleet>/` holding that fleet's policy, policy schema, hang watch list, and launchd plists, and `${XDG_CONFIG_HOME:-~/.config}/dotagents/` for shared `cli.yaml` and `external-skills.yaml`.
+Configuration SHALL use `${XDG_CONFIG_HOME:-~/.config}/agent-fleet/` for the user-wide `fleet-config.yaml` or `fleets.yaml`, the host-shared backend registry `backends.yaml`, and one folder per fleet at `fleets/<fleet>/` holding that fleet's policy, policy schema, hang watch list, and launchd plists, and `${XDG_CONFIG_HOME:-~/.config}/dotagents/` for shared `cli.yaml` and `external-skills.yaml`.
 Each file SHALL be optional, and a missing file SHALL mean every default.
-The project-level `fleet-config.yaml` and the `--config` and `AGENT_FLEET_CONFIG` overrides SHALL be unchanged.
+Project file placement and selection follow [R-FLEET-070](agent-fleet-requirements.md#r-fleet-070-fleet-configuration-discovery-and-precedence); `--config` and `AGENT_FLEET_CONFIG` remain explicit overrides.
 
 Rationale: One folder per program is where a user looks for its settings, and one file per area keeps each small.
 

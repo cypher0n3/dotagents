@@ -269,7 +269,7 @@ A tool that checks its own arguments after parsing, such as a question card with
 In the check pass `parse` then lets the tool's checks run, and `arguments_checked()` stops the tool there, so their usage errors are problems found before any operation runs.
 No `Note:` line is written in the check pass: `note_fix` and `note_default` write nothing there, so each note is written once, by the real run.
 The tools that declare it are `decision_log.py`, `todos.py`, `herdr_send.py`, `fleet_monitor_policy.py`, `meter_reader.py`, `event_log.py`, `fleet_monitor.py`, `fleet_monitor_watchdog.py`, `seat_watch.py`, `fleet_agents.py`, `fleet_backends.py`, and `fleet_notify.py`.
-`kickoff.py` does not, because its one later check, a missing `--as`, depends on the fleet configuration and the working directory.
+`kickoff.py` does not, because its later folder-identity check depends on the fleet configuration and working directory.
 A check that needs the tool's own files, such as the decision log's option rules against an existing card or a grant's pool, can only run with its operation and fails that operation.
 
 The operations then run in document order.
@@ -453,10 +453,11 @@ Tool-wide synonyms:
 
 Command synonyms:
 
-- `--agent` and `--name` resolve to `--as`, and `--fleet-config` resolves to `--config`.
+- `--fleet-config` resolves to `--config`; there is no identity option or synonym.
 
 Letter arguments: none.
-Derived defaults: the existing ones stay, namely `--as` from the working directory, `--fleet` from `FLEET_MONITOR_FLEET`, and `--config` from `AGENT_FLEET_CONFIG`; each is reported with `note_default` when used.
+Derived defaults: `--fleet` from `FLEET_MONITOR_FLEET` and `--config` from `AGENT_FLEET_CONFIG`, each reported with `note_default` when used.
+Agent identity comes only from [the agent folder](fleet-config.md#inferring-the-agent-from-the-working-directory).
 
 ### `fleet_monitor_policy.py`
 

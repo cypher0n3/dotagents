@@ -33,13 +33,13 @@ Multiple writers with no arbiter create conflicts.
 
 ### R-FLEET-003: Per-Agent Home Directories
 
-Each agent SHALL have its own home directory, placed by the agents file template of R-FLEET-068 and by default under the configured agent files root, containing its own AGENTS.md and runtime working directory.
-Agents SHALL be launched with their home directory as the working directory so the runtime auto-loads that agent's AGENTS.md.
+Each agent SHALL have its own home directory, placed by the agents file template of R-FLEET-068 and by default under the configured agent files root, containing its runtime working directory and an optional AGENTS.md.
+Agents SHALL be launched with their home directory as the working directory with instructions read in the order of [R-PEER-003](peer-agents-requirements.md#r-peer-003-instruction-order).
 
 ### R-FLEET-004: Work Root Environment Variable
 
 The system SHALL support an `AGENT_WORK_ROOT` environment variable that specifies the project work root.
-Tools SHALL resolve the work root in this order: `AGENT_WORK_ROOT` when set, otherwise the directory found by the fleet configuration discovery of R-FLEET-070, which with no fleet configuration is the nearest directory holding `agent_files/` found by walking up from cwd, otherwise an error naming both.
+Tools SHALL resolve the work root in this order: `AGENT_WORK_ROOT` when set, otherwise the directory found by the fleet configuration discovery of R-FLEET-070, which with no fleet configuration is the nearest directory holding `agents/` found by walking up from cwd, otherwise an error naming both.
 Nested work roots are not supported.
 When `AGENT_WORK_ROOT` is required by a tool, that requirement SHALL be documented.
 
@@ -744,11 +744,11 @@ The agents map and the tool that launches agents from it are defined under Fleet
 
 The system SHALL read fleet configuration from a file named `fleet-config.yaml`, which replaces the former `agent-kinds.yaml` override.
 The file SHALL accept these keys: `root`, the agent root directory relative to the work root; `layout.agents_file` and `layout.inbox`, the path templates of R-FLEET-068; and `kinds`, the agent-kinds map of the former override.
-The project file SHALL also accept `agents`, the map of R-FLEET-126.
-Every key SHALL be optional, and an absent key SHALL take the built-in default that reproduces the layout the system had before the file existed.
+The selected file SHALL also accept `agents`, the map of R-FLEET-126.
+Every key SHALL be optional, and an absent key SHALL take the built-in default for the `agents/` layout.
 Entries under `kinds` SHALL merge over the built-in agent kinds key by key, as the former override did.
 
-Rationale: One file for every fleet setting removes the fixed location that tied the layout to `agent_files/`.
+Rationale: One file for every fleet setting keeps file placement and intended setup together.
 
 ### R-FLEET-068: Configurable Agent File Layout
 
@@ -758,41 +758,31 @@ The `root` value and each resolved template SHALL stay inside the work root, and
 The inbox SHALL keep a fixed `read/` subfolder of the resolved inbox directory for drained items, and that subfolder SHALL NOT be configurable.
 An agent's home, its working directory, SHALL be the directory part of its resolved agents file path.
 
-Rationale: A project can keep agent homes and inboxes where its own conventions put them, such as `agents/{Name}/AGENTS.md` with inboxes at `agent_files/_inbox/{name}/`.
+Rationale: A project can keep agent homes and inboxes where its own conventions put them, including standalone and lane peer folders under one agent root.
 
 ### R-FLEET-069: Case-Insensitive Folder Matching
 
 The system SHALL match agent folders case-insensitively, so a folder found on disk matches whichever case a template placeholder or a caller supplies.
 When two folders that a lookup could match differ only in case, the system SHALL stop with a hard error that names both folders.
-Kickoff `--as` SHALL accept the agent name in any case.
-Kickoff SHALL infer the agent from the working directory by matching the directory part of the agents file template, in reverse and case-insensitively, against the working directory and its ancestors.
+Kickoff SHALL infer the agent from its standalone or lane folder and match its map entry case-insensitively, without an option naming the agent.
 
 Rationale: Case-preserving and case-folding filesystems must give one answer, and a name typed in a different case must still reach the same agent.
 
 ### R-FLEET-070: Fleet Configuration Discovery and Precedence
 
-The system SHALL find the project fleet configuration by walking up from the working directory, and the first directory that holds `fleet-config.yaml`, or `agent_files/fleet-config.yaml`, or the legacy file of R-FLEET-071, SHALL be the work root.
-The system SHALL accept a `--config` flag and an `AGENT_FLEET_CONFIG` environment variable that name the project configuration file directly.
-The system SHALL also read an optional user-wide file at `${XDG_CONFIG_HOME:-~/.config}/agent-fleet/fleet-config.yaml`, placed by R-FLEET-157, as a base layer, and the project file SHALL merge over it key by key.
-Precedence SHALL be, highest first: the flag, the environment variable, the project file, the user-wide file, and the built-in defaults.
-The user-wide file alone SHALL be enough to activate a layout.
-With no project file, no flag, and no environment variable, the system SHALL behave as it did before the configuration file existed, apart from any user-wide file.
-The `AGENT_WORK_ROOT` variable of R-FLEET-004 SHALL still name the work root when set.
+The system SHALL select configuration in this order: `--config`, `AGENT_FLEET_CONFIG`, a per-user file, a tracked file, then built-in defaults, with the selected file winning whole rather than merging with a lower-priority file.
+The `AGENT_WORK_ROOT` variable of R-FLEET-004 still names the work root when set; otherwise discovery walks upward for the configured agent root or its tracked configuration.
+The supported files are per-user `${XDG_CONFIG_HOME:-~/.config}/agent-fleet/fleet-config.yaml` or `fleets.yaml`, or tracked `agents/fleet-config.yaml` or `agents/fleets.yaml`, for one or several fleets respectively.
+Each location permits only one of the two filenames, and setup creates neither when the other exists.
+Setup prefers the per-user file; there is no old-layout fallback, root-level tracked configuration discovery, or move tool.
 
-Rationale: A person can set one layout for every project they work in and let a single project differ.
+### R-FLEET-071: Reject Removed Kinds Files
 
-### R-FLEET-071: Legacy Kinds File Fallback
-
-When a work root holds no `fleet-config.yaml`, the system SHALL read the legacy `agent-kinds.yaml` override in its place, taking its agent-kinds map as `kinds`.
-Each use of the fallback SHALL print a visible deprecation warning in the kickoff output.
-When a work root holds both `fleet-config.yaml` and `agent-kinds.yaml`, the system SHALL stop with a hard error.
-The fallback SHALL stay until a later, separate change removes it.
-
-Rationale: Existing fleets keep working while they move to the new file, and a half-migrated fleet is reported and not guessed at.
+Every fleet configuration reader SHALL refuse a legacy `agent-kinds.yaml` with a nonzero exit and an `Error:` diagnostic directing the user to move its kinds into `fleet-config.yaml`.
 
 ### R-FLEET-072: Layout-Driven Agent Discovery
 
-The audit SHALL discover agents from the `layout.agents_file` template, by matching the directory part of the template as a glob, and SHALL NOT assume a fixed `agent_files/` location.
+The audit SHALL discover agents by walking standalone agent folders and one level inside lane folders, using the configured agent root.
 The audit SHALL skip discovered names that start with an underscore.
 
 Rationale: A fleet with a custom layout must be audited where its agents live.
@@ -800,15 +790,15 @@ Rationale: A fleet with a custom layout must be audited where its agents live.
 ### R-FLEET-073: Task Board Path is Independent of the Layout
 
 The task board path SHALL stay governed by the fleet policy value `work.todos`, and the layout configuration SHALL NOT hold a board path.
-When `work.todos` is not set, the board path SHALL default to `{root}/_todos/todos.yaml` under the work root, with `root` from the fleet configuration.
+When `work.todos` is not set, the board path SHALL default to `{root}/_data/todos.yaml` under the work root, with `root` from the fleet configuration.
 
 Rationale: The board is shared across agents and has one existing owner, so a second source for its path would let the two disagree.
 
 ### R-FLEET-074: Decision Log Follows the Layout
 
-The decision log's default file SHALL be `{root}/lead/decisions.yaml` under the work root, with `root` taken from the fleet configuration, and the fleet configuration SHALL be found by the discovery and precedence of R-FLEET-070, including the user-wide file.
+The decision log's default file SHALL be `{root}/_data/decisions.yaml` under the work root, with `root` taken from the fleet configuration, and the fleet configuration SHALL be found by the discovery and precedence of R-FLEET-070, including the user-wide file.
 An explicit `--file` or `DECISION_LOG_FILE` SHALL still win over the default.
-A decision log with no fleet configuration SHALL keep today's default of `agent_files/lead/decisions.yaml`.
+A decision log with no fleet configuration uses the default `agents/_data/decisions.yaml`.
 
 Rationale: The log lives in the agent root, so moving the root must move the log with it.
 
@@ -1244,18 +1234,18 @@ The [Fleet Configuration and Agent File Layout](fleet-config.md) specification d
 
 ### R-FLEET-126: Agents Map of Intended Setup
 
-The project fleet configuration SHALL accept an optional `agents` map.
+The selected fleet configuration SHALL accept an optional `agents` map.
 Each key SHALL be the agent's name in the case used for its tab and thread name, and the herdr name SHALL be the lowercase form of that key.
-Each entry SHALL hold the intended `purpose` and `kind`, and MAY hold `model`, `effort`, `backend`, `lead`, `args`, and `seat_dir`.
+Each entry SHALL hold the intended `purpose` and `kind`, and MAY hold `model`, `effort`, `backend`, `lead`, `args`, `seat_dir`, `lane`, `role`, and `lifetime`.
 `purpose` and `kind` SHALL be required.
 `model`, `effort`, and `backend` SHALL be passed to the kind as written, and an absent `model` or `effort` SHALL leave the runtime's own default in force.
 `backend` SHALL name an entry in the backend registry, and the endpoint SHALL stay in that registry.
 `lead` SHALL name the lead that dispatches and relaunches the agent, and when it is absent the agent SHALL be a lead itself or the fleet SHALL have one lead.
 `args` SHALL be a list of strings, and SHALL NOT carry credentials, because process arguments are visible to other programs.
 An entry SHALL NOT hold panes, tabs, session ids, status, current tasks, `home`, or any other key.
-An `agents` key in the user-wide file SHALL be a configuration error.
+The selected file supplies the complete `agents` map, including when it is per-user.
 Two names that differ only in case SHALL be a configuration error.
-Each agent's home and inbox SHALL come from the layout of R-FLEET-068 through the one shared layout reader, so a later optional `home` key can be added without changing existing entries.
+Each agent's home and inbox SHALL come from the layout of R-FLEET-068 through the one shared layout reader, including the lane walk of [Peer Agents in Lanes Requirements](peer-agents-requirements.md).
 
 Rationale: Herdr cannot report the intended model, effort, or purpose, so recording them is not a second copy of live state.
 
@@ -1272,7 +1262,7 @@ Rules that need another file, or a comparison between keys, SHALL be checked in 
 
 `skills/agent-fleet/scripts/fleet_agents.py` SHALL create, read, update, and delete `agents` entries, SHALL print YAML, and SHALL accept agent names in any case.
 `entry list` SHALL accept `--lead NAME`, and `entry list` and `entry show` SHALL include each entry's resolved home and inbox paths.
-`entry add` SHALL take the name, `--purpose`, and `--kind`, and MAY take `--model`, `--effort`, `--backend`, `--lead`, `--seat-dir`, and repeatable `--arg VALUE`.
+`entry add` SHALL take the name, `--purpose`, and `--kind`, and MAY take `--model`, `--effort`, `--backend`, `--lead`, `--seat-dir`, `--lane`, and repeatable `--arg VALUE`.
 `entry add` SHALL refuse a name that already exists and SHALL name `entry set`.
 `entry set`, `entry unset`, `entry remove`, and `entry show` SHALL refuse an unknown name and SHALL list the known names.
 `entry remove` SHALL delete the entry only, and SHALL leave the agent, its home, and its inbox in place.
@@ -1470,3 +1460,29 @@ The tick log SHALL name each held reason as `work-pending: fleet full` or `backl
 A held reason SHALL consume no cooldown and SHALL fire on the first tick after a thread frees when the lead is idle and the low-work state still holds; a released backlog review SHALL fire once.
 Hourly duties and hang reasons SHALL keep their cadence, and the hourly wake SHALL list an empty board when applicable even while full.
 A full fleet SHALL collect neither an under-dispatch alarm nor a lead outcome miss.
+
+## Detected Agent Requirements
+
+These requirements cover registration of named agents detected in the fleet's Herdr workspaces.
+[Fleet Configuration and Agent File Layout](fleet-config.md#detected-agents) defines the exact entry points and ephemeral-name exclusion.
+
+### R-FLEET-172: Detected Agent Registration
+
+Tools reading Herdr's agent list SHALL add named agents in the fleet's resolved workspaces to the selected agents map when no key matches case-insensitively, except names matching the ephemeral kind-and-unit pattern.
+
+### R-FLEET-173: Detected Entry Fields
+
+An automatically added entry SHALL contain the detected Herdr kind and `lifetime: persistent`, and omit `role`.
+
+### R-FLEET-174: Registration Writes
+
+Automatic registration SHALL modify only the selected fleet mapping in an existing selected configuration.
+
+### R-FLEET-175: Detected Agent Roles
+
+The setup check SHALL ask for the role of an automatically detected persistent agent whose entry has no role.
+
+## Peer Requirements
+
+[Peer Agents in Lanes Requirements](peer-agents-requirements.md) owns lane folders, instruction order, folder identity, map membership, lane assignment, claims, addressing, and distinct peer tracking.
+The layout replaces `agent_files/` for every fleet, with no fallback or move tool; the owner migrates the previous personal fleet manually.

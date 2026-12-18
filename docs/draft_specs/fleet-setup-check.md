@@ -3,9 +3,9 @@
 ## Status and Scope
 
 Draft.
-The check script is implemented, computing the draft paths itself; the setup flow, the `role` key in the shared reader, and the `meta` area's call to `fleet_meta.py` are not.
-This proposal adds a read-only setup check script to the `agent-fleet` skill, and one setup flow that an agent runs with the user, driven by the check's output.
-It collects the setup rules of the other drafts into one mechanism: [Meta Repositories](meta-repos.md) (setup flow and `fleet_meta.py check`), [Envoy Agents](envoy-agents.md) (the onboarding question), [Peer Agents in Lanes](peer-agents.md) (lanes and inboxes), [Agents Folder Layout](agents-folder-layout.md) (where every file lives), and [Work Log](work-log.md) (root and time zone).
+The check script is implemented, including the shared fleet reader, known-agent path completion, and detected-agent registration; the setup flow and the `meta` area's call to `fleet_meta.py` remain proposals.
+This proposal defines a setup check with the automatic changes described below, and one setup flow that an agent runs with the user, driven by the check's output.
+It collects the setup rules of the related specifications and drafts into one mechanism: [Meta Repositories](meta-repos.md) (setup flow and `fleet_meta.py check`), [Envoy Agents](envoy-agents.md) (the onboarding question), [Fleet Configuration and Agent File Layout](../specs/fleet-config.md) (lanes, inboxes, and file placement), and [Work Log](work-log.md) (root and time zone).
 It reuses [Reporting Every Error](meta-repos.md#reporting-every-error) for the summary line and `cli_tolerance` for input, and it adds no second setup flow.
 
 In this draft, the captain is the role the shipped specs call the lead, and the quartermaster and the admiral take over the shipped coordinator's duties; see [Armada](armada.md).
@@ -63,9 +63,9 @@ fleet_setup_check.py [--config PATH] [--fleet NAME] [--dry-run]
 
 - The command line is read with `cli_tolerance`, so the usual forgiving forms work, and a usage error prints a corrected example.
 - The work root is `AGENT_WORK_ROOT` when set, else the nearest folder at or above the current directory that holds `agents/`.
-- The fleet configuration is the file `--config` or `AGENT_FLEET_CONFIG` names, else the per-user file under `${XDG_CONFIG_HOME:-~/.config}/agent-fleet/`, else the tracked file under the work root's `agents/`, as [Agents Folder Layout](agents-folder-layout.md) Open Question 4 defines; the per-user file wins whole.
+- The fleet configuration is the file `--config` or `AGENT_FLEET_CONFIG` names, else the per-user file under `${XDG_CONFIG_HOME:-~/.config}/agent-fleet/`, else the tracked file under the work root's `agents/`, as [Discovery and Precedence](../specs/fleet-config.md#discovery-and-precedence) defines; the per-user file wins whole.
   A `fleets.yaml` holds one configuration per fleet under its `fleets` map, and `--fleet`, else `FLEET_MONITOR_FLEET`, picks the entry; a file with one entry needs no name.
-- Until the shared reader `fleet_config` reads this layout, the check reads the chosen file and computes the paths of the drafts itself, in one function that the reader later replaces.
+- The shared reader `fleet_config` resolves layout and configuration discovery; the check keeps only the draft-specific setup checks until those contracts are promoted.
 - `--dry-run` creates nothing and reports each safe fix as a would-create Note.
 - It runs every check and keeps going after a failure, collecting findings with the `check_report` library.
 
@@ -103,6 +103,8 @@ items:
         B: No, not now
 notes:
   - "Note: created agents/+builders/builder2/_inbox/"
+  - "Note: created agents/+builders/builder2/_inbox/read/"
+  - "Note: created agents/+builders/builder2/_inbox/.gitignore"
 ```
 
 - `items` lists every check, in a fixed order by area, each with `area`, `id`, `status` (`present`, `missing`, `wrong`, or `info`), and `detail`.
@@ -117,22 +119,27 @@ notes:
 
 Traces To: R-SETUP-DRAFT-002
 
-Each area is checked with read-only reads and the tools' own validators, in this order:
+Each area uses the tools' own validators; only the documented automatic registration and path repairs write to disk.
+The areas are checked in this order:
 
 1. `herdr`: the `herdr` command is installed, and `herdr agent list` answers within the fixed 30 second limit of the fleet specification.
+   Register detected persistent agents in the selected configuration through [Detected Agents](../specs/fleet-config.md#detected-agents), preserving workspace scope and the ephemeral exclusion.
+   Dry runs report proposed additions without writing.
 2. `agent-clis`: for each agent in the `agents` map, the command its kind starts with, from the merged agent kinds, is on the path: the kind's `command` value when it has one, else the kind's name.
 3. `names`: the `agents` map has a captain and, when the user wants one, an envoy, each found by its `role` key, else by its default name: `captain` for the captain, matched without regard to case, and `Envoy` for the envoy.
+   A detected entry with `lifetime: persistent` but no `role` is missing its role; ask which role it should have.
    An entry with a `role` that is not in the merged role list of [Fleet Roles](fleet-roles.md) is `wrong`.
    When the map has no entries for the captain or the envoy, or the user has not yet chosen names, the step asks what to name each agent, as The Setup Flow describes.
-4. `config`: which fleet configuration files exist and which one is used: the per-user `fleet-config.yaml` and `fleets.yaml` under `${XDG_CONFIG_HOME:-~/.config}/agent-fleet/`, and the tracked `agents/fleet-config.yaml` and `agents/fleets.yaml`, as [Agents Folder Layout](agents-folder-layout.md) defines.
+4. `config`: which fleet configuration files exist and which one is used: the per-user `fleet-config.yaml` and `fleets.yaml` under `${XDG_CONFIG_HOME:-~/.config}/agent-fleet/`, and the tracked `agents/fleet-config.yaml` and `agents/fleets.yaml`, as [Fleet Configuration and Agent File Layout](../specs/fleet-config.md#discovery-and-precedence) defines.
    It is `wrong` when the file fails its schema, names another fleet, when the work root tracks both `agents/fleet-config.yaml` and `agents/fleets.yaml`, when both a tracked and a per-user file exist (the tracked one is ignored, and the item says so), or when a `fleet-config.yaml` sits at an old place, the work root itself or `agent_files/`, which nothing reads.
    It is `missing` when none exists, with a step that asks where the file should live: per-user (recommended), or tracked under `agents/`.
 5. `work-root`: the work root holds `agents/` and `agents/_data/`.
-6. `agent-homes`: each agent has its folder, `agents/<name>/`, or `agents/+<lane>/<name>/` for a peer, as [Peer Agents in Lanes](peer-agents.md#layout) defines; its own `AGENTS.md` is optional.
+6. `agent-homes`: each agent has its folder, `agents/<name>/`, or `agents/+<lane>/<name>/` for a peer, as [Peer Agents in Lanes](../specs/fleet-config.md#agent-folders-and-lanes) defines; its own `AGENTS.md` is optional.
    It is `wrong` when a `lane` key does not match the folder, when a folder under `agents/` or a lane folder has no `agents` map entry, when a lane name equals an agent name, or when the peers of one lane name different captains.
-7. `inboxes`: each known agent has its `_inbox/` folder, inside its own folder, with a `read/` subfolder.
-   A missing one is the one safe fix: the script creates it and adds a Note, for a known agent only, as [Missing Inboxes](peer-agents.md#missing-inboxes) defines, and never for any other name.
-   It creates an inbox only inside an agent folder that exists; when the folder is missing, the inbox is `missing` with no step of its own, since the `agent-homes` step covers it.
+7. `inboxes`: complete known agents' homes and inbox contents through [Missing Inboxes](../specs/fleet-config.md#missing-inboxes) before reporting the home checks.
+   The shared reader creates missing homes too and reports each created path once; unknown names receive no paths.
+   Refresh layout discovery after repairs so repaired homes are reported present.
+   In dry runs, retain the missing findings and print each would-create Note without writing.
    Agent names and `lane` values that are not safe names (`[a-z][a-z0-9_-]{0,31}` in any case) are a `wrong` item of the `config` area, and those entries are left out of every other area, so no path is built from them.
 8. `task-board`: `agents/_data/todos.yaml` exists and parses as a task file.
 9. `decision-log`: `agents/_data/decisions.yaml` exists and passes the decision-log skill's validation, when that skill is installed; without it the item is `info`.
@@ -174,7 +181,7 @@ Those drafts list their questions and options, and this flow asks them; neither 
 The `names` step asks each agent's name and role together, as [Fleet Roles](fleet-roles.md#setup) says, one question at a time, with a suggested default: the captain (default `captain`), the envoy (default `Envoy`), and each worker lane, such as `Builder` for the workers and `Reviewer` for the reviewer.
 Before the first name question it says, in plain friendly words, that unique names make it easier to tell the agents apart, and are colorful and make working with them more fun.
 It suggests a name only as a default, never chooses one for the user, and accepts the default on request.
-A lane of peers follows [Peer Agents in Lanes](peer-agents.md#layout): the user names the lane and each peer, and each peer gets its own `agents` map entry with `lane` set.
+A lane of peers follows [Agent Folders and Lanes](../specs/fleet-config.md#agent-folders-and-lanes): ask for the lane and each peer's own free name, without deriving numbered names; each peer gets its own `agents` entry with `lane` set.
 The answers are written as the `agents` map keys, with `role` set on the captain and the envoy, so the later steps find them by role.
 Names are asked before the questions that use them, so the envoy question and the configuration home question refer to the names the user chose.
 
@@ -197,7 +204,7 @@ A promotion also changes these, in the same change:
   This is a planned change only: `SKILL.md` is not edited now, because the pending batch change rewrites it, and the line is added after that lands.
 - The Setup Flow of [Meta Repositories](meta-repos.md#setup-flow) and the Onboarding of [Envoy Agents](envoy-agents.md#onboarding) point to this flow, as they do already in this proposal.
 - Fleet Setup (`skills/agent-fleet/references/fleet-setup.md`) points to this flow.
-- The shared reader `fleet_config` reads the `agents/` layout and the configuration places of [Agents Folder Layout](agents-folder-layout.md), and accepts the `agents`, `roles`, `setup`, and `meta` keys, so the check's own reading of those keys moves into it.
+- The shared reader already resolves the canonical `agents/` layout and configuration discovery; accepting the draft `roles`, `setup`, and `meta` keys remains separate promotion work.
 
 ## Open Questions
 
