@@ -100,6 +100,7 @@ The inventory is read live each time and never stored.
 An entry that is missing from the working tree, because the submodule is not initialized, is listed with `initialized: false`, and the tools that need it stop with a pointer to the `sync` recipe.
 A task's `repos` may name the meta repository, and every other name must be a child name; any other name is an error from the pin and hygiene tools.
 Declared checkouts under `repos/<name>/` stay the inventory only for a fleet with no `meta` key, so the two never mix in one work root.
+`repo-hygiene` counts branches and worktrees for these children, as [Agent Fleet](agent-fleet.md) defines for the hygiene counter.
 
 `fleet_meta.py inventory` prints YAML: each child's name, path, initialized flag, and target branch.
 The target branch of a child is the `branch` value of its `.gitmodules` entry, else `main`.
@@ -356,7 +357,7 @@ The check exits 3 when it flags anything, as `repo-hygiene` does for a cap.
 It reads, and never removes, so the captain or the worktree's owner deletes.
 The meta repository's own lint runs the same check, so a nested worktree fails the gate and is not swept into other lint tools.
 
-The scan is `fleet_meta.py hygiene`; the layout-aware scan inside `repo_hygiene.py` is listed in [Not Yet Implemented](#not-yet-implemented).
+The scan is `fleet_meta.py hygiene`; the layout-aware scan inside `repo_hygiene.py` is listed in [Not Yet Implemented](#not-yet-implemented), though `repo_hygiene.py` already counts the children's branches and worktrees against its caps.
 
 ## Instruction Files
 
