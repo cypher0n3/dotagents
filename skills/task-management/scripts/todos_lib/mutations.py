@@ -54,11 +54,24 @@ def _arg(args: argparse.Namespace, name: str, default: Any = None) -> Any:
     return getattr(args, name, default)
 
 
-def build_assignee(args: argparse.Namespace, current: dict[str, Any] | None) -> dict[str, Any] | None:
+def build_assignee(args: argparse.Namespace, current: dict[str, Any] | str | None) -> dict[str, Any] | str | None:
     """Return the assignee the args describe, or None if they change nothing.
 
     Without --assignee-kind, the name, agent type, and review flags edit the current assignee.
     """
+    scalar = _arg(args, "assignee")
+    if scalar is not None:
+        if any(_arg(args, key) is not None for key in
+               ("assignee_kind", "assignee_name", "agent_type", "requires_human_review")):
+            raise ValueError("--assignee cannot be combined with assignee mapping flags")
+        return scalar
+    if isinstance(current, str):
+        current = {"kind": "agent", "agent_type": current}
+    return _mapping_assignee(args, current)
+
+
+def _mapping_assignee(args: argparse.Namespace, current: dict[str, Any] | None) -> dict[str, Any] | None:
+    """Build a human or agent assignee mapping from the field flags."""
     kind = _arg(args, "assignee_kind")
     name = _arg(args, "assignee_name")
     agent_type = _arg(args, "agent_type")
@@ -156,7 +169,7 @@ def _update_assignee(task: dict[str, Any], args: argparse.Namespace) -> list[str
     if assignee is None:
         return []
     task["assignee"] = assignee
-    return [f"assignee={assignee['kind']}"]
+    return [f"assignee={assignee if isinstance(assignee, str) else assignee['kind']}"]
 
 
 def _update_lands_together(task: dict[str, Any], lands_together: bool | None) -> list[str]:

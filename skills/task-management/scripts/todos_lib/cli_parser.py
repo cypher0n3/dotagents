@@ -115,6 +115,7 @@ def _add_field_args(cmd: argparse.ArgumentParser, update: bool) -> None:
     cmd.add_argument("--blocked-reason", type=_free_text("--blocked-reason"),
                      help=f"Reason the task is blocked; sets status to blocked{clear}")
     cmd.add_argument("--due", help=f"Due date, YYYY-MM-DD{clear}")
+    cmd.add_argument("--assignee", help="Fleet agent or lane name")
     cmd.add_argument("--assignee-kind", choices=ASSIGNEE_KINDS,
                      help="Assignee kind" + ("; omit to edit the current assignee" if update else ""))
     cmd.add_argument("--assignee-name", help=f"Human assignee name{clear}")
