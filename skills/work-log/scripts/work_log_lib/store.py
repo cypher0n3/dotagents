@@ -103,6 +103,8 @@ def validate(data: Any, path: Path, codes: Codes) -> None:
         if number > meta["last_entry"]:
             raise WorkLogError(f"{path}: entry {number} exceeds meta.last_entry")
         seen.add(number)
+        if ("historical" in entry) != ("recorded_at" in entry):
+            raise WorkLogError(f"{path}: entry {number} must have both historical and recorded_at, or neither")
         _check_order(entry, path)
 
 

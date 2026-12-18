@@ -8,7 +8,7 @@ from __future__ import annotations
 import re
 from collections.abc import Mapping
 from dataclasses import dataclass
-from datetime import datetime
+from datetime import date as Date, datetime, time, timezone
 from pathlib import Path
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
@@ -99,6 +99,16 @@ def host_zone(env: Mapping[str, str], localtime: Path | None = None) -> str | No
 def timestamp(moment: datetime, zone: str) -> str:
     """Return moment in zone as YYYY-MM-DDTHH:MM:SS+HH:MM."""
     return moment.astimezone(zone_info(zone)).replace(microsecond=0).isoformat()
+
+
+def utc_timestamp(moment: datetime) -> str:
+    """Return moment in UTC as YYYY-MM-DDTHH:MM:SSZ."""
+    return moment.astimezone(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
+def midnight(date: str, zone: str) -> str:
+    """Return the start of date in zone as YYYY-MM-DDTHH:MM:SS+HH:MM."""
+    return datetime.combine(Date.fromisoformat(date), time(), zone_info(zone)).isoformat()
 
 
 def today(moment: datetime, zone: str) -> str:
