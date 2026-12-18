@@ -1,6 +1,6 @@
 """Run every check, collect every error, and print them all at the end, standard library only.
 
-docs/draft_specs/meta-repos.md (Reporting Every Error) describes the contract, and
+docs/specs/meta-repos.md (Reporting Every Error) describes the contract, and
 skills/agent-fleet/references/check-report-usage.md tells agents how to use it.
 """
 

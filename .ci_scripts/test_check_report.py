@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Offline tests for the check_report library and the meta check template (docs/draft_specs/meta-repos.md)."""
+"""Offline tests for the check_report library and the meta check template (docs/specs/meta-repos.md)."""
 
 from __future__ import annotations
 
