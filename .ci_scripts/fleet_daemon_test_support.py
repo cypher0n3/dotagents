@@ -147,9 +147,7 @@ class QuartermasterCase(LadderCase):
         self.operator_inbox = self.base / "operator_inbox"
         self.policy["quartermaster"] = {
             "name": "coord", "inbox": str(self.coord_inbox), "operator_inbox": str(self.operator_inbox),
-            "urgent_push": [], "budget": {"over_pace_percent": 10, "behind_pace_percent": 10,
-                                          "small_adjustment_max_percent": 5},
-            "hygiene": {"branch_cap": 20, "worktree_cap": 20}}
+            "urgent_push": [], "hygiene": {"branch_cap": 20, "worktree_cap": 20}}
         self.policy["schedule"] = {"duties": [{"name": "hygiene-count", "every_minutes": 600,
                                                "result_file": "quartermaster/hygiene.yaml", "max_age_minutes": 9000}]}
         self.write_policy()
