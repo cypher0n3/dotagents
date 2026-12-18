@@ -371,6 +371,7 @@ A one-captain fleet has a list of one.
 An empty `captains` list uses the admiral as acting captain when its `work_area`, `workspace_id`, and `worker_workspace_id` are configured; without those inputs, validation refuses the policy.
 Every captain in the list gets the full wake evaluation against its own board, with its own state, cooldown, and rate limit; its long wakes go to its own `inbox`.
 List items are addressed by index in `fleet-monitor-policy set`, for example `captains.0.name`.
+Setting a field at the next free index of any list adds an item there: a captain is seeded from its `work_area` as above, and an item of any other list, such as `schedule.duties`, starts empty, so one `set` call gives all its required fields, for example `set schedule.duties.0.name hygiene-count schedule.duties.0.every_minutes 60 schedule.duties.0.result_file hygiene.yaml schedule.duties.0.max_age_minutes 90`.
 A fleet stays on one host, so each fleet's daemon instance watches one herdr server.
 Several fleets may share a host, each with its own instance, policy, and state.
 
