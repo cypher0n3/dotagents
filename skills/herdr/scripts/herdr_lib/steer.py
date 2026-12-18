@@ -170,7 +170,7 @@ class Steerer:
     def _unconfirmed(self, text: str, profile: dict[str, Any], before: list[str]) -> tuple[str | None, bool]:
         """Read the screen once; return (why the second Enter is not safe yet, whether to read again)."""
         try:
-            lines = read_visible_screen(self.runner, self.pane_id)
+            lines = read_visible_screen(self.runner, self.pane_id, profile)
             check_lines_empty(lines, profile)
             state = queued_row_state(lines, profile, text, before)
         except SendError as e:

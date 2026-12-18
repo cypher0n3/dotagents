@@ -24,9 +24,13 @@ class InputBox:
 
 
 def read_input_box(lines: list[str], profile: dict | None) -> InputBox:
-    """Classify the input box of a visible screen with a TUI profile; no profile is unverifiable."""
+    """Classify the input box of a visible screen, plain or read with --ansi, with a TUI profile.
+
+    No profile is unverifiable.
+    """
     if not profile:
         return InputBox(empty=False, unverified="no_profile")
+    lines = herdr_checks.screen_lines("\n".join(lines), profile)
     try:
         region = herdr_checks.input_region(lines, profile)
     except herdr_errors.SendError:

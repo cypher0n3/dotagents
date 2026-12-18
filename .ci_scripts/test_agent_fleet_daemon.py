@@ -375,6 +375,14 @@ class PreconditionTests(DaemonCase):
         stacked = ["› ", "  gpt-5.1 high · Context 9% used · ~/x", "  5% left", "", "  gpt-5 high · Context 5% used"]
         self.assertEqual(screen.read_input_box(stacked, codex).draft, "gpt-5.1 high · Context 9% used · ~/x\n5% left")
 
+    def test_claude_suggestion_reads_empty_and_typed_text_is_a_draft(self) -> None:
+        claude = daemon_mod.load_profiles(self.world.home / ".agents" / "skills" / "herdr" / "scripts" / "x")["claude"]
+        expected = {"empty": "", "suggestion": "", "typed": "❯\xa0Continue", "typed_after_suggestion": "❯\xa0fix it"}
+        for name, draft in expected.items():
+            lines = (FIXTURES / f"claude_{name}.ansi").read_text(encoding="utf-8").splitlines()
+            box = screen.read_input_box(lines, claude)
+            self.assertEqual((box.empty, box.draft, box.unverified), (not draft, draft, ""), name)
+
     def test_stuck_input_opens_one_card_and_closes_it(self) -> None:
         self.world.env["DECISION_LOG_FILE"] = str(self.root / "elsewhere.yaml")
         self.world.screens["w1:p1"] = f"{RULE}\n> stuck draft\n{RULE}\n"

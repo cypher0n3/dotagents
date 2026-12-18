@@ -173,9 +173,10 @@ class Herdr:
         text = self._run(["pane", "read", pane, "--source", "recent-unwrapped", "--lines", str(lines)])
         return text.splitlines()[-lines:]
 
-    def visible(self, pane: str) -> list[str]:
-        """Return the pane's visible screen."""
-        return self._run(["pane", "read", pane, "--source", "visible"]).splitlines()
+    def visible(self, pane: str, ansi: bool = False) -> list[str]:
+        """Return the pane's visible screen, with its terminal styles when ansi is set."""
+        argv = ["pane", "read", pane, "--source", "visible"]
+        return self._run([*argv, "--ansi"] if ansi else argv).splitlines()
 
 
 def seats(agents: list[dict], kinds: dict[str, dict]) -> list[Seat]:

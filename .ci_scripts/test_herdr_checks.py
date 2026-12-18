@@ -5,12 +5,14 @@ from __future__ import annotations
 
 import os
 import unittest
+from pathlib import Path
 from unittest import mock
 
 from herdr_test_support import FakeRunner, check_screen
 
 from herdr_lib.checks import (
     check_herdr_env,
+    check_lines_empty,
     check_not_blocked,
     check_state_allowed,
     find_input_frame,
@@ -19,6 +21,7 @@ from herdr_lib.checks import (
     load_tui_profile,
     read_visible_screen,
     resolve_target,
+    screen_lines,
     verify_state_unchanged,
 )
 from herdr_lib.errors import SendError
@@ -381,6 +384,50 @@ class ReadVisibleScreenTest(unittest.TestCase):
         with self.assertRaises(SendError) as ctx:
             read_visible_screen(runner, "w1:p1")
         self.assertEqual(ctx.exception.exit_code, EXIT_HERDR_ERROR)
+
+
+class ClaudeSuggestionTest(unittest.TestCase):
+    """A faint suggested prompt in Claude Code's empty input box reads empty; typed text still refuses."""
+
+    SCREENS = Path(__file__).parent / "fixtures" / "herdr_screens"
+
+    def read(self, name: str) -> list[str]:
+        runner = FakeRunner()
+        runner.add_response((self.SCREENS / f"claude_{name}.ansi").read_text(encoding="utf-8"))
+        lines = read_visible_screen(runner, "w1:p1", load_tui_profile("claude", None))
+        self.assertEqual(runner.calls[0][0], ["pane", "read", "w1:p1", "--source", "visible", "--ansi"])
+        return lines
+
+    def test_empty_box_and_suggestion_read_empty(self) -> None:
+        for name in ("empty", "suggestion"):
+            with self.subTest(name):
+                check_lines_empty(self.read(name), load_tui_profile("claude", None))
+
+    def test_typed_text_refuses(self) -> None:
+        for name in ("typed", "typed_after_suggestion"):
+            with self.subTest(name), self.assertRaises(SendError) as ctx:
+                check_lines_empty(self.read(name), load_tui_profile("claude", None))
+            self.assertEqual(ctx.exception.reason, "typed_text")
+
+    def test_profile_without_the_flag_keeps_faint_text_and_reads_plain(self) -> None:
+        runner = FakeRunner()
+        runner.add_response("> draft")
+        read_visible_screen(runner, "w1:p1", load_tui_profile("codex", None))
+        self.assertEqual(runner.calls[0][0], ["pane", "read", "w1:p1", "--source", "visible"])
+        self.assertEqual(screen_lines("\x1b[2mfaint\x1b[0m", None), ["faint"])
+
+    def test_faint_state_follows_sgr_codes(self) -> None:
+        claude = {"faint_is_suggestion": True}
+        cases = {
+            "a\x1b[2mb\x1b[22mc": "ac",
+            "a\x1b[1;2mb\x1b[mc": "ac",
+            "\x1b[38;2;2;2;2ma\x1b[38;5;2mb\x1b[48:5:2mc": "abc",
+            "\x1b]0;title\x07a\x1b[Kb": "ab",
+        }
+        for raw, plain in cases.items():
+            with self.subTest(raw):
+                self.assertEqual(screen_lines(raw, claude), [plain])
+        self.assertEqual(screen_lines("\x1b[2ma\nb\x1b[0mc", claude), ["", "c"])
 
 
 class FindInputFrameTest(unittest.TestCase):

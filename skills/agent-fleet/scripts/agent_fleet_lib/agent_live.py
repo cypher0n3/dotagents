@@ -326,14 +326,14 @@ def _empty_box(io, target: Target, seat: Seat) -> bool:
     spec = kind_spec(target, seat.kind)
     delivery = spec.get("delivery") or {}
     profile = _profiles(io).get(delivery.get("tui") or seat.kind)
-    box = read_input_box(_visible(io, seat.pane), profile)
+    box = read_input_box(_client(io).visible(seat.pane, ansi=True), profile)
     return box.empty and not box.unverified
 
 
 def _input_problem(io, name: str, spec: dict, seat: Seat) -> str | None:
     delivery = spec.get("delivery") or {}
     profile = _profiles(io).get(delivery.get("tui") or seat.kind)
-    box = read_input_box(_visible(io, seat.pane), profile)
+    box = read_input_box(_client(io).visible(seat.pane, ansi=True), profile)
     if box.unverified:
         return f"{name} input box is unverified ({box.unverified})"
     if not box.empty:
