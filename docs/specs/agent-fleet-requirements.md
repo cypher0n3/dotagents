@@ -5,6 +5,7 @@
 This document defines the requirements for the autonomous agent fleet system, in which a supervisor (lead) agent coordinates multiple worker agents in herdr panes through file-based coordination and enforced safe-send gates.
 The system builds on the herdr safe-send wrapper (`skills/herdr/scripts/herdr_send.py`) and the task board (`skills/task-management`) to prevent injection failures, eliminate wake starvation, and enforce rules mechanically rather than through agent memory.
 The [Agent Fleet Coordination](agent-fleet.md) specification describes the target contracts.
+The [Fleet Configuration and Agent File Layout](fleet-config.md) specification describes the agents map and the tool that edits it and launches agents from it.
 
 ## Architecture Requirements
 
@@ -75,19 +76,18 @@ The daemon SHALL respect configurable cooldown and rate-limit policies to preven
 The daemon SHALL validate its policy at write time, at daemon start, and on every hot reload, and SHALL keep running on the last good policy when a reload is invalid.
 The daemon SHALL treat an unreachable herdr or a missing lead as a skip with backoff, not as a daemon exit, and SHALL stop only on configuration-fatal errors, with a distinct exit status that the service unit does not restart.
 The daemon SHALL track agents for its hang and idle watch by agent name, and SHALL fall back to pane IDs when herdr loses agent detection for a kind.
+The daemon SHALL NOT fall back to the pane ID of an agent that herdr's agent list still shows outside the lead's scope, and SHALL drop that agent's tracked state.
 
 ### R-FLEET-008: Wake Reasons
 
-The daemon SHALL recognize these wake reasons, each with configurable thresholds:
-
-- work-pending: a pending actionable task exists on the task board with fewer than a configured minimum of worker agents (not counting the lead) running
-- stall-likely: a working pane's output tail, after removing the agent kind's self-updating text, is unchanged for a configured duration (default 1800 seconds)
-- blocked: any agent sits in herdr blocked state with an approval dialog
-- backlog-review: actionable work count is zero (actionable work is a task with a configured open status, default pending or in_progress, assigned to a configured assignee kind, default agent; blocked never counts); fires on transition then periodically
-- running-review: lead idle while few agents run; fires periodically
-- stuck-input: lead's input box holds the same unsubmitted draft for multiple consecutive ticks; because the safe-send gate refuses such a target, this reason is an operator-facing signal and not a wake delivery
-- board-blocked: task board contains items with status blocked
-- hourly-duties: duties checklist fires periodically; never fires alone
+The daemon SHALL wake an idle or done lead below `gates.min_other_agents_working` only when the fleet is not full, using `work-pending` when ready work exists and `backlog-review` otherwise.
+For this trigger, ready work SHALL mean actionable tasks with status `pending`; `in_progress` tasks alone SHALL NOT count as ready work.
+`work-pending` SHALL repeat under the cooldown and hourly cap.
+`backlog-review` SHALL fire once per entry into that state and SHALL stay pending until delivered while the state holds.
+`hourly-duties` SHALL fire independently every `prompting.duty_seconds`, including while the lead is working.
+`stall-likely` and `blocked: <agent>` SHALL reach a working lead under the hang-watch cadence.
+Blocked tasks, running reviews, and no-idle reminders SHALL be wake content rather than independent lead wake reasons.
+`stuck-input` SHALL remain an operator-facing signal rather than a wake delivery.
 
 ### R-FLEET-009: Wake Procedure Enforcement
 
@@ -131,12 +131,14 @@ One mechanism prevents silent failures where prose before the command causes the
 ### R-FLEET-013: Multi-Agent-Kind Support
 
 The system SHALL support multiple agent kinds including pi, claude, codex, cursor, agy, xorc, and grok.
-Agent-kind-specific behavior (task commands, relaunch commands, delivery commands) SHALL be defined in data files, not hardcoded.
-Each kind's delivery and relaunch commands SHALL be marked unverified until they are tested live against an agent of that kind.
+Agent-kind-specific behavior (task commands, delivery commands, and the argument templates a launch or relaunch is generated from) SHALL be defined in data files, not hardcoded.
+Those data files SHALL hold each kind's argument templates and SHALL NOT hold a relaunch command.
+Each kind's delivery commands and argument templates SHALL be marked unverified until they are tested live against an agent of that kind.
 
 Rationale: The fleet must not be pi-only.
 Kind-specific behavior in data allows extension without code changes.
 A project MAY override the skill's default data per key, and the verification status of each kind is recorded in the kind data, which serves as the compatibility matrix.
+A stored relaunch command is rejected because it sets no model or effort, so the data holds templates and R-FLEET-130 generates the command.
 
 ### R-FLEET-014: Report-Back Mandate
 
@@ -198,6 +200,8 @@ The system SHALL NOT create or maintain fleet.yaml, fleet.py, roster files, or c
 Liveness SHALL be read live from herdr.
 Work SHALL live on the task-management board.
 Doctrine SHALL live in AGENTS.md files.
+The fleet configuration `agents` map SHALL record intended setup only, and recorded intended setup SHALL NOT be treated as a roster of live state.
+The map SHALL NOT record panes, tabs, session ids, status, or current tasks.
 
 The one bounded exception is the hang watch list, which holds only the mapping from a herdr agent name to the lead that dispatched it, never state, status, or panes.
 The daemon SHALL check every listed name against the live herdr listing on each tick, and SHALL flag a missing name and drop it after consecutive misses.
@@ -207,7 +211,7 @@ A second copy of state is always a stale copy.
 
 ### R-FLEET-020: One Validating Writer per Structured File
 
-Each structured file SHALL have exactly one atomic validating writer.
+Each structured file SHALL have exactly one atomic validating writer and remain unchanged by read-only commands, including its bytes and key order.
 Agents SHALL never edit state YAML files with text tools.
 An operator's direct edit of a configuration file is outside this rule, and the daemon SHALL validate such an edit on reload so it never takes effect while invalid.
 The writer SHALL fail loudly on ambiguity.
@@ -310,11 +314,13 @@ Rationale: Herdr session names and pane IDs are per server, so addressing cannot
 
 ### R-FLEET-030: Coordinator Role
 
-The system SHALL define an inter-fleet coordinator above project leads that allocates threads, local lanes, and cloud budget shares between fleets under R-FLEET-125 and owns shared resources (host budgets, heavy-run locks, and model hosts) and cross-host messaging.
+The system SHALL define an inter-fleet coordinator for the fleets on one host above project leads that allocates threads, local lanes, and cloud budget shares between fleets under R-FLEET-125 and owns shared host resources (host budgets, heavy-run locks, and model hosts).
+Cross-host coordination, cross-host messaging, and a cross-host relay SHALL be out of scope (R-FLEET-146).
 The coordinator SHALL run the routine duties in R-FLEET-031, own no project work, and never act in place of a lead or the operator.
-When a lead's policy configures no coordinator, that lead SHALL take the coordinator's small calls for its own fleet, as R-FLEET-051 states, and SHALL read the timed check results as the coordinator would.
+On a host with one configured fleet and no coordinator, that fleet's designated lead SHALL hold the coordinator role under R-FLEET-146.
+On a host with several configured fleets and no coordinator, each lead SHALL take only the coordinator's small calls for its own fleet, as R-FLEET-051 states, and SHALL read the timed check results as the coordinator would.
 
-Rationale: Several fleets, each on one host, still share scarce resources that no single project lead can arbitrate.
+Rationale: Several fleets sharing one host still share scarce resources that no single project lead can arbitrate, while cross-host coordination is out of scope and a single-fleet host needs no separate coordinator agent.
 
 ## Coordinator Requirements
 
@@ -415,7 +421,7 @@ The coordinator SHALL check recorded rulings before asking again, counting only 
 
 ### R-FLEET-039: Shared-Resource Tool Interfaces
 
-The coordinator's shared-resource tools SHALL be specified by their interfaces (inputs, outputs, and home) and built outside this skill: a heavy-run lock, a budget ledger with a pace check, a cross-host relay that returns an acknowledgment id, and a host change runbook helper.
+The coordinator's shared-resource tools SHALL be specified by their interfaces (inputs, outputs, and home) and built outside this skill: a heavy-run lock, a budget ledger with a pace check, and a host change runbook helper.
 The heavy-run lock SHALL be a tool a lead calls directly, granting an expiring lease to an identified holder, and the coordinator SHALL only arbitrate its queue and override a lease.
 For other shared resources (model host time and budget room) a lead SHALL ask the coordinator, which SHALL grant or queue the request, and a lead SHALL report its landings so the coordinator releases what the unit held.
 Load and health checks in these tools SHALL read a model host's status or metrics endpoint and SHALL NOT read its system journal or service logs, which can contain secrets such as partial API keys.
@@ -465,14 +471,15 @@ These requirements define how leads and the coordinator avoid ending a wake idle
 
 ### R-FLEET-044: No Idleness
 
-A lead or the coordinator SHALL NOT end a wake idle with nothing in motion.
+A lead or the coordinator SHALL NOT end a wake idle with nothing in motion while backend limits permit dispatch.
+Ready work waiting for a thread SHALL be queued work rather than idleness.
 When a lead is woken for `backlog-review` and its board has no actionable work, it SHALL, in that same wake, reach one of these outcomes:
 
 - refill the board from directed sources, which are operator decisions, open issues, approved plans and specifications, and review findings on its own work;
 - queue notional work under R-FLEET-046;
 - record a `blocked: need direction` card in the decision log and escalate to the coordinator and the operator.
 
-For a `running-review` wake, work already in motion SHALL count as an outcome.
+Reaching the configured working-agent minimum SHALL clear the lead outcome check without a miss.
 A wake that ends with none of these outcomes SHALL be a protocol violation.
 Workers SHALL NOT be bound by this requirement: a worker that finishes reports done and waits, and keeping workers fed stays the lead's duty under R-FLEET-010.
 
@@ -507,9 +514,9 @@ Rationale: One wording cannot drift from itself.
 
 ### R-FLEET-048: Lead Outcome Checks
 
-After every `backlog-review` and `running-review` wake, the daemon SHALL check for a visible outcome within a configured window, 10 minutes by default.
+For a delivered wake while the fleet is below its minimum and not full, the daemon SHALL open a visible-outcome check with a configured window, 10 minutes by default.
 A visible outcome SHALL be any of: a board change, a dispatch, a notional-work entry, or a `blocked: need direction` card.
-For `running-review`, work already in motion SHALL also count as a visible outcome, so a miss means nothing is moving and the lead did nothing.
+A fleet at its minimum or full SHALL NOT collect a lead outcome miss.
 The daemon's outcome check SHALL stay independent of the lead and SHALL NOT be judged by the lead.
 An outcome SHALL be work evidence and never pane status, and a wake deferred for an occupied input box SHALL NOT count as a miss.
 
@@ -519,11 +526,11 @@ Rationale: A check that depends on the lead's own claim cannot catch a lead that
 
 A window that closes with no visible outcome SHALL be a miss, and the daemon SHALL climb this ladder:
 
-1. First miss: wake the lead again with a firmer no-idle violation prompt that names the outcome it missed.
+1. First miss: carry a firmer no-idle reminder naming the missed outcome in the next lead wake, and start the second window only when that reminder is delivered.
 2. Second miss: alert the coordinator, who MAY steer or restart the lead.
 3. Third miss, or a lead pane that is hung or unreadable: alert the operator.
 
-A lead SHALL have one ladder across both review wake reasons and the violation wake, a miss SHALL be recorded once per outcome window and not per delivery attempt, and a violation wake blocked by wake preconditions SHALL be retried on later eligible ticks.
+A lead SHALL have one ladder across qualifying delivered wakes and reminder content, a miss SHALL be recorded once per outcome window and not per delivery attempt, and an undelivered reminder SHALL remain pending until the next eligible wake.
 A rotation of the event log SHALL NOT restart a ladder below its last recorded rung, and each rotation SHALL carry each ladder's newest miss or outcome-check line forward into the new log, marked as carried and otherwise unchanged.
 The daemon SHALL NOT answer an approval dialog, which is a blocked state carded to the operator.
 A lead or coordinator pane SHALL count as hung or unreadable when herdr reports it blocked or unknown, or a read fails, continuously for one outcome window.
@@ -562,29 +569,36 @@ Rationale: A coordinator that goes quiet needs the same check, and only the oper
 
 A lead whose policy points to no coordinator inbox has no coordinator, and nothing SHALL be inferred from what happens to be running.
 The coordinator name and inbox SHALL be stored only as a pair, written by one `fleet-monitor-policy set` call, and a call that sets either key alone SHALL be refused without writing the policy.
-Without a coordinator, the lead SHALL take the coordinator's small calls for its own fleet: pool target adjustments within the small-adjustment limit of R-FLEET-031, and reading the timed budget pace and backend check results as the coordinator would.
+On a host with one configured fleet and no coordinator, the fleet's designated lead SHALL hold the full coordinator role under R-FLEET-146 (including non-money grants under R-FLEET-098 and registry updates under R-FLEET-143).
+On a host with several configured fleets and no coordinator (or a single fleet with several leads and no lead designated for the coordinator role), each lead SHALL take only the coordinator's small calls for its own fleet: pool target adjustments within the small-adjustment limit of R-FLEET-031, and reading the timed budget pace and backend check results as the coordinator would.
 The small-adjustment limit SHALL cover pool targets only.
-Allowances, reserves, and reset-eve windows SHALL be operator settings that neither a coordinator nor a self-coordinating lead changes, and a grant SHALL be made only as R-FLEET-098 states.
+Allowances, reserves, and reset-eve windows SHALL be operator settings that neither a coordinator nor any lead changes, and a grant SHALL be made only as R-FLEET-098 states.
 Larger calls, money, and hard caps SHALL still go to the operator.
-On the ladder of R-FLEET-049, the coordinator rung SHALL be skipped for such a lead, so a second miss, or a hung or unreadable pane, goes to the operator.
+On the ladder of R-FLEET-049, the coordinator rung SHALL be skipped for a lead with no separate coordinator, so a second miss, or a hung or unreadable pane, goes to the operator.
 
-Rationale: A fleet with no coordinator still needs its small calls made, and it must not widen settings only the operator owns.
+Rationale: A single-fleet host can give its lead full coordinator authority without a separate coordinator seat, while a multi-fleet host without a coordinator keeps each lead limited to small calls for its own fleet.
 
-### R-FLEET-052: Local Seats Marked in Policy
+### R-FLEET-052: Backend Comes From the Agent Entry
 
-The fleet policy SHALL say which seats run on local inference and on which backend, matched by agent kind plus model or by a seat-name pattern, and SHALL be set through `fleet-monitor-policy`.
-A seat's backend SHALL be derived live by matching its kind and model against the policy, and not recorded in fleet state.
-A seat the policy does not mark as local SHALL count as cloud, so a missing or wrong entry can only block local notional work.
+An agent's entry in the project fleet configuration SHALL be the only source for which backend that agent uses, and the backend registry's `type` SHALL determine whether that backend is `local` or `cloud`.
+An agent SHALL count as local only when its entry sets `backend` and that name resolves to a readable `local` entry in the registry.
+Every other agent (naming a `cloud` entry, naming a missing entry, when the registry is missing or unreadable, with no `backend`, or with no entry) SHALL count as cloud, so a missing entry or unreadable registry can only block local notional work.
+An agent with no `backend` SHALL be counted as `unassigned` instead of guessed from its kind or model.
+A cloud `backend` SHALL be passed to the agent's launch command only when its kind has a `backend` template, and SHALL NOT be an error without one.
+The backend SHALL NOT be recorded in fleet state.
+The fleet policy SHALL NOT hold a `seats.local` list, the policy schema SHALL refuse that key, and no fallback, conversion, or `local` subcommand SHALL be provided.
 
-Rationale: Treating an unmarked seat as cloud errs toward spending nothing.
+Rationale: Treating an agent as local only when a readable `local` registry entry confirms it errs toward spending nothing while allowing cloud backends to be tracked in the same registry.
 
 ### R-FLEET-053: Backend Registry
 
-A plain YAML backend registry SHALL list, for each backend, its endpoint, the models it serves, its total lanes (the concurrent requests it can serve), its status (available, reserved, away, or suspect), and the lane limits set by the operator or reallocated by the coordinator under R-FLEET-125 for each sharing host or fleet, each citing the operator ruling behind it.
+A plain YAML backend registry shared across the fleets on a host (at `$XDG_CONFIG_HOME/agent-fleet/backends.yaml` by default) SHALL list, for each backend, its `type` (`local` or `cloud`), its total `lanes` (the concurrent threads it can serve across all fleets), its `status` (`available`, `reserved`, `away`, or `suspect`), and optional `notes` (at most 500 characters).
+It SHALL also list the `lane_limits` set by the operator or reallocated by the coordinator under R-FLEET-125 for each sharing host or fleet, each citing the operator ruling behind it.
+For a `local` entry, `endpoint` and `models` SHALL be required and `load` SHALL be optional; for a `cloud` entry, `endpoint`, `models`, and `load` SHALL be refused (R-FLEET-140).
 The registry SHALL be configuration, like the policy, and not fleet state.
 The real registry SHALL belong to the private configuration, because it names private hosts and endpoints, and the public repository SHALL carry only its schema and an example.
 
-Rationale: Backend addresses and limits are private and change by host, so they belong in configuration and not in the public repository.
+Rationale: Local and cloud thread limits belong in one host-wide private configuration file without secrets or credentials.
 
 ### R-FLEET-054: Lane Limits Are Visibility Only
 
@@ -592,18 +606,21 @@ The fleet SHALL give leads visibility into backends and SHALL NOT provide a chec
 Several backends MAY serve local models, each with its own limits such as the concurrent requests or threads it can serve, and the fleet policy and backend registry SHALL take those limits into account.
 Several fleets on one host MAY share a backend, and each lead SHALL see the backend's live load, which includes the other fleets' use.
 The daemon SHALL NOT lease, lock, or refuse a dispatch by backend capacity.
-A lead SHALL stay within its fleet's lane limit on each backend, nothing SHALL enforce it, and a wake SHALL mark a fleet that is over its limit.
+A lead SHALL stay within its fleet's lane limit on each backend, counting its own subagents, nothing SHALL enforce it, and a wake SHALL mark a fleet that is over its limit.
+Ready work waiting for a thread SHALL remain queued and SHALL NOT count as idleness.
 Backend use SHALL be read from the backend's own reported load and not from seat processes, because an idle local seat keeps its process but uses no lanes.
 A lead needing more than its share SHALL report spare or starved capacity to its configured coordinator under R-FLEET-125, or escalate under R-FLEET-051 when none is configured; a move SHALL still cite a standing operator ruling.
 
 Rationale: Leads, not the daemon, know their work, so visibility lets them stay within a share without a lock that can strand work.
 
-### R-FLEET-055: Backend Section in Review Wakes
+### R-FLEET-055: Backend Section in Dispatch Wakes
 
-Every `backlog-review` and `running-review` wake SHALL carry a short backend section with one line per backend the fleet uses.
-Each line SHALL give the backend's status, its live load read from the backend's own status endpoint within a short timeout or `load unknown` when no endpoint answers, and this fleet's seats on it against this fleet's lane limit there.
+Every dispatch-encouraging wake (`work-pending`, `backlog-review`, or `hourly-duties`) SHALL carry the backend section specified in [Wake Section](backend-capacity.md#wake-section), with a reminder to stay within limits and one line per backend the fleet uses or has a limit on, plus unassigned agents.
+Each backend line SHALL give the backend's status, for local backends its live load read within a short timeout (or `load unknown`, with Ollama's loaded-model count shown as `load unknown (<n> models loaded)` under R-FLEET-145), and this fleet's `agents` count (`agents <total> (<working> working)`) against this fleet's lane limit there, omitting `notes` to keep wakes short.
+Each available backend with a fleet limit SHALL show spare threads, or `unknown` when unreadable, with `OVER LIMIT` replacing spare when over the limit.
+Unavailable backends and backends with no fleet limit SHALL omit spare.
 
-Rationale: A lead can only stay within its share if each wake shows the backend's real load and its own seats on it.
+Rationale: A lead can only stay within its share across local and cloud backends if each wake shows honest load readings, working agent counts, and unassigned agents.
 
 ### R-FLEET-056: Cloud Notional Budget Allowance
 
@@ -721,11 +738,13 @@ Rationale: A half-written or hand-damaged board must not stop the fleet, and the
 ## Agent File Layout Requirements
 
 These requirements define the configurable file layout of agent homes and inboxes, and the fleet configuration file that holds it.
+The agents map and the tool that launches agents from it are defined under Fleet Agents Requirements.
 
 ### R-FLEET-067: Fleet Configuration File
 
 The system SHALL read fleet configuration from a file named `fleet-config.yaml`, which replaces the former `agent-kinds.yaml` override.
 The file SHALL accept these keys: `root`, the agent root directory relative to the work root; `layout.agents_file` and `layout.inbox`, the path templates of R-FLEET-068; and `kinds`, the agent-kinds map of the former override.
+The project file SHALL also accept `agents`, the map of R-FLEET-126.
 Every key SHALL be optional, and an absent key SHALL take the built-in default that reproduces the layout the system had before the file existed.
 Entries under `kinds` SHALL merge over the built-in agent kinds key by key, as the former override did.
 
@@ -754,7 +773,7 @@ Rationale: Case-preserving and case-folding filesystems must give one answer, an
 
 The system SHALL find the project fleet configuration by walking up from the working directory, and the first directory that holds `fleet-config.yaml`, or `agent_files/fleet-config.yaml`, or the legacy file of R-FLEET-071, SHALL be the work root.
 The system SHALL accept a `--config` flag and an `AGENT_FLEET_CONFIG` environment variable that name the project configuration file directly.
-The system SHALL also read an optional user-wide file at `${XDG_CONFIG_HOME:-~/.config}/agent-fleet/fleet-config.yaml` as a base layer, and the project file SHALL merge over it key by key.
+The system SHALL also read an optional user-wide file at `${XDG_CONFIG_HOME:-~/.config}/agent-fleet/fleet-config.yaml`, placed by R-FLEET-157, as a base layer, and the project file SHALL merge over it key by key.
 Precedence SHALL be, highest first: the flag, the environment variable, the project file, the user-wide file, and the built-in defaults.
 The user-wide file alone SHALL be enough to activate a layout.
 With no project file, no flag, and no environment variable, the system SHALL behave as it did before the configuration file existed, apart from any user-wide file.
@@ -808,7 +827,7 @@ Rationale: A lead's wake files belong in the same inbox place as every other age
 
 These requirements make every command-line tool that an agent invokes from a published skill forgiving of the slips an agent makes, and only of those slips.
 The [Tolerant CLI](cli-tolerance.md) specification describes how each requirement is met.
-The tools in scope are `decision_log.py`, `herdr_send.py`, `todos.py`, `kickoff.py`, `fleet_monitor_policy.py`, `meter_reader.py`, `event_log.py`, `fleet_monitor.py`, `fleet_monitor_watchdog.py`, `seat_watch.py`, and `repo_hygiene.py`.
+The tools in scope are `decision_log.py`, `herdr_send.py`, `todos.py`, `kickoff.py`, `fleet_monitor_policy.py`, `meter_reader.py`, `event_log.py`, `fleet_monitor.py`, `fleet_monitor_watchdog.py`, `seat_watch.py`, `repo_hygiene.py`, `fleet_agents.py`, and `fleet_backends.py`.
 
 ### R-FLEET-077: Switches Are Position-Independent
 
@@ -938,7 +957,7 @@ The [Tool-Maintained File Repair](file-repair.md) specification describes how ea
 
 ### R-FLEET-094: Hand-Edited Tool Files Are Repaired
 
-Every run of a tool that maintains a file in scope SHALL repair unambiguous drift in that file, such as formatting, indentation, quoting, key order, the case of an enumerated value, a timestamp form, identical duplicate keys, and a derivable missing field.
+A run that explicitly mutates a tool-maintained file in scope SHALL repair unambiguous drift in that file, such as formatting, indentation, quoting, key order, the case of an enumerated value, a timestamp form, identical duplicate keys, and a derivable missing field.
 The repair SHALL be implemented once, in a shared helper, and SHALL be reported on standard error, one line per repair.
 
 Rationale: An agent that edited a file by hand meant a valid file, and a fix that costs no retry hides nothing when it is reported.
@@ -975,10 +994,10 @@ These requirements move budget grants out of the decision log into the fleet-mon
 
 ### R-FLEET-098: Only the Coordinator or the Operator Grants
 
-The grant command SHALL accept a caller outside any herdr pane, which is the operator, and, except for a money pool, the caller in the coordinator's own pane, and SHALL refuse every other caller with the message `budget decisions belong to the coordinator (<name>)`.
+The grant command SHALL accept a caller outside any herdr pane, which is the operator, and, except for a money pool, the caller in the coordinator's own pane or in the pane of the lead holding the coordinator role on a single-fleet host under R-FLEET-146, and SHALL refuse every other caller with the message `budget decisions belong to the coordinator (<name>)`.
 This is a guard against mistakes and overreach and not a security boundary, since every caller runs as the same Unix user and its environment can be faked, like the `HERDR_ENV` check of the safe-send gate.
 
-Rationale: A lead that could grant itself budget would remove the limit the grant exists to apply.
+Rationale: A lead on a multi-fleet host must not grant itself budget, while on a single-fleet host with no separate coordinator the designated lead holds the coordinator role for non-money pools.
 
 ### R-FLEET-099: Grants Live in the Policy and Are Recorded
 
@@ -1119,15 +1138,12 @@ Rationale: A meter command is run as the user on every tick, so a caller that co
 
 ## Fleet Monitor Transition Requirements
 
-These requirements name the daemon consistently and give send rules one authoritative home.
+These requirements give send rules one authoritative home.
 
-### R-FLEET-118: Fleet Monitor Naming
+### R-FLEET-118: Removed
 
-The daemon SHALL be named fleet monitor across executable scripts, its library module, service units, scheduled watchdog jobs, configuration and state roots, environment variables, sender role, tests, and documentation.
-Leader wake SHALL name only the job of waking the lead; old daemon names SHALL remain only in historical records and manual replacement instructions.
-No migration command, old-install detection, command alias, module shim, environment fallback, directory symlink, or automatic read of the old configuration or state root SHALL be provided.
-
-Rationale: The daemon performs several monitoring jobs and needs one name for the whole service.
+This requirement was removed by the owner's ruling and no longer applies.
+Its number is kept so that no other requirement takes it.
 
 ### R-FLEET-119: One Home for Send Rules
 
@@ -1142,19 +1158,74 @@ On every wake, a lead SHALL use `decision_log.py list --fleet --status answered 
 
 Decision-log listings SHALL support inclusive `--since` and `--until` bounds, alone or combined with existing filters and unchanged status defaults, using the latest answer or closing time for resolved cards and creation time otherwise, including archived cards and showing each matched change date; bounds SHALL accept the existing timestamp forms, UTC dates, or durations ago, and invalid values SHALL be usage errors naming those forms.
 
-### R-FLEET-122: `macOS` User Services
+### R-FLEET-122: macOS User Services
 
 The fleet SHALL provide operator-installed launchd user-agent templates for the daemon, five-minute watchdog, hourly coordinator hygiene, and half-hourly seat watch, with explicit executable search paths, matching shell XDG roots, fleet-state logs, and separate manual-start and login-start choices.
 The daemon's launchd mode SHALL retain logged configuration-fatal causes while preventing their automatic restart; other failures SHALL be restartable with a 30-second throttle, without a shell wrapper or changed signal handling.
 
-### R-FLEET-123: Read-Only `macOS` Daemon State
+### R-FLEET-123: Read-Only macOS Daemon State
 
 The watchdog SHALL detect a loaded but stopped launchd daemon through read-only queries, retain heartbeat-only checks when the job is not loaded, and report unreadable scheduler state as unknown rather than down.
 
 ### R-FLEET-124: Relaunch Continuity by Default
 
+A relaunch SHALL read the pane and session from herdr and SHALL record the pane in the fleet event log before the agent exits, and SHALL record the session id once it is known.
 A relaunch SHALL resume the existing session by default and SHALL start fresh only when explicitly directed, omitting the session arguments while reusing the agent's tab, pane, name, and home and setting its thread name again.
-A requested resume without a session value SHALL stop with an `Error:` line and ask the operator rather than silently starting fresh.
+A requested resume without a session value, for a kind whose session comes only from herdr, SHALL stop with an `Error:` line that says `--fresh` needs direction to start without context, and SHALL ask the operator rather than silently starting fresh.
+That error SHALL name the agent, SHALL say nothing was closed, and SHALL name both `--session ID` and `--fresh`, and the tool SHALL NOT send the exit.
+A kind whose `quit_line` names the resume line MAY have no herdr session.
+The session SHALL be `--session`, then herdr's agent_session, and only then the quit line, unless `quit_line` sets `herdr: false`.
+Before the exit, `--dry-run` and the pre-exit report SHALL show that session as `from the exit line`.
+That text SHALL NOT be stored as a session.
+The event log SHALL record the relaunch as pending before the exit, and SHALL append the id from the quit line only after the start succeeds.
+The tool SHALL send the exit and SHALL read the session from the resume line after the last shell echo of the start command this tool ran in that pane.
+That echo is the command this tool ran, quoted the same way as the start, matched as a whole line, after a leading `$` prompt is stripped.
+The fresh echo omits the session arguments, and the resume echo includes them.
+The last line that equals either echo is the anchor, including when that line is also a quit line.
+A quit id SHALL be a match after that anchor.
+When the event log's last launch or relaunch for that pane records a resume of an id, that id is the session unless a quit line after that resume's echo names a different id.
+When that record is a fresh start, a quit line after the fresh echo is required, and none means no session.
+Those two readings apply before the text-only anchor, and the text-only anchor applies only when the log has no start for that pane.
+An up relaunch SHALL take herdr's agent_session when the kind trusts herdr and herdr has one, otherwise the quit line, and it SHALL NOT start when that line has none.
+A longer line that only begins with that command SHALL NOT count as the echo.
+A resume line before that echo SHALL NOT count, including one an alternate screen hid from the before snapshot.
+An id that also appears before the echo SHALL still count on the resume line after it.
+When the history has no such echo, that exit has no resume line.
+When the line is missing or does not parse, the event log SHALL show the session as unknown, and the tool SHALL stop without starting and SHALL report that the agent is down, its pane, the pane's last lines, and both `agent relaunch NAME --session ID` and `agent relaunch NAME --fresh`.
+A kind whose `quit_line` sets `herdr: false` SHALL NOT resume herdr's agent_session, including the session read after `--wait`.
+Claude SHALL take its session from `--session` or from that quit line.
+When the agent has already exited, a relaunch SHALL skip the exit and SHALL take the session from `--session`, or else from the event log.
+A recorded session of pending, unknown, or `from the exit line` SHALL count as no session, and the tool SHALL stop with the no-session error.
+The session field SHALL change only on a start or a resume.
+`agent stop` SHALL log herdr's session when the kind trusts herdr and herdr has one.
+Otherwise it SHALL log the quit line this exit printed, when the kind has one.
+Otherwise it SHALL carry the last session field forward, unchanged.
+`unknown` SHALL be that field only when the log holds no id, which is already the record after `--fresh` or a fresh launch.
+A stop of a kind whose `quit_line` sets `herdr: false` SHALL NOT log herdr's agent_session.
+`--fresh`, and a launch whose id is not known yet, SHALL log `unknown` before the start, and that SHALL replace the older id.
+A `--fresh` relaunch that stops before the start finishes, including `needs_trust`, SHALL leave `unknown`, and the next down relaunch SHALL have no session.
+When that launch reaches ready and herdr has a session the kind trusts, the tool SHALL append that id.
+A launch that stops at needs_trust, a ready timeout, a failed naming send, or agent_not_ready SHALL leave `unknown` as the last session.
+A relaunch record that names a session SHALL be appended only after that start succeeds.
+A failed start SHALL append a record that says it failed, and that record SHALL NOT replace the last good session.
+A start the agent rejects at once, by returning to the shell or by printing `No conversation found`, SHALL fail with that pane text and SHALL NOT wait out the bound.
+A naming send that does not take SHALL be a failed step, and the error SHALL include that command.
+The ready wait SHALL require a verified empty input box for every kind.
+Herdr reporting the seat idle SHALL NOT be enough, including when a trust record means the tool does not wait on dialog chrome.
+The herdr_send tool accepts one empty frame and can report sent before that frame keeps the text, so the naming line SHALL be sent once more when it does not take.
+The naming check SHALL use the kind's `title` rule.
+A rule of `{name}` matches that name alone, and `{name} | *` matches a title that continues after the name.
+The naming send SHALL pass `--again`, so a prompt repeated within 60 seconds is typed.
+A refused or queued naming send SHALL fail at once with herdr_send's result.
+Every exit send, including stop, an up relaunch, and `--fresh`, SHALL wait for a verified empty input box before the exit send.
+After that send, the exit SHALL require the exit text on a new line or the process to leave.
+When neither happens within a short bound and the agent is still the foreground, the exit SHALL be sent once more with `--again`, then fail with the pane's last lines and the remaining command.
+That resend, and every other fleet resend, SHALL pass `--again` and SHALL NOT depend on the exit text being shorter than 20 characters.
+The exit SHALL NOT be typed once the shell is the foreground.
+A line already on the pane before that send SHALL NOT count as the rename.
+A kind whose `ready` is `unverified` SHALL fail the ready wait at once with that reason.
+`--session ID` and a parsed quit line SHALL log that id.
+A down relaunch SHALL still read only the last record.
 
 ### R-FLEET-125: Reallocate Existing Shares Between Fleets
 
@@ -1165,3 +1236,237 @@ A move SHALL cite a standing operator ruling recorded with `--evidence` in the c
 The giving fleet SHALL stop new dispatches above its reduced share and let current turns finish without interruption; shares MAY move back when it has ready work again, with operator priorities deciding ties.
 Leads SHALL NOT take another fleet's share themselves; they SHALL report spare or starved capacity to a configured coordinator, otherwise escalating under R-FLEET-051.
 Lane limits SHALL remain visibility-only under R-FLEET-054, without added enforcement.
+
+## Fleet Agents Requirements
+
+These requirements define the `agents` map in the project fleet configuration, the tool that edits that map and launches agents from it, and the rule that an entry is the only source of an agent's backend.
+The [Fleet Configuration and Agent File Layout](fleet-config.md) specification describes how each requirement is met.
+
+### R-FLEET-126: Agents Map of Intended Setup
+
+The project fleet configuration SHALL accept an optional `agents` map.
+Each key SHALL be the agent's name in the case used for its tab and thread name, and the herdr name SHALL be the lowercase form of that key.
+Each entry SHALL hold the intended `purpose` and `kind`, and MAY hold `model`, `effort`, `backend`, `lead`, `args`, and `seat_dir`.
+`purpose` and `kind` SHALL be required.
+`model`, `effort`, and `backend` SHALL be passed to the kind as written, and an absent `model` or `effort` SHALL leave the runtime's own default in force.
+`backend` SHALL name an entry in the backend registry, and the endpoint SHALL stay in that registry.
+`lead` SHALL name the lead that dispatches and relaunches the agent, and when it is absent the agent SHALL be a lead itself or the fleet SHALL have one lead.
+`args` SHALL be a list of strings, and SHALL NOT carry credentials, because process arguments are visible to other programs.
+An entry SHALL NOT hold panes, tabs, session ids, status, current tasks, `home`, or any other key.
+An `agents` key in the user-wide file SHALL be a configuration error.
+Two names that differ only in case SHALL be a configuration error.
+Each agent's home and inbox SHALL come from the layout of R-FLEET-068 through the one shared layout reader, so a later optional `home` key can be added without changing existing entries.
+
+Rationale: Herdr cannot report the intended model, effort, or purpose, so recording them is not a second copy of live state.
+
+### R-FLEET-127: Fleet Configuration JSON Schema
+
+A JSON Schema, draft 2020-12, shipped at `skills/agent-fleet/references/fleet-config.schema.json`, SHALL describe the whole `fleet-config.yaml`, including the `agents` map.
+Every tool that reads the file SHALL validate it against that schema first.
+The schema SHALL fix the required keys, the types, the lengths this specification states, and the closed key sets, and SHALL refuse unknown keys.
+The agent-kinds schema SHALL accept `session_args`, `setting_args`, and `launch`, and SHALL refuse `relaunch_command`.
+Rules that need another file, or a comparison between keys, SHALL be checked in code: names that differ only in case, whether `kind`, `lead`, and `backend` exist, and whether the kind has a template for each value the entry sets.
+`entry validate` SHALL run the schema and those checks, and SHALL name the key and the rule for each error.
+
+### R-FLEET-128: Entry Commands
+
+`skills/agent-fleet/scripts/fleet_agents.py` SHALL create, read, update, and delete `agents` entries, SHALL print YAML, and SHALL accept agent names in any case.
+`entry list` SHALL accept `--lead NAME`, and `entry list` and `entry show` SHALL include each entry's resolved home and inbox paths.
+`entry add` SHALL take the name, `--purpose`, and `--kind`, and MAY take `--model`, `--effort`, `--backend`, `--lead`, `--seat-dir`, and repeatable `--arg VALUE`.
+`entry add` SHALL refuse a name that already exists and SHALL name `entry set`.
+`entry set`, `entry unset`, `entry remove`, and `entry show` SHALL refuse an unknown name and SHALL list the known names.
+`entry remove` SHALL delete the entry only, and SHALL leave the agent, its home, and its inbox in place.
+`entry set NAME KEY VALUE` SHALL set one string-valued key.
+`entry add` and `entry set NAME args` SHALL accept repeatable `--arg VALUE`, and `entry set` SHALL replace the whole `args` list in the order given.
+The word after `--arg` SHALL be that flag's value, including a word that starts with a dash, and `--arg=VALUE` SHALL mean the same value.
+`entry set NAME args` with no `--arg` SHALL be a usage error that names `--arg` and `entry unset NAME args`.
+`--arg` on any other key SHALL be a usage error.
+A positional value for `args` SHALL be refused, and the error SHALL show the `--arg` form.
+`entry unset NAME args` SHALL remove the list.
+
+### R-FLEET-129: Purpose Stays Short
+
+`purpose` SHALL be a required string of at most 300 characters that says what the agent is for.
+The agent's own `AGENTS.md` SHALL remain the authority for its instructions and SHALL win when the two disagree.
+
+### R-FLEET-130: Generated Launch and Relaunch Commands
+
+Launch and relaunch commands SHALL be generated from the agent's entry, its kind's argument templates, and the live herdr listing.
+A launch or relaunch command SHALL NOT be written or stored in configuration.
+A generated command SHALL apply every value the entry sets, on both a resume and a fresh start.
+Session arguments SHALL be included on a resume and SHALL be omitted on a fresh start.
+The tool SHALL quote each argument for the shell, so a value that contains spaces or special characters stays one argument.
+Command generation SHALL refuse a missing `seat_dir` when the kind's launch template uses `{seat_dir}`, and SHALL name that key.
+
+Rationale: A stored relaunch command sets no model or effort, so a relaunch can come back on a different model than the entry records.
+
+### R-FLEET-131: A Setting Needs a Template
+
+An entry that sets `model`, `effort`, or `backend` when its kind has no template for that setting SHALL be a configuration error that names the kind and the setting, and the value SHALL NOT be dropped.
+An unconfirmed setting SHALL have no template.
+Codex effort, and the setting flags for agy and xorc, SHALL stay unconfirmed until a live check records them, and those settings SHALL have no template until then.
+Cursor SHALL have no effort template, because its command-line help lists no effort flag.
+
+### R-FLEET-132: Check the Map Against Live Agents
+
+The tool SHALL report each difference between the map and the live herdr listing, together with the command that settles it.
+The differences SHALL be `unlisted`, `not_running`, `wrong_kind`, and `wrong_home`.
+`unlisted` SHALL mean a live agent whose working directory is an agent home of this fleet and that has no entry.
+`not_running` SHALL mean an entry with no live agent, SHALL be information, and SHALL NOT be a fault.
+`wrong_kind` SHALL mean the live kind differs from the entry.
+`wrong_home` SHALL mean the live working directory is not the agent's home.
+Herdr does not report a model or an effort, so the check SHALL list both as `unverified` and SHALL NOT claim they match.
+The check SHALL exit 3 when it finds `unlisted`, `wrong_kind`, or `wrong_home`, and SHALL exit 0 otherwise.
+
+### R-FLEET-133: Launch, Relaunch, Stop, and Dry Run
+
+The tool SHALL launch a listed agent that is not running, SHALL relaunch a listed agent in the same pane, and SHALL stop a listed agent while leaving its tab open.
+`agent launch` SHALL refuse an agent that is already running.
+The pane SHALL be the PANE argument when it is given, and that pane SHALL be at a shell prompt; otherwise the agent's existing tab; otherwise a new tab named after the agent.
+The tool SHALL start the agent in its home, SHALL wait a bounded time until herdr reports it ready, and SHALL set its thread name.
+A `trusted_workspaces` kind SHALL be refused before start when its home is not listed in the kind's record, and the tool SHALL NOT write that record.
+A `prompt_per_folder` kind whose trust record is absent SHALL start, and SHALL stop at the trust dialog with status `needs_trust` and exit 3, leaving the agent up and not sending the naming line.
+That report SHALL name the pane, the trust step text, and the remaining command, which the operator runs after accepting the dialog.
+A non-zero `herdr agent start` whose error is `agent_not_ready` SHALL NOT be reported as a failed start.
+`--dry-run` on launch, relaunch, or stop SHALL print the generated commands and the checks' results and SHALL change nothing.
+A kind with `verified: false` SHALL produce that dry-run output only, including grok until its lifecycle is verified.
+
+### R-FLEET-134: Do Not Interrupt a Turn
+
+The tool SHALL NOT exit an agent that is working, that holds unsent input, or that shows an open dialog.
+The tool SHALL NOT interrupt a turn, answer a trust or permission dialog, kill a process, or close a tab.
+`--wait SECONDS` SHALL wait for the agent's turn to end, and SHALL NOT interrupt that turn.
+Unsent input SHALL be read through the herdr safe-send profile.
+A resume SHALL have a session value before the new start, and a kind whose session comes only from herdr SHALL stop as R-FLEET-124 requires when herdr has none.
+A failed check SHALL exit nonzero and SHALL leave nothing changed.
+Every input the tool sends SHALL go through `herdr_send.py`.
+When the agent does not exit or become ready within the bound, the tool SHALL stop, SHALL report the last step that worked, and SHALL print the remaining commands together with the session value.
+
+### R-FLEET-135: Who May Run an Agent
+
+An agent's configured lead, the coordinator, or the operator SHALL be the only callers that may launch, relaunch, or stop that agent.
+Only the coordinator or the operator SHALL launch, relaunch, or stop a lead.
+The tool SHALL refuse any other caller, and SHALL refuse an agent acting on itself, identifying the caller by its herdr pane.
+The check guards against mistakes and is not a security boundary.
+
+### R-FLEET-136: One Validating Writer for Entries
+
+Apart from an operator's direct edit of the file, changes to `agents` entries SHALL go through the one validating writer of R-FLEET-020.
+The writer SHALL validate each change before an atomic write, SHALL leave the file as it was when the change is invalid, and SHALL keep comments and keys it is not changing.
+The writer SHALL append each change to the fleet event log with the old and new values.
+
+### R-FLEET-137: Daemon and Gates Read Entries
+
+The daemon's backend section, its lane counts, and its over-limit mark, the notional work gate, the backend registry validation (`fleet_backends.py validate`), and the cross-fleet capacity view (`fleet_backends.py usage`) SHALL read agent entries and resolve local-versus-cloud classification from the registry's `type` through one shared function.
+The notional work gate SHALL look up the named agent's entry and allow local notional work only when `backend` names a readable `local` entry (R-FLEET-052).
+The backend check SHALL report any entry whose `backend` is not in the registry.
+The daemon SHALL find each lead's entries through that lead's `work_area` in the policy, SHALL match them to the live listing by lowercase herdr name, SHALL count agents with no `backend` as `unassigned`, and SHALL reread the file when it changes.
+When that file is missing or invalid, the daemon SHALL count that work area's agents as cloud and SHALL name the error in the next wake.
+
+### R-FLEET-138: Who Changes an Entry
+
+The operator and the fleet's leads SHALL change entries through the tool, and the operator MAY also edit the file directly.
+An entry SHALL grant nothing.
+Choosing a model, an effort, or a backend SHALL stay subject to the existing budget, allocation, and lane rules.
+When a lead moves an agent to another model for longer than the current task, that lead SHALL update the entry in the same step, so the next relaunch keeps the choice.
+
+Rationale: An entry records a choice the budget and lane rules still have to allow.
+
+### R-FLEET-139: The Skill Uses the Tool
+
+The `agent-fleet` skill SHALL direct launch, relaunch, and stop through `fleet_agents.py agent`, and SHALL direct `agent check` at kickoff.
+The skill SHALL NOT direct a hand-edited relaunch command.
+The ban on roster files SHALL stay, and its wording SHALL say that `agents` holds intended setup only.
+
+## Backend Capacity Requirements
+
+These requirements extend the backend registry to cloud services, add one validating management tool and cross-fleet capacity view, make load and capacity reporting honest, and define host-scoped single-fleet coordinator authority.
+The [Backend Capacity](backend-capacity.md) specification describes how each requirement is met.
+
+### R-FLEET-140: Backend Registry Covers Local and Cloud
+
+The backend registry SHALL hold the total and per-fleet thread limits of cloud services as well as local backends, and SHALL mark each entry `local` or `cloud` through a required `type` key.
+`endpoint` and `models` SHALL be required for `local` entries and refused for `cloud` entries, and `load` SHALL be optional for `local` entries and refused for `cloud` entries.
+The fleets on a host SHALL share one registry, at `$XDG_CONFIG_HOME/agent-fleet/backends.yaml` by default, placed by R-FLEET-157.
+A cloud entry SHALL represent one account or plan, no entry (including its notes) SHALL hold credentials or account identifiers, and budgets SHALL stay in the budget pools.
+Cloud thread limits SHALL be information only, as R-FLEET-054 states for lanes, so nothing leases, locks, or refuses a launch by backend capacity.
+
+Rationale: Tracking local and cloud concurrency limits in one shared host registry lets leads and the coordinator see all thread limits without conflating them with spend budgets.
+
+### R-FLEET-141: Backend Registry Free-Form Notes
+
+Each registry entry MAY carry optional free-form `notes` of at most 500 characters for leads and the coordinator to read before placing an agent on the backend.
+The read commands (`show` and `usage`) SHALL print `notes`, review wakes SHALL omit `notes` to stay short, and no tool SHALL act on `notes`.
+A limit or status SHALL belong in its own key, which SHALL win over `notes`.
+
+Rationale: Short operational notes capture human guidance such as peak-hour slowdowns without turning prose into enforced policy.
+
+### R-FLEET-142: Backend Registry Management Tool
+
+One command-line tool (`fleet_backends.py`) SHALL create, read, update, and delete registry entries and limits, replacing `fleet_monitor_policy.py backends` with no alias, as the registry's only writer apart from the operator's direct edits (R-FLEET-020).
+Each mutating command SHALL validate the resulting registry before an atomic write under the shared lock, SHALL leave the file untouched when invalid, SHALL preserve comments and untouched keys, and SHALL log each change to the event log with the old and new values and without endpoints.
+`add` SHALL refuse a name that already exists and name `set`; the other commands SHALL refuse an unknown name and list the known names.
+`remove` SHALL refuse while any agent entry names the backend, listing those agents.
+A limit move (`limit NAME --move N --from FLEET --to FLEET --ruling LOG:N`) SHALL lower one fleet's limit and raise the other's in one atomic write so the total never changes.
+
+Rationale: One validating writer prevents drift, preserves operator comments, and keeps limit reallocations atomic.
+
+### R-FLEET-143: Who Changes the Backend Registry
+
+Anyone MAY run the read commands (`list`, `show`, `validate`, `usage`).
+Only the coordinator, the lead holding the coordinator role on a single-fleet host (R-FLEET-146), or the operator SHALL run a command that changes the registry, and the tool SHALL refuse other callers by their herdr pane.
+The coordinator role MAY change `status`, `notes`, and `lane_limits` within `lanes` on its own call (with limits under R-FLEET-125), while `add`, `remove`, and `set NAME lanes` SHALL require `--ruling LOG:N` when the caller is not the operator.
+
+Rationale: Structural capacity changes follow the operator's word, while operational status, notes, and reallocations belong to the coordinator role.
+
+### R-FLEET-144: Cross-Fleet Capacity View
+
+A read-only command (`fleet_backends.py usage [--fleet NAME]`) SHALL read the shared registry, the configured fleets' agent entries and task boards, and the live herdr listing, and SHALL print YAML showing, for every backend and every configured fleet (or the named fleet), the limit, working agents, spare threads, ready tasks (unblocked, unstarted actionable tasks), and `notes`.
+The command SHALL store nothing and change nothing.
+
+Rationale: The coordinator needs one host-wide view of limits, live use, spare capacity, and queued work before moving allocation between fleets under R-FLEET-125.
+
+### R-FLEET-145: Honest Readings and Unknown Values
+
+Any capacity, load, or board value that cannot be read SHALL be reported as `unknown`, never `0`.
+One agent that herdr reports as `working` SHALL count as one thread in use, idle agents SHALL use none, and review-wake lines SHALL say `agents` because herdr does not report subagents inside an agent's session.
+A loaded-model count (such as Ollama's `/api/ps`) SHALL NOT be reported as requests in flight; it SHALL be reported as `<n> models loaded` with the load as `unknown`.
+
+Rationale: Reporting unreadable values as zero or loaded models as active requests misleads leads into oversubscribing or avoiding healthy backends.
+
+### R-FLEET-146: Host-Scoped Coordination and Single-Fleet Coordinator Role
+
+The coordinator role SHALL cover the fleets of one host, and the system SHALL NOT provide coordination between hosts, cross-host messaging, or a cross-host relay.
+On a host with one configured fleet (one fleet policy on the host, regardless of which fleets are running) and no coordinator, that fleet's lead SHALL hold the coordinator role with its duties and authority, including non-money budget grants (R-FLEET-098), registry changes (R-FLEET-143), and timed check results, while operator-only actions (money, hard caps, allowances, reserves, reset-eve windows, and R-FLEET-036) SHALL stay the operator's.
+The rule that a coordinator owns no project work SHALL NOT apply to a single-fleet lead holding the role.
+When that single fleet has several leads, its policy SHALL name the lead holding the role (`coordinator_lead`); with none named, no lead SHALL hold the role and `fleet_monitor_policy.py check` SHALL report that.
+Tools SHALL accept that lead wherever they accept the coordinator, and wakes SHALL name it as holding the coordinator role.
+Adding a second configured fleet SHALL end the single-fleet rule, and `fleet_monitor_policy.py check` SHALL report that a coordinator is needed; a host with several fleets and no coordinator SHALL keep the narrower rule of R-FLEET-051.
+
+Rationale: A host with a single fleet should not require a separate coordinator seat just to make non-money grants or update backend status and notes.
+
+### R-FLEET-147: Low-Work and Independent Duty Wake Triggers
+
+Lead wakes SHALL follow R-FLEET-008 and [Wake Triggers](backend-capacity.md#wake-triggers).
+An old policy containing `prompting.backlog_review_seconds`, `prompting.review_seconds`, or `gates.running_review_max_agents` SHALL load, and policy `check` and the daemon log SHALL name each as ignored.
+The lead outcome check SHALL open only after a delivered wake below the minimum and not full, and its second window SHALL start on delivery of the reminder.
+
+### R-FLEET-148: No Idleness Within Backend Limits
+
+A lead SHALL NOT dispatch past its fleet's backend limit, counting its own subagents, and ready work waiting for a thread SHALL NOT count as idleness, amending R-FLEET-044 and R-FLEET-054.
+The wake reminder, kickoff seed, and example lead instructions SHALL state that dispatch stays within backend limits.
+Limits SHALL stay information only: tools SHALL NOT block dispatches.
+
+### R-FLEET-149: Minimum Working Agents in Wakes
+
+Every dispatch-encouraging wake SHALL show the number of working agents beside the minimum set by `gates.min_other_agents_working`, even with no backend lines.
+The default SHALL be 1, and existing policies SHALL keep their explicit value.
+The minimum SHALL be a floor, not a target, and a full fleet SHALL NOT trigger an under-dispatch alarm or a lead outcome miss.
+
+### R-FLEET-150: Full Fleets Hold Low-Work Wakes
+
+The daemon SHALL hold both `work-pending` and `backlog-review` while every backend the fleet can use is full or unavailable, and SHALL allow these wakes when fullness cannot be shown.
+The tick log SHALL name each held reason as `work-pending: fleet full` or `backlog-review: fleet full`.
+A held reason SHALL consume no cooldown and SHALL fire on the first tick after a thread frees when the lead is idle and the low-work state still holds; a released backlog review SHALL fire once.
+Hourly duties and hang reasons SHALL keep their cadence, and the hourly wake SHALL list an empty board when applicable even while full.
+A full fleet SHALL collect neither an under-dispatch alarm nor a lead outcome miss.

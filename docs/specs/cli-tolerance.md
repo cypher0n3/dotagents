@@ -6,7 +6,7 @@ This specification defines the tolerant command-line rules that every Python too
 It was prompted by an agent that needed eight tool calls to update a decision log because it wrote `answer --choice A` for `--option A`, left out the `--evidence-where` and `--evidence-when` values the tool could have derived, and put `--file` where the parser did not accept it.
 The requirements are in [Agent Fleet Coordination Requirements](agent-fleet-requirements.md#tolerant-cli-requirements).
 
-Traces To: R-FLEET-077 through R-FLEET-093 and R-FLEET-097
+Traces To: R-FLEET-077 through R-FLEET-093, R-FLEET-097, and R-FLEET-151 through R-FLEET-156
 
 ## Golden Rule
 
@@ -24,7 +24,7 @@ The tools in scope, each an `argparse` command line, are:
 - `skills/decision-log/scripts/decision_log.py`
 - `skills/herdr/scripts/herdr_send.py`, the safe-send CLI
 - `skills/task-management/scripts/todos.py`
-- `skills/agent-fleet/scripts/kickoff.py`, `fleet_monitor_policy.py`, `meter_reader.py`, `event_log.py`, `fleet_monitor.py`, `fleet_monitor_watchdog.py`, `seat_watch.py`, and `repo_hygiene.py`
+- `skills/agent-fleet/scripts/kickoff.py`, `fleet_monitor_policy.py`, `meter_reader.py`, `event_log.py`, `fleet_monitor.py`, `fleet_monitor_watchdog.py`, `seat_watch.py`, `repo_hygiene.py`, `fleet_agents.py`, `fleet_backends.py`, and `fleet_notify.py`
 
 The `herdr` binary and any non-Python command are out of scope.
 Every tool has a section under [Tool Sections](#tool-sections), and a tool whose section lists nothing for a rule uses the shared rule alone.
@@ -43,6 +43,8 @@ It provides these parts, and a tool uses nothing else for tolerance.
 - `note_default(stream, switch, value)`, which writes the line of [Derived Defaults](#derived-defaults).
 - `read_escaped_breaks(switch, value, stream)` and `fold_breaks(value)`, of [Escaped Line Breaks](#escaped-line-breaks) and [Single-Line Text](#single-line-text).
 - `note_fix(stream, text)`, which writes `Note: <text>` for any other fix, as [Golden Rule](#golden-rule) requires.
+- `run_with_input(run, argv)`, which reads a document of operations and runs them, as [Command Input](#command-input) describes.
+- `ToolError`, the base class of every tool's own errors, so a batch records a tool's failure as a failed operation.
 
 A tool's table is data passed to these parts, and its code adds no tolerance logic of its own.
 
@@ -124,6 +126,7 @@ A repeat is reported with `note_fix` as `Note: returned the existing <item>, whi
 - `herdr_send.py prompt`, except from the external `fleet-monitor` sender, looks in the target's store for a record with the same `from_role` and `text` that is waiting and was created, or was delivered, within the last 60 seconds.
   A dead record never matches, and neither does a message shorter than 20 characters after the header, so a second short reply such as `OK` or `done` is sent.
   A waiting match saves no new copy, and the command waits for delivery of that message as if it were its own; a delivered match sends nothing, reports the result `sent`, and exits `0`.
+  `--again` skips this match and sends the prompt.
   Either way the report carries the existing `message_id`.
   So that a delivered match can be found, the record of a delivered message is not removed when its sender reads it, and stays until the one-hour sweep of delivered records.
 
@@ -169,6 +172,180 @@ It follows these steps, in order:
 The command is `<prog>` followed by the command path and the remaining tokens.
 When no command path was located, the command is `<prog> <a|b|c>` listing the commands.
 The example may hold a placeholder, and then it is a template and not a runnable command.
+
+## Command Input
+
+Every tool in scope takes its subcommands and options from a YAML or JSON document, given as a file or piped on standard input, so an agent can pass many options, or several operations, without one long command line.
+The helper's `run_with_input(run, argv)` implements it once, and a tool adds no input logic of its own: the tool's entry script passes it a callable that runs the tool's own `main` on one argument vector, and the helper turns the document into one vector per operation.
+A tool that takes a message on standard input, which today is `herdr_send.py` or `fleet_notify.py`, declares its message switches to the helper, as [Message on Standard Input](#message-on-standard-input) describes.
+
+### Giving Input
+
+- `--input FILE` reads the document from a file.
+- `--input -` reads it from standard input and waits for it.
+- A document file may also be named as the first positional argument, such as `todos.py opts.yaml`, when that argument is not a subcommand name and names an existing file.
+- With no `--input` and no document path, a document on standard input, piped or redirected from a file, is read as if `--input -` were given, under [Reading Standard Input](#reading-standard-input).
+
+Standard input holds the document itself, YAML or JSON, or a path to it: when it holds exactly one line and nothing else, and that line names an existing file, that file is the document, so `echo opts.yaml | todos.py` reads `opts.yaml`.
+One line that names no existing file is read as before, as a document, which is then usually not a valid one.
+This holds however standard input is read, for `--input -` and for a pipe or redirected file alike.
+
+A first positional argument is a document path only for a tool with subcommands, or for a tool with no positional arguments at all.
+Once a subcommand is given, positionals keep their normal meaning, so `todos.py add notes.yaml` adds a task called `notes.yaml`.
+A first positional that names a missing file is left to the tool, which reports its normal unknown-subcommand error.
+A tool with no subcommands whose first positional is data keeps it as data: `meter_reader.py`, whose first positional is the pool, and `fleet_monitor.py`, whose first positional is the `status` command.
+A tool does not take a document from a `--file`-style switch: in every tool in scope `--file` already names the file the tool keeps, such as the task board or the decision log, or a message file.
+
+JSON is accepted as YAML, so a `.json` file needs no other option.
+`--input` is a root option of every tool in scope, and no tool uses it for anything else.
+The helper takes `--input` out of the argument vector, before any bare `--`, before the tool's parser sees it.
+`parse` also declares `--input FILE` on every root parser, so each tool's `--help` and usage line list it, and `input` is never an option key of a document.
+
+### Document Shape
+
+The document is a mapping whose keys are subcommands, each holding that subcommand's options:
+
+```yaml
+add:
+  title: "Fix the build"
+  assignee-kind: "agent"
+  agent-type: "coder"
+  tags:
+    - "ci"
+    - "urgent"
+done:
+  task_id: "task-3"
+```
+
+- An option key is the option's long name without the leading dashes, and an underscore is read as a hyphen.
+- An option key may be any long spelling the parser accepts for the option: its name, an alias it declares, or a synonym from the command's or the tool-wide table, so `msg`, `message`, and `text` all name `herdr_send.py`'s `--text`.
+- A positional argument is given by its name in the tool's usage text.
+- A list value becomes the option repeated once per item, and `true` on a switch that takes no value sets it.
+- A nested subcommand nests; this document runs `fleet_agents.py entry set`:
+
+  ```yaml
+  entry:
+    set:
+      name: "coder"
+      key: "model"
+      value: "example-model"
+  ```
+
+- The same subcommand more than once is written as a list of one-key mappings, because a mapping cannot repeat a key:
+
+  ```yaml
+  - add:
+      title: "Fix the build"
+  - add:
+      title: "Update the README"
+  ```
+
+- A subcommand given on the command line takes a document of that subcommand's options alone, such as `todos.py add --input task.yaml`.
+- A tool with no subcommands takes a document of options alone.
+
+Options given on the command line override the same key in every operation of the document.
+The most specific source wins, in the fixed order runtime flag, then the document given for this call, then environment variable, then configuration file (`cli.yaml` or the fleet policy), then built-in default, so a document's `file` key beats `TODOS_FILE`, and `DOTAGENTS_CLI_STDIN_WAIT_SECONDS` beats `cli.yaml`.
+The helper gets this order by passing a document key to the tool as its flag, which a tool already prefers to its environment and configuration defaults.
+
+The helper builds each operation's vector from the parser the tool already has, so the rules of the sections above apply to it unchanged:
+
+- A key is looked up as `--<key>` on the operation's command and every command above it, through the command's synonym table and then the tool-wide one as [Argument Rewrite](#argument-rewrite) resolves a switch, then as a positional of the operation's command by its metavar or destination, ignoring case.
+- Two keys that name one option, such as a synonym and its canonical name, are a problem.
+- A subcommand key is matched ignoring case, as [Argument Rewrite](#argument-rewrite) matches a command name.
+- A switch that takes no value accepts `true`, which gives the switch, and `false`, which gives a two-way switch's `--no-` form, such as `--no-requires-human-review`, and leaves any other switch out.
+- An option that takes several values at once, such as `nargs="+"`, takes a list as those values; any other option given a list is repeated once per item.
+- `null`, a mapping, or a list holding a mapping, as the value of an option, is a value of the wrong type.
+- A key whose switch, or a synonym of it, is on the command line is left out of the operation, and the command-line switch is added to every operation.
+
+### Running a Batch
+
+Every operation is parsed and validated before any runs.
+When any operation is invalid, nothing runs, and the tool reports every problem it found, not only the first, each naming the operation by its position and subcommand, the key, and what is wrong.
+Problems include an unknown subcommand or key, a value of the wrong type, a missing required option, a document that does not parse, and a top-level value that is neither a mapping nor a list of mappings.
+
+The helper validates an operation by running the tool's own parser on its vector, so every rule `argparse` and this specification check at parse time is checked before any operation runs.
+A problem is written to standard error as one line, `Error: operation <n> <subcommand>: <what is wrong>`, or `Error: <what is wrong>` for the document as a whole, and the exit code is `2`.
+A tool that checks its own arguments after parsing, such as a question card without `--owner` or a derived default with no source, declares `checks_after_parse=True` on its root `TolerantParser` and calls `arguments_checked()` once those checks are done and before it acts.
+In the check pass `parse` then lets the tool's checks run, and `arguments_checked()` stops the tool there, so their usage errors are problems found before any operation runs.
+No `Note:` line is written in the check pass: `note_fix` and `note_default` write nothing there, so each note is written once, by the real run.
+The tools that declare it are `decision_log.py`, `todos.py`, `herdr_send.py`, `fleet_monitor_policy.py`, `meter_reader.py`, `event_log.py`, `fleet_monitor.py`, `fleet_monitor_watchdog.py`, `seat_watch.py`, `fleet_agents.py`, `fleet_backends.py`, and `fleet_notify.py`.
+`kickoff.py` does not, because its one later check, a missing `--as`, depends on the fleet configuration and the working directory.
+A check that needs the tool's own files, such as the decision log's option rules against an existing card or a grant's pool, can only run with its operation and fails that operation.
+
+The operations then run in document order.
+When one fails, the rest are skipped.
+
+The tool prints one YAML result for the batch, with one entry per operation in order:
+
+```yaml
+operations:
+  - op: 1 add
+    status: done
+  - op: 2 answer
+    status: failed
+    reason: decision D-12 is already answered
+  - op: 3 add
+    status: skipped
+```
+
+`status` is `done`, `failed`, or `skipped`.
+A failed operation carries `reason`, taken from the tool's own error, and a reason the tool cannot determine is given as `unknown`, with the exit code.
+Each operation's own output is kept under its entry as `output`.
+The exit code is `0` when every operation is done, and otherwise the code of the failed operation.
+
+The helper runs each operation with standard output and standard error captured.
+The captured standard error is written on to standard error as the operation ends, so its `Note:` lines still reach the caller.
+`reason` is the last line of that error that starts `Error:`, without the prefix, or else the message of the last `<prog>: error: <message>` line, or else the last `usage: <message>` line, which `fleet_agents.py` writes for its own usage errors, and otherwise `unknown`; a failed entry also carries `exit_code`.
+`op` is the operation's position followed by its command path, and the position alone for a tool with no subcommands.
+`output` is left out when the operation wrote nothing to standard output.
+An error the tool does not handle, such as an `OSError` from a file it opens, fails its operation with `reason` `<type>: <text>` and exit code `1`, so the result of the operations before it is still printed.
+The helper records `ToolError`, the base class it provides and every tool's own error classes derive from, and the built-in error families from `ArithmeticError` to `ValueError`; it does not catch every `Exception`, because the lint rules refuse a catch-all.
+
+### Reading Standard Input
+
+Standard input is read without `--input` only when the command line names no operation, meaning no subcommand and no positional argument, and no document path.
+This is decided from the command line alone, before standard input is touched, so a command run inside a shell loop such as `printf 'a\nb\n' | while read -r t; do todos.py add "$t"; done` never takes the loop's input.
+A switch and its value are not an operation, so `todos.py --file t.yaml` with a piped document still reads it.
+When an operation is named, standard input is read only for `--input -`.
+Standard input is read without `--input` only when it is a pipe or a redirected file, never a terminal.
+When no data arrives within the wait, the tool goes on with its command-line options alone and writes nothing about it, since no input is not a problem.
+A pipe that ends with nothing written is no input at once, without the wait.
+A `Note:` line is written only when something was read but cannot be used as it was.
+The wait defaults to 2 seconds.
+It is set by `stdin_wait_seconds` in the optional file `${XDG_CONFIG_HOME:-~/.config}/dotagents/cli.yaml`, laid out by [Fleet Configuration Folder](config-paths.md), which the environment variable `DOTAGENTS_CLI_STDIN_WAIT_SECONDS` overrides.
+`--input -` waits for the whole stream with no limit.
+Every tool reports piped input that is not a valid document as a usage error.
+
+`XDG_CONFIG_HOME` counts when it is set and not empty, as for the user-wide `fleet-config.yaml`.
+A wait that is not a number of zero or more seconds, or a `cli.yaml` that does not parse, is reported with a `Note:` line naming its source, and the next source is used.
+A stream that ends before the wait with nothing but whitespace is no input too.
+Once data arrives within the wait, the tool reads the stream to its end.
+The wait watches standard input with `select`, so data already waiting is read even with a wait of `0`, and no reader is left blocked on standard input; on Windows, where `select` cannot watch a pipe, a reader thread waits instead.
+A unit test forces that reader-thread path on a real pipe, but the path has not been checked on a live Windows host.
+
+### Message on Standard Input
+
+A tool that already reads a message from standard input, which today is `herdr_send.py` or `fleet_notify.py`, keeps doing so, and the helper does the reading.
+The tool declares its message switches with `MessageSwitches`: the switch that takes the text, the switch that reads standard input, and any other switch that gives the message; `herdr_send.py` declares `--text`, `-`, and `--file`.
+The tool reads the message through the helper's `stdin_message()` and never reads standard input itself.
+
+For a command that declares the standard-input switch:
+
+- A message switch on the command line, or a synonym of one, gives the message, and standard input is left unread, except that `-` reads it in full, with no wait and no note.
+- With no message switch, standard input is read when it is a pipe or a redirected file, under the wait of [Reading Standard Input](#reading-standard-input), although the command line names an operation.
+- What it holds is read as a document only when it is a mapping whose keys are all known for the command and one of them names the message switch, by any spelling the parser accepts, so `msg`, `message`, and `text` all qualify.
+  The document holds that command's options, and it runs as a batch of one.
+- Anything else, such as plain text, a list, text that does not parse, or a mapping without the message, is the message, and the tool writes `Note: read stdin as the message`.
+- One line naming an existing file is read as that file for the document test, and is the message itself when the file is not such a document.
+- No input within the wait leaves the command to the tool, which reports its missing message as before.
+- Standard input that is a terminal is never read for the message, so a command with no message switch run at a terminal reports its missing message, the usage error it gave before command input.
+  Only `-` reads a terminal, as before.
+
+### Not Covered
+
+- Undoing finished operations when a later one fails: these tools send messages and start agents, which cannot be undone safely.
+- Continuing after a failure; a later `continue_on_error` key can add it.
+- Tools outside the scope of this specification.
 
 ## Tool Sections
 
@@ -290,13 +467,12 @@ Tool-wide synonyms:
 Command synonyms:
 
 - `set`: `--from-file` resolves to `--file`.
-- `local add`: `--backend-name` resolves to `--backend`, and `--pattern` to `--name-pattern`.
 - `notional-gate`: `--reasoning-effort` resolves to `--effort`, and `--budget-pool` to `--pool`.
 - `grant add`: `--expires` and `--expiry` resolve to `--until`.
 
 Letter arguments: none.
 Derived defaults: `--fleet` from `FLEET_MONITOR_FLEET`, as before, reported with `note_default` when used.
-Argument errors, each a usage error that keeps exit code `1`: a `notional-gate` seat name, `--kind`, `--model`, or `--effort` that is not one word of printable characters, and a `local add` with `--kind` but no `--model` or with `--model` and `--name-pattern`.
+Argument errors, each a usage error that keeps exit code `1`: a `notional-gate` seat name, `--kind`, `--model`, or `--effort` that is not one word of printable characters.
 A `set` with an odd number of KEY VALUE arguments, or with `--file` and anything but one key, is a usage error that keeps exit code `1`.
 The tool declares `--fleet` on the root parser only, so `show --fleet NAME` is made valid by relocation.
 Argument errors, each a usage error that keeps exit code `1`: a `grant add` amount outside 1 to 100, an unknown pool, and an `--until` that is not in the future; the guard's refusal is a refused state change and not a usage error.
@@ -310,6 +486,21 @@ Its free-text argument is the `TEXT` of `append`, which is read as [Escaped Line
 `fleet_monitor.py` adds `--fleet-name`, resolving to `--fleet`, and `--agents-dir`, resolving to `--agents-root`; its `status` command name is folded.
 
 `repo_hygiene.py` adds `--fleet-name`, resolving to `--fleet`, and the command synonyms `--max-branches` for `--branch-cap`, `--max-worktrees` for `--worktree-cap`, and `--output` for `--result`.
+
+### `fleet_agents.py` and `fleet_backends.py`
+
+`fleet_agents.py` adds `--fleet-name`, resolving to `--fleet`, and reads `--fleet` from `FLEET_MONITOR_FLEET` when it is absent, as [Fleet Configuration and Agent File Layout](fleet-config.md) defines.
+Its `--arg` takes the next word as its value even when that word starts with a dash, before the rewrite sees the vector.
+`fleet_backends.py` adds no synonym, letter argument, or derived default.
+
+### `fleet_notify.py`
+
+`fleet_notify.py` adds `--fleet-name`, resolving to `--fleet`, and reads `--fleet` from `FLEET_MONITOR_FLEET` when it is absent, reported with `note_default`.
+Its `note` command declares its message switches as `--body`, which takes the text, and `-`, which reads standard input, so piped plain text is the body, and a piped mapping whose keys are all `note` options, one of them `body`, is a document, as [Message on Standard Input](#message-on-standard-input) orders.
+Letter arguments: none.
+Free-text switches: `--body`.
+Argument errors, each a usage error with exit code `1`: an empty or over-long title or body, and a link that is neither an existing local path nor an `https://` URL.
+An error the parser itself reports, and any problem in a document, keeps exit code `2`.
 
 ## Traceability
 
@@ -331,3 +522,9 @@ Its free-text argument is the `TEXT` of `append`, which is read as [Escaped Line
 - [R-FLEET-092: A Retried Send Is Not Saved Twice](agent-fleet-requirements.md#r-fleet-092-a-retried-send-is-not-saved-twice)
 - [R-FLEET-093: Todos Output Follows the Other Tools](agent-fleet-requirements.md#r-fleet-093-todos-output-follows-the-other-tools)
 - [R-FLEET-097: Typed Multi-Line Text Follows the Delivery Path](agent-fleet-requirements.md#r-fleet-097-typed-multi-line-text-follows-the-delivery-path)
+- [R-FLEET-151: Input From a Document](cli-input-requirements.md#r-fleet-151-input-from-a-document)
+- [R-FLEET-152: Document Shape](cli-input-requirements.md#r-fleet-152-document-shape)
+- [R-FLEET-153: The Whole Batch Is Validated First](cli-input-requirements.md#r-fleet-153-the-whole-batch-is-validated-first)
+- [R-FLEET-154: A Batch Runs in Order and Stops at the First Failure](cli-input-requirements.md#r-fleet-154-a-batch-runs-in-order-and-stops-at-the-first-failure)
+- [R-FLEET-155: One Result per Batch](cli-input-requirements.md#r-fleet-155-one-result-per-batch)
+- [R-FLEET-156: Piped Input Is Read Only From a Pipe or a File](cli-input-requirements.md#r-fleet-156-piped-input-is-read-only-from-a-pipe-or-a-file)

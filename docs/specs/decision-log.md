@@ -51,7 +51,8 @@ A resolved card left in `open` is the signal that its staleness scan has not yet
 The `answered` section also holds withdrawn and superseded cards, since archiving takes every resolved card.
 
 Comments and layout in the file survive every write, because the tool reads and writes through `yaml_lite`.
-The file is changed only through the tool; a hand edit that breaks the schema makes every command fail until it is fixed.
+The file is changed only through mutating commands; an ambiguous hand edit that breaks the schema makes every command fail until it is fixed.
+The read commands `list`, `show`, `check`, and `export` use the shared helper's in-memory dry-run view and leave the source file unchanged.
 
 ### Log Identifiers
 
