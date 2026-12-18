@@ -12,13 +12,13 @@ Traces To: R-FLEET-063, R-FLEET-162 through R-FLEET-171
 The daemon and the outside watchdog send one desktop notification whenever they raise any operator card or alert, once per episode and never per tick, so a new type of card or alert is covered by default.
 The current types, as examples, are:
 
-- the escalation ladder's operator rung for a lead;
-- a hung or missing lead episode, including `ambiguous-lead`;
+- the escalation ladder's operator rung for a captain;
+- a hung or missing captain episode, including `ambiguous-captain`;
 - a `stuck-input` card;
-- the coordinator ladder's operator alert;
+- the quartermaster ladder's operator alert;
 - the outside watchdog's stale-heartbeat, daemon-down, and herdr-unreachable alerts.
 
-The end of a missing-lead episode and the end of a watchdog episode each send one `recovered` notification.
+The end of a missing-captain episode and the end of a watchdog episode each send one `recovered` notification.
 The card stays the record of truth.
 Changed: a notification carries real detail, as [Notifications Carry Detail](#notifications-carry-detail) describes, and does not only point to the card.
 
@@ -37,7 +37,7 @@ One notifier module in the agent-fleet library, used by the daemon and the watch
   Under WSL, disabled interop or a missing `powershell.exe` also resolves `auto` to off, with the reason in the status output.
 
 Every platform command runs as an argv list without a shell and is killed after a short timeout of 5 seconds.
-The title names the fleet, and the body names the lead and the card's one-line reason and says where the card is, for example the fleet's decision log and the card's key.
+The title names the fleet, and the body names the captain and the card's one-line reason and says where the card is, for example the fleet's decision log and the card's key.
 Changed: the title and body follow [Notifications Carry Detail](#notifications-carry-detail).
 Every value passes through the same `one_line` sanitizer as the wake and is capped at 200 characters for the title and 400 for the body.
 For `notify-send`, `&`, `<`, and `>` in the title and body are written as `&amp;`, `&lt;`, and `&gt;`, because desktops such as KDE Plasma render body markup; `osascript` and the WSL toast take the text as it is.
@@ -51,7 +51,7 @@ The policy key `notify` is an optional mapping with these keys:
   `on` sends and treats a missing or failing notifier as a degraded state.
   `auto` sends when a notifier command exists and the session is reachable from the service, and otherwise resolves to off, with the reason shown in `fleet-monitor status`.
 - `urgency`: string, optional, one of `low`, `normal`, or `critical`, used only by `notify-send`; absent means the notifier's default.
-- `hung_excerpt`: boolean, default `true`; `false` leaves a hung lead's pane output out of its notification, as [Notifications Carry Detail](#notifications-carry-detail) describes.
+- `hung_excerpt`: boolean, default `true`; `false` leaves a hung captain's pane output out of its notification, as [Notifications Carry Detail](#notifications-carry-detail) describes.
 
 A systemd user service has no session bus by default, so the unit templates for the daemon and the watchdog set `Environment=DBUS_SESSION_BUS_ADDRESS=unix:path=%t/bus`, which is where the user manager's bus socket lives, and the daemon treats the session as reachable only when that socket exists.
 A macOS launchd agent runs in the user's GUI session, so it needs no bus setup.
@@ -65,7 +65,7 @@ The first failure in an episode writes one `DEGRADED notifier: <what>; <detail>`
 
 ## Agent Notes
 
-A fleet lead or coordinator sends the operator a desktop note through the notifier above, and every fleet notification carries real detail instead of only pointing to a card.
+A fleet captain, quartermaster, or admiral sends the operator a desktop note through the notifier above, and every fleet notification carries real detail instead of only pointing to a card.
 The rest of this specification stays authoritative for the notifier module, platforms, quiet hours, and failure handling.
 
 ### Sending a Note
@@ -106,23 +106,24 @@ The card goes to the fleet's decision log and holds the full title, body, link, 
 The card is the record, and a failed or skipped notification never removes it.
 
 The card is a `question` card with owner `operator`.
-Its question is the title, and its context is the body followed by a blank line, `Level: <level>`, `Link: <url>` when a link is given, and, for a coder, `Lead: <lead> is <missing|hung>`.
+Its question is the title, and its context is the body followed by a blank line, `Level: <level>`, `Link: <url>` when a link is given, and, for a coder, `Captain: <captain> is <missing|hung>`.
 Its requester is the sender, and its key is `note:<fleet>:<sender>:<stamp>`, where `<sender>` is the sender's name with each run of characters outside `[A-Za-z0-9_.-]` replaced by `-`, so the key holds no space, and `<stamp>` is the UTC send time as `YYYYMMDDTHHMMSSffffffZ`.
 A card whose key does not end in such a stamp, whose level is not `urgent` or `fyi`, or whose `created` is not a timestamp is not read as a note, so one damaged card never stops a send or a daemon tick.
-It goes to the fleet log of the sender's lead; the coordinator's card goes to the first lead's log, as the watchdog's cards do.
+It goes to the fleet log of the sender's captain; the quartermaster's or admiral's card goes to the first captain's log, as the watchdog's cards do.
 The tool creates that log with `init --fleet` when it is missing, as the daemon does.
 The notification result is not written to the card, because the card is written before the notification is sent and the decision log has no command to annotate a card; the result is the `NOTIFY` event-log line of [Note Recording](#note-recording).
 
 ### Who May Send
 
-Only the fleet's lead and its coordinator may send a note.
-A coder seat may send only while the daemon reports its lead missing or hung, and the note then names the lead's state.
+Only the fleet's captain, quartermaster, and admiral may send a note.
+A coder seat may send only while the daemon reports its captain missing or hung, and the note then names the captain's state.
 Any other caller is refused with a usage error, and no card is written.
 The sender is identified the same way as the agent tool's caller check: it is the live herdr seat whose pane is `HERDR_PANE_ID`.
 A caller with no pane, or whose pane is no live seat, is refused, and so is any caller when herdr cannot list its seats.
-A seat whose name is a lead's in the policy is that lead, and a seat whose name is the policy's coordinator, or the single-fleet coordinator role holder, is the coordinator, both ignoring case.
-Any other seat is a coder seat; its lead is the lead whose `worker_workspace_id` is the seat's workspace, or else the fleet's only lead.
-An open card keyed `lead-missing:<lead>`, with or without a re-fire count, in the lead's fleet log counts as the daemon reporting the lead missing, and an open `no-idle:<lead>` card counts as it reporting the lead hung.
+A seat whose name is a captain's in the policy is that captain; a seat named by `quartermaster.name` or `admiral.name` is that role, all compared without regard to case.
+An admiral covering an absent quartermaster keeps its admiral role in the note's record.
+Any other seat is a coder seat; its captain is the captain whose `worker_workspace_id` is the seat's workspace, or else the fleet's only captain.
+An open card keyed `captain-missing:<captain>`, with or without a re-fire count, in the captain's fleet log counts as the daemon reporting the captain missing, and an open `no-idle:<captain>` card counts as it reporting the captain hung.
 
 ### Levels
 
@@ -162,8 +163,8 @@ The tool never truncates a note.
 The title has each control character replaced by a space before the card is written, so the card and the notification show the same one line; the link passes through the notifier's existing `one_line` sanitizer, and the body keeps its line breaks but has every other control character removed.
 Each limit applies to the text as it is shown, after sanitizing and with surrounding whitespace trimmed.
 
-The notification's body is the note's body, then the lead line of a coder's note, then the held line, then the link on its own last line.
-A note's title fits the notifier's title cap, since `title_max` is at most 200, and a note's body uses a cap of 1600 characters instead of 400, which fits the longest allowed body, lead line, held line, and link, so a note is never cut.
+The notification's body is the note's body, then the captain line of a coder's note, then the held line, then the link on its own last line.
+A note's title fits the notifier's title cap, since `title_max` is at most 200, and a note's body uses a cap of 1600 characters instead of 400, which fits the longest allowed body, captain line, held line, and link, so a note is never cut.
 
 ### Note Configuration
 
@@ -199,15 +200,15 @@ The command prints a YAML result with the card key, the level, and the notificat
 The result is a mapping with `key`, `level`, `outcome`, the notifier's outcome or the gate's, and `shown`, `true` or `false`.
 
 The sender always learns whether the operator saw the note.
-A note that was not shown is never reported as delivered, and the tool takes no other action; the sender, already a lead or coordinator, decides what to do next.
+A note that was not shown is never reported as delivered, and the tool takes no other action; the sender, already a captain, quartermaster, or admiral, decides what to do next.
 
 ### Notifications Carry Detail
 
 The daemon and watchdog notifications move to the same title, body, and link format.
 Each one states what is wrong and what the operator can do, not only where the card is.
-For example, a hung lead becomes `alpha: lead not responding` with the body `alpha-lead has not responded for 20 min; last output "running tests". Check its pane, or run agent relaunch alpha-lead.` They keep their current triggers, episode handling, quiet-hours exceptions, and the policy's `notify.urgency`.
+For example, a hung captain becomes `alpha: captain not responding` with the body `alpha-captain has not responded for 20 min; last output "running tests". Check its pane, or run agent relaunch alpha-captain.` They keep their current triggers, episode handling, quiet-hours exceptions, and the policy's `notify.urgency`.
 The title is `<fleet>: <what happened>`, and the body is what is wrong, then what the operator can do, then `Card <key> in <where>`.
-A hung lead's body carries the last two lines of its pane's output when the herdr read finishes within 1 second, and leaves them out otherwise, so a slow herdr never delays the notification by more.
+A hung captain's body carries the last two lines of its pane's output when the herdr read finishes within 1 second, and leaves them out otherwise, so a slow herdr never delays the notification by more.
 Lines that are blank, made only of box-drawing characters, or a bare prompt such as `>` or `❯` are skipped, the two lines are joined by ` / `, and the excerpt is cut to at most 120 characters ending in `…`.
 The formatter reserves space for the actual action, card key, and complete card path in the 400-character body, then reduces or omits the excerpt to fit the remaining space.
 Before it is shown, the excerpt masks anything that looks like a secret: common token and key forms such as `sk-`, `ghp_`, `gho_`, `github_pat_`, `glpat-`, `xoxa-`, `xoxb-`, `xoxp-`, and `AKIA` keys, `Bearer` tokens, `-----BEGIN ... KEY-----` blocks, base64 or hex runs of 32 characters or more, and the value of a `NAME=value` or `NAME: value` whose name holds `KEY`, `TOKEN`, `SECRET`, `PASSWORD`, or `PASSWD`, keeping the name.

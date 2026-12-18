@@ -6,7 +6,7 @@ This specification defines the fleet configuration file `fleet-config.yaml` and 
 It moved out of [Agent Fleet Coordination](agent-fleet.md#fleet-configuration-and-agent-file-layout) to keep that document within the line limit.
 The fleet requirements stay in [Agent Fleet Coordination Requirements](agent-fleet-requirements.md); lane outcomes are in [Peer Agents in Lanes Requirements](peer-agents-requirements.md).
 
-Traces To: R-FLEET-003, R-FLEET-004, R-FLEET-006, R-FLEET-013, R-FLEET-019, R-FLEET-020, R-FLEET-052, R-FLEET-067 through R-FLEET-076, R-FLEET-124, R-FLEET-126 through R-FLEET-139
+Traces To: R-FLEET-003, R-FLEET-004, R-FLEET-006, R-FLEET-013, R-FLEET-019, R-FLEET-020, R-FLEET-052, R-FLEET-067 through R-FLEET-076, R-FLEET-124, R-FLEET-126 through R-FLEET-139, R-META-006, R-META-010, R-META-015
 
 ## Purpose
 
@@ -16,7 +16,7 @@ The built-in agent kinds stay in `skills/agent-fleet/references/agent-kinds.yaml
 
 ## Configuration Schema
 
-Traces To: R-FLEET-067, R-FLEET-068, R-FLEET-126, R-PEER-008
+Traces To: R-FLEET-067, R-FLEET-068, R-FLEET-126, R-PEER-008, R-ROLE-002, R-ROLE-011, R-ROLE-019
 
 The file is a YAML mapping.
 Every key is optional, and the block shows each default, for every fleet:
@@ -33,13 +33,35 @@ kinds: {}
 - `layout.agents_file`: the path template of an agent's `AGENTS.md`, relative to the work root.
 - `layout.inbox`: the path template of an agent's inbox directory, relative to the work root.
 - `kinds`: the agent-kinds map, in the form the former override's `agent_kinds` section had, merged key by key over the built-in kinds.
+- `roles`: project role definitions merged over the [shipped role catalog](fleet-roles.md#project-roles).
+- `fleet`: an optional fleet identity override, separate from agent names, under [Fleet Identity](fleet-roles.md#fleet-identity).
+- `setup`: setup answers, including `envoy: declined` under [Fleet Setup Check](fleet-setup-check.md).
 - `agents`: the optional map of intended agent setup, defined in [Agents Map](#agents-map).
   It is read from the selected file.
+- `meta`: the optional block that makes the fleet a meta fleet, defined in [Meta and Fleet Keys](#meta-and-fleet-keys).
+- `mail`: the optional block of [Agent Mail](agent-mail.md) settings; its one key, `drain_limit`, an integer of at least 1, is how many messages `agent_mail.py drain` prints at most, 10 when unset.
 
 An unknown top-level key, an unknown `layout` key, or an unknown key inside an agent entry is a configuration error.
 The schema `skills/agent-fleet/references/agent-kinds.schema.json` keeps validating the merged `kinds` map.
 
 The lane placement in [Agent Folders and Lanes](#agent-folders-and-lanes) applies to these templates.
+
+## Meta and Fleet Keys
+
+Traces To: R-META-006, R-META-010, R-META-015
+
+Two optional top-level keys serve a fleet over a meta repository.
+[Meta Repositories](meta-repos.md) owns their meaning; this section records only where they sit in the file.
+
+- `meta`: a block with the required key `path` and the optional keys `worktree_layout`, `pin_owner`, `owner_questions`, and `gates`.
+  The block, each key, and its defaults are defined in [Fleet Configuration Key](meta-repos.md#fleet-configuration-key).
+  An unknown key under `meta`, a `worktree_layout` other than `child-worktrees-in-meta` or `siblings`, or an absolute `path` is a configuration error that names the key.
+  Without the key the fleet is not a meta fleet.
+- `fleet`: the name of the fleet the file belongs to, a non-empty string.
+  A tracked file names its fleet with it, as [Tracked Fleet File](meta-repos.md#tracked-fleet-file) defines; in a multi-fleet `fleets.yaml` the map key names the fleet and the key is optional.
+
+The schema file and the shared reader carry both keys.
+Each `fleet_meta.py` subcommand reads the block through the shared reader.
 
 ## Placeholders
 
@@ -65,7 +87,7 @@ Traces To: R-PEER-012
 Match agent and lane names case-insensitively across map keys, folders, Herdr names, todo assignees, message addresses, and sender filters.
 Preserve the configured or detected display spelling; do not change message bodies, pane IDs, or workspace IDs to match names.
 Reject names differing only in case before selecting an identity, and name both conflicting spellings in the error.
-Kickoff uses the same comparison for its live caller marker and lead-only sections.
+Kickoff uses the same comparison for its live caller marker and captain-only sections.
 
 ## Resolving Paths
 
@@ -138,7 +160,7 @@ The owner migrates the old personal layout by hand.
 
 - The board path stays the fleet policy's `work.todos`, which wins when set, and the layout has no board key.
   When unset, it defaults to `{root}/_data/todos.yaml` under the work root, which is `agents/_data/todos.yaml` with the default `root`.
-- An explicit lead inbox in a fleet-monitor policy stays an absolute path, and the layout does not change it.
+- An explicit captain inbox in a fleet-monitor policy stays an absolute path, and the layout does not change it.
 - The backend registry path stays the fleet policy's `backends.registry`, resolved as [Backend Capacity](backend-capacity.md#backend-registry) defines.
 
 ## Shared Reader
@@ -156,8 +178,8 @@ These paths follow the configured layout:
   `--file` and `DECISION_LOG_FILE` still win, and `AGENT_WORK_ROOT` must hold the configured root directory.
   See [Decision Log](decision-log.md#storage).
 - The decision log's `recorded_by.agent` is the agent whose home holds the current directory, as [Inferring the Agent From the Working Directory](#inferring-the-agent-from-the-working-directory) defines.
-- A new lead's derived default inbox in the fleet-monitor policy is the `layout.inbox` template resolved for the lead's name and `work_area`, which is a work root, so the layout is read from it.
-  Renaming the lead moves an inbox still at the derived default to the newly resolved path.
+- A new captain's derived default inbox in the fleet-monitor policy is the `layout.inbox` template resolved for the captain's name and `work_area`, which is a work root, so the layout is read from it.
+  Renaming the captain moves an inbox still at the derived default to the newly resolved path.
 - The raw-herdr audit, kickoff identity, the inbox section, and the report path use the resolution above.
 
 ## Agents Map
@@ -176,19 +198,19 @@ agents:
     purpose: >-
       Implements one scoped change at a time, with tests.
       Never reviews its own work.
-    lead: FleetLead
+    captain: FleetLead
     kind: codex
     model: example-model
     effort: high
   builder2:
     lane: builders
     purpose: Implements one scoped change at a time, with tests.
-    lead: FleetLead
+    captain: FleetLead
     kind: claude
     model: sonnet
   LocalTester:  # herdr name: localtester
     purpose: Runs test suites and reports failures with their causes.
-    lead: FleetLead
+    captain: FleetLead
     kind: pi
     model: example-local-model
     backend: example-backend
@@ -198,7 +220,7 @@ agents:
 The fields are:
 
 - `purpose`: a required string of at most 300 characters.
-  It says what the agent is for, in a sentence or two, so a lead can choose whom to dispatch.
+  It says what the agent is for, in a sentence or two, so a captain can choose whom to dispatch.
   The agent's own `AGENTS.md` stays the authority for its instructions and wins when the two disagree (R-FLEET-129).
 - `kind`: a required string.
   It names a kind in the merged agent kinds.
@@ -209,8 +231,8 @@ The fields are:
   The endpoint of a local backend stays in the registry.
   An agent counts as local only when `backend` names a readable `local` entry in the registry; every other agent counts as cloud, and an agent with no `backend` is counted as `unassigned` (R-FLEET-052).
   A cloud `backend` is passed to the launch command only when the kind has a `backend` template in `setting_args`, and is not an error without one.
-- `lead`: an optional string, the lead that dispatches and relaunches the agent.
-  When it is absent, the agent is a lead itself or the fleet has one lead.
+- `captain`: an optional string, the captain that dispatches and relaunches the agent.
+  When it is absent, the agent is a captain itself or the fleet has one captain.
 - `args`: an optional list of strings, extra launch arguments.
   The list never holds credentials, because process arguments are visible to other programs.
   `entry add` and `entry set NAME args` take repeatable `--arg VALUE`, and `entry set` replaces the whole list in the order given.
@@ -220,10 +242,11 @@ The fields are:
   A positional value for `args` is refused, and the error shows the `--arg` form.
   `entry unset NAME args` removes the list.
 - `lane`: an optional string naming the lane, validated by [Lane Validation](#lane-validation).
-- `lifetime`: an optional string; the implemented value is `persistent`.
-  [Detected Agents](#detected-agents) sets it on automatically added entries.
-- `role`: an optional role name from the setup role list.
-  Automatically added entries omit it until the user chooses a role.
+- `lifetime`: `persistent` by default or `on-call`, under [Lifetime](fleet-roles.md#lifetime).
+  `ephemeral` is never an entry value; [Detected Agents](#detected-agents) preserves its name exclusion.
+- `role`: one name from the [merged role list](fleet-roles.md#project-roles), separate from the agent's name and kind.
+  An unknown role is a configuration error; automatically added entries omit it until setup asks the user, and role-free legacy maps retain the captain and envoy name fallback.
+- `specializations`: optional freeform text, a string or list of strings; informational only, with no tool behavior.
 - `seat_dir`: an optional string.
   Command generation requires it when the kind's `launch` template uses `{seat_dir}`, and the error names that key.
 
@@ -241,7 +264,7 @@ Traces To: R-FLEET-172, R-FLEET-173, R-FLEET-174, R-FLEET-175
 
 The list-reading entry points are `fleet_monitor.py` on each daemon tick, `fleet_setup_check.py`, and `fleet_agents.py agent check`, which audits live agents against the map.
 The raw-send file audit does not read Herdr and does not register agents.
-Register only agents in the resolved fleet workspace: the daemon uses each lead's resolved workspace and `worker_workspace_id`; setup and the agent check resolve the selected fleet's workspace label case-insensitively, ignoring a caller's unrelated `HERDR_WORKSPACE_ID`.
+Register only agents in the resolved fleet workspace: the daemon uses each captain's resolved workspace and `worker_workspace_id`; setup and the agent check resolve the selected fleet's workspace label case-insensitively, ignoring a caller's unrelated `HERDR_WORKSPACE_ID`.
 Only when no fleet is selected may the caller's `HERDR_WORKSPACE_ID` supply the scope.
 An unresolved workspace causes no registration; do not infer a fleet from unrelated live agents.
 
@@ -277,7 +300,7 @@ Agent names are free within the folder restrictions of [Agent Folders and Lanes]
 Names that differ only in case are rejected in code, because a schema cannot compare two keys.
 
 The kinds schema gains `session_args`, `setting_args`, and `launch`, and it refuses `relaunch_command`.
-Rules that need another file, or a comparison between keys, stay in code: names that differ only in case, whether `kind`, `lead`, and `backend` exist, whether the kind has a template for each value the entry sets, and the lane checks of [Lane Validation](#lane-validation).
+Rules that need another file, or a comparison between keys, stay in code: names that differ only in case, whether `kind`, `captain`, and `backend` exist, whether the kind has a template for each value the entry sets, and the lane checks of [Lane Validation](#lane-validation).
 `fleet_agents.py entry validate` runs the schema and those checks and names the key and the rule for each error.
 
 ## Generated Commands
@@ -359,9 +382,9 @@ Any other placeholder in a template is a configuration error that names the temp
 
 `entry` commands:
 
-- `entry list [--lead NAME]` and `entry show NAME` print the entries, each with its resolved home and inbox.
-- `entry add NAME --purpose TEXT --kind KIND [--model M] [--effort E] [--backend B] [--lead NAME] [--seat-dir PATH] [--lane LANE] [--arg VALUE ...]` adds an entry.
-- `entry set NAME KEY VALUE` sets one string-valued key, `entry set NAME args --arg VALUE [--arg VALUE ...]` replaces the args list, and `entry unset NAME KEY` removes a key.
+- `entry list [--captain NAME]` and `entry show NAME` print the entries, each with its resolved home and inbox.
+- `entry add NAME --purpose TEXT --kind KIND [--model M] [--effort E] [--backend B] [--captain NAME] [--seat-dir PATH] [--lane LANE] [--role ROLE] [--lifetime persistent|on-call] [--specializations TEXT-OR-LIST] [--arg VALUE ...]` adds an entry.
+- `entry set NAME KEY VALUE` sets one value, `entry set NAME args --arg VALUE [--arg VALUE ...]` replaces the args list, and `entry unset NAME KEY` removes a key.
 - `entry remove NAME` deletes the entry only.
   The agent, its home, and its inbox stay.
 - `entry validate` runs the checks in [Schema File](#schema-file).
@@ -370,6 +393,10 @@ Any other placeholder in a template is a configuration error that names the temp
 The other entry commands that name one agent refuse an unknown name and list the known ones.
 Each change is validated before an atomic write, so an invalid change leaves the file as it was, and comments and keys the change does not touch are kept (R-FLEET-136).
 `entry set` of `args` replaces that list and does not append to it.
+The entry writer supports `role`, `lifetime`, and informational `specializations` on add, set, and unset.
+For `specializations`, a value beginning with `[` is a YAML flow list of strings; other values are text, and neither form changes launch settings or chooses a definition.
+A malformed list or a non-string item refuses the whole write, as does `lifetime: ephemeral`.
+Project subagent definitions are resolved from the work root even when the selected configuration is per-user.
 
 `--dry-run` on launch, relaunch, or stop prints the generated commands and the checks' results, and changes nothing (R-FLEET-133).
 A kind with `verified: false` gets that dry-run output only.
@@ -495,7 +522,7 @@ An up relaunch takes herdr's agent_session when the kind trusts herdr and herdr 
 A failed check exits nonzero and changes nothing (R-FLEET-134).
 All input goes through `herdr_send.py`.
 Inside a pane, the exit send and the naming send omit `--external-caller`.
-Outside a pane, they pass `--external-caller` and `--from-role fleet-agents`, because the daemon's fleet-monitor sweep would drop a message saved under that role.
+Outside a pane, they pass `--external-caller` and `--from fleet-agents`, because the daemon's fleet-monitor sweep would drop a message saved under that sender name.
 The naming send and the exit send both pass `--no-handoff`.
 The exit send also passes `--wait 0` and `--disable-working`.
 Only a report of `result: sent` counts for either send.
@@ -507,8 +534,8 @@ A herdr_send that runs past its bound is that same report.
 When the exit send is the one that did not finish, the last step that worked is the event-log record.
 
 The caller's herdr pane decides who may run the command (R-FLEET-135).
-An agent's configured lead, the coordinator, or the operator may launch, relaunch, and stop it.
-Only the coordinator or the operator may do so for a lead.
+An agent's configured captain, the quartermaster, the admiral, or the operator may launch, relaunch, and stop it.
+Only the quartermaster, the admiral, or the operator may do so for a captain.
 The tool refuses any other caller, and it refuses an agent acting on itself.
 The same way the budget grant check does, this guards against mistakes and is not a security boundary.
 
@@ -540,20 +567,20 @@ These readers use the entries (R-FLEET-137):
 - The backend registry check (`fleet_backends.py validate`), which reports an entry whose backend is not in the registry.
 - The cross-fleet capacity view (`fleet_backends.py usage`).
 
-The daemon finds each lead's entries through that lead's `work_area` in the policy, matches them to the live listing by lowercase herdr name, and rereads the file when it changes.
+The daemon finds each captain's entries through that captain's `work_area` in the policy, matches them to the live listing by lowercase herdr name, and rereads the file when it changes.
 When the file is missing or invalid, the daemon counts that work area's agents as cloud and names the error in the next wake.
 Nothing about the match is stored in fleet state.
 
 ## Who Changes an Entry
 
-The operator and the fleet's leads change entries through the tool.
+The operator and the fleet's captains change entries through the tool.
 The operator may also edit the file directly (R-FLEET-020, R-FLEET-138).
 The tool appends each change to the fleet event log with the old and new values.
 An entry grants nothing.
 Choosing a model, an effort, or a backend stays subject to the existing budget, allocation, and lane rules.
-When a lead moves an agent to another model for longer than the current task, it updates the entry in the same step, so the next relaunch keeps the choice.
+When a captain moves an agent to another model for longer than the current task, it updates the entry in the same step, so the next relaunch keeps the choice.
 
-The `agent-fleet` skill tells a lead to launch, relaunch, and stop with `fleet_agents.py agent`, and to run `agent check` at kickoff (R-FLEET-139).
+The `agent-fleet` skill tells a captain to launch, relaunch, and stop with `fleet_agents.py agent`, and to run `agent check` at kickoff (R-FLEET-139).
 That replaces the instruction to edit a relaunch command by hand for a fresh start.
 The ban on roster files stays, and it says that `agents` holds intended setup only.
 
@@ -575,7 +602,7 @@ The default layout is:
       todos.yaml
       decisions.yaml
       worklog/                   # month folders containing daily files
-    lead/
+    captain/
       AGENTS.md                  # optional, this agent only
       _inbox/read/
     +builders/
@@ -604,7 +631,7 @@ A lane name follows the same naming restrictions as an agent name.
 
 For a peer, path resolution inserts `+<lane>/` before the agent-name component of the home and inbox templates.
 Thus an agent resolves to `agents/<name>/`, and a peer to `agents/+<lane>/<name>/`.
-The shared records belong in `_data/`, replacing per-purpose `_todos/`, `lead/decisions.yaml`, and `lead/worklog/` locations.
+The shared records belong in `_data/`, replacing per-purpose `_todos/`, `captain/decisions.yaml`, and `captain/worklog/` locations.
 The reserved work-log path does not introduce the work-log tool.
 
 ## Instruction Order
@@ -628,13 +655,12 @@ Use the configured agent root in place of `agents` when it differs.
 Traces To: R-PEER-008, R-PEER-009, R-PEER-013, R-PEER-014
 
 Each peer has its own `agents` entry, with its own purpose, kind, and optional model and other settings.
-Peers may differ in every setting except their dispatching lead and their work role.
+Peers may differ in every setting except their dispatching captain and their work role.
 There is no `count` key or shorthand that starts several peers from one entry.
-The existing `lead` key remains the dispatching lead; the captain rename and the proposed role schema are separate work.
-Peers of one lane do the same role and name the same lead; report a lane whose peers name different leads.
-The existing optional `role` key is accepted by the schema, and the lane check reports differing role values, including a missing value beside a supplied value.
-Role values compare exactly; lead names compare case-insensitively.
-The broader role catalog and role-schema proposal remain separate work.
+The `captain` key names the dispatching captain; `lead` remains a permanent input alias.
+Peers of one lane do the same role and name the same captain; report a lane whose peers name different captains.
+The shared reader and setup check report differing role values, including a missing value beside a supplied value.
+Role values compare exactly; captain names compare case-insensitively.
 
 Compare `lane` to the containing folder's lane name in lowercase.
 Derive it from that folder when absent.
@@ -649,21 +675,24 @@ Refuse a lane name that equals any agent name case-insensitively, naming both, b
 Traces To: R-PEER-010
 
 A known agent is a key of the `agents` map.
-Before using or setting up that agent's inbox, the shared reader ensures its home, resolved inbox, `read/` subfolder, and inbox `.gitignore` exist.
-Create missing paths even when the agent's home is absent, and write `*` as the new `.gitignore` content.
-Print `Note: created <path>` once for each path created; leave existing files and directories intact and fill missing parts of an existing inbox.
-Resolve and validate all paths, including `read/` and `.gitignore`, before creating anything; refuse invalid names and an escape from the agents root, including through a symlink.
+When a tool uses a known agent's inbox, the shared reader creates, in this order, whatever is missing: the agent folder, `_inbox/`, `read/`, and `.gitignore`, which holds the single line `*` so mail is never committed.
+It prints `Note: created <path>` for each, or `Note: would create <path>` on a dry run, which creates nothing.
+The agent folder is created too, because an agent may be started by hand before its folder exists; a missing peer's folder goes in its configured lane folder.
+Resolve and validate the home, inbox, `read/`, and `.gitignore` paths before creating anything; refuse an escape from the configured agent root, including through a symlink.
+Existing files, an existing `.gitignore` included, are unchanged, and an existing inbox gains only the `read/` or `.gitignore` it lacks.
+A file where one of the folders belongs is left in place for the caller to report.
+A path another sender creates first, between the check and the creation, is already there: it is neither an error nor noted.
+With a custom `layout.inbox`, a missing peer's inbox is worked out from the same lane folder as its new home.
 An unknown agent is refused without creating a folder; a lane is not an agent and has no inbox.
-Kickoff, fleet entry validation, audit, send, daemon wake and alert writes, setup, and the future meta-repository check use this one helper; peer inboxes are created in the lane subfolder.
-Dry runs create nothing and print `Note: would create <path>` for each missing path.
+Kickoff, fleet entry validation, audit, `herdr_send.py`, [Agent Mail](agent-mail.md), daemon wake and alert writes, setup, and the meta-repository check use this one helper; peer inboxes are created in the lane subfolder.
 
 ## Promotion Scope
 
 Traces To: R-PEER-001 through R-PEER-011
 
 This layout and lanes replace the earlier numbered-peer proposal: no shared home or numbered-name parsing survives.
-The lead remains named lead in shipped contracts; the proposed captain, quartermaster, and admiral terminology belongs to later role work.
-Meta-repository checks, role schemas, envoy behavior, and the work-log tool remain separate proposals.
+The captain, quartermaster, and admiral follow [Armada](armada.md).
+Role schemas and the setup check are defined in [Fleet Roles](fleet-roles.md) and [Fleet Setup Check](fleet-setup-check.md); [Meta Repositories](meta-repos.md), [Work Log](work-log.md), and [Envoy Agents](envoy-agents.md) define their related contracts.
 Lane assignment and claims are specified by [Task Management](task-management.md#lane-assignment-and-claims), and peer messaging and tracking by [Agent Fleet Coordination](agent-fleet.md#peers-in-lanes).
 
 ## Verification
@@ -672,7 +701,7 @@ Traces To: R-FLEET-127, R-PEER-001 through R-PEER-011
 
 These tests cover this contract.
 Layout tests cover standalone and peer folders, instruction order and missing files, cwd identity, case collisions, derived and mismatched lanes, lane/agent clashes naming both, missing and unlisted folders, and known-only inbox creation.
-Task tests cover lane visibility, locked claims, a competing claimant with no write, retry by the claimant, and lead release after a peer dies.
+Task tests cover lane visibility, locked claims, a competing claimant with no write, retry by the claimant, and captain release after a peer dies.
 Messaging and tracking tests cover lane-address refusal and separate peer names.
 The shared reader, schema, kickoff, send tool, audit, hang-watch writer, and decision log use the same lane walk.
 Unit tests cover each schema rule and cross-check, every create, read, update, and delete command, a refused change that leaves the file untouched, name case, launch, relaunch, and stop for every kind against real herdr in a throwaway named session with inert agent programs, each refused check, a failure at each step, the caller check, each `check` result, and the event log entry.
