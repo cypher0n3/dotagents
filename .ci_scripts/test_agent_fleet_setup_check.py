@@ -86,7 +86,7 @@ class SetupCheckTest(unittest.TestCase):
         _, document, _, _ = self.world.run("--fleet", "demo")
         areas = list(dict.fromkeys(entry["area"] for entry in document["items"]))
         self.assertEqual(areas, ["herdr", "agent-clis", "names", "config", "work-root", "agent-homes", "inboxes",
-                                 "task-board", "decision-log", "work-log", "daemon", "envoy"])
+                                 "task-board", "decision-log", "work-log", "daemon", "skills-sync", "envoy"])
 
     def test_missing_inbox_is_created_with_a_note(self) -> None:
         inbox = self.world.agents / "+builders" / "builder2" / "_inbox"
