@@ -65,6 +65,13 @@ class CodeTests(unittest.TestCase):
             self.assertIsNone(zones.host_zone({}, base / "missing"))
             self.assertIsNone(zones.host_zone({}, target.parent))
 
+    def test_a_zone_lookup_os_error_is_an_unknown_zone(self) -> None:
+        # Python 3.13's tzdata fallback opens a directory key such as "Europe" and raises IsADirectoryError.
+        with mock.patch.object(zones, "ZoneInfo", side_effect=IsADirectoryError(21, "Is a directory")):
+            self.assertFalse(zones.known("Europe"))
+            with self.assertRaises(zones.WorkLogError):
+                zones.zone_info("Europe")
+
 
 class RefreshTests(unittest.TestCase):
     def setUp(self) -> None:

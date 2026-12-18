@@ -89,7 +89,7 @@ def _zone_problem(root_file: Path) -> str:
         return str(error)
     try:
         ZoneInfo(str(zone))
-    except (ZoneInfoNotFoundError, ValueError):
+    except (ZoneInfoNotFoundError, ValueError, OSError):
         return f"timezone {zone!r} is not a known IANA zone"
     return ""
 

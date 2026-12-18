@@ -68,7 +68,7 @@ def zone_info(name: str) -> ZoneInfo:
     """Return the zone named name, or raise WorkLogError when it is not a known IANA zone."""
     try:
         return ZoneInfo(name)
-    except (ZoneInfoNotFoundError, ValueError) as error:
+    except (ZoneInfoNotFoundError, ValueError, OSError) as error:
         raise WorkLogError(f"unknown time zone {name!r}: use an IANA name such as America/New_York") from error
 
 
