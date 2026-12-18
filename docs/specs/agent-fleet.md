@@ -697,10 +697,9 @@ The routine duties run as tools on timers, and the quartermaster only reads thei
 Timing is tool behavior: a systemd user timer fires the tool, the tool writes its result file under an XDG state path (for example `~/.local/state/quartermaster/pace.yaml`) and logs its start and finish, and a run that did not happen is logged as missed.
 The quartermaster wake instance (see Fleet Monitor Daemon) wakes the quartermaster on the duty schedule in policy and reports any result older than its `max_age_minutes`.
 
-- Budget pace check, hourly timer: for each pool, compare usage with the straight-line mark for the window, and flag over-pace and behind-pace pools against `quartermaster.budget.over_pace_percent` (default 5) and `behind_pace_percent` (default 15).
-  Each budget key is optional and takes its default when missing.
+- Budget pace check, hourly timer: for each pool, compare usage with the straight-line mark for the window, and flag over-pace and behind-pace pools against the top-level `budget.over_pace_percent` and `budget.behind_pace_percent` of [Budget Allowance Policy](#budget-allowance-policy).
   An over-pace result is escalated the same hour.
-  Pool-target changes up to `quartermaster.budget.small_adjustment_max_percent` (default 2) are the quartermaster's call; inter-fleet moves follow R-FLEET-125.
+  Pool-target changes up to `budget.small_adjustment_max_percent` are the quartermaster's call; inter-fleet moves follow R-FLEET-125.
 - Hygiene count, hourly timer: `repo-hygiene` per declared repository against `quartermaster.hygiene.branch_cap` and `worktree_cap`; the quartermaster flags an over-cap repository to its captain, and the captain deletes.
 - Seat watch: a timer re-arms `seat-watch` every 30 minutes, and it updates the hang watch within the same minute of a change.
 - Early-reset check, daily timer: look for pools that reset free or early, and report the same day.
@@ -1081,10 +1080,14 @@ They moved there from this section to keep this document within the repository l
 
 Traces To: R-FLEET-056, R-FLEET-057, R-FLEET-058, R-FLEET-059, R-FLEET-098, R-FLEET-099
 
-The policy key `budget` is an optional mapping holding the shared budget settings and the pools.
+The policy key `budget` is an optional mapping holding the fleet budget: the fleet's budget settings and its pools.
+It is the one home of every budget setting; no role block holds one.
+A policy that still has a `budget` mapping under `admiral` or `quartermaster` fails validation with an error naming that key and the top-level `budget` keys to move its values to, so a non-default value is never dropped without notice.
 Its keys are:
 
-- `over_pace_percent`: integer, minimum 0, default 5; the points above the mark at which a pool counts as flagged over pace for the gate, the same value the pace check uses.
+- `over_pace_percent`: integer, minimum 0, default 5; the points above the mark at which a pool counts as flagged over pace, read by both the notional-work gate and the budget pace check.
+- `behind_pace_percent`: integer, minimum 0, default 15; the points below the mark at which the budget pace check flags a pool behind pace.
+- `small_adjustment_max_percent`: integer, minimum 0, default 2; a change to a pool's target up to this many points is the quartermaster's call, and a larger change, money, and hard caps go to the operator.
 - `quiet_hours`: mapping, optional, with `start` and `end` as local `HH:MM` strings; an overnight or quiet-hours window in which no notional work opens without a grant.
 - `pools`: list; each entry a mapping with:
   - `name`: string, required, unique, matching `[a-z][a-z0-9_-]{0,31}`; the pool's name.

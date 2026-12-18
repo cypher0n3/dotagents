@@ -116,7 +116,7 @@ The guard is a protection against mistakes and not a security boundary, as it is
 `add` takes:
 
 - `--source TEXT` and `--source-date DATE`: the operator's words, folded to one line with a `Note:` as [Single-Line Text](cli-tolerance.md#single-line-text) defines, and the local date, defaulting to today with a `Note:`.
-- `--quartermaster-call`: records the source `quartermaster call`; the command accepts it only for a `hold`, a `cost-hint`, a `grant` on a pool that is not a money pool, and a `target` or `ceiling` whose value is within `quartermaster.budget.small_adjustment_max_percent` points (default 2) of the pool's current effective target; it refuses it for anything else and names the operator's words as the remedy.
+- `--quartermaster-call`: records the source `quartermaster call`; the command accepts it only for a `hold`, a `cost-hint`, a `grant` on a pool that is not a money pool, and a `target` or `ceiling` whose value is within `budget.small_adjustment_max_percent` points (default 2) of the pool's current effective target; it refuses it for anything else and names the operator's words as the remedy.
 - `--until TIME`: a timestamp form or duration of [Timestamps](cli-tolerance.md#timestamps), or `reset`, which stands for the `resets_at` of the pool's last readable reading and is refused when there is none.
 - `--scope-fleet NAME`, `--agent NAME`, `--model NAME` (repeatable), `--effort NAME`: the scope.
 
@@ -197,7 +197,7 @@ When S is already at or past T, D is T and the mark is T.
 This is the midnight rebase: each day starts from what was actually used, so a miss is spread over the days left and not carried as an old gap.
 
 A pool's pace is `used - mark`, and it is `on the mark` within 1 point, `over` above it, and `behind` below it.
-The result raises `over_pace` or `behind_pace` against `budget.over_pace_percent` (default 5, the one key the gate uses too) and `quartermaster.budget.behind_pace_percent` (default 15), and an active `ceiling` never raises `behind_pace`.
+The result raises `over_pace` or `behind_pace` against `budget.over_pace_percent` (default 5, the one key the gate uses too) and `budget.behind_pace_percent` (default 15), and an active `ceiling` never raises `behind_pace`.
 
 ### Projections
 

@@ -114,7 +114,7 @@ Everything else is content in a wake, not a reason.
 - The giving fleet stops new dispatches above its reduced share and lets current turns finish.
   Shares may move back when it has ready work again; operator priorities decide ties.
 - Raising totals, money, hard caps, allowances, and reserves stay the operator's.
-  A small change to a pool's own target is limited by `quartermaster.budget.small_adjustment_max_percent`.
+  A small change to a pool's own target is limited by `budget.small_adjustment_max_percent`.
 - Built in this skill: `seat_watch.py`, `repo_hygiene.py`, `event_log.py`, and the daemon's hang watch; [Quartermaster Interfaces](quartermaster-interfaces.md) gives the formats.
   The heavy-run lock, the budget ledger and pace check (`fleet-budget check-in`), and the host change helper are not built.
   The quartermaster manages budget, and the operator relays pacing and cost rules to it and never edits budget files.
@@ -146,7 +146,7 @@ Each such action found in an event log must cite a ruling as `<log-id>:<number>`
 - With no quartermaster, the admiral covers backend registry changes, non-money budget grants, and timed infrastructure check results, recording resource moves separately from strategic priorities.
   With no captain, the admiral acts as captain for that fleet.
   With neither resource role nor fallback, keep configured shares, redistribute nothing, and send requests to the operator.
-  Captains retain only their own bounded small calls, including a pool target change up to `quartermaster.budget.small_adjustment_max_percent` (default 2), and reading timed budget and backend results; that is no authority to grant, mutate the shared registry, or raise shared totals.
+  Captains retain only their own bounded small calls, including a pool target change up to `budget.small_adjustment_max_percent` (default 2), and reading timed budget and backend results; that is no authority to grant, mutate the shared registry, or raise shared totals.
 - Money, hard caps, allowances, reserves, reset-eve windows, and the other operator-only actions remain with the operator.
 
 ## No-Idle Protocol
