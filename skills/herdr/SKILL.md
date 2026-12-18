@@ -58,7 +58,9 @@ A script that follows lifecycle events through herdr's socket API uses `scripts/
 ## Team Workflow
 
 Expect long-lived sessions, one per role, sharing one git checkout; identify roles from the pane title or agent list, never hard-coded names.
-Standard roles are Architect for the spec and rules, Implementer for the plan and commits, Validator for re-validation, Griller for grill-me, and Logger for the task log on a smaller model.
+Give each agent a defined role so the agents can sort the work out among themselves.
+If you use the agent-fleet skill, use its roles.
+Otherwise, for example: Architect for the spec and rules, Integrator for the plan and commits, Reviewer for re-validation, and Coordinator for routing work between them.
 Keep durable state in committed files with one owner per file; code goes through git.
 
 ## Safety
