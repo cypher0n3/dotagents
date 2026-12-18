@@ -26,7 +26,7 @@ check:skills:
     - pip install --root-user-action=ignore --no-cache-dir skills-ref==0.1.1
   script:
     # Agents are generated first, because nothing generated is committed.
-    - just generate-agents validate-skills validate-skills-spec validate-agents validate-doc-links test-python smoke-todos smoke-herdr-send
+    - just generate-agents validate-skills validate-skills-spec validate-agents validate-doc-links test-python-main smoke-todos smoke-herdr-send
 
 check:python-lint:
   stage: check
@@ -77,4 +77,4 @@ check:real-herdr:
     - HERDR_INSTALL_DIR=/usr/local/bin sh /tmp/install-herdr.sh
     - herdr --version
   script:
-    - just test-python
+    - just test-python-real-herdr
