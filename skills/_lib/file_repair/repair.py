@@ -23,7 +23,7 @@ _DUPLICATE = re.compile(r"duplicate key '(?P<key>[^']*)'")
 _SCHEMA_PATH = re.compile(r"(\w+)(?:\[\d+\])*\W*$")
 
 
-class RepairError(Exception):
+class RepairError(cli_tolerance.ToolError):
     """Content with more than one plausible meaning; the message is `<file>:<line>: <what>; <remedy>`."""
 
 
@@ -62,18 +62,19 @@ class Kind:
 
 def load_repaired(path: Path, kind: Kind, tool: str, stream: TextIO, dry_run: bool = False) -> Any:
     """Return the file's data with unambiguous drift repaired, rewriting the file only when something changed."""
-    data, repairs, _ = _normalised(path, kind)
+    data, repairs, original = _normalised(path, kind)
     if not repairs:
+        return data
+    if dry_run:
+        _validate(path, kind, data, original.decode("utf-8-sig", errors="replace"))
+        for repair in repairs:
+            cli_tolerance.note_fix(stream, f"would repair {path}: {repair}")
         return data
     with kind.lock(path):
         data, repairs, original = _normalised(path, kind)
         if not repairs:
             return data
         _validate(path, kind, data, original.decode("utf-8-sig", errors="replace"))
-        if dry_run:
-            for repair in repairs:
-                cli_tolerance.note_fix(stream, f"would repair {path}: {repair}")
-            return data
         copy = _copy(path, tool, original)
         kind.write(data, path)
     for repair in repairs:

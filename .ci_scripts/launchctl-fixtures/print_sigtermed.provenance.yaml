@@ -1,0 +1,5 @@
+source: THETA live Mac report at 43381f772294d5d37ef6ff099ac57240374ec181
+reported_command: launchctl print gui/<UID>/fleet-monitor.zzt-c
+captured_excerpt: print_sigtermed.excerpt.txt
+captured_exit: print_sigtermed.exit.txt
+normalization: Tests add an outer service wrapper and replace the target; the supplied field and exit status are genuine, not a full captured stdout.

@@ -279,6 +279,7 @@ class LegacyTests(ReaderCase):
         self.assertEqual(len(config.warnings), 1)
         self.assertIn(str(legacy), config.warnings[0])
         self.assertIn("deprecated", config.warnings[0])
+        self.assertEqual((config.entries, config.project_path), ({}, None))
 
     def test_both_files_is_an_error_naming_both(self) -> None:
         self.write(self.work / "agent_files" / "agent-kinds.yaml", "agent_kinds: {}\n")
@@ -294,6 +295,40 @@ class LegacyTests(ReaderCase):
     def test_legacy_section_must_be_a_mapping(self) -> None:
         self.write(self.work / "agent-kinds.yaml", "agent_kinds: [1]\n")
         self.assert_error("agent_kinds must be a mapping")
+
+
+class AgentsMapTests(ReaderCase):
+    def test_project_entries_come_back_and_the_user_file_cannot_hold_them(self) -> None:
+        self.user("root: data\n")
+        path = self.write(self.work / "fleet-config.yaml",
+                          "agents:\n  Implementer:\n    purpose: Writes code.\n    kind: pi\n"
+                          "    args: [--example-flag]\n")
+        config = self.load()
+        self.assertEqual(config.entries["Implementer"]["purpose"], "Writes code.")
+        self.assertEqual(config.entries["Implementer"]["args"], ["--example-flag"])
+        self.assertEqual((config.project_path, config.root), (path.resolve(), "data"))
+        self.user("root: data\nagents:\n  Sneak:\n    purpose: no\n    kind: pi\n")
+        self.assert_error("agents is not allowed in the user-wide file")
+
+    def test_agent_names_that_differ_only_in_case_are_refused(self) -> None:
+        self.write(self.work / "fleet-config.yaml",
+                   "agents:\n  Implementer:\n    purpose: Writes code.\n    kind: pi\n"
+                   "  implementer:\n    purpose: Also writes code.\n    kind: pi\n")
+        self.assert_error("differ only in case", "Implementer", "implementer")
+
+    def test_entry_shape_is_checked(self) -> None:
+        long_purpose = "x" * 301
+        for text, fragment in (
+                ("agents:\n  Implementer:\n    purpose: Writes code.\n    kind: pi\n    home: /tmp/x\n",
+                 "unknown key agents.Implementer.home"),
+                ("agents: [1]\n", "agents must be a mapping"),
+                ("agents:\n  Implementer:\n    purpose: \"\"\n    kind: pi\n", "purpose must be a non-empty string"),
+                (f"agents:\n  Implementer:\n    purpose: {long_purpose}\n    kind: pi\n", "longer than 300"),
+                ("agents:\n  Implementer:\n    kind: pi\n", "required property"),
+        ):
+            with self.subTest(fragment=fragment):
+                self.write(self.work / "fleet-config.yaml", text)
+                self.assert_error(fragment)
 
 
 if __name__ == "__main__":

@@ -1,6 +1,6 @@
 gui/<UID>/fleet-monitor.example = {
 	active count = 1
-	path = <root>/xdg/config/fleet-monitor/example/launchd/fleet-monitor.example.plist
+	path = <root>/xdg/config/agent-fleet/fleets/example/launchd/fleet-monitor.example.plist
 	type = LaunchAgent
 	state = running
 

@@ -8,10 +8,8 @@ from collections.abc import Callable
 
 from .bounded import Completed
 
-STOPPED = frozenset({"waiting", "not running", "exited", "spawn scheduled"})
 
-
-def _state(text: str, target: str) -> str:
+def service_state(text: str, target: str) -> str:
     """Read exactly one outer service state; nested properties and unfamiliar shapes cannot prove down."""
     lines = text.strip().splitlines()
     if not lines or lines[0].strip() != f"{target} = {{" or lines[-1].strip() != "}":
@@ -38,8 +36,8 @@ def daemon_state(run: Callable[[list[str]], Completed], fleet: str, uid: int) ->
     if code == 113 and re.search(rf'Could not find service "{re.escape(label)}"', err):
         return (False, False, f"{target} not loaded",
                 "heartbeat-only on macOS: job not loaded; daemon-down check is skipped")
-    state = _state(out, target) if not code else ""
-    if state == "running" or state in STOPPED:
+    state = service_state(out, target) if not code else ""
+    if state:
         return True, state == "running", f"{target} {state}", ""
     return (False, False, f"{target} unknown (exit {code}): {err.strip() or out.strip()}",
             "launchd state unknown; daemon-down check is skipped")

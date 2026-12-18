@@ -48,7 +48,7 @@ class ManualReplacementTests(unittest.TestCase):
         for binary in binaries.iterdir():
             binary.chmod(0o755)
         if collision:
-            (config / 'fleet-monitor/example').mkdir(parents=True)
+            (config / 'agent-fleet/fleets/example').mkdir(parents=True)
         commands = REFERENCE.read_text().split('```bash\n', 1)[1].split('```', 1)[0]
         commands = commands.replace("'<path-key>' '<new-path>'",
                                     "'leads.0.inbox' " + shlex.quote(str(work / 'agent_files/_inbox/lead')))
@@ -61,9 +61,9 @@ class ManualReplacementTests(unittest.TestCase):
     def test_documented_replacement_preserves_history_and_installs_new_units(self):
         result, root = self.run_commands()
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
-        for base in ('config', 'state'):
+        for base, moved in (('config', 'agent-fleet/fleets/example'), ('state', 'fleet-monitor/example')):
             self.assertFalse((root / base / 'leader-wake/example').exists())
-            self.assertTrue((root / base / 'fleet-monitor/example').is_dir())
+            self.assertTrue((root / base / moved).is_dir())
         self.assertEqual((root / 'state/fleet-monitor/example/event_log.yaml').read_text(), '- "history survives"\n')
         units = root / 'config/systemd/user'
         self.assertEqual(sorted(path.name for path in units.iterdir()),
