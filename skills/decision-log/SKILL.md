@@ -30,7 +30,6 @@ Run `python3 scripts/decision_log.py add "QUESTION" --option TEXT --option TEXT 
 
 - Give the question enough context to answer without reading anything else.
 - Give at least two options; they get IDs `A`, `B`, and so on.
-  A letter prefix such as `A)` is stripped and a repeated option is collapsed, each with a `Note:` line.
 - State a silent default that never strands work, and add `--deadline 24h` or a timestamp when it applies after a set time.
 - Add `--blocks TASK_ID ...` for the work the card blocks and `--requester NAME` for who asks.
 - An automated requester passes `--key KEY` so a repeated `add` reports the open card instead of opening another, and later runs `close --key KEY --reason TEXT`.
@@ -55,8 +54,6 @@ The tool assigns the card's letter, and letters are never reused.
 - Run `list` for open cards and `list --overdue` for cards whose silent default now applies.
 - Record an answer with `answer LETTER --evidence QUOTE` and `--option OPTION` and/or `--note TEXT`, plus `--by NAME` and `--record REF` for an external record; the output gives the ruling number.
 - `--option` takes a letter or the option text.
-  A prefix such as `B)` or `option b` is stripped, and a text must equal an option's text, ignoring case; several matches are an error that lists them.
-  A letter the card lacks is an error that lists the card's options, and only `--option-text`, or an `--option` text that matches no option, adds a new option, with a `Note:` line.
 - `--evidence-where WHERE` and `--evidence-when TIMESTAMP` default to the current herdr pane and the current UTC time; pass them when the operator spoke elsewhere or earlier, with a timestamp such as `2026-12-11T10:00:00Z`.
 - Quote the operator's words exactly in `--evidence`, with where and when they were given; you answer for the quote, and a ruling without a verbatim quote is not an operator ruling.
 - A decision's answer always takes a ruling number; a question's answer takes one only with `--operator`, which states that the evidence quotes the operator.
@@ -64,7 +61,5 @@ The tool assigns the card's letter, and letters are never reused.
 - Withdraw a card with `close LETTER --reason TEXT`, or replace it with `--superseded-by LETTER`.
 - After an answer lands, re-check everything the card blocks, then run `archive` to move resolved cards to the answered section.
 - Run `show LETTER`, `show <log-id>:<number>`, or `show --ruling N` for a whole card, and `COMMAND --help` for every option.
-- Switches work before or after the command name, a few synonyms are accepted (`--choice` for `--option`, `--why` for `--reason`), letters are case-insensitive, and a usage error prints a corrected example.
-- For several operations at once, pass `--input FILE` or pipe a YAML or JSON document; `--help` shows the format and an example.
 
 See `assets/decision-log-schema.json` for the file's JSON Schema.
