@@ -100,6 +100,12 @@ Set `FLEET_REQUIRE_REAL_HERDR=1` to fail instead of skipping when neither a host
 FLEET_REQUIRE_REAL_HERDR=1 just test-python
 ```
 
+CI splits the modules between two jobs, so each runs in exactly one.
+The real-herdr job installs herdr and runs `just test-python-real-herdr` with `FLEET_REQUIRE_REAL_HERDR=1`: only the modules `REAL_HERDR_MODULES` in `run_tests.py` lists.
+The main job runs `just test-python-main`: every other module.
+A module that starts a real herdr session in the main subset fails, naming the list to add it to, so it cannot skip in a job without herdr and run nowhere; `test_run_tests.py` fails when a module is in neither subset or both.
+`just test-python` and `just ci` still run every module.
+
 ## Python Lint
 
 `just lint-python` checks every Python file under `.ci_scripts/` and `scripts/`, and fails if any of these fails:

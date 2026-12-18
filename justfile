@@ -172,7 +172,15 @@ lint-python:
 # offline unit tests, except the PowerShell installer tests (see test-powershell).
 # Each test module runs in its own process, DOTAGENTS_TEST_JOBS at a time (default: the CPU count).
 # Uses .venv when present, else python3 on PATH; the tests need only the standard library.
-test-python:
+test-python: (_test-python "all")
+
+# The same checks with only the test modules that start a real herdr, as the CI real-herdr job runs.
+test-python-real-herdr: (_test-python "real-herdr")
+
+# The same checks with every other test module, as the main CI job runs.
+test-python-main: (_test-python "main")
+
+_test-python subset:
     #!/usr/bin/env bash
     set -euo pipefail
     cd "{{ root_dir }}"
@@ -184,7 +192,7 @@ test-python:
     roots=()
     while IFS= read -r root; do roots+=("$root"); done < <(python3 .ci_scripts/python_lint_roots.py {{ python_roots }})
     python3 -m compileall -q "${roots[@]}"
-    python3 .ci_scripts/run_tests.py
+    python3 .ci_scripts/run_tests.py --subset "{{ subset }}"
 
 # Run the PowerShell installer tests with the local pwsh, else in a container
 # through test-powershell-container when podman or docker is present. With neither,

@@ -15,6 +15,8 @@ import time
 import uuid
 from pathlib import Path
 
+from run_tests import MAIN, SUBSET_ENV
+
 IMAGE = "localhost/dotagents-herdr-tests:local"
 CONTAINER_MARKER = "DOTAGENTS_HERDR_CONTAINER"
 CONTAINER_PYTHON = "/usr/bin/python3"
@@ -167,6 +169,9 @@ class Session:
         if not self.root.is_relative_to(self.tree):
             raise AssertionError("herdr routing root must be inside the private test tree")
         self.name = "q9-" + uuid.uuid4().hex[:16]
+        if os.environ.get(SUBSET_ENV) == MAIN:
+            # The main CI job has no herdr, so an unlisted module would skip there and run nowhere.
+            raise AssertionError(f"{type(test).__module__} starts real herdr: add it to run_tests.REAL_HERDR_MODULES")
         self.program, reason = dependency()
         if reason:
             _unavailable(test, reason)

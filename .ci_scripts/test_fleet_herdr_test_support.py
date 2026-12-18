@@ -14,6 +14,11 @@ from unittest import mock
 import fleet_herdr_test_support as support
 
 
+def setUpModule():
+    """Let these tests build sessions in any subset; the main subset's refusal has its own test."""
+    unittest.enterModuleContext(mock.patch.dict(os.environ, {support.SUBSET_ENV: "all"}))
+
+
 class DependencyTests(unittest.TestCase):
     def tearDown(self):
         support.dependency.cache_clear()
@@ -231,6 +236,18 @@ class SessionTests(unittest.TestCase):
                 mock.patch.object(support.Session, "command", return_value=created):
             session = support.Session(test, root, tree=tree)
         return session, process
+
+    def test_the_main_subset_refuses_an_unlisted_real_herdr_module(self):
+        test = unittest.TestCase()
+        with tempfile.TemporaryDirectory() as folder, \
+                mock.patch.dict(os.environ, {support.SUBSET_ENV: support.MAIN}), \
+                mock.patch.object(support, "dependency") as dependency, \
+                mock.patch.object(support.subprocess, "Popen") as popen:
+            with self.assertRaisesRegex(AssertionError, "unittest.case starts real herdr: add it to "
+                                                        "run_tests.REAL_HERDR_MODULES"):
+                support.Session(test, Path(folder))
+        dependency.assert_not_called()
+        popen.assert_not_called()
 
     def test_launcher_and_cleanup_are_pinned_to_the_unique_session(self):
         with tempfile.TemporaryDirectory() as folder:
