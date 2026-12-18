@@ -71,6 +71,8 @@ Run `pending list [TARGET]` to see saved and dead messages, which also expires o
 Saved messages keep the sender's `--from`; `pending list` and `pending drop --target TARGET` take `--from NAME` to act only on that sender's messages; a bare-name filter matches that name in the target's fleet.
 Bulk drops claim each message by rename, so one another caller is sending at that moment is skipped.
 `pending drop --target TARGET --from NAME` drops a subset of `--target TARGET --all`, so it grants no new power.
+An identical `prompt` within 60 seconds returns the existing `message_id`; `--again` sends a new copy instead.
+Saved messages live under `$HERDR_SEND_STATE_DIR`, else `$XDG_STATE_HOME/herdr-send`, default `~/.local/state/herdr-send`; change them only with `herdr_send.py`, never by editing or deleting the files.
 
 ## Background Delivery
 
@@ -123,6 +125,7 @@ For `10`, `11`, and `12`, the target was still refusing when the wait ran out.
 ## Sender Names
 
 Fleet identity uses the configuration's `fleet`, else its selected fleet name, else the workspace name in lowercase.
+The wrapper prefixes each message with `[agent <name>@<fleet> (<role>)@<pane>, not operator]`, adding `, reply wanted` before the `]` with `--reply`.
 
 ## Fleet Message Routing
 
