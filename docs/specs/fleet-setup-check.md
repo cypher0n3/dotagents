@@ -169,7 +169,7 @@ skills_sync.py uninstall [--dry-run]
   It never commits, resets, stashes, or discards anything, and git keeps uncommitted changes to files the pull does not update.
   When it cannot fast-forward it changes nothing, prints one `Error:` line that names the cause and the remedy, and exits 1: the checkout is on another branch or detached (switch to the target branch), it has local commits the target lacks (push or move them to a branch, then reset to the target), or git refused for local changes to files the pull updates (commit or discard them).
 - `behind` prints how many commits the checkout is behind the last fetched target, without fetching.
-- `install` follows the [Local Runner](private-forks.md#scheduling) scheduling of the private fork sync: it renders the scheduler files from the skill's `references/launchd/skills-sync.plist.tmpl`, or `references/systemd/skills-sync.service.tmpl` and `skills-sync.timer.tmpl`, and starts them, and it runs only when the operator runs it.
+- `install` follows the [Local Runner](private-forks.md#scheduling) scheduling of the private fork sync: it renders the scheduler files from the skill's `references/skills-sync/` templates (`plist.tmpl`, or `service.tmpl` and `timer.tmpl`), and starts them, and it runs only when the operator runs it.
   macOS gets `~/Library/LaunchAgents/com.dotagents.skills-sync.<id>.plist`, loaded with `launchctl bootstrap gui/<uid>`, logging to `~/Library/Logs/dotagents-skills-sync.<id>.log`.
   Linux gets `dotagents-skills-sync-<id>.service` and `.timer` under `${XDG_CONFIG_HOME:-~/.config}/systemd/user/`, with `Persistent=true`, enabled with `systemctl --user enable --now`.
   `<id>` is the first 12 hex digits of the SHA-1 of the checkout's absolute path.

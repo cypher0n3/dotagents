@@ -163,9 +163,7 @@ class Scheduler:
 
 def _template(path: Path) -> Path:
     """Return the template a scheduler file is rendered from."""
-    if path.suffix == ".plist":
-        return REFERENCES / "launchd" / "skills-sync.plist.tmpl"
-    return REFERENCES / "systemd" / f"skills-sync{path.suffix}.tmpl"
+    return REFERENCES / "skills-sync" / f"{path.suffix[1:]}.tmpl"
 
 
 @dataclass(frozen=True)

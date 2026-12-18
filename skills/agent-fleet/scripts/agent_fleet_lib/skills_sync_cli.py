@@ -31,7 +31,7 @@ class Io:
 def build_parser() -> cli_tolerance.TolerantParser:
     """Return the skills_sync.py parser."""
     parser = cli_tolerance.TolerantParser(
-        input_example='command: "pull"\n', prog="skills_sync.py",
+        input_example='command: "install"\nat: "07:30"\n', prog="skills_sync.py",
         description="Keep the skills checkout current with upstream main or the private fork's branch.",
         synonyms={"--dryrun": "--dry-run", "--time": "--at"})
     parser.add_argument("command", choices=("pull", "behind", "install", "uninstall"),
