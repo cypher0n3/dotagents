@@ -1480,6 +1480,14 @@ Automatic registration SHALL modify only the selected fleet mapping in an existi
 
 The setup check SHALL ask for the role of an automatically detected persistent agent whose entry has no role.
 
+## Decision Provenance Requirements
+
+This requirement says where operator provenance is recorded.
+
+### R-FLEET-176: Decision Log is the Sole Provenance Record
+
+The decision log SHALL be the sole record of operator provenance, and no work product (code, requirements, specifications, feature files, or documentation) SHALL cite a decision-log card, letter, or ruling.
+
 ## Peer Requirements
 
 [Peer Agents in Lanes Requirements](peer-agents-requirements.md) owns lane folders, instruction order, folder identity, map membership, lane assignment, claims, addressing, and distinct peer tracking.

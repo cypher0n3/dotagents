@@ -623,7 +623,7 @@ Liveness after dispatch:
 
 ## Operator Decision Queue
 
-Traces To: R-FLEET-011
+Traces To: R-FLEET-011, R-FLEET-176
 
 The operator decision queue is kept with the `decision-log` skill, a standalone CLI over one YAML file that is neither part of `agent-fleet` nor an extension of task-management, so any project or agent can use it:
 
@@ -635,6 +635,8 @@ Every cut re-checks cards against landed work before publishing.
 An audit that copies a NEEDS-OWNER verdict without grepping the owning unit for a RESOLVED section ships phantom decisions.
 
 Every landed answer triggers the blocker-staleness scan.
+
+The decision log is the sole record of operator provenance, and no work product (code, requirements, specifications, feature files, or documentation) cites a decision-log card, letter, or ruling.
 
 The [Decision Log](decision-log.md) specification is the authority for the card schema and commands.
 
