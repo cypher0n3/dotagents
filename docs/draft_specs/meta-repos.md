@@ -402,42 +402,42 @@ A meta repository set up for a fleet has:
 
 The `agent-fleet` skill's Fleet Setup guide (`skills/agent-fleet/references/fleet-setup.md`) points here instead of repeating the list.
 A check, `fleet_meta.py check`, reports each need that is missing as a YAML entry and exits 3 when any is missing.
-It creates nothing except the missing inbox folders described next.
+It creates nothing except the known-agent paths described next.
 
 ### Missing Inboxes
 
 Traces To: R-META-DRAFT-014
 
-`fleet_meta.py check` finds the known agents as [Missing Inboxes](peer-agents.md#missing-inboxes) defines them, resolves each one's inbox with the fleet layout, and creates each missing inbox folder, with its parents and its `read/` subfolder.
+`fleet_meta.py check` delegates known-agent home and inbox completion to [Missing Inboxes](../specs/fleet-config.md#missing-inboxes), including its validation and creation notes.
+A missing agent folder is reported as a setup finding, without creating it.
 For each folder it creates it prints `Note: created <path>`, and it lists the path in the YAML result under `created`.
 With `--dry-run` it creates nothing, prints `Note: would create <path>`, and lists the paths under `would_create`.
 A missing inbox is therefore not an error and does not change the exit status.
 A folder that cannot be created, for example from a read-only parent, is an error line for that agent, and the check keeps going, as Reporting Every Error requires.
-The check never creates an inbox for a name that is not known, and it never removes or changes an existing inbox.
+The check never creates paths for an unknown name or removes existing inbox contents.
 Kickoff and the send tool apply the same rule when they need an inbox that is missing.
 
 ### Tracked Fleet File
 
 Traces To: R-META-DRAFT-015
 
-A meta repository may track its own fleet's configuration at `<meta checkout>/agents/fleet-config.yaml` (see [Agents Folder Layout](agents-folder-layout.md)).
+A meta repository may track its own fleet's configuration at `<meta checkout>/agents/fleet-config.yaml` (see [Fleet Configuration and Agent File Layout](../specs/fleet-config.md#discovery-and-precedence)).
 For several fleets it may instead track `<meta checkout>/agents/fleets.yaml`, a map from fleet name to that fleet's configuration; the map key names the fleet, so a value needs no `fleet` key, and one that has it must match.
 That is supported but not preferred: multi-fleet configuration and cross-fleet settings belong in the per-user `${XDG_CONFIG_HOME:-~/.config}/agent-fleet/fleets.yaml`, and setup recommends it.
 Both tracked files in one repository is a configuration error that names both.
 In the rest of this section, the tracked file means `agents/fleet-config.yaml` or the fleet's entry in `agents/fleets.yaml`.
 
-It is the same file, with the same schema, as the per-user file at `${XDG_CONFIG_HOME:-~/.config}/agent-fleet/fleets/<fleet>/fleet-config.yaml`, so the meta repository can keep the fleet's layout, `agents` map, and `meta` block under version control.
+It is the same file, with the same schema, as the per-user file at `${XDG_CONFIG_HOME:-~/.config}/agent-fleet/fleet-config.yaml`, so the meta repository can keep the fleet's layout, `agents` map, and `meta` block under version control.
 The file holds configuration only.
 Panes, sessions, status, and any other live state never go in it, so the ban on status mirror files in R-FLEET-019 still holds.
 
-- Fleet name: the file carries a top-level `fleet` key naming the fleet it belongs to; the schema gains the key, optional in the per-user file, where the folder names the fleet, and required in the tracked file.
+- Fleet name: the file carries a top-level `fleet` key naming the fleet it belongs to; the schema gains the key, optional in a multi-fleet map, where the map key names the fleet, and required in a single-fleet tracked file.
   A tracked file whose `fleet` differs from the fleet being run, or has none, is a configuration error that names both and the file.
 - Which file wins: when the per-user file for that fleet exists, it is read whole, and the tracked file is not merged or read for any key.
   The tool writes one `Note: <tracked path> is ignored; <per-user path> is used` per run, naming both paths.
-- No second copy: a tool that would create the per-user file, such as a setup step or a move from an old path, does nothing when the tracked file exists and prints a Note naming it.
+- No second copy: a tool that would create the per-user file, such as a setup step, does nothing when the tracked file exists and prints a Note naming it.
   A tool that would create the tracked file does nothing when the per-user file exists and prints a Note naming it.
-- Precedence of the other layers is unchanged: the flag, the environment variable, the project file, the user-wide file at `${XDG_CONFIG_HOME:-~/.config}/agent-fleet/fleet-config.yaml`, and the built-in defaults.
-  The tracked file takes the place of the project file for its fleet.
+- File selection follows [Discovery and Precedence](../specs/fleet-config.md#discovery-and-precedence), including whole-file precedence.
 
 ### Setup Flow
 
@@ -454,7 +454,7 @@ This section lists only the questions of the `meta` area, which that flow asks i
 6. Existing files: which of the three instruction files exist, and whether to extend or replace each, never overwriting without showing the change.
 
 The envoy question and the configuration home question belong to the `envoy` and `config` areas, which [Fleet Setup Check](fleet-setup-check.md#areas) asks once for every fleet, with or without a meta repository.
-For a meta fleet the configuration home options are the per-user file at `${XDG_CONFIG_HOME:-~/.config}/agent-fleet/fleets/<fleet>/fleet-config.yaml` and the tracked `fleet-config.yaml` at the meta root, which holds no secrets or host-specific values, as [Tracked Fleet File](#tracked-fleet-file) says; when either file already exists the other is not offered.
+For a meta fleet the configuration home options are the per-user file at `${XDG_CONFIG_HOME:-~/.config}/agent-fleet/fleet-config.yaml` and the tracked `agents/fleet-config.yaml` at the meta root, which holds no secrets or host-specific values, as [Tracked Fleet File](#tracked-fleet-file) says; when either file already exists the other is not offered.
 
 After the last answer the agent writes, in this order: the `meta` block of `fleet-config.yaml`, the `.gitignore` entries, the `justfile` recipes, the three instruction files from the examples, and the agent homes.
 It then runs `fleet_meta.py check`, which the setup check of [Fleet Setup Check](fleet-setup-check.md) also runs, and reports the result.
@@ -470,7 +470,7 @@ The examples use the placeholder names `example-meta`, `app`, and `lib`, and are
 - [`meta-repos/examples/meta-repo-agents.md`](meta-repos/examples/meta-repo-agents.md): the `AGENTS.md` at a meta repository root.
 - [`meta-repos/examples/meta-repo-meta.md`](meta-repos/examples/meta-repo-meta.md): the `meta.md` of a meta repository.
 - [`meta-repos/examples/agent-home-agents.md`](meta-repos/examples/agent-home-agents.md): the agent-home `AGENTS.md` of a fleet agent that works in a meta repository, following the structure of the per-agent file in [Agent Fleet Coordination](../specs/agent-fleet.md#per-agent-agentsmd-structure).
-- [`meta-repos/examples/fleet-example.md`](meta-repos/examples/fleet-example.md): a representative fleet in a meta repository with one captain, two numbered workers, a reviewer, and an envoy, with its `fleet-config.yaml`, folder tree, and an `AGENTS.md` for each role home.
+- [`meta-repos/examples/fleet-example.md`](meta-repos/examples/fleet-example.md): a representative fleet in a meta repository with one captain, two peers in one lane, a reviewer, and an envoy, with its `fleet-config.yaml`, folder tree, and an `AGENTS.md` for each role home.
   The envoy role is defined in [Envoy Agents](envoy-agents.md).
 
 On promotion they move to the `agent-fleet` skill's references, beside its existing example, and Fleet Setup links them.
@@ -485,7 +485,7 @@ A promotion also changes these, in the same change:
 - Fleet Configuration and Agent File Layout (`docs/specs/fleet-config.md`) and its schema file gain the `meta` key.
 - `kickoff.py` gains the `instructions` key and reads children from the inventory; `repo-hygiene` gains the layout-aware scan.
 - Fleet Setup points to the setup flow of [Fleet Setup Check](fleet-setup-check.md), which asks the meta questions and whether the user wants an envoy, and links this draft's examples.
-- R-FLEET-019 is reworded to allow the tracked fleet configuration file explicitly: the ban on `fleet.yaml`, roster files, and cached pane maps stays, and a configuration-only fleet file at a meta repository's root, as the Tracked Fleet File section defines, is not a status mirror.
+- R-FLEET-019 is reworded to allow the tracked fleet configuration file explicitly: the ban on `fleet.yaml`, roster files, and cached pane maps stays, and a configuration-only fleet file under a meta repository's `agents/`, as the Tracked Fleet File section defines, is not a status mirror.
 - The `fleet` key is added to the schema file, and the shared reader gains the tracked file and the rule for which file wins.
 
 ## Open Questions
@@ -500,7 +500,7 @@ A promotion also changes these, in the same change:
    Answered by the owner: an error when a pin needs it, a warning otherwise.
 5. The name of the tracked fleet file.
    Answered by the owner: `fleet-config.yaml` for a meta repository with one fleet, and `fleets.yaml` for one with several (see [Tracked Fleet File](#tracked-fleet-file)).
-   Refined by the owner: both files move under `agents/`, and the per-user `fleets.yaml` is preferred over a tracked one (see [Agents Folder Layout](agents-folder-layout.md)).
+   Refined by the owner: both files move under `agents/`, and the per-user `fleets.yaml` is preferred over a tracked one (see [Fleet Configuration and Agent File Layout](../specs/fleet-config.md#discovery-and-precedence)).
 6. Whether an envoy may be a meta agent that commits to the meta repository.
    Answered by the owner: yes, and that is the default (see [Envoy Agents](envoy-agents.md#open-questions)).
 7. How a meta agent differs from a captain in the pin.
