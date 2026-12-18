@@ -160,8 +160,8 @@ class FlowRepairTest(unittest.TestCase):
             code = todos.main()
         return code, out.getvalue(), err.getvalue()
 
-    def test_read_only_commands_repair_the_file_and_report_each_repair(self) -> None:
-        code, out, err = self.cli("list", "--tag", "pool")
+    def test_an_explicit_update_repairs_the_file_and_reports_each_repair(self) -> None:
+        code, out, err = self.cli("update", "a", "--priority", "high")
         self.assertEqual(code, 0)
         self.assertIn("a", out)
         lines = err.splitlines()

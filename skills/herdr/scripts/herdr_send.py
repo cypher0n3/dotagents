@@ -78,13 +78,18 @@ def validate_args(args: Namespace) -> str | None:
     return None
 
 
-def main() -> int:
-    """Parse the command line, run the command, print its report, and return its exit code."""
+# The message switches the shared helper reads standard input for (docs/specs/cli-tolerance.md, Command Input).
+MESSAGE = cli_tolerance.MessageSwitches(text="--text", stdin="-", others=("--file",))
+
+
+def main(argv: list[str] | None = None) -> int:
+    """Parse argv, by default the command line, run the command, print its report, and return its exit code."""
     parser = setup_arg_parser()
-    args = cli_tolerance.parse(parser, sys.argv[1:])
+    args = cli_tolerance.parse(parser, sys.argv[1:] if argv is None else argv)
     usage_error = validate_args(args)
     if usage_error:
         parser.error(usage_error)
+    cli_tolerance.arguments_checked()
     command = f"pending {args.pending_command}" if args.command == "pending" else args.command
 
     try:
@@ -99,4 +104,4 @@ def main() -> int:
 
 
 if __name__ == "__main__":
-    sys.exit(main())
+    sys.exit(cli_tolerance.run_with_input(main, sys.argv[1:], message=MESSAGE))

@@ -79,7 +79,7 @@ NEXT_STEPS = {
 }
 
 
-class WaitTimeout(Exception):
+class WaitTimeout(cli_tolerance.ToolError):
     """The wait ran out while the target kept refusing."""
 
     def __init__(self, last: SendError):
@@ -245,7 +245,7 @@ def read_message_text(args: Namespace) -> str:
         except OSError as e:
             raise SendError(EXIT_INVALID_INPUT, f"Failed to read file: {e}") from e
 
-    return sys.stdin.read().strip()
+    return cli_tolerance.stdin_message().strip()
 
 
 def refusal_block(error: SendError | None) -> dict[str, Any] | None:
@@ -495,14 +495,7 @@ def run_prompt(args: Namespace, runner: HerdrRunner) -> tuple[Report, int]:
     wait = DEFAULT_PROMPT_WAIT if args.wait is None else args.wait
     store = pending.PaneStore(target.pane_id)
     store.sweep(time.time())
-    fleet_monitor = args.external_caller and args.from_role == FLEET_MONITOR_ROLE
-    short = len(fitted) < pending.MIN_REPEAT_LENGTH
-    existing = None if fleet_monitor or short else store.recent(text, args.from_role, time.time())
-    if existing is None:
-        existing = _new_record(target, text, wait, args)
-        store.save(existing)
-    else:
-        cli_tolerance.note_fix(sys.stderr, "returned the existing message, which already holds this request")
+    existing = _hold_prompt(args, target, store, text, fitted=fitted, wait=wait)
     delivery = Delivery(target, store, existing["message_id"], own_pane)
     waiter = Waiter(wait, args.interval, delivery.note_refusal)
     error, timed_out = None, False
@@ -521,6 +514,21 @@ def run_prompt(args: Namespace, runner: HerdrRunner) -> tuple[Report, int]:
         # herdr_send keeps no send log; the report on stdout is the record (the service's journal keeps it).
         report.update(external_caller=True, from_role=args.from_role)
     return report, code
+
+
+def _hold_prompt(args: Namespace, target: Target, store: pending.PaneStore, text: str, *, fitted: str,
+                 wait: float) -> dict[str, Any]:
+    """Save a new prompt, or reuse one delivered within the repeat window. --again always saves."""
+    fleet_monitor = args.external_caller and args.from_role == FLEET_MONITOR_ROLE
+    short = len(fitted) < pending.MIN_REPEAT_LENGTH
+    again = bool(getattr(args, "again", False))
+    existing = None if fleet_monitor or short or again else store.recent(text, args.from_role, time.time())
+    if existing is None:
+        existing = _new_record(target, text, wait, args)
+        store.save(existing)
+        return existing
+    cli_tolerance.note_fix(sys.stderr, "returned the existing message, which already holds this request")
+    return existing
 
 
 def _hand_off(report: Report, store: pending.PaneStore) -> int:

@@ -2,8 +2,6 @@
 
 from __future__ import annotations
 
-import contextlib
-import dataclasses
 import io
 import sys
 from pathlib import Path
@@ -14,15 +12,12 @@ from .io_ops import check_data, validate_todos_structure
 from .models import drop_missing_dependencies
 from .repair import KIND
 
-# The repair is only read here, never written, and the command already holds the lock it needs (spec: Loading).
-_READ_KIND = dataclasses.replace(KIND, lock=lambda _path: contextlib.nullcontext())
-
 
 def load_and_validate_file(file_path: Path) -> dict[str, Any] | int:
     """Load the file as repaired in memory and run the checks a write runs; return its data, or print the error
     and return exit code 1."""
     try:
-        data = file_repair.load_repaired(file_path, _READ_KIND, "todos", io.StringIO(), dry_run=True)
+        data = file_repair.load_repaired(file_path, KIND, "todos", io.StringIO(), dry_run=True)
         if not isinstance(data, dict):
             raise ValueError(f"{file_path} must hold a YAML mapping")
         validate_todos_structure(data, allow_missing=True)

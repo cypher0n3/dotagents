@@ -67,14 +67,22 @@ def check_arguments(parser: argparse.ArgumentParser, args: argparse.Namespace) -
         _normalise_created(parser, args)
 
 
-def main() -> int:
-    """Parse the command line, run the command, and return its exit code."""
+def _is_read_only(args: argparse.Namespace) -> bool:
+    """Return whether the command only displays tasks or metadata."""
+    if args.command in _READ_ONLY:
+        return True
+    return args.command == "meta" and (args.show or (args.title is None and args.created is None))
+
+
+def main(argv: list[str] | None = None) -> int:
+    """Parse argv, by default the command line, run the command, and return its exit code."""
     parser = setup_arg_parser()
-    args = cli_tolerance.parse(parser, sys.argv[1:])
+    args = cli_tolerance.parse(parser, sys.argv[1:] if argv is None else argv)
     check_arguments(parser, args)
+    cli_tolerance.arguments_checked()
     path = args.file or get_default_path()
     command = args.command
-    if command != "init" and path.is_file():
+    if command != "init" and not _is_read_only(args) and path.is_file():
         try:
             file_repair.load_repaired(path, KIND, "todos", sys.stderr, bool(getattr(args, "dry_run", False)))
         except file_repair.RepairError as e:
@@ -96,10 +104,10 @@ def main() -> int:
         "clean": lambda: clean_todos(path, args.dry_run),
         "meta": lambda: meta_command(path, args),
     }
-    if command in _READ_ONLY:
+    if _is_read_only(args):
         return handlers[command]()
     return run_locked(path, handlers[command])
 
 
 if __name__ == "__main__":
-    sys.exit(main())
+    sys.exit(cli_tolerance.run_with_input(main, sys.argv[1:]))

@@ -12,6 +12,7 @@ if not __package__:
     sys.path.insert(0, str(Path(__file__).parent))
 
 main = importlib.import_module("decision_log_lib.cli").main
+cli_tolerance = importlib.import_module("decision_log_lib").cli_tolerance
 
 if __name__ == "__main__":
-    sys.exit(main())
+    sys.exit(cli_tolerance.run_with_input(main, sys.argv[1:]))

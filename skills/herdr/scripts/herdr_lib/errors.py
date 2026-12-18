@@ -11,6 +11,7 @@ from .exit_codes import (
     EXIT_TARGET_ERROR,
     EXIT_WORKING_REFUSED,
 )
+from . import cli_tolerance
 
 _DEFAULT_REASONS = {
     EXIT_BUSY: "busy",
@@ -23,7 +24,7 @@ _DEFAULT_REASONS = {
 }
 
 
-class SendError(Exception):
+class SendError(cli_tolerance.ToolError):
     """Base error with exit code and a short machine-readable reason."""
 
     def __init__(self, exit_code: int, message: str, reason: str | None = None):

@@ -13,6 +13,14 @@ from .checks import load_profiles
 TolerantParser = cli_tolerance.TolerantParser
 
 
+INPUT_EXAMPLE = """prompt:
+  target: "coder"
+  text: "Review the build"
+  from-role: "lead"
+  external-caller: true
+"""
+
+
 def _free_text(value: str) -> str:
     """Read an escaped line break in --text as a line break."""
     return cli_tolerance.read_escaped_breaks("--text", value, sys.stderr)
@@ -21,6 +29,8 @@ def _free_text(value: str) -> str:
 def setup_arg_parser() -> TolerantParser:
     """Set up argument parser with all subcommands."""
     parser = TolerantParser(
+        input_example=INPUT_EXAMPLE,
+        checks_after_parse=True,
         description="Fail-closed safe-send gate for herdr agent messaging",
         epilog="Run 'herdr_send.py COMMAND --help' for detailed command usage.",
     )
@@ -144,6 +154,11 @@ def _command(
             action="store_true",
             help="Keep a message still refused after --wait saved without starting the background deliverer "
                  "(result timeout or refused, as before); for a caller that drops stale messages itself",
+        )
+        cmd.add_argument(
+            "--again",
+            action="store_true",
+            help="Send even when the same text and role were delivered within 60 seconds",
         )
         cmd.add_argument(
             "--raw-fallback",
