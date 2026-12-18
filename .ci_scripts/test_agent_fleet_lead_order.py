@@ -165,7 +165,8 @@ class AnchorTests(InstanceCase):
                 self.tick(4000)
                 self.drop_name(**change)
                 self.tick(4000)
-                self.assertTrue(self.last()["skip_reason"].startswith("lead-missing:"))
+                entries = [entry for entry in self.decisions() if entry["time"] == self.last()["time"]]
+                self.assertTrue(any(entry.get("skip_reason", "").startswith("lead-missing:") for entry in entries))
 
 
 class WorkerKindTests(InstanceCase):

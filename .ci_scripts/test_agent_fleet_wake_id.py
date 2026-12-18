@@ -120,6 +120,10 @@ class CoordinatorRetryTests(noidle_tests.LadderCase):
         self.board([{**PENDING_TASK, "status": "in_progress"}])
 
     def test_a_duty_wake_resent_after_an_ambiguous_send_logs_review_retry(self) -> None:
+        self.daemon = self.live_daemon()
+        self.daemon.state["leads"]["lead"] = {"work_area": str(self.root), "clock": {"duty": self.world.now()}}
+        self.policy["gates"]["min_other_agents_working"] = 0
+        self.write_policy()
         self.world.send_results = [(sender.TIMEOUT_EXIT, {})]
         self.tick()
         first = [p for p in self.world.prompts() if p[3] == "coord"]

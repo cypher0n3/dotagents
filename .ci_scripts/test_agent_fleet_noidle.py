@@ -246,6 +246,8 @@ class LeadLadderTests(LadderCase):
     def setUp(self) -> None:
         super().setUp()
         self.board([])
+        self.policy["prompting"]["duty_seconds"] = 660
+        self.write_policy()
 
     def cards(self, command: str) -> list[list[str]]:
         return [call for call in self.world.calls if call[2:3] == [command] and "no-idle:lead" in call]
@@ -256,7 +258,7 @@ class LeadLadderTests(LadderCase):
         self.assertEqual(self.events("lead"),
                          ["REVIEW-WAKE lead backlog-review", "MISS 1 lead backlog-review: reprompt"])
         self.tick(60)
-        self.assertTrue(self.world.prompt_text(self.world.prompts()[-1]).startswith("WAKE: no-idle-violation\n"))
+        self.assertTrue(self.world.prompt_text(self.world.prompts()[-1]).startswith("WAKE: hourly-duties\n"))
         self.assertIn("Missed outcome: backlog-review", self.wake_text())
         self.tick(WINDOW)
         self.tick(WINDOW)
@@ -275,6 +277,7 @@ class LeadLadderTests(LadderCase):
         del self.daemon.policy["leads"][0]["coordinator"]
         with mock.patch.object(self.daemon, "reload"):
             self.tick(WINDOW)
+            self.tick(60)
             self.tick(WINDOW)
         self.assertEqual(self.events("lead")[-1], "MISS 2 lead backlog-review: coordinator")
         self.assertEqual(self.cards("add"), [])
@@ -287,6 +290,7 @@ class LeadLadderTests(LadderCase):
         self.write_policy()
         self.tick()
         self.tick(WINDOW)
+        self.tick(60)
         sent = len(self.world.prompts())
         self.tick(WINDOW)
         pings = [call for call in self.world.prompts()[sent:] if call[3] == "coord"]
@@ -300,6 +304,7 @@ class LeadLadderTests(LadderCase):
     def test_an_outcome_resets_the_ladder_and_closes_the_card(self) -> None:
         self.tick()
         self.tick(WINDOW)
+        self.tick(60)
         self.tick(WINDOW)
         self.assertEqual(len(self.cards("add")), 1)
         self.board([{**PENDING_TASK, "status": "in_progress"}])
@@ -309,24 +314,26 @@ class LeadLadderTests(LadderCase):
         self.assertNotIn("lead", self.daemon.state["outcome_checks"])
 
     def test_a_due_backlog_review_and_a_pending_violation_share_one_wake(self) -> None:
-        self.policy["prompting"]["backlog_review_seconds"] = 1200
+        self.policy["prompting"]["duty_seconds"] = 1200
         self.write_policy()
         self.tick()
         self.tick(WINDOW)
         self.tick(WINDOW)
         reasons = next(entry["reasons"] for entry in reversed(self.decisions()) if entry["decision"] == "wake")
-        self.assertIn("backlog-review", reasons)
-        self.assertIn("no-idle-violation", reasons)
+        self.assertEqual(reasons, ["hourly-duties"])
+        self.assertIn("No-idle violation:", self.wake_text())
         self.assertIn("REVIEW-WAKE lead no-idle-violation", self.events("lead"))
-        self.assertEqual(self.events("lead").count("REVIEW-WAKE lead backlog-review"), 2)
+        self.assertEqual(self.events("lead").count("REVIEW-WAKE lead backlog-review"), 1)
 
-    def test_running_review_counts_work_in_motion(self) -> None:
+    def test_reaching_minimum_clears_work_pending_check(self) -> None:
+        self.policy["gates"]["min_other_agents_working"] = 1
+        self.write_policy()
         self.board([PENDING_TASK])
-        self.world.agents[1] = agent("w1:p2", "coder", status="working")
         self.tick()
-        self.assertEqual(self.events("lead"), ["REVIEW-WAKE lead running-review"])
+        self.world.agents[1] = agent("w1:p2", "coder", status="working")
+        self.assertEqual(self.events("lead"), ["REVIEW-WAKE lead work-pending"])
         self.tick(WINDOW)
-        self.assertEqual(self.events("lead")[-1], "CHECKED lead running-review: motion")
+        self.assertEqual(self.events("lead")[-1], "CHECKED lead work-pending: minimum working agents reached")
 
     def test_backlog_review_does_not_count_motion(self) -> None:
         self.tick()
@@ -342,6 +349,10 @@ class LeadLadderTests(LadderCase):
             self.tick(60)
             self.assertEqual(self.last()["skip_reason"], "input-not-empty")
         self.assertEqual(self.events("lead")[1:], ["MISS 1 lead backlog-review: reprompt"])
+        self.tick(WINDOW)
+        self.assertEqual(self.events("lead")[-1], "MISS 1 lead backlog-review: reprompt")
+        self.world.screens["w1:p1"] = f"{RULE}\n> \n{RULE}\n"
+        self.tick()
         self.tick(WINDOW)
         self.assertEqual(self.events("lead")[-1], "MISS 2 lead backlog-review: operator")
 
@@ -364,6 +375,7 @@ class LeadLadderTests(LadderCase):
     def test_a_rotation_that_drops_every_ladder_line_still_resumes_from_the_backup(self) -> None:
         self.tick()
         self.tick(WINDOW)
+        self.tick(60)
         self.tick(WINDOW)
         self.assertEqual(self.events("lead")[-1], "MISS 2 lead backlog-review: operator")
         path = self.state / eventlog.EVENT_LOG

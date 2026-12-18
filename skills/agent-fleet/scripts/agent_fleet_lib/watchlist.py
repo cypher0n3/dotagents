@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import re
 import shutil
+from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from pathlib import Path
@@ -12,7 +13,7 @@ from typing import cast
 from .errors import FleetError
 from .lockfile import locked, prune_backups
 from .names import NAME_PATTERN, is_safe_name
-from .yamlio import atomic_write, dump_yaml, load_mapping, plain
+from .yamlio import atomic_write, dump_yaml, load_mapping, load_yaml, plain
 
 
 @dataclass(frozen=True)
@@ -59,11 +60,11 @@ def watch_errors(document: object) -> list[str]:
     return errors
 
 
-def load_watch(path: Path) -> dict[str, list[str]]:
+def load_watch(path: Path, *, reader: Callable[[Path], object] = load_yaml) -> dict[str, list[str]]:
     """Return the validated watch list; a missing file is an empty list."""
     if not path.is_file():
         return {}
-    document = plain(load_mapping(path))
+    document = plain(load_mapping(path, reader=reader))
     errors = watch_errors(document)
     if errors:
         raise FleetError(f"invalid hang watch list {path}: " + "; ".join(errors))

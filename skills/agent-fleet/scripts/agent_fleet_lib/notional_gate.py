@@ -2,14 +2,14 @@
 
 from __future__ import annotations
 
-from collections.abc import Callable
-from dataclasses import dataclass
+from collections.abc import Callable, Mapping
+from dataclasses import dataclass, field
 from datetime import datetime, time
+from pathlib import Path
 
-from . import board, budget, grants, meter
-from .noidle_outcome import NOTIONAL_TAG
-from .backends import SeatView, local_entries, seat_backend
+from . import backends, board, budget, cli_tolerance, grants, meter
 from .errors import FleetError
+from .noidle_outcome import NOTIONAL_TAG
 
 
 @dataclass(frozen=True)
@@ -35,6 +35,8 @@ class GateIo:
     read_meter: Callable[[dict], meter.Reading]
     append: Callable[[str], None]
     tasks: Callable[[], list[dict]]
+    env: Mapping[str, str] = field(default_factory=dict)
+    registry_path: Path | None = None
 
 
 @dataclass(frozen=True)
@@ -46,7 +48,7 @@ class Decision:
     grant_command: str | None = None
 
 
-class Denied(Exception):
+class Denied(cli_tolerance.ToolError):
     """A rule ended the gate with a denial; the message is the reason."""
 
     def __init__(self, reason: str, grant_command: str | None = None) -> None:
@@ -59,9 +61,15 @@ def grant_request(pool: str) -> str:
     return f"fleet-monitor-policy grant add {pool} <AMOUNT> --until <TIME>"
 
 
-def _is_local(policy: dict, name: str, kind: str = "", model: str | None = None) -> bool:
-    """Return whether a seats.local entry matches the seat, so it runs on a local backend and spends no pool."""
-    return seat_backend(local_entries(policy), SeatView(name=name, kind=kind, state="", model=model)) is not None
+def _is_local(io: GateIo, name: str) -> bool:
+    """Return whether the named agent's entry counts as local (R-FLEET-052, R-FLEET-137)."""
+    registry: list[dict] | None = None
+    if io.registry_path is not None:
+        try:
+            registry = backends.load_registry(io.registry_path)
+        except FleetError:
+            registry = None
+    return backends.local_backend(backends.agent_entry(io.env, io.policy, name), registry) is not None
 
 
 def _pool(policy: dict, facts: Facts) -> dict:
@@ -142,7 +150,7 @@ def _running(io: GateIo, pool: str) -> list[str]:
         seat = board.assignee_name(task)
         if f"budget:{pool}" in tags:
             seats.append(seat)
-        elif not any(tag.startswith("budget:") for tag in tags) and not (seat and _is_local(io.policy, seat)):
+        elif not any(tag.startswith("budget:") for tag in tags) and not (seat and _is_local(io, seat)):
             seats.append(seat)
     return seats
 
@@ -193,7 +201,7 @@ def _burn(io: GateIo, pool: str, allowance: dict | None, reading: meter.Reading,
 
 def _decide(io: GateIo, facts: Facts) -> str:
     """Apply the rules in order and return why the seat is allowed; a denial raises Denied."""
-    if _is_local(io.policy, facts.seat, facts.kind, facts.model):
+    if _is_local(io, facts.seat):
         return "local seat"
     pool = _pool(io.policy, facts)
     grant = grants.find_grant(io.policy, pool["name"], io.now)

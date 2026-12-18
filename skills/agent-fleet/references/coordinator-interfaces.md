@@ -29,7 +29,7 @@ Follow [Safe-Send Integration](../../../docs/specs/agent-fleet.md#safe-send-inte
 ### Hang Watch List
 
 The hang watch list is keyed by lead, with the herdr names each lead dispatches.
-It lives beside the daemon policy at `$XDG_CONFIG_HOME/fleet-monitor/<fleet>/hang_watch.yaml` (default `~/.config`).
+It lives beside the daemon policy at `$XDG_CONFIG_HOME/agent-fleet/fleets/<fleet>/hang_watch.yaml` (default `~/.config`).
 The list is the one bounded exception to the no-roster rule: it holds only the mapping from a name to the lead that dispatched it.
 Every tick the daemon checks each name against the live herdr listing, flags a miss in `wake_log.yaml`, and drops the name through the writer after `hang_watch.miss_ticks` consecutive misses (default 3).
 A lead's dispatch registers a name with `fleet_monitor_policy.py watch add <lead> <name>`, and `seat_watch.py` maps a new seat to a lead by workspace, matching the lead's `worker_workspace_id` in policy.
@@ -156,12 +156,6 @@ The lock is a tool a lead calls directly, not a request to the coordinator.
 - Output: per pool, usage against the straight-line mark for the window, flagged over-pace or behind-pace, with a same-hour escalation for over-pace.
 - Usage comes in whole-percent steps, so pace is measured against the straight line from the window start, never projected from an interval shorter than a few steps.
 - Each run confirms `resets_at` against the reset the provider reports, and a mismatch is flagged in place of a pace result.
-
-### Cross-Host Relay
-
-- Input: a target host, a payload file path, and a short description.
-- Output: an acknowledgment id returned by the receiving side; no acknowledgment means the relay is not receipt.
-- Used for relaying a shared repository update to other hosts.
 
 ### Host Change Runbook Helper
 

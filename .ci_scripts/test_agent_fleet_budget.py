@@ -244,6 +244,27 @@ class GrantTests(unittest.TestCase):
             grants.notional_start_text("pro", ("a b", "k", "m", "e"), NOW, 1)
 
 
+def local_policy(data: dict, names: object, directory: Path) -> dict:
+    """Use real entry files to classify local agents rather than replace the classifier."""
+    if names is None:
+        return data
+    result = copy.deepcopy(data)
+    result["leads"][0]["work_area"] = str(directory)
+    entries = {str(name): {"purpose": "Tests local classification.", "kind": "pi", "backend": "test-local"}
+               for name in names}
+    (directory / "fleet-config.yaml").write_text(yamlio.dump_yaml({"agents": entries}), encoding="utf-8")
+    return result
+
+
+def local_registry(directory: Path) -> Path:
+    """Write a real local registry fixture for gate classification."""
+    path = directory / "backends.yaml"
+    entry = {"name": "test-local", "type": "local", "endpoint": "http://local.example:8080",
+             "models": ["test-model"], "lanes": 1, "status": "available"}
+    path.write_text(yamlio.dump_yaml({"backends": [entry]}), encoding="utf-8")
+    return path
+
+
 class FakeGate:
     """An in-memory gate edge: event log, board, and one meter reading."""
 
@@ -251,11 +272,18 @@ class FakeGate:
         self.log: list[str] = list(kw.get("log", []))
         self.tasks = list(kw.get("tasks", []))
         self.reading = kw.get("reading") or reading(used)
+        directory = Path(tempfile.mkdtemp())  # scratch_env removes the test-run directory at exit.
+        policy_data = local_policy(policy_data, kw.get("local_names"), directory)
+
+        registry_path = kw.get("registry_path")
+        if kw.get("local_names") is not None:
+            registry_path = local_registry(directory)
         self.io = gate.GateIo(policy=policy_data, now=NOW, local_time=kw.get("local", time(14, 0)),
                               entries=lambda: list(self.log), log_started=lambda: kw.get("log_started"),
                               read_meter=lambda pool: self.reading,
                               append=lambda text: self.log.append(f"2026-12-12T12:00:00Z {text}"),
-                              tasks=self.board)
+                              tasks=self.board, env=kw.get("env") or {},
+                              registry_path=registry_path)
 
     def board(self) -> list[dict]:
         if self.tasks == ["unreadable"]:
@@ -282,14 +310,32 @@ class GateRuleTests(unittest.TestCase):
         self.assertIn("METER pro", fake.log[0])
         self.assertTrue(fake.log[1].endswith("NOTIONAL-START pro w1 pi small low 2026-12-12T12:00:00Z used=20"))
 
-    def test_local_seat_by_pattern_or_kind_model(self) -> None:
-        data = base_policy()
-        data["seats"] = {"local": [{"backend": "b", "name_pattern": "loc-*"},
-                                   {"backend": "b", "kind": "pi", "model": "qwen"}]}
-        self.assertEqual(FakeGate(data).decide(seat="loc-1", pool=None).reason, "local seat")
-        fake = FakeGate(data)
+    def test_local_seat_is_the_entry_name(self) -> None:
+        self.assertEqual(FakeGate(base_policy(), local_names={"loc-1"}).decide(seat="loc-1", pool=None).reason,
+                         "local seat")
+        fake = FakeGate(base_policy(), local_names={"w1"})
         self.assertEqual(fake.decide(model="qwen", pool=None).reason, "local seat")
         self.assertEqual(fake.log, [])
+        self.assertEqual(FakeGate(base_policy()).decide(seat="loc-1", pool=None),
+                         gate.Decision(False, "cloud seat names no pool"))
+
+    def test_gate_reads_the_named_entry(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / "fleet-config.yaml").write_text(yamlio.dump_yaml({
+                "agents": {"Coder": {"purpose": "writes code", "kind": "pi", "backend": "gpu-a"},
+                           "scribe": {"purpose": "writes notes", "kind": "pi"}}}), encoding="utf-8")
+            reg = root / "backends.yaml"
+            reg.write_text(yamlio.dump_yaml({
+                "backends": [{"name": "gpu-a", "type": "local", "endpoint": "http://gpu-a.example:8080",
+                              "models": ["m1"], "lanes": 2, "status": "available"}]}), encoding="utf-8")
+            data = base_policy()
+            data["leads"][0]["work_area"] = str(root)
+            fake = FakeGate(data, env=NO_XDG_ENV, registry_path=reg)
+            self.assertEqual(fake.decide(seat="coder", pool=None).reason, "local seat")
+            self.assertEqual(fake.log, [])
+            self.assertEqual(FakeGate(data, env=NO_XDG_ENV, registry_path=reg).decide(seat="scribe", pool=None),
+                             gate.Decision(False, "cloud seat names no pool"))
 
     def test_cloud_seat_needs_known_pool(self) -> None:
         self.assertEqual(FakeGate(base_policy()).decide(pool=None), gate.Decision(False, "cloud seat names no pool"))
@@ -403,9 +449,7 @@ class BurnCheckTests(unittest.TestCase):
         self.assertIn("no NOTIONAL-START", FakeGate(base_policy(), tasks=[untagged]).decide().reason)
         unassigned = {**untagged, "assignee": {}}
         self.assertIn("no NOTIONAL-START", FakeGate(base_policy(), tasks=[unassigned]).decide().reason)
-        data = base_policy()
-        data["seats"] = {"local": [{"backend": "b", "name_pattern": "w2"}]}
-        self.assertTrue(FakeGate(data, tasks=[untagged]).decide().allowed)
+        self.assertTrue(FakeGate(base_policy(), local_names={"w2"}, tasks=[untagged]).decide().allowed)
 
     def test_other_pools_and_idle_tasks_do_not_count(self) -> None:
         tasks = [task(tags=("notional", "budget:other")), task(status="pending"), task(tags=("budget:pro",))]
@@ -424,7 +468,7 @@ class CliTests(unittest.TestCase):
         data = base_policy(pool_entry(meter={"command": [sys.executable, str(self.meter)]},
                                       allowance={"cheap_models": CHEAP, "reserve_percent": 0}))
         data["leads"][0].update(work_area=str(self.work), inbox=str(self.work / "i"))
-        directory = self.home / "cfg" / "fleet-monitor" / "alpha"
+        directory = self.home / "cfg" / "agent-fleet" / "fleets" / "alpha"
         directory.mkdir(parents=True)
         (directory / "policy.yaml").write_text(yamlio.dump_yaml(data), encoding="utf-8")
         self.env = {"XDG_CONFIG_HOME": str(self.home / "cfg"), "XDG_STATE_HOME": str(self.home / "state"),
@@ -479,9 +523,9 @@ class CliTests(unittest.TestCase):
         self.assertIn("seat name", err)
 
     def test_gate_denial_prints_the_grant_command(self) -> None:
-        data = yamlio.load_yaml(self.home / "cfg" / "fleet-monitor" / "alpha" / "policy.yaml")
+        data = yamlio.load_yaml(self.home / "cfg" / "agent-fleet" / "fleets" / "alpha" / "policy.yaml")
         data["budget"]["pools"][0]["money"] = True
-        (self.home / "cfg" / "fleet-monitor" / "alpha" / "policy.yaml").write_text(
+        (self.home / "cfg" / "agent-fleet" / "fleets" / "alpha" / "policy.yaml").write_text(
             yamlio.dump_yaml(data), encoding="utf-8")
         code, out, _ = self.gate("w1", "--kind", "pi", "--model", "small", "--effort", "low", "--pool", "pro")
         self.assertEqual(code, 3)
