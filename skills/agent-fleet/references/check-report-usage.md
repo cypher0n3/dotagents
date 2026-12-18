@@ -4,7 +4,7 @@
 
 Use the `check_report` library so a lint, check, or test script runs every check, keeps going after a failure, and prints every error at the end with one summary line.
 The library is `skills/_lib/check_report/`, standard library only.
-The rule it follows is Reporting Every Error in [Meta Repositories](../../../docs/draft_specs/meta-repos.md#reporting-every-error).
+The rule it follows is [Reporting Every Error](fleet-layout-rules.md#reporting-every-error).
 
 ## Summary Line
 

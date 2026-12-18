@@ -59,7 +59,7 @@ Set `FLEET_HERDR_FAST_CLI=1` to forward each real CLI call with a Bash exec laun
 Their executable search path contains only the inert agents and explicit test utilities, so a missing alias cannot start a host agent.
 Without a host herdr, the tests use a local image built from [`herdr.Containerfile`](herdr.Containerfile) through Podman or Docker.
 The herdr and agent-fleet tests replay real herdr screens from `fixtures/herdr_screens/`, and `test_fleet_monitor_launchd.py` replays `launchctl` output from `launchctl-fixtures/`.
-The `test_decision_log*.py` files test the decision-log skill and use [`decision_log_test_support.py`](decision_log_test_support.py), and the `test_todos*.py` files test the task-management skill.
+The `test_decision_log*.py` files test the decision-log skill and use [`decision_log_test_support.py`](decision_log_test_support.py), the `test_work_log*.py` files test the work-log skill and use [`work_log_test_support.py`](work_log_test_support.py), and the `test_todos*.py` files test the task-management skill.
 [`external_skills_test_support.py`](external_skills_test_support.py) holds the fixtures `test_external_skills.py`, `test_external_skills_recovery.py`, and `test_skill_copies.py` share.
 `test_cursor_statusline.py` renders [`cursor/statusline-command.sh`](../cursor/statusline-command.sh) offline against a cached usage file.
 The tests for the shared `skills/_lib` packages (`test_yaml_lite.py`, `test_yaml_lite_edges.py`, `test_schema_lite.py`, `test_locked_file.py`, `test_fleet_config.py`, `test_cli_tolerance.py`, `test_cli_tolerance_input.py`, `test_config_paths.py`) import them through [`yaml_lite_test_support.py`](yaml_lite_test_support.py).

@@ -1,0 +1,41 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Fleet Roles",
+  "type": "object",
+  "required": [
+    "roles"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "roles": {
+      "type": "object",
+      "additionalProperties": {
+        "type": "object",
+        "required": [
+          "purpose",
+          "subagent",
+          "dispatched"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "purpose": {
+            "type": "string",
+            "minLength": 1
+          },
+          "subagent": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "dispatched": {
+            "type": "boolean"
+          },
+          "read_only": {
+            "type": "boolean"
+          }
+        }
+      }
+    }
+  }
+}

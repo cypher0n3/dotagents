@@ -22,15 +22,16 @@ python3 ~/.agents/skills/agent-fleet/scripts/kickoff.py
 Identity comes only from the agent folder, standalone or inside a lane, including its subdirectories.
 There is no `--as` option or identity synonym.
 Outside every agent folder, kickoff fails and lists the known agents.
-Work-root discovery and whole-file configuration selection follow [Fleet Configuration and Agent File Layout](../../../docs/specs/fleet-config.md#discovery-and-precedence).
+Work-root discovery and whole-file configuration selection follow [Discovery and Precedence](fleet-layout-rules.md#discovery-and-precedence).
 The default paths below use `agents/`; a peer's home and inbox include `+<lane>/` before its name.
 
-The lead, which gets the `evergreen` block, is the agent named by `--lead-name`; without it, when a fleet is named with `--fleet` or `FLEET_MONITOR_FLEET` and one of that fleet's leads has this work root as its `work_area`, it is that lead, and otherwise it is `lead`.
+The captain, which gets the `evergreen` block, is the agent named by `--captain-name`; without it, when a fleet is named with `--fleet` or `FLEET_MONITOR_FLEET` and one of that fleet's captains has this work root as its `work_area`, it is that captain, and otherwise it is `captain`.
+With no captain configured, the policy resolves the admiral as acting captain under [Armada](../../../docs/specs/armada.md#operation).
 The same fleet policy also gives the board path, its `work.todos`, in place of the default `{root}/_data/todos.yaml` (`agents/_data/todos.yaml` in the default layout).
 
 ## Output Sections
 
-The script prints 7 top-level keys; the lead also gets `evergreen`, configuration warnings add `warnings`, and a missing fleet decision log adds `decision_log`.
+The script prints 7 top-level keys; the captain also gets `evergreen`, and a missing fleet decision log adds `decision_log`.
 Rules are block scalars, and "read the file" pointers are path values.
 
 ### Section 1: Identity
@@ -61,8 +62,8 @@ The `rules` key (section 5) also carries a reminder of where each concern lives:
 
 - Liveness / who-is-running: `herdr agent list` (liveness key above)
 - Work: mine, queued, blocked: todo board (todos key) including pool tasks marked as evergreen units
-- Standing rules: the printed [instruction chain](../../../docs/specs/fleet-config.md#instruction-order), read from least to most specific
-- Dispatch mechanics: `lead/dispatch-protocol.md` under the agent root
+- Standing rules: the printed [instruction chain](fleet-layout-rules.md#instruction-order), read from least to most specific
+- Dispatch mechanics: `captain/dispatch-protocol.md` under the agent root
 - No `fleet.yaml` or other status mirror exists: a second copy of state is a stale copy.
 
 ### Section 3: Todo Items
@@ -72,14 +73,15 @@ Each item names the repositories it touches (`repos`), and a multi-repo item sho
 An item is the agent's when its assignee names that agent or its lane: a human assignee by its `name`, and an agent assignee by its `agent_type`, which the board schema gives agents in place of a name.
 So assign a fleet agent's task with `kind: agent` and `agent_type: <agent name>`, such as `agent_type: implementer`, not the agent's kind such as `claude`.
 
-For the lead, an empty board while the fleet is idle is an alarm: mine the board, including the pool tasks.
+For the captain, an empty board while the fleet is idle is an alarm: mine the board, including the pool tasks.
 
 Start fleet tasks with `start` before working to record `claimed_by` under the task lock; a competing peer is refused.
-The lead releases a dead peer's claim by setting the task to `pending`.
+The captain releases a dead peer's claim by setting the task to `pending`.
 
 ### Section 4: Inbox
 
-Unread briefs in `agents/<name>/_inbox/`; move drained items to its `read/` subdirectory.
+Unread briefs in `agents/<name>/_inbox/`; read them with `agent_mail.py drain`, which moves each printed item to its `read/` subdirectory.
+Run it again while it reports more unread messages.
 
 ### Section 5: Standing Rules
 
@@ -87,7 +89,7 @@ The `rules` key holds one block scalar per rule that burned the fleet:
 
 - `sources_of_truth`: where each concern lives, as listed above.
 - `submitted_only`: every message lands submitted, through the wrapper's submitting send for the target kind.
-- `safe_send_gate`: follow [Safe-Send Integration](../../../docs/specs/agent-fleet.md#safe-send-integration).
+- `safe_send_gate`: follow [Safe-Send Integration](fleet-rules.md#safe-send-integration).
 - `persistence`: durable artifacts land in their final location incrementally, never staged in scratch.
 - `commit_style`: imperative one-sentence subject, explicit pathspec (never `git add -A`), no trailers.
 - `gates`: run the narrowest gate covering the touched file types before every commit.
@@ -99,9 +101,9 @@ The `rules` key holds one block scalar per rule that burned the fleet:
 In-flight work per declared repository under `repos/<name>/`, to avoid collisions.
 For each repository the script reports a git status summary, collision checks, and branch and worktree hygiene counts, summarized to stay short, with a pointer to run the full check when a summary shows a problem.
 
-### Section 7: Lead-Only Evergreen Block
+### Section 7: Captain-Only Evergreen Block
 
-For the lead agent only, the mechanical wake procedure:
+For the captain agent only, the mechanical wake procedure:
 
 1. Mine the board, markers, blocked items and pool tasks included, FIRST.
 2. Dispatch ungated work within backend limits this wake; give the top pool unit to any eligible idle agent.
@@ -110,7 +112,7 @@ For the lead agent only, the mechanical wake procedure:
 4. Too few agents running (fewer than `gates.min_other_agents_working`, default 1) plus zero dispatch this wake, unless the fleet is full: write `ALARM: under-dispatch` in the ledger.
 5. Resource caps, such as model concurrency, get explicit GO-pings, never silent holds.
 6. Every operator answer landing triggers a scan for blockers it made stale.
-7. No idleness: the [No-Idle Protocol](../../../docs/specs/agent-fleet.md#no-idle-protocol) rule.
+7. No idleness: the [No-Idle Protocol](fleet-rules.md#no-idle-protocol) rule.
 
 The pool is the set of board tasks tagged `pool`, not a file; keep at least `evergreen.min_units` unstarted (default 3).
 The block carries a pointer to those tasks, for example the task-management listing filtered by the `pool` tag.
@@ -152,7 +154,7 @@ The script fails with `Error: <message>` lines, not tracebacks:
 - No work root: neither `AGENT_WORK_ROOT` nor upward discovery found the configured agent root; the error names both.
 - `Error: todo board unreadable: <path> does not exist` or `Error: todo board unparsable: <reason>`: the board is missing or invalid.
 - `Error: herdr agent list failed: <reason>`: herdr not available or command error.
-- `Error: fleet policy unusable, using the defaults: <reason>`: a fleet is named but its policy is missing or invalid; the lead name and board path fall back to their defaults.
+- `Error: fleet policy unusable, using the defaults: <reason>`: a fleet is named but its policy is missing or invalid; the captain name and board path fall back to their defaults.
 
 A section that cannot be read shows an `error` key; the script prints every other section, then the `Error:` lines, and exits 1.
 
@@ -160,9 +162,9 @@ A section that cannot be read shows an `error` key; the script prints every othe
 
 Typical agent task flow:
 
-1. Wake (from operator, lead, or daemon).
+1. Wake (from operator, captain, or daemon).
 2. Run kickoff script to load state.
-3. Read assigned task from todo board (todos key) or inbox (inbox key).
+3. Run `agent_mail.py drain` until it reports no more unread messages, and read the assigned task from the todo board or drained inbox messages.
 4. Update todo status to `in_progress` via todos.py CLI.
 5. Work on task.
 6. Run narrow test gate for changed files.
@@ -188,7 +190,7 @@ Alarm indicators:
 - Your todo items are ambiguous or lack context.
 - Inbox has old unread reports.
 - Repo status shows conflicts or unexpected changes.
-- (Lead only) Empty board while fleet is idle.
+- (Captain only) Empty board while fleet is idle.
 
 Act on alarms before starting new work.
 
@@ -208,7 +210,7 @@ liveness:
   agents:
     - pane: "w1:p1"
       state: idle
-      name: lead
+      name: captain
     - pane: "w1:p2"
       state: working
       name: implementer
@@ -226,18 +228,18 @@ todos:
       title: Fix login validation bug
 inbox:
   path: agents/implementer/_inbox/
-  convention: move drained items to agents/implementer/_inbox/read/
+  convention: drain with python3 ~/.agents/skills/agent-fleet/scripts/agent_mail.py drain, which moves each printed item to agents/implementer/_inbox/read/
   unread: []
 rules:
   sources_of_truth: |
     Liveness: herdr agent list (liveness key). Work: the todo board (todos key), pool tasks included.
     Standing rules: read the instruction paths in canonical order.
-    Dispatch mechanics: lead/dispatch-protocol.md under the agent root.
+    Dispatch mechanics: captain/dispatch-protocol.md under the agent root.
     No fleet.yaml or other status mirror exists: a second copy of state is a stale copy.
   submitted_only: |
     Every message lands submitted, through the wrapper's submitting send for the target kind.
   safe_send_gate: |
-    Follow ~/.agents/docs/specs/agent-fleet.md#safe-send-integration for routing, content placement, headers, delivery outcomes, and documented exceptions.
+    Follow ~/.agents/skills/agent-fleet/references/fleet-rules.md#safe-send-integration for routing, content placement, headers, delivery outcomes, and documented exceptions.
   persistence: |
     Durable artifacts land in their final location incrementally; never stage them in scratch.
   commit_style: |

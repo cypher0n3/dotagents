@@ -4,9 +4,9 @@
 
 Use these steps immediately after updating the checkout, because the old units' scripts are gone.
 `leader_wake.py`, `leader_wake_policy.py`, and `leader_wake_watchdog.py` become `fleet_monitor.py`, `fleet_monitor_policy.py`, and `fleet_monitor_watchdog.py`.
-The `leader-wake` config root becomes the fleets folder `agent-fleet/fleets` under `${XDG_CONFIG_HOME:-~/.config}`; the state root, daemon unit prefix, and sender role become `fleet-monitor`; the watchdog unit prefix becomes `fleet-monitor-watchdog`, and `LEADER_WAKE_FLEET` becomes `FLEET_MONITOR_FLEET`.
+The `leader-wake` config root becomes the fleets folder `agent-fleet/fleets` under `${XDG_CONFIG_HOME:-~/.config}`; the state root and daemon unit prefix become `fleet-monitor`, and the sender name is `fleet-monitor@<fleet>`; the watchdog unit prefix becomes `fleet-monitor-watchdog`, and `LEADER_WAKE_FLEET` becomes `FLEET_MONITOR_FLEET`.
 
-Each lead must set `coordinator` and `coordinator_inbox` together in one `set` call, or omit both; existing inbox-only policies now fail validation, so run `fleet_monitor_policy.py set leads.<index>.coordinator NAME leads.<index>.coordinator_inbox PATH` before restarting.
+Each captain must set `quartermaster` and `quartermaster_inbox` together in one `set` call, or omit both; existing inbox-only policies now fail validation, so run `fleet_monitor_policy.py set captains.<index>.quartermaster NAME captains.<index>.quartermaster_inbox PATH` before restarting.
 
 ## Manual Systemd Replacement
 

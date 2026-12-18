@@ -1,4 +1,4 @@
 interface:
   display_name: "Agent Fleet"
-  short_description: "Coordinate a lead and worker agents in herdr panes through files and safe sends"
+  short_description: "Coordinate a captain and worker agents in herdr panes through files and safe sends"
   default_prompt: "Use $agent-fleet to run kickoff, dispatch work through the safe-send gate, and operate the fleet-monitor daemon."

@@ -2,7 +2,8 @@
 
 ## Overview
 
-This guide sets up an agent fleet work area from scratch: directory structure, configuration files, and agent launch.
+Use the one [setup flow](../../../docs/specs/fleet-setup-check.md#the-setup-flow), driven by `fleet_setup_check.py`, for first-time setup.
+The sections below are templates and command references for applying the answers, not another setup sequence.
 
 ## Prerequisites
 
@@ -12,27 +13,27 @@ This guide sets up an agent fleet work area from scratch: directory structure, c
 - One or more git repositories for the project, each checked out as a sibling worktree under `repos/<name>/`
 - A single host: a fleet cannot span hosts, since herdr names and pane IDs are per server
 
-## Step 1: Create Work Area
+## Work Area Template
 
 Choose a work root directory and create the fleet structure:
 
 ```bash
 export FLEET_ROOT=/path/to/your/project
-mkdir -p "$FLEET_ROOT"/{repos,agents/{lead/_inbox/read,_data,_bin}}
+mkdir -p "$FLEET_ROOT"/{repos,agents/{captain/_inbox/read,_data,_bin}}
 ```
 
 The layout is:
 
 - `repos/<name>/`: declared repository checkouts, each a sibling worktree and never nested inside another checkout (add one per repository)
 - `agents/`: fleet coordination area
-- `agents/lead/`: lead agent home and dispatch protocol
+- `agents/captain/`: captain agent home and dispatch protocol
 - `agents/_data/`: shared task board, decision log, and work-log folder
 - `agents/<name>/_inbox/`: each agent's inbox; peers use `agents/+<lane>/<name>/_inbox/`
 - `agents/_bin/`: optional shared scripts
 - `agents/fleet-config.yaml` or `agents/fleets.yaml`: optional tracked configuration for one or several fleets, never both
 
-The decision log is kept by the `decision-log` skill at `agents/_data/decisions.yaml`, as the [Decision Log](../../../docs/specs/decision-log.md#storage) specification defines.
-Work-root discovery and configuration selection follow [Fleet Configuration and Agent File Layout](../../../docs/specs/fleet-config.md#discovery-and-precedence).
+The decision log is kept by the `decision-log` skill at `agents/_data/decisions.yaml`, as `decision_log.py --help` describes.
+Work-root discovery and configuration selection follow [Discovery and Precedence](fleet-layout-rules.md#discovery-and-precedence).
 Prefer the per-user configuration directory, especially for several fleets; a selected file wins whole.
 Never create one configuration filename when the other exists.
 There is no old-layout fallback or move tool.
@@ -47,21 +48,25 @@ layout:
 kinds: {}
 ```
 
-The [canonical layout contract](../../../docs/specs/fleet-config.md#agent-folders-and-lanes) defines template validation, case matching, lane folders, map entries, and inbox creation.
+The [canonical layout contract](fleet-layout-rules.md#agent-folders-and-lanes) defines template validation, case matching, lane folders, map entries, and inbox creation.
 Use `agents/+builders/builder1/` and `agents/+builders/builder2/` for two peers, with shared instructions at `agents/+builders/AGENTS.md` and optional individual instructions in each home.
 Give each peer its own map entry; set `lane: builders` or let the reader derive it from the folder.
 A supplied lane must match that folder; moving a peer requires moving its folder.
 Match agent names and lane values to `[a-z][a-z0-9_-]{0,31}` case-insensitively; a lane name cannot equal an agent name.
-Create an inbox only inside an existing, configured agent folder, and refuse resolved paths outside `agents/`.
+Use the shared reader to complete a configured agent's missing home and inbox set, and refuse resolved paths outside the configured agent root.
 
 Before launch, add each named agent to the selected file's `agents` map with its purpose and kind, and optional lane and runtime settings.
 The `mkdir` commands in this guide use the default layout, so adjust them to a configured one.
 
-When the project has a meta repository, declare it as one of the checkouts; it records cross-repo landings with pinned SHAs.
-An inter-fleet coordinator above project leads owns shared host resources under [Coordinator Role](../../../docs/specs/agent-fleet.md#coordinator-role); [Coordinator Interfaces](coordinator-interfaces.md) defines its durable state formats and tool interfaces.
-On a host with one configured fleet and no coordinator, the fleet's designated lead holds the coordinator role (see [Backend Capacity](../../../docs/specs/backend-capacity.md#host-scoped-coordination-and-single-fleet-hosts)).
+When the project has a meta repository, do not declare it as one of the checkouts under `repos/`.
+Its children are its submodules, and it records cross-repo landings with pin commits; the rules and setup needs are in [Meta Repositories](fleet-layout-rules.md#meta-repositories), and `fleet_meta.py check` reports what is missing.
+The example files for a meta fleet, with a complete example fleet, are in [`meta-repo-examples/`](meta-repo-examples/fleet-example.md): [`meta-repo-agents.md`](meta-repo-examples/meta-repo-agents.md), [`meta-repo-meta.md`](meta-repo-examples/meta-repo-meta.md), and [`agent-home-agents.md`](meta-repo-examples/agent-home-agents.md).
+The [setup flow](fleet-layout-rules.md#fleet-setup) asks the meta questions and whether the user wants an envoy, as [Envoy](fleet-layout-rules.md#envoy) describes.
+Use the templates below to apply its answers.
+An inter-fleet quartermaster above project captains owns shared host resources under [Quartermaster Role](fleet-rules.md#quartermaster-role); [Quartermaster Interfaces](quartermaster-interfaces.md) defines its durable state formats and tool interfaces.
+With no quartermaster, the admiral covers resource and shared infrastructure duties while keeping priority decisions and resource moves in separate records (see [Optional Hierarchy and Role Resolution](fleet-rules.md#optional-hierarchy-and-role-resolution)).
 
-## Step 2: Seed Fleet-Wide `AGENTS.md`
+## Shared Instruction Template
 
 Create `$FLEET_ROOT/AGENTS.md` with fleet-wide rules:
 
@@ -70,7 +75,7 @@ Create `$FLEET_ROOT/AGENTS.md` with fleet-wide rules:
 
 ## Communication
 
-Follow [Safe-Send Integration](~/.agents/docs/specs/agent-fleet.md#safe-send-integration) for routing, content placement, headers, and delivery failures.
+Follow [Safe-Send Integration](~/.agents/skills/agent-fleet/references/fleet-rules.md#safe-send-integration) for routing, content placement, headers, and delivery failures.
 
 ## Task Board Hygiene
 
@@ -100,9 +105,10 @@ Run `python3 ~/.agents/skills/agent-fleet/scripts/kickoff.py` from your agent fo
 Read the printed instruction paths in order: user-wide, repo root, shared agents, lane when present, then your own; later files win.
 ```
 
-## Step 3: Create Per-Agent Homes
+## Agent Home Templates
 
-For each agent, create a home directory with an inbox and an optional AGENTS.md:
+After the role and name answers, follow [role seeding](fleet-lifetimes.md#seed-instructions-and-dispatch-briefs).
+For each configured agent, create a home directory with an inbox and an optional AGENTS.md:
 
 ```bash
 mkdir -p "$FLEET_ROOT/agents/implementer"
@@ -110,10 +116,10 @@ mkdir -p "$FLEET_ROOT/agents/reviewer"
 mkdir -p "$FLEET_ROOT/agents/tester"
 ```
 
-Create `$FLEET_ROOT/agents/lead/AGENTS.md`:
+Create `$FLEET_ROOT/agents/captain/AGENTS.md`:
 
 ```markdown
-# Lead Agent
+# Captain Agent
 
 ## Role
 
@@ -153,18 +159,18 @@ Refill by decomposing gated parents.
 
 Give each worker agent a similar AGENTS.md with role-specific instructions.
 
-## Step 4: Create Inbox Directories
+## Inbox Templates
 
 Create inbox directories for each agent:
 
 ```bash
-mkdir -p "$FLEET_ROOT/agents/lead/_inbox/read"
+mkdir -p "$FLEET_ROOT/agents/captain/_inbox/read"
 mkdir -p "$FLEET_ROOT/agents/implementer/_inbox/read"
 mkdir -p "$FLEET_ROOT/agents/reviewer/_inbox/read"
 mkdir -p "$FLEET_ROOT/agents/tester/_inbox/read"
 ```
 
-## Step 5: Initialize Task Board
+## Task Board Template
 
 Initialize the todos board:
 
@@ -176,7 +182,7 @@ python3 ~/.agents/skills/task-management/scripts/todos.py init --title "Project 
 Add initial tasks:
 
 ```bash
-python3 ~/.agents/skills/task-management/scripts/todos.py add "Set up development environment" --file todos.yaml --assignee-kind agent --agent-type lead --repos app --priority medium
+python3 ~/.agents/skills/task-management/scripts/todos.py add "Set up development environment" --file todos.yaml --assignee-kind agent --agent-type captain --repos app --priority medium
 python3 ~/.agents/skills/task-management/scripts/todos.py add "Create project structure" --file todos.yaml --assignee-kind agent --agent-type implementer --repos app meta --lands-together --priority high
 ```
 
@@ -189,22 +195,22 @@ Verify board structure:
 python3 ~/.agents/skills/task-management/scripts/todos.py list all --file todos.yaml
 ```
 
-## Step 6: Create Fleet Monitor Policy
+## Fleet Monitor Policy Template
 
-Write the initial policy with `fleet_monitor_policy.py`; [`fleet-monitor-setup.md`](./fleet-monitor-setup.md) has the complete steps, the lead-derivation rules, and the policy path.
+Write the initial policy with `fleet_monitor_policy.py`; [`fleet-monitor-setup.md`](./fleet-monitor-setup.md) has the complete steps, the captain-derivation rules, and the policy path.
 The fleet name comes from `--fleet <fleet>` or `FLEET_MONITOR_FLEET`.
-Start a new lead with its work area, then set the other keys:
+Start a new captain with its work area, then set the other keys:
 
 ```bash
 export FLEET_MONITOR_FLEET=<fleet>
-python3 ~/.agents/skills/agent-fleet/scripts/fleet_monitor_policy.py set leads.0.work_area "$FLEET_ROOT"
+python3 ~/.agents/skills/agent-fleet/scripts/fleet_monitor_policy.py set captains.0.work_area "$FLEET_ROOT"
 python3 ~/.agents/skills/agent-fleet/scripts/fleet_monitor_policy.py set work.todos agents/_data/todos.yaml
 python3 ~/.agents/skills/agent-fleet/scripts/fleet_monitor_policy.py set gates.min_other_agents_working 1
 python3 ~/.agents/skills/agent-fleet/scripts/fleet_monitor_policy.py set tick_seconds 600
 ```
 
-Override a derived key, such as `leads.0.workspace_id`, only when the lead lives in a different herdr workspace.
-The `prompt` keys are optional wake-file overrides, empty by default, because the fixed wake instructions belong in the lead's `AGENTS.md` under "Handling a WAKE".
+Override a derived key, such as `captains.0.workspace_id`, only when the captain lives in a different herdr workspace.
+The `prompt` keys are optional wake-file overrides, empty by default, because the fixed wake instructions belong in the captain's `AGENTS.md` under "Handling a WAKE".
 Set an override from a file with `python3 ~/.agents/skills/agent-fleet/scripts/fleet_monitor_policy.py set prompt.verify_line --file <path>`.
 
 Validate the policy:
@@ -213,23 +219,23 @@ Validate the policy:
 python3 ~/.agents/skills/agent-fleet/scripts/fleet_monitor_policy.py check
 ```
 
-## Step 7: Install User Services
+## User Service Commands
 
-Follow [Fleet Monitor Setup](fleet-monitor-setup.md) for Linux systemd or macOS launchd user services, including the watchdog and coordinator jobs.
+Follow [Fleet Monitor Setup](fleet-monitor-setup.md) for Linux systemd or macOS launchd user services, including the watchdog and quartermaster jobs.
 Choose manual start or login start explicitly.
 
-## Step 8: Launch and Name Agents
+## Launch and Naming Commands
 
 Launch each agent in herdr with its home as cwd:
 
 ```bash
-# Lead agent (pi kind)
-herdr tab create --workspace w1 --cwd "$FLEET_ROOT/agents/lead" --label lead --no-focus
+# Captain agent (pi kind)
+herdr tab create --workspace w1 --cwd "$FLEET_ROOT/agents/captain" --label captain --no-focus
 # Note the pane ID, e.g., w1:p1
-herdr agent start lead --pane w1:p1 --kind pi
+herdr agent start captain --pane w1:p1 --kind pi
 # Wait for pi to start, then name the session per agent-kinds.yaml
 # The --no-header sends below are operator-run only, never used by agents
-python3 ~/.agents/skills/herdr/scripts/herdr_send.py prompt w1:p1 --text "/name lead" --no-header
+python3 ~/.agents/skills/herdr/scripts/herdr_send.py prompt w1:p1 --text "/name captain" --no-header
 
 # Implementer agent (pi kind)
 herdr tab create --workspace w1 --cwd "$FLEET_ROOT/agents/implementer" --label implementer --no-focus
@@ -250,18 +256,18 @@ Verify agents are running:
 herdr agent list
 ```
 
-## Step 9: Smoke Check Fleet Monitor
+## Fleet Monitor Smoke Check
 
-Test that the lead can be woken:
+Test that the captain can be woken:
 
 ```bash
-# Verify lead is idle
-python3 ~/.agents/skills/herdr/scripts/herdr_send.py check lead
+# Verify captain is idle
+python3 ~/.agents/skills/herdr/scripts/herdr_send.py check captain
 
 # Send a test wake ping the way the daemon does, from a shell outside any herdr pane
-python3 ~/.agents/skills/herdr/scripts/herdr_send.py prompt lead \
+python3 ~/.agents/skills/herdr/scripts/herdr_send.py prompt captain \
   --text 'WAKE: manual check / Wake id: smoke-test / Standing instructions: see AGENTS.md "Handling a WAKE".' \
-  --external-caller --from-role fleet-monitor --wait 0 --no-handoff --yaml
+  --external-caller --from fleet-monitor@<fleet> --wait 0 --no-handoff --yaml
 
 # Check herdr_send exit code
 echo $?
@@ -286,7 +292,7 @@ Check wake log:
 tail -20 ~/.local/state/fleet-monitor/<fleet>/wake_log.yaml
 ```
 
-## Step 10: Create Evergreen Pool
+## Evergreen Pool Template
 
 The evergreen pool is the set of board tasks tagged `pool`; there is no pool file.
 Add each unit as an unassigned task through the task-management CLI, tagged `pool` (`--tags pool`).
@@ -323,7 +329,7 @@ The task board at `agents/_data/todos.yaml` tracks work through these fields:
 
 ### Reading the Board
 
-The lead and daemon read actionable work:
+The captain and daemon read actionable work:
 
 ```bash
 python3 ~/.agents/skills/task-management/scripts/todos.py list all --file "$FLEET_ROOT/agents/_data/todos.yaml"
@@ -351,9 +357,9 @@ The daemon evaluates wake reasons based on:
 
 ### Decision Log
 
-The operator decision queue is kept with the `decision-log` skill, not in a file under `lead/`.
-[`decision-log-card-reference.md`](./decision-log-card-reference.md) lists the card fields and examples, and the [Decision Log](../../../docs/specs/decision-log.md) specification defines the schema and commands.
-When an answer lands, the lead runs the staleness scan in that reference.
+The operator decision queue is kept with the `decision-log` skill, not in a file under `captain/`.
+[`decision-log-card-reference.md`](./decision-log-card-reference.md) lists the card fields and examples, and `decision_log.py --help` defines the schema and commands.
+When an answer lands, the captain runs the staleness scan in that reference.
 
 ## Launch, Relaunch, and Stop Details
 
@@ -418,7 +424,7 @@ After setup, verify:
 - [ ] Fleet-monitor policy validated
 - [ ] Platform user service started
 - [ ] All agents launched and named in herdr
-- [ ] Lead responds to test message
+- [ ] Captain responds to test message
 - [ ] Daemon logs show tick decisions
 - [ ] Evergreen pool exists with at least `evergreen.min_units` (default 3) unstarted pool tasks on the board
 

@@ -147,7 +147,7 @@ Delegate the doing, and keep updates short.
 ### Hold One Fixed Role
 
 When several agents share a task, each holds one role and does not take another role's units.
-In that split, a different agent validates before the work is pushed, and leads dispatch, brief, and review rather than doing the routine work.
+In that split, a different agent validates before the work is pushed, and captains dispatch, brief, and review rather than doing the routine work.
 
 ### Coordinate Through an Auditable Record
 

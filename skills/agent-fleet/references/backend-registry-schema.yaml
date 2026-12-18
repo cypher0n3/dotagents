@@ -89,7 +89,7 @@ properties:
               description: Required for prometheus; the gauge whose value is the number of requests in flight.
         lane_limits:
           type: array
-          description: The operator's or coordinator's thread limit for each host or fleet that shares the backend.
+          description: The operator's or quartermaster's thread limit for each host or fleet that shares the backend.
           items:
             type: object
             additionalProperties: false

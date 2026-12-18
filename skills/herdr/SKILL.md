@@ -29,10 +29,12 @@ Read with `--source visible`, `recent`, `recent-unwrapped` (best for logs), or `
 
 ## Sending to Agents
 
-Follow [Safe-Send Integration](../../docs/specs/agent-fleet.md#safe-send-integration) for agent-message routing, content placement, and documented last-resort sends.
-Run `herdr_send.py prompt TARGET --text "MESSAGE" --from-role ROLE` to send, adding `--reply` when you expect an answer; tier 1 accepts short multi-line text for claude, pi, and codex, and every other kind and tier folds line breaks into ` / `, and a line after the first that starts with `[agent` or `[operator` is refused.
+Follow [Fleet Message Routing](references/safe-send.md#fleet-message-routing) for agent-message routing, content placement, and documented last-resort sends.
+Run `herdr_send.py prompt TARGET --text "MESSAGE" --from NAME@FLEET` to send, adding `--reply` when you expect an answer; tier 1 accepts short multi-line text for claude, pi, and codex, and every other kind and tier folds line breaks into ` / `, and a line after the first that starts with `[agent` or `[operator` is refused.
+Omit `--from` only when the caller pane names exactly one configured agent; use the map key's spelling and derive its role from configuration.
+Reject the removed `--from-role` and `--role` flags; they are not aliases.
 Record an open question or review finding you send in the decision log first, as the `decision-log` skill's "When to Record" section requires.
-The wrapper prefixes the line with `[agent <role>@<pane>, not operator]`, adding `, reply wanted` before the `]` with `--reply`; `--from-role operator` and any `operator*` role are refused.
+The wrapper prefixes the line with `[agent <name>@<fleet> (<role>)@<pane>, not operator]`, adding `, reply wanted` before the `]` with `--reply`; `--from operator` and any `operator*` name are refused.
 Send a slash command with `--no-header`, as in `--text "/name builder" --no-header` for a pi agent, so it starts the line; any other text is a usage error (`2`).
 Its arguments arrive unlabelled, and the target cannot tell them from operator input, so keep them free of instructions.
 It never types over unsubmitted text: it saves the message, retries until the input box reads empty, then sends, delivering older saved messages to that target first.
@@ -72,6 +74,6 @@ Never run `herdr server stop` unless the user means to stop every pane, never ki
 Check `herdr status` before relying on newer features; a missing method is not permission to stop or upgrade the server.
 Change machine profiles only when asked.
 
-`herdr_send.py` accepts switches in any position, a few synonyms, and enumerated values in any case, and shows a corrected example on a usage error (`docs/specs/cli-tolerance.md`).
+`herdr_send.py` accepts switches in any position, a few synonyms, and enumerated values in any case, and shows a corrected example on a usage error.
 Several sends can come from one YAML or JSON document with `--input FILE`; `--help` shows the format and an example.
 Piped text with no `--text`, `--file`, or `-` is the message.
