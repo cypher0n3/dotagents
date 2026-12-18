@@ -26,7 +26,7 @@ class HeldNoteTests(DaemonCase):
 
     def hold(self, at: float, sender: str = "lead", outcome: str = "skipped: quiet hours") -> str:
         key = notes.note_key("alpha", sender, at)
-        log = self.root / "agent_files" / "lead" / "decisions.yaml"
+        log = self.root / "agents" / "_data" / "decisions.yaml"
         log.parent.mkdir(parents=True, exist_ok=True)
         data = yamlio.plain(yamlio.load_yaml(log)) if log.is_file() else {"meta": {"id": "x"}, "open": []}
         data["open"].append({"letter": "A", "type": "question", "key": key, "question": f"alpha: held {sender}",
@@ -69,7 +69,7 @@ class HeldNoteTests(DaemonCase):
         self.assertNotIn(f"NOTIFY {dropped} sent", self.notify_lines())
 
     def card_at(self, key: str, context: str) -> None:
-        log = self.root / "agent_files" / "lead" / "decisions.yaml"
+        log = self.root / "agents" / "_data" / "decisions.yaml"
         data = yamlio.plain(yamlio.load_yaml(log))
         data["open"].append({"letter": "B", "type": "question", "key": key, "question": "alpha: damaged",
                              "context": context, "owner": "operator", "status": "open", "requester": "lead",

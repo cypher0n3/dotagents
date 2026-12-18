@@ -138,7 +138,8 @@ class EntryReadTests(unittest.TestCase):
         self.tmp.cleanup()
 
     def write(self, text: str) -> None:
-        (self.root / "fleet-config.yaml").write_text(text, encoding="utf-8")
+        (self.root / "agents").mkdir(parents=True, exist_ok=True)
+        (self.root / "agents" / "fleet-config.yaml").write_text(text, encoding="utf-8")
 
     def test_missing_file_is_an_error_and_the_agent_is_cloud(self) -> None:
         entries, error = backends.work_area_entries(self.env, str(self.root))
@@ -394,10 +395,12 @@ class CliCase(unittest.TestCase):
 
 class CliTests(CliCase):
     def write_entries(self, agents: dict) -> None:
-        (self.home / "fleet-config.yaml").write_text(yamlio.dump_yaml({"agents": agents}), encoding="utf-8")
+        (self.home / "agents").mkdir(parents=True, exist_ok=True)
+        (self.home / "agents" / "fleet-config.yaml").write_text(yamlio.dump_yaml({"agents": agents}), encoding="utf-8")
 
     def test_set_refuses_seats_and_does_not_read_the_entry_file(self) -> None:
-        (self.home / "fleet-config.yaml").write_text("agents: []\n", encoding="utf-8")
+        (self.home / "agents").mkdir(parents=True, exist_ok=True)
+        (self.home / "agents" / "fleet-config.yaml").write_text("agents: []\n", encoding="utf-8")
         code, _, err = self.cli("set", "seats.local.0.backend", "gpu-q")
         self.assertEqual(code, 1)
         self.assertIn("unknown policy key", err)

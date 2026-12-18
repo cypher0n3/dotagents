@@ -9,6 +9,7 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
 from . import lead_lookup, noidle
+from .errors import FleetError
 from .herdr import HerdrUnavailable, Seat
 from .server_instance import Instance
 from .wakefile import one_line
@@ -137,7 +138,10 @@ def find_lead(ctx: Context, lead: dict) -> LeadLookup:
     name = lead["name"]
     workspace, notes = lead_workspace(ctx, lead)
     seats = [seat for seat in ctx.seats if workspace and seat.workspace == workspace]
-    exact = next((seat for seat in seats if seat.name == name), None)
+    matches = [seat for seat in seats if seat.name.casefold() == name.casefold()]
+    if len(matches) > 1:
+        raise FleetError(f"ambiguous agent names: {', '.join(seat.name for seat in matches)}")
+    exact = matches[0] if matches else None
     if exact is not None:
         return LeadLookup(exact, notes, _refreshed_anchor(ctx, name, exact))
     anchored = _anchored(ctx, name)

@@ -252,7 +252,8 @@ def local_policy(data: dict, names: object, directory: Path) -> dict:
     result["leads"][0]["work_area"] = str(directory)
     entries = {str(name): {"purpose": "Tests local classification.", "kind": "pi", "backend": "test-local"}
                for name in names}
-    (directory / "fleet-config.yaml").write_text(yamlio.dump_yaml({"agents": entries}), encoding="utf-8")
+    (directory / "agents").mkdir(exist_ok=True)
+    (directory / "agents" / "fleet-config.yaml").write_text(yamlio.dump_yaml({"agents": entries}), encoding="utf-8")
     return result
 
 
@@ -322,7 +323,8 @@ class GateRuleTests(unittest.TestCase):
     def test_gate_reads_the_named_entry(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
-            (root / "fleet-config.yaml").write_text(yamlio.dump_yaml({
+            (root / "agents").mkdir(exist_ok=True)
+            (root / "agents" / "fleet-config.yaml").write_text(yamlio.dump_yaml({
                 "agents": {"Coder": {"purpose": "writes code", "kind": "pi", "backend": "gpu-a"},
                            "scribe": {"purpose": "writes notes", "kind": "pi"}}}), encoding="utf-8")
             reg = root / "backends.yaml"
@@ -461,7 +463,7 @@ class CliTests(unittest.TestCase):
         self.tmp = tempfile.TemporaryDirectory()
         self.home = Path(self.tmp.name)
         self.work = self.home / "work"
-        (self.work / "agent_files").mkdir(parents=True)
+        (self.work / "agents").mkdir(parents=True)
         (self.work / "t.yaml").write_text("todos: []\n", encoding="utf-8")
         self.meter = self.home / "meter.py"
         self.meter.write_text(f"print({GOOD!r})\n", encoding="utf-8")

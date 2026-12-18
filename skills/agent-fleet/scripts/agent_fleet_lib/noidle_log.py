@@ -77,10 +77,10 @@ def miss_count(lines: list[str], name: str) -> int:
     for line in reversed(lines):
         text = _split(line)[1]
         found = _MISS.match(text)
-        if found and found.group(2) == name:
+        if found and found.group(2).casefold() == name.casefold():
             return int(found.group(1))
         found = _CHECKED.match(text)
-        if found and found.group(1) == name:
+        if found and found.group(1).casefold() == name.casefold():
             return 0
     return 0
 
@@ -89,7 +89,7 @@ def decided_since(lines: list[str], name: str, since: float) -> bool:
     """Return whether a MISS or CHECKED line for name was written at or after since, deciding that window."""
     for line in lines:
         written, text = _split(line)
-        if _ladder_name(text) == name and written is not None and written >= int(since):
+        if _ladder_name(text).casefold() == name.casefold() and written is not None and written >= int(since):
             return True
     return False
 
@@ -114,7 +114,7 @@ def coordinator_outcome(lines: list[str], name: str, wake_ids: list[str], since:
         if not found or written is None or written < int(since):
             continue
         who, wake_id, kind = found.groups()
-        if who == name and wake_id in wake_ids and kind in COORDINATOR_KINDS:
+        if who.casefold() == name.casefold() and wake_id in wake_ids and kind in COORDINATOR_KINDS:
             if kind != "none-needed" or not flagged:
                 return True
     return False

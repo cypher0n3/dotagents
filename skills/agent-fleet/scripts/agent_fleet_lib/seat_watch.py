@@ -26,7 +26,7 @@ from .lockfile import single_instance
 from .names import FLEET_SYNONYMS, default_fleet, is_safe_name, require_fleet
 from .paths import config_dir, state_dir
 from .policy import PolicyStore, backups_keep, miss_ticks
-from .watchlist import WatchEdit, edit_watch, load_watch
+from .watchlist import WatchEdit, edit_watch, entries_for, entry_key, load_watch
 
 
 @dataclass
@@ -84,7 +84,18 @@ class Watcher:
     def live(self) -> dict[str, Seat]:
         """Return the watchable named seats by name."""
         listing = seats(self.herdr.agents(), load_kinds(None))
-        return {seat.name: seat for seat in listing if is_safe_name(seat.name) and seat.name not in self.reserved}
+        reserved = {name.casefold() for name in self.reserved}
+        current = {}
+        names = {}
+        for seat in listing:
+            if not is_safe_name(seat.name.lower()):
+                continue
+            previous = names.setdefault(seat.name.casefold(), seat.name)
+            if previous != seat.name:
+                raise FleetError(f"agent names differ only in case: {previous} and {seat.name}")
+            if seat.name.casefold() not in reserved:
+                current[seat.name] = seat
+        return current
 
     def _event(self, text: str) -> None:
         line = eventlog.append(self.log_path, text, self.io.now(), eventlog.limits(self.policy))
@@ -105,7 +116,9 @@ class Watcher:
 
     def seat_gone(self, name: str, reason: str = "") -> None:
         """Remove a gone seat from every lead that lists it; reason names the event that said so."""
-        leads = [lead for lead, names in load_watch(self.store.hang_watch_path(self.policy)).items() if name in names]
+        watch = load_watch(self.store.hang_watch_path(self.policy))
+        leads = [lead for lead, names in watch.items()
+                 if entry_key(name) in {entry_key(value) for value in names}]
         for lead in leads:
             self._edit("remove", lead, name)
         suffix = f"; reason {reason}" if reason else ""
@@ -116,7 +129,7 @@ class Watcher:
         watch = load_watch(self.store.hang_watch_path(self.policy))
         for seat in live.values():
             lead = self.by_workspace.get(seat.workspace)
-            if lead is not None and seat.name not in watch.get(lead, []):
+            if lead is not None and entry_key(seat.name) not in {entry_key(name) for name in entries_for(watch, lead)}:
                 self.seat_new(seat)
 
     def _listing(self) -> dict[str, Seat] | None:
@@ -145,7 +158,8 @@ class Watcher:
             self.known = current
             self.reconcile(current)
             return
-        for name in sorted(current.keys() - self.known.keys()):
+        known = {name.casefold() for name in self.known}
+        for name in sorted(name for name in current if name.casefold() not in known):
             self.seat_new(current[name])
         missing = self._count_misses(current)
         gone = sorted(name for name in missing if self.misses[name] >= miss_ticks(self.policy))
@@ -156,9 +170,11 @@ class Watcher:
 
     def _count_misses(self, current: dict[str, Seat]) -> list[str]:
         """Count one more consecutive miss for each known seat the listing lacks; reset the listed ones."""
-        for name in current:
-            self.misses.pop(name, None)
-        missing = sorted(self.known.keys() - current.keys())
+        live = {name.casefold() for name in current}
+        for name in list(self.misses):
+            if name.casefold() in live:
+                self.misses.pop(name, None)
+        missing = sorted(name for name in self.known if name.casefold() not in live)
         for name in missing:
             self.misses[name] = self.misses.get(name, 0) + 1
         return missing

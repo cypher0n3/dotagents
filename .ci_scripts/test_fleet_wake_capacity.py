@@ -64,7 +64,7 @@ class DispatchWakeTests(DaemonCase):
         super().setUp()
         self.policy["gates"]["min_other_agents_working"] = 2
         self.write_policy()
-        (self.root / "fleet-config.yaml").write_text(yamlio.dump_yaml({"agents": {
+        (self.root / "agents" / "fleet-config.yaml").write_text(yamlio.dump_yaml({"agents": {
             "lead": {"purpose": "lead", "kind": "pi"},
             "coder": {"purpose": "code", "kind": "pi", "backend": "example-cloud"}}}), encoding="utf-8")
         self.registry_file.write_text(yamlio.dump_yaml({"backends": REGISTRY}), encoding="utf-8")
@@ -86,7 +86,7 @@ class DispatchWakeTests(DaemonCase):
 
     def test_minimum_survives_no_lines_and_unreadable_registry(self):
         self.world.agents = self.world.agents[:1]
-        (self.root / "fleet-config.yaml").write_text("agents: {}\n", encoding="utf-8")
+        (self.root / "agents" / "fleet-config.yaml").write_text("agents: {}\n", encoding="utf-8")
         self.run_ticks()
         self.assertIn("Working agents: 0, minimum 2", self.wake_text())
         self.assertIn("spare 4", self.wake_text())

@@ -69,7 +69,8 @@ class Fix1UsageAndOpsTests(unittest.TestCase):
             encoding="utf-8",
         )
         self._write_fleet("alpha", self.alpha_work, "ws-a", registry=str(self.custom_reg))
-        (self.alpha_work / "fleet-config.yaml").write_text(
+        (self.alpha_work / "agents").mkdir(parents=True, exist_ok=True)
+        (self.alpha_work / "agents" / "fleet-config.yaml").write_text(
             yamlio.dump_yaml({
                 "agents": {
                     "coder": {"purpose": "code", "kind": "claude", "backend": "example-cloud"},
@@ -77,7 +78,7 @@ class Fix1UsageAndOpsTests(unittest.TestCase):
             }),
             encoding="utf-8",
         )
-        todos_path = self.alpha_work / "agent_files" / "_todos" / "todos.yaml"
+        todos_path = self.alpha_work / "agents" / "_data" / "todos.yaml"
         todos_path.parent.mkdir(parents=True, exist_ok=True)
         todos_path.write_text(
             yamlio.dump_yaml({
@@ -165,6 +166,7 @@ class Fix1UsageAndOpsTests(unittest.TestCase):
 
     def test_finding_3_non_operator_needs_ruling_for_endpoint_models_type_load_and_unset_load(self) -> None:
         pane = "ws-a:p0"
+        self.live_agents.append({"name": "lead-alpha", "pane_id": pane})
         for argv in (
             ("set", "gpu-a", "endpoint", "http://other.example:8080"),
             ("set", "gpu-a", "models", "--model", "m2"),
@@ -246,7 +248,8 @@ class Fix1AllUnassignedWakeTests(DaemonCase):
         self.board([])
         self.policy["prompting"]["cooldown_seconds"] = 0
         self.write_policy()
-        (self.root / "agent_files" / "fleet-config.yaml").write_text(
+        (self.root / "agents").mkdir(parents=True, exist_ok=True)
+        (self.root / "agents" / "fleet-config.yaml").write_text(
             yamlio.dump_yaml({"agents": {"coder": {"purpose": "code", "kind": "pi"}}}),
             encoding="utf-8",
         )

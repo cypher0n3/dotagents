@@ -61,8 +61,8 @@ def policy_schema() -> dict:
 
 
 def _name_error(where: str, name: str) -> list[str]:
-    """Return the error for a name that breaks the fleet name rule, else nothing."""
-    return [] if is_safe_name(name) else [f"{where}: {name!r} must match {NAME_PATTERN.pattern}"]
+    """Return the error for an agent name that breaks the name rule after case folding."""
+    return [] if is_safe_name(name.lower()) else [f"{where}: {name!r} must match {NAME_PATTERN.pattern}"]
 
 
 def _lead_errors(leads: list[dict]) -> list[str]:
@@ -70,8 +70,10 @@ def _lead_errors(leads: list[dict]) -> list[str]:
     errors = [] if leads else ["$.leads: at least one lead is required"]
     for key, label in (("name", "lead names"), ("worker_workspace_id", "worker_workspace_id values")):
         values = [lead[key] for lead in leads]
-        if len(set(values)) != len(values):
-            errors.append(f"$.leads: {label} must be unique")
+        compared = [value.casefold() for value in values] if key == "name" else values
+        if len(set(compared)) != len(values):
+            detail = f": {', '.join(values)}" if key == "name" else ""
+            errors.append(f"$.leads: {label} must be unique{detail}")
     for index, lead in enumerate(leads):
         errors.extend(_name_error(f"$.leads[{index}].name", lead["name"]))
         errors.extend(f"$.leads[{index}].{key}: {lead[key]!r} must be an absolute path"
@@ -115,10 +117,10 @@ def _semantic_errors(policy: dict) -> list[str]:
         errors.extend(_coordinator_errors(policy["coordinator"]))
     if "coordinator_lead" in policy:
         coord_lead = policy["coordinator_lead"]
-        lead_names = {lead["name"] for lead in policy["leads"]}
-        if not is_safe_name(coord_lead):
+        lead_names = {lead["name"].casefold() for lead in policy["leads"]}
+        if not is_safe_name(coord_lead.lower()):
             errors.append(f"$.coordinator_lead: {coord_lead!r} must match [a-z][a-z0-9_-]{{0,31}}")
-        elif coord_lead not in lead_names:
+        elif coord_lead.casefold() not in lead_names:
             errors.append(f"$.coordinator_lead: {coord_lead!r} must match a lead name in leads")
     if "schedule" in policy:
         errors.extend(_schedule_errors(policy["schedule"]))
@@ -262,13 +264,17 @@ def get_key(policy: dict, key: str) -> object:
 
 def default_inbox(work_area: str, name: str, env: Mapping[str, str]) -> str:
     """Return the inbox a lead named name gets by default: the work area's layout.inbox for that name (R-FLEET-076)."""
-    return str(config_for(env, Path(work_area), work_root=Path(work_area)).inbox_dir(name))
+    config = config_for(env, Path(work_area), work_root=Path(work_area))
+    try:
+        return str(config.inbox_dir(name))
+    except fleet_config.FleetConfigError as error:
+        raise FleetError(str(error)) from error
 
 
 def board_path(policy: dict, config: fleet_config.FleetConfig) -> Path:
-    """Return the board: work.todos under the work root when set, else {root}/_todos/todos.yaml (R-FLEET-073)."""
+    """Return the board: work.todos under the work root when set, else {root}/_data/todos.yaml (R-FLEET-073)."""
     todos = policy["work"].get("todos")
-    return config.require_work_root() / todos if todos else config.root_dir() / "_todos" / "todos.yaml"
+    return config.require_work_root() / todos if todos else config.data_dir() / "todos.yaml"
 
 
 def _first_unused(candidates: Iterator[str], used: set[str]) -> str:

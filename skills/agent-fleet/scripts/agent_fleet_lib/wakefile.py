@@ -7,11 +7,13 @@ import re
 import unicodedata
 import uuid
 from dataclasses import dataclass, field
+from collections.abc import Mapping
 from datetime import datetime, timezone
 from pathlib import Path
 
 from . import eventlog
 from .errors import FleetError
+from . import fleet_config
 from .yamlio import atomic_write
 
 # The suffix also matches historical wake filenames, so tidy_inbox still sweeps them.
@@ -161,8 +163,9 @@ def acknowledged(log: Path) -> set[str]:
     return ids
 
 
-def write_wake(inbox: Path, wake_id: str, text: str) -> Path:
+def write_wake(inbox: Path, wake_id: str, text: str, env: Mapping[str, str] | None = None) -> Path:
     """Write the wake file named by its wake id into the inbox and return its absolute path (spec: Wake Identity)."""
+    inbox = fleet_config.prepare_inbox(inbox, env)
     path = (inbox / f"{wake_id}{SUFFIX}").resolve()
     atomic_write(path, text)
     return path

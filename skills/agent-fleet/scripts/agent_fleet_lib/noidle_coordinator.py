@@ -9,6 +9,7 @@ from pathlib import Path
 
 from . import alerts, lead_tick, noidle, noidle_log, notify
 from .errors import FleetError
+from .herdr import unique_named_seat
 from .lead_cards import notify_alert
 from .wakefile import SUFFIX, WakeBody
 from .wakelog import Entry
@@ -46,7 +47,7 @@ def decide(ctx: lead_tick.Context) -> list[Entry]:
     """Track the coordinator's pane and decide its open check once the window has closed."""
     coordinator = ctx.policy["coordinator"]
     name = coordinator["name"]
-    seat = next((seat for seat in ctx.seats if seat.name == name), None)
+    seat = unique_named_seat(ctx.seats, name)
     noidle.note_pane(ctx, name, seat is not None and seat.state not in noidle.HUNG_STATES)
     open_check = ctx.outcome_checks.get(name)
     if not open_check:
@@ -122,7 +123,7 @@ def _alert_operator(ctx: lead_tick.Context, coordinator: dict, last_id: str, cou
             f"From: fleet-monitor daemon of fleet {ctx.fleet}. Inspect the coordinator.\n")
     inbox = Path(coordinator["operator_inbox"])
     try:
-        path = alerts.write_alert(inbox, key, ctx.now, text)
+        path = alerts.write_alert(inbox, key, ctx.now, text, ctx.env)
     except (OSError, FleetError) as error:
         return Entry(time=ctx.time, decision="error", lead=name,
                      skip_reason=f"no-idle operator alert not written to {inbox}: {error}")
@@ -137,7 +138,7 @@ def retry_violation(ctx: lead_tick.Context, record: dict) -> list[Entry]:
     coordinator = ctx.policy["coordinator"]
     name = coordinator["name"]
     open_check = ctx.outcome_checks.get(name) or {}
-    seat = next((seat for seat in ctx.seats if seat.name == name), None)
+    seat = unique_named_seat(ctx.seats, name)
     if not open_check.get("violation") or seat is None:
         return []
     found = noidle.violation_found(f"duty wake {open_check['ids'][-1]}")

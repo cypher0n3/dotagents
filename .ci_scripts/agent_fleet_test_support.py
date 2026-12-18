@@ -54,10 +54,11 @@ def make_work_root(base: Path, agents: tuple[str, ...] = ("lead", "coder")) -> P
     """Create a work root with agent homes, inboxes, and an empty board under base."""
     root = base / "work"
     for name in agents:
-        (root / "agent_files" / name).mkdir(parents=True)
-        (root / "agent_files" / "_inbox" / name / "read").mkdir(parents=True)
-    (root / "agent_files" / "_todos").mkdir(parents=True)
-    (root / "agent_files" / "_todos" / "todos.yaml").write_text("todos: []\n", encoding="utf-8")
+        (root / "agents" / name).mkdir(parents=True)
+        (root / "agents" / name / "_inbox" / "read").mkdir(parents=True)
+        (root / "agents" / name / "_inbox" / ".gitignore").write_text("*", encoding="utf-8")
+    (root / "agents" / "_data").mkdir(parents=True)
+    (root / "agents" / "_data" / "todos.yaml").write_text("todos: []\n", encoding="utf-8")
     (root / "repos").mkdir()
     return root
 

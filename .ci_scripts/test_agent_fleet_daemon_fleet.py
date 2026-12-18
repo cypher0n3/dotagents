@@ -97,7 +97,7 @@ class MultiLeadAndHangWatchTests(DaemonCase):
     def add_second_lead(self) -> Path:
         other = make_work_root(Path(self.tmp.name) / "two", agents=("boss",))
         second = policy_mod.new_lead("work_area", str(other), NO_XDG_ENV)
-        second.update(name="boss", inbox=str(other / "agent_files" / "_inbox" / "boss"), workspace_id="w2",
+        second.update(name="boss", inbox=str(other / "agents" / "boss" / "_inbox"), workspace_id="w2",
                       worker_workspace_id="w2")
         self.policy["leads"].append(second)
         self.write_policy()
@@ -112,7 +112,7 @@ class MultiLeadAndHangWatchTests(DaemonCase):
         self.run_ticks()
         self.assertEqual(self.last("lead")["reasons"], ["work-pending", "hourly-duties"])
         self.assertEqual(self.last("boss")["reasons"], ["backlog-review", "hourly-duties"])
-        self.assertEqual(list((other / "agent_files" / "_inbox" / "boss").glob("*.md")), [])
+        self.assertEqual(list((other / "agents" / "boss" / "_inbox").glob("*.md")), [])
         self.assertEqual([p[3] for p in self.world.prompts()], ["lead", "boss"])
 
     def test_pane_read_failure_skips_one_lead_and_keeps_earlier_stamps(self) -> None:
@@ -442,7 +442,7 @@ class HelperTests(unittest.TestCase):
 
     def test_ping_path_is_relative_to_the_work_area(self) -> None:
         ping_path = lib("wake_delivery").ping_path
-        self.assertEqual(ping_path(Path("/w/agents/_inbox/lead/x-wake.md"), "/w"), "agents/_inbox/lead/x-wake.md")
+        self.assertEqual(ping_path(Path("/w/agents/lead/_inbox/x-wake.md"), "/w"), "agents/lead/_inbox/x-wake.md")
         self.assertEqual(ping_path(Path("/srv/inbox/x-wake.md"), "/w"), "/srv/inbox/x-wake.md")
 
     def test_render_without_warnings_and_verified_compacting(self) -> None:

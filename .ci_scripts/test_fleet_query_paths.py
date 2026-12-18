@@ -78,7 +78,7 @@ class QueryPathTests(unittest.TestCase):
         self.query("agents", ("agent", "launch", "worker", "--dry-run"), caller=True)
 
     def test_kickoff_query_preserves_fleet_paths_and_pending_records(self):
-        self.query("kickoff", ("--as", "worker", "--fleet", "alpha"))
+        self.query("kickoff", ("--fleet", "alpha"))
 
     def test_hygiene_without_result_preserves_fleet_paths_and_pending_records(self):
         self.query("hygiene", ("--fleet", "alpha"))

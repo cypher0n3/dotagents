@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 import copy
+import json
 import tempfile
 import unittest
 from datetime import datetime, timezone
@@ -131,6 +132,9 @@ class FleetBackendsCliTests(unittest.TestCase):
         store.policy_path.write_text(yamlio.dump_yaml(data), encoding="utf-8")
 
     def _herdr_run(self, argv: list[str]) -> str:
+        if argv[:2] == ["agent", "list"]:
+            agents = [{"name": name, "pane_id": pane} for name, pane in self.panes.items()]
+            return json.dumps({"result": {"agents": agents}})
         if argv[:2] == ["agent", "get"]:
             name = argv[2]
             if name in self.panes:
@@ -252,7 +256,8 @@ class FleetBackendsCliTests(unittest.TestCase):
 
     def test_remove_refuses_when_agent_entry_names_backend_and_validate_cross_checks(self) -> None:
         self.assertEqual(self.run_cli("add", "example-cloud", "--type", "cloud", "--lanes", "6")[0], 0)
-        (self.work_alpha / "fleet-config.yaml").write_text(
+        (self.work_alpha / "agents").mkdir(exist_ok=True)
+        (self.work_alpha / "agents" / "fleet-config.yaml").write_text(
             yamlio.dump_yaml({"agents": {"coder": {"purpose": "code", "kind": "pi", "backend": "example-cloud"}}}),
             encoding="utf-8",
         )
@@ -262,7 +267,8 @@ class FleetBackendsCliTests(unittest.TestCase):
         self.assertIn("coder", err)
 
         # Unknown backend in agent entry fails validate.
-        (self.work_alpha / "fleet-config.yaml").write_text(
+        (self.work_alpha / "agents").mkdir(exist_ok=True)
+        (self.work_alpha / "agents" / "fleet-config.yaml").write_text(
             yamlio.dump_yaml({"agents": {"coder": {"purpose": "code", "kind": "pi", "backend": "ghost"}}}),
             encoding="utf-8",
         )

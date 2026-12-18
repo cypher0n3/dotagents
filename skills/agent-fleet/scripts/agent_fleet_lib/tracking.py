@@ -5,9 +5,11 @@ from __future__ import annotations
 from collections.abc import Callable
 from dataclasses import dataclass
 
+from .errors import FleetError
 from .herdr import Seat
 from .names import is_safe_name
 from .screen import stall_hash
+from .watchlist import entry_key
 
 
 @dataclass(frozen=True)
@@ -28,7 +30,7 @@ def seat_key(seat: Seat) -> str:
 
 def label(key: str, pane: str) -> str:
     """Return the agent label for the typed WAKE line: a safe name, otherwise the pane ID."""
-    return key if is_safe_name(key) else pane
+    return key if is_safe_name(key.lower()) else pane
 
 
 def track(saved: dict[str, dict], seats: list[Seat], panes: Callable[[], set[str]],
@@ -41,13 +43,19 @@ def track(saved: dict[str, dict], seats: list[Seat], panes: Callable[[], set[str
     """
     by_pane = {seat.pane: seat for seat in seats}
     current = {seat_key(seat): seat for seat in seats}
+    names = {}
+    for key in current:
+        previous = names.setdefault(entry_key(key), key)
+        if previous != key:
+            raise FleetError(f"agent names differ only in case: {previous} and {key}")
     carried: dict[str, dict] = {}
     fallback: list[Tracked] = []
     live_panes: set[str] | None = None
     for key, record in saved.items():
         pane = str(record.get("pane", ""))
-        if key in current:
-            carried[key] = record
+        matched = names.get(entry_key(key))
+        if matched is not None:
+            carried[matched] = record
         elif pane in by_pane:
             carried.setdefault(seat_key(by_pane[pane]), record)
         else:

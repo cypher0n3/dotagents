@@ -171,8 +171,7 @@ class AnchorTests(InstanceCase):
 
 class WorkerKindTests(InstanceCase):
     def test_fallback_skips_worker_only_kinds(self) -> None:
-        (self.root / "agent_files" / "agent-kinds.yaml").write_text(
-            "agent_kinds:\n  pi:\n    worker_only: true\n", encoding="utf-8")
+        self.kinds_override({"pi": {"worker_only": True}})
         self.world.agents = [unnamed("w1:p1", "w1:t1", "lead", kind="pi"), agent("w1:p2", "coder")]
         self.tick()
         self.assertTrue(self.last()["skip_reason"].startswith("lead-missing:"))

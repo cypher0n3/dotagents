@@ -32,7 +32,9 @@ class DaemonCase(unittest.TestCase):
         self.world = FleetWorld(base)
         self.notify = FakeNotifyHost()
         self.root = make_work_root(base)
-        self.inbox = self.root / "agent_files" / "_inbox" / "lead"
+        self.inbox = self.root / "agents" / "lead" / "_inbox"
+        (self.root / "agents" / "fleet-config.yaml").write_text(yamlio.dump_yaml({"agents": {
+            name: {"purpose": "Works.", "kind": "pi"} for name in ("lead", "coder")}}), encoding="utf-8")
         self.config = base / "cfg" / "agent-fleet" / "fleets" / "alpha"
         # The host-shared backend registry (docs/specs/config-paths.md, Layout).
         self.registry_file = base / "cfg" / "agent-fleet" / "backends.yaml"
@@ -55,9 +57,15 @@ class DaemonCase(unittest.TestCase):
         self.config.mkdir(parents=True, exist_ok=True)
         (self.config / "policy.yaml").write_text(yamlio.dump_yaml(self.policy), encoding="utf-8")
 
+    def kinds_override(self, overrides: dict) -> None:
+        path = self.root / "agents" / "fleet-config.yaml"
+        data = yamlio.load_mapping(path)
+        data["kinds"] = overrides
+        path.write_text(yamlio.dump_yaml(data), encoding="utf-8")
+
     def board(self, tasks: list[dict]) -> None:
-        (self.root / "agent_files" / "_todos" / "todos.yaml").write_text(yamlio.dump_yaml({"todos": tasks}),
-                                                                         encoding="utf-8")
+        (self.root / "agents" / "_data" / "todos.yaml").write_text(yamlio.dump_yaml({"todos": tasks}),
+                                                                   encoding="utf-8")
 
     def io(self) -> fleet_monitor.Io:
         return fleet_monitor.Io(
@@ -96,6 +104,25 @@ class DaemonCase(unittest.TestCase):
             return text
         path = text.removeprefix("WAKE ").split(": ", 1)[0]
         return (self.root / path).read_text(encoding="utf-8")
+
+
+class InboxRepairTests(DaemonCase):
+    def test_escaping_inbox_part_is_reported_without_stopping_the_daemon(self):
+        self.write_configured_agents()
+        ignore = self.inbox / ".gitignore"
+        ignore.unlink()
+        outside = Path(self.tmp.name) / "outside-ignore"
+        ignore.symlink_to(outside)
+        code, _ = self.run_ticks()
+        self.assertEqual(code, 0)
+        self.assertFalse(outside.exists())
+        self.assertEqual(self.last()["decision"], "error")
+        self.assertIn("outside", self.last()["skip_reason"])
+
+    def write_configured_agents(self):
+        path = self.root / "agents" / "fleet-config.yaml"
+        path.write_text(yamlio.dump_yaml({"agents": {
+            name: {"purpose": "Works.", "kind": "pi"} for name in ("lead", "coder")}}), encoding="utf-8")
 
 
 class SendFailureTests(DaemonCase):
@@ -224,8 +251,7 @@ class ReasonTests(DaemonCase):
         self.assertIn("coder output", self.wake_text())
 
     def test_changing_tail_and_unverified_kind_never_stall(self) -> None:
-        (self.root / "agent_files" / "agent-kinds.yaml").write_text(
-            "agent_kinds:\n  claude:\n    verified: false\n", encoding="utf-8")
+        self.kinds_override({"claude": {"verified": False}})
         self.world.agents[1] = agent("w1:p2", "coder", kind="claude", status="working")
         self.run_ticks()
         self.world.advance(4000)
@@ -238,8 +264,7 @@ class ReasonTests(DaemonCase):
         self.assertFalse(any(r.startswith("stall") for r in self.reasons()))
 
     def test_stall_ignore_patterns_from_an_override(self) -> None:
-        (self.root / "agent_files" / "agent-kinds.yaml").write_text(
-            "agent_kinds:\n  pi:\n    stall_ignore:\n      - '\\(\\d+s\\)'\n", encoding="utf-8")
+        self.kinds_override({"pi": {"stall_ignore": [r"\(\d+s\)"]}})
         self.world.agents[1] = agent("w1:p2", "coder", status="working")
         self.world.tails["w1:p2"] = "Working (5s)\n"
         self.run_ticks()
@@ -388,8 +413,7 @@ class PreconditionTests(DaemonCase):
     def test_compacting_and_unverified_compacting(self) -> None:
         self.run_ticks()
         self.assertIn("compacting-unverified", self.last()["warnings"])
-        (self.root / "agent_files" / "agent-kinds.yaml").write_text(
-            "agent_kinds:\n  pi:\n    compacting: 'Compacting'\n", encoding="utf-8")
+        self.kinds_override({"pi": {"compacting": "Compacting"}})
         self.world.advance(1000)
         self.run_ticks()
         self.assertNotIn("compacting-unverified", self.last()["warnings"])

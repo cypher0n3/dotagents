@@ -147,7 +147,7 @@ def _running(io: GateIo, pool: str) -> list[str]:
         tags, malformed = board.tags_of(task)
         if board.status(task) != "in_progress" or not (malformed or NOTIONAL_TAG in tags):
             continue
-        seat = board.assignee_name(task)
+        seat = str(task.get("claimed_by") or board.assignee_name(task))
         if f"budget:{pool}" in tags:
             seats.append(seat)
         elif not any(tag.startswith("budget:") for tag in tags) and not (seat and _is_local(io, seat)):

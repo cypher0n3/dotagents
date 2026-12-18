@@ -308,7 +308,7 @@ class FallbackTests(WatchdogCase):
         self.write_policy()
 
     def card_log(self, keys: list[str]) -> None:
-        path = self.root / "agent_files" / "lead" / "decisions.yaml"
+        path = self.root / "agents" / "_data" / "decisions.yaml"
         path.write_text(yamlio.dump_yaml({"open": [{"letter": "A", "key": key, "status": "open"} for key in keys]}),
                         encoding="utf-8")
 

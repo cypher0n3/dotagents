@@ -152,7 +152,7 @@ def _watch(store: PolicyStore, args: argparse.Namespace, now: datetime, stream: 
         policy = store.load_valid() if store.exists() else None
         known = frozenset(lead["name"] for lead in policy["leads"]) if policy else None
         keep = backups_keep(policy)
-        watch = edit_watch(path, WatchEdit(args.watch_command, require_name("lead", args.lead),
+        watch = edit_watch(path, WatchEdit(args.watch_command, require_name("lead", args.lead.lower()),
                                            require_watch_entry(args.name), now, keep, known))
     return dump_yaml(watch) if watch else "{}\n"
 

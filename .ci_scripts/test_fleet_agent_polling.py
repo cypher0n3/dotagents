@@ -42,7 +42,7 @@ class NamedPollingTests(RealRunCase):
             time.sleep(0.05)
         merged = kinds.load_kinds({})
         target = Target(None, merged, 'Implementer', {'kind': 'pi'}, merged['pi'],
-                        self.work / 'agent_files' / 'Implementer')
+                        self.work / 'agents' / 'Implementer')
         io = fleet_agents.Io(env=self.env, cwd=self.work, home=self.home, now=lambda: NOW,
                              out=StringIO(), err=StringIO(), herdr_run=self.real_herdr,
                              mono=time.monotonic, sleep=time.sleep)
@@ -76,7 +76,12 @@ class NamedPollingTests(RealRunCase):
         _io, _target, panes = self.prepare()
         began = len(self.calls())
         code, _out, err = self.command('agent', 'check')
-        self.assertEqual((code, err), (0, ''))
+        self.assertEqual(code, 0, err)
+        inbox = self.work / 'agents' / 'observer' / '_inbox'
+        created_paths = (inbox, inbox / 'read', inbox / '.gitignore')
+        self.assertEqual(err.splitlines(), [f'Note: created {path}' for path in created_paths])
+        self.assertTrue((inbox / 'read').is_dir())
+        self.assertEqual((inbox / '.gitignore').read_text(encoding='utf-8'), '*')
         calls = self.calls()[began:]
         physical = [call[-1] for call in calls if call[:2] == ['pane', 'process-info']]
         self.assertCountEqual(physical, panes)

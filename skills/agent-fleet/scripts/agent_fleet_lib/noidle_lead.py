@@ -187,7 +187,7 @@ def _alert_coordinator(ctx: lead_tick.Context, lead: dict, reason: str, count: i
     if not target:
         return [Entry(time=ctx.time, decision="error", lead=lead["name"],
                       skip_reason="no-idle coordinator has no addressable recipient; escalate to operator")]
-    seat = next((seat for seat in ctx.seats if seat.name == target), None)
+    seat = next((seat for seat in ctx.seats if seat.name.casefold() == target.casefold()), None)
     kind = {**(ctx.kinds.get(seat.kind) or {}), "name": seat.kind} if seat else {"name": "unknown"}
     text = (f"no-idle: lead {lead['name']} missed {count} outcome windows after a {reason} wake.\n"
             f"From: fleet-monitor daemon of fleet {ctx.fleet}.\n"

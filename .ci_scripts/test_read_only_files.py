@@ -63,8 +63,8 @@ class PolicyReadTests(CliCase):
     def test_notional_gate_uses_the_read_only_normalized_policy(self) -> None:
         work = make_work_root(self.home, ("worker",))
         self.env["AGENT_WORK_ROOT"] = str(work)
-        work.joinpath("fleet-config.yaml").write_text(
-            "root: agent_files\nagents:\n  worker:\n    purpose: Checks work.\n    kind: pi\n", encoding="utf-8")
+        work.joinpath("agents", "fleet-config.yaml").write_text(
+            "root: agents\nagents:\n  worker:\n    purpose: Checks work.\n    kind: pi\n", encoding="utf-8")
         content = self.policy_bytes() + b"notify:\r\n  desktop: Auto\r\n"
         path = self.dir / "policy.yaml"
         path.write_bytes(content)

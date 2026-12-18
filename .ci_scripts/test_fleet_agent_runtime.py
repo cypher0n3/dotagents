@@ -55,7 +55,7 @@ class CustomRegistrationTests(RealRunCase):
         self.assertIn("XDG_DATA_HOME=", runs[0][-1])
         self.assertIn("xorc", runs[0][-1])
         self.assertIn("--approval-mode", runs[0][-1])
-        self.assertIn(str(self.work / "agent_files" / "Worker"), runs[0][-1])
+        self.assertIn(str(self.work / "agents" / "worker"), runs[0][-1])
         self.assertTrue(any(call[:2] == ["agent", "rename"] for call in self.calls()))
         self.assertEqual(self.starts(), [])
 

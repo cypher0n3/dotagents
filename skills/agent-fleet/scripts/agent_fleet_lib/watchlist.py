@@ -35,7 +35,27 @@ ENTRY_RULE = f"a name matching {NAME_PATTERN.pattern} or pane:<pane id>"
 
 def is_watch_entry(entry: str) -> bool:
     """Return whether entry is an agent name or a pane:<pane id> entry."""
-    return is_safe_name(entry) or bool(PANE_ENTRY.fullmatch(entry))
+    return is_safe_name(entry.lower()) or bool(PANE_ENTRY.fullmatch(entry))
+
+
+def entry_key(name: str) -> str:
+    """Fold an agent name while preserving an opaque pane watch entry."""
+    return name if name.startswith("pane:") else name.casefold()
+
+
+def entries_for(watch: dict[str, list[str]], lead: str) -> list[str]:
+    """Return a lead's watched entries without regard to its name's spelling."""
+    return next((names for key, names in watch.items() if key.casefold() == lead.casefold()), [])
+
+
+def _case_clashes(names: list[str], label: str) -> list[str]:
+    seen: dict[str, str] = {}
+    errors = []
+    for name in names:
+        previous = seen.setdefault(entry_key(name), name)
+        if previous != name:
+            errors.append(f"{label}: names differ only in case: {previous} and {name}")
+    return errors
 
 
 def require_watch_entry(entry: str) -> str:
@@ -49,14 +69,16 @@ def watch_errors(document: object) -> list[str]:
     """Return every way document breaks the watch list format: lead names mapping to unique agent names."""
     if not isinstance(document, dict):
         return ["the hang watch list must be a mapping of lead to agent names"]
-    errors = []
+    errors = _case_clashes([str(lead) for lead in document], "leads")
     for lead, names in document.items():
-        if not is_safe_name(str(lead)):
+        if not is_safe_name(str(lead).lower()):
             errors.append(f"lead {lead!r} must match {NAME_PATTERN.pattern}")
         if not isinstance(names, list) or not all(isinstance(name, str) and is_watch_entry(name) for name in names):
             errors.append(f"{lead}: agents must be a list of entries, each {ENTRY_RULE}")
         elif len(set(names)) != len(names):
             errors.append(f"{lead}: agent names must be unique")
+        else:
+            errors.extend(_case_clashes(names, str(lead)))
     return errors
 
 
@@ -83,10 +105,13 @@ def backup(path: Path, now: datetime, tag: str) -> Path | None:
 
 def _edited(watch: dict[str, list[str]], action: str, lead: str, name: str) -> dict[str, list[str]] | None:
     """Return the list after the edit, or None when the edit changes nothing."""
+    lead = next((key for key in watch if key.casefold() == lead.casefold()), lead)
     names = list(watch.get(lead, []))
-    if (name in names) == (action == "add"):
+    wanted = entry_key(name)
+    if any(entry_key(value) == wanted for value in names) == (action == "add"):
         return None
-    updated = {**watch, lead: [*names, name] if action == "add" else [n for n in names if n != name]}
+    kept = [value for value in names if entry_key(value) != wanted]
+    updated = {**watch, lead: [*names, name] if action == "add" else kept}
     return {key: value for key, value in updated.items() if value}
 
 
@@ -94,7 +119,7 @@ def edit_watch(path: Path, edit: WatchEdit) -> dict[str, list[str]]:
     """Add or remove one agent under one lead: lock, back up, validate, rename into place, and prune backups."""
     with locked(path):
         watch = load_watch(path)
-        if edit.known_leads is not None and edit.lead not in edit.known_leads:
+        if edit.known_leads is not None and edit.lead.casefold() not in {name.casefold() for name in edit.known_leads}:
             raise FleetError(f"lead {edit.lead!r} is not in the policy's leads list")
         updated = _edited(watch, edit.action, edit.lead, edit.name)
         if updated is None:

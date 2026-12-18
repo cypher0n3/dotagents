@@ -24,7 +24,7 @@ REFUSED = "Error: budget decisions belong to the coordinator (boss)\n"
 
 
 class FakeHerdr:
-    """Answers `herdr agent get <name>` with the coordinator's pane, or fails like an unreachable server."""
+    """Lists the coordinator's live agent row, or fails like an unreachable server."""
 
     def __init__(self, pane: str | None = "w9:p1", reachable: bool = True) -> None:
         self.pane = pane
@@ -35,7 +35,7 @@ class FakeHerdr:
         self.calls.append(argv)
         if not self.reachable:
             raise herdr.HerdrUnavailable("herdr not found in PATH")
-        return json.dumps({"result": {"agent": {"pane_id": self.pane} if self.pane else {}}})
+        return json.dumps({"result": {"agents": [{"name": "boss", "pane_id": self.pane}] if self.pane else []}})
 
 
 class GrantCliTests(unittest.TestCase):
@@ -91,7 +91,7 @@ class GrantCliTests(unittest.TestCase):
         grant = self.grants()[0]
         self.assertEqual((grant["until"], grant["granted_by"]),
                          ("2026-12-12T18:00:00Z", {"role": "coordinator", "name": "boss", "pane": "w9:p1"}))
-        self.assertEqual(self.herdr.calls, [["agent", "get", "boss"]])
+        self.assertEqual(self.herdr.calls, [["agent", "list"]])
         self.assertIn("by boss", self.events()[0])
 
     def test_guard_refuses_other_panes_unreachable_herdr_and_pane_callers_on_money(self) -> None:

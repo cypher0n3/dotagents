@@ -32,8 +32,8 @@ class BackendWakeTests(DaemonCase):
         self.write_entries({"coder": _entry("gpu-a")})
 
     def write_entries(self, agents: dict) -> None:
-        (self.root / "agent_files" / "fleet-config.yaml").write_text(yamlio.dump_yaml({"agents": agents}),
-                                                                     encoding="utf-8")
+        (self.root / "agents" / "fleet-config.yaml").write_text(yamlio.dump_yaml({"agents": agents}),
+                                                                encoding="utf-8")
 
     def write_registry(self) -> None:
         self.registry_file.write_text(yamlio.dump_yaml(REGISTRY), encoding="utf-8")
@@ -82,7 +82,7 @@ class BackendWakeTests(DaemonCase):
         self.assertNotIn("backend registry", self.wake_text())
 
     def test_missing_file_names_the_error_and_counts_cloud(self) -> None:
-        (self.root / "agent_files" / "fleet-config.yaml").unlink()
+        (self.root / "agents" / "fleet-config.yaml").unlink()
         self.run_ticks()
         text = self.wake_text()
         self.assertIn("no fleet-config.yaml", text)
@@ -90,7 +90,7 @@ class BackendWakeTests(DaemonCase):
         self.assertIn("degraded: fleet-monitor: backend registry unreadable", text)
 
     def test_invalid_file_names_the_error_and_counts_cloud(self) -> None:
-        (self.root / "agent_files" / "fleet-config.yaml").write_text("agents: []\n", encoding="utf-8")
+        (self.root / "agents" / "fleet-config.yaml").write_text("agents: []\n", encoding="utf-8")
         self.run_ticks()
         text = self.wake_text()
         self.assertIn("agents must be a mapping", text)

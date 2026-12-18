@@ -75,7 +75,7 @@ class LaunchTests(RealRunCase):
         self.assertIn("already running", err)
 
     def test_verified_false_is_a_dry_run_without_the_flag(self) -> None:
-        self.write_config("root: agent_files\nagents:\n  GrokSeat:\n    purpose: Tries grok.\n    kind: grok\n")
+        self.write_config("root: agents\nagents:\n  GrokSeat:\n    purpose: Tries grok.\n    kind: grok\n")
         code, out, err = self.command("agent", "launch", "GrokSeat")
         self.assertEqual((code, err), (0, ""))
         self.assertEqual((self.shown(out)["dry_run"], self.shown(out)["verified"]), (True, False))
@@ -84,7 +84,7 @@ class LaunchTests(RealRunCase):
         self.assertEqual(self.sends, [])
 
     def test_a_missing_template_and_an_unknown_placeholder_are_errors(self) -> None:
-        self.write_config("root: agent_files\nagents:\n  Painter:\n    purpose: Draws.\n"
+        self.write_config("root: agents\nagents:\n  Painter:\n    purpose: Draws.\n"
                           "    kind: cursor\n    effort: high\n")
         code, _out, err = self.command("agent", "launch", "Painter")
         self.assertEqual(code, 1)

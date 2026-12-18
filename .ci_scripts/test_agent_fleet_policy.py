@@ -73,7 +73,7 @@ class PolicyCliTests(CliCase):
         self.seed()
         self.assertEqual(self.cli("set", "leads.0.name", "boss")[0], 0)
         # The work area resolves, so a symlinked temp directory, such as macOS /var, reads as its real path.
-        self.assertEqual(self.cli("get", "leads.0.inbox")[1], f"{self.home.resolve()}/agent_files/_inbox/boss\n")
+        self.assertEqual(self.cli("get", "leads.0.inbox")[1], f"{self.home.resolve()}/agents/boss/_inbox\n")
         self.cli("set", "leads.0.inbox", "/srv/mail")
         self.cli("set", "leads.0.name", "chief")
         self.assertEqual(self.cli("get", "leads.0.inbox")[1], "/srv/mail\n")
@@ -93,7 +93,7 @@ class PolicyCliTests(CliCase):
         self.cli("set", "leads.0.worker_workspace_id", "w2")
         self.assertEqual(self.cli("set", "leads.1.work_area", "/srv/two")[0], 0)
         second = self.cli("get", "leads.1")[1]
-        for line in ("name: lead2", "inbox: /srv/two/agent_files/_inbox/lead2", "workspace_id: w3",
+        for line in ("name: lead2", "inbox: /srv/two/agents/lead2/_inbox", "workspace_id: w3",
                      "worker_workspace_id: w3"):
             self.assertIn(line, second)
         code, _, err = self.cli("set", "leads.1.worker_workspace_id", "w2")
@@ -276,7 +276,7 @@ class WatchCliTests(CliCase):
         self.assertEqual(watchlist.backup(self.watch_file(), local, "t").name, "hang_watch.yaml.bak-20261211T093015Z-t")
 
     def test_bad_names_and_bad_file_are_refused(self) -> None:
-        self.assertEqual(self.cli("watch", "add", "Lead", "coder")[0], 1)
+        self.assertEqual(self.cli("watch", "add", "../Lead", "coder")[0], 1)
         self.assertEqual(self.cli("watch", "add", "lead", "bad name")[0], 1)
         self.dir.mkdir(parents=True)
         self.watch_file().write_text("lead: coder\n", encoding="utf-8")
@@ -301,14 +301,14 @@ class WatchListTests(unittest.TestCase):
         self.assertEqual(watchlist.watch_errors({"lead": ["a", "b"]}), [])
         self.assertEqual(len(watchlist.watch_errors(["x"])), 1)
         self.assertIn("unique", watchlist.watch_errors({"lead": ["a", "a"]})[0])
-        self.assertIn("lead", watchlist.watch_errors({"Lead": []})[0])
+        self.assertIn("lead", watchlist.watch_errors({"../Lead": []})[0])
         self.assertIn("list of entries", watchlist.watch_errors({"lead": [1]})[0])
 
     def test_refused_edit_leaves_the_file(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             path = Path(tmp) / "w.yaml"
             with self.assertRaises(errors.FleetError):
-                watchlist.edit_watch(path, watchlist.WatchEdit("add", "Lead", "x", NOW))
+                watchlist.edit_watch(path, watchlist.WatchEdit("add", "../Lead", "x", NOW))
             self.assertFalse(path.exists())
             self.assertIsNone(watchlist.backup(path, NOW, "t"))
 
@@ -339,7 +339,7 @@ class PolicyFunctionTests(unittest.TestCase):
         self.assertEqual(policy.policy_errors(self.valid(coordinator=partial)), [])
         negative = {**coordinator, "budget": {"over_pace_percent": -1}}
         self.assertTrue(policy.policy_errors(self.valid(coordinator=negative)))
-        bad = {**coordinator, "name": "Coord", "inbox": "rel"}
+        bad = {**coordinator, "name": "bad coord", "inbox": "rel"}
         self.assertEqual(len(policy.policy_errors(self.valid(coordinator=bad))), 2)
         bad_schedule = {"quiet_hours": {"start": "25:00", "end": "07:00"},
                         "duties": [{"name": "x", "result_file": "r", "max_age_minutes": 1, "at": ["9am"]},

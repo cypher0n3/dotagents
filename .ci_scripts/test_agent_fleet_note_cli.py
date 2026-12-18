@@ -27,7 +27,7 @@ class NoteCase(unittest.TestCase):
         self.addCleanup(tmp.cleanup)
         self.root = Path(tmp.name)
         self.work = self.root / "work"
-        (self.work / "agent_files").mkdir(parents=True)
+        (self.work / "agents").mkdir(parents=True)
         self.env = {"HOME": str(self.root / "home"), "XDG_CONFIG_HOME": str(self.root / "cfg"),
                     "XDG_STATE_HOME": str(self.root / "state"), "XDG_DATA_HOME": str(self.root / "data"),
                     "HERDR_PANE_ID": "w1:p1"}

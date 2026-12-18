@@ -57,6 +57,14 @@ class Seat:
     focused: bool = False
 
 
+def unique_named_seat(candidates: list[Seat], name: str) -> Seat | None:
+    """Return the sole case-insensitive name match; report every spelling on ambiguity."""
+    matches = [seat for seat in candidates if seat.name.casefold() == name.casefold()]
+    if len(matches) > 1:
+        raise FleetError(f"ambiguous agent names: {', '.join(seat.name for seat in matches)}")
+    return matches[0] if matches else None
+
+
 def workspace_of(agent: dict) -> str:
     """Return the agent's workspace: its workspace_id field, else the pane ID's prefix before ':'."""
     return str(agent.get("workspace_id") or str(agent.get("pane_id", "")).split(":", 1)[0])

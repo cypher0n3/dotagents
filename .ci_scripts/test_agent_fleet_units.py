@@ -94,18 +94,17 @@ class SkillUsesTheToolTest(unittest.TestCase):
 
     def test_the_skill_directs_the_agent_tool_and_checks_at_kickoff(self) -> None:
         text = (SKILL / "SKILL.md").read_text(encoding="utf-8")
-        self.assertIn("Launch, relaunch, and stop go through "
-                      "`python3 ~/.agents/skills/agent-fleet/scripts/fleet_agents.py agent`.", text)
-        self.assertIn("Do not hand-edit a relaunch command.", text)
+        self.assertIn("Launch, relaunch, and stop agents only with `fleet_agents.py agent`; "
+                      "never hand-edit its commands.", text)
         kickoff = text.split("## Kickoff", 1)[1].split("## ", 1)[0]
         self.assertIn("fleet_agents.py agent check", kickoff)
-        self.assertIn("`agents` in `fleet-config.yaml` holds intended setup only, not a live roster.", text)
+        self.assertIn("- Intended setup: the `agents` map in `fleet-config.yaml`; it is not a live roster.", text)
 
 
 class NoIdleSingleHomeTest(unittest.TestCase):
     """R-FLEET-047: the full "No idleness" wording lives once, in the skill; everything else carries the short form."""
 
-    RULE_LINE = "A lead or coordinator never ends a wake idle with nothing in motion."
+    RULE_LINE = "A lead or coordinator never ends a wake with nothing in motion"
 
     def test_full_rule_lives_once_in_the_skill(self) -> None:
         repo = SKILL.parent.parent

@@ -56,12 +56,13 @@ def _records(log: Path | None) -> dict[str, str]:
 
 def raw_herdr_hits(config: fleet_config.FleetConfig, log: Path | None = None) -> dict[str, list[dict]]:
     """Keep every exceptional call visible, classifying only matching final records as documented."""
+    config.ensure_agents()
     work_root = config.require_work_root()
     records = _records(log)
     result: dict[str, list[dict]] = {'unexplained': [], 'documented_exceptions': []}
     for _, home in config.agents():
         for path in sorted(home.rglob("*")):
-            if not path.is_file() or path.is_symlink():
+            if "_inbox" in path.relative_to(home).parts or not path.is_file() or path.is_symlink():
                 continue
             for location, marker in _file_hits(path, work_root):
                 documented = records.get(marker) in ('delivered', 'not-delivered')

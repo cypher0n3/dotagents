@@ -26,7 +26,7 @@ from .server_instance import Instance
 from .tracking import Tracked, label, stall_check, track
 from .wakefile import WakeBody, one_line
 from .wakelog import Entry
-from .watchlist import WatchEdit, edit_watch
+from .watchlist import WatchEdit, edit_watch, entries_for, entry_key
 
 # The card helpers moved to lead_cards stay importable from here for existing callers.
 BOARD_DEGRADED = lead_cards.BOARD_DEGRADED
@@ -107,34 +107,36 @@ def scope(ctx: Context, lead: dict) -> list[Seat]:
 
     A seat found as a lead by the fallback lookup is a lead too, so it is never tracked as a worker.
     """
-    watched = set(ctx.watch.get(lead["name"], []))
+    watched = {entry_key(name) for name in entries_for(ctx.watch, lead["name"])}
+    reserved = {name.casefold() for name in ctx.reserved}
     leads = {found.seat.pane for found in (find_lead(ctx, item) for item in ctx.policy["leads"]) if found.seat}
-    return [seat for seat in ctx.seats if seat.name not in ctx.reserved and seat.pane not in leads
-            and (seat.workspace == lead["worker_workspace_id"] or seat.name in watched
+    return [seat for seat in ctx.seats if seat.name.casefold() not in reserved and seat.pane not in leads
+            and (seat.workspace == lead["worker_workspace_id"] or entry_key(seat.name) in watched
                  or pane_entry(seat) in watched)]
 
 
 def watch_misses(ctx: Context, lead: dict, record: dict) -> list[str]:
     """Count consecutive misses of watched names in the live listing and drop a name after miss_ticks."""
-    live = {seat.name for seat in ctx.seats} | {pane_entry(seat) for seat in ctx.seats}
+    live = {entry_key(seat.name) for seat in ctx.seats} | {pane_entry(seat) for seat in ctx.seats}
     misses = record.setdefault("misses", {})
     warnings = []
     limit = miss_ticks(ctx.policy)
-    for name in ctx.watch.get(lead["name"], []):
-        if name in live:
-            misses.pop(name, None)
+    for name in entries_for(ctx.watch, lead["name"]):
+        key = next((key for key in misses if entry_key(key) == entry_key(name)), name)
+        if entry_key(name) in live:
+            misses.pop(key, None)
             continue
-        misses[name] = misses.get(name, 0) + 1
-        warnings.append(f"watch-miss: {name} ({misses[name]}/{limit})")
+        misses[key] = misses.get(key, 0) + 1
+        warnings.append(f"watch-miss: {name} ({misses[key]}/{limit})")
         warnings.append(rename_fix(ctx, name))
-        if misses[name] >= limit:
+        if misses[key] >= limit:
             drop = WatchEdit("remove", lead["name"], name, datetime.fromtimestamp(ctx.now), backups_keep(ctx.policy))
             try:
                 edit_watch(ctx.watch_path, drop)
             except FleetError as error:
                 warnings.append(f"watch-drop-failed: {name}: {error}")
                 continue
-            misses.pop(name)
+            misses.pop(key)
             warnings.append(f"watch-drop: {name}")
     return warnings
 
@@ -375,7 +377,7 @@ def _assess_and_wake(ctx: Context, lead: dict, record: dict, seat: Seat, warning
     section = lead_capacity.section(ctx, found, warnings, snap.workers_running)
     home = Path(ctx.env["HOME"]) if ctx.env.get("HOME") else Path.home()
     role_holder = coordinator_role.single_fleet_lead(ctx.policy, ctx.env, home)
-    coord_label = lead["name"] if role_holder == lead["name"] else ""
+    coord_label = lead["name"] if (role_holder or "").casefold() == lead["name"].casefold() else ""
     body = WakeBody(reasons=found.reasons, evidence=found.evidence, board_blocked=found.board_blocked,
                     duties=found.duties, running_review=found.running_review, warnings=warnings, alarm=alarm,
                     backends=section, coordinator_role=coord_label)

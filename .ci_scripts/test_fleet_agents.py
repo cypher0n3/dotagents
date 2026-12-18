@@ -23,7 +23,7 @@ NOW = 1_800_000_000.0
 FLEET = "alpha"
 MAP = """\
 # fleet agents
-root: agent_files  # layout root
+root: agents  # layout root
 agents:
   FleetLead:
     purpose: Dispatches the fleet.
@@ -46,7 +46,7 @@ class EntryCase(unittest.TestCase):
         self.state = self.base / "state"
         self.env = {"HOME": str(self.home), "XDG_CONFIG_HOME": str(self.config_home),
                     "XDG_STATE_HOME": str(self.state), "FLEET_MONITOR_FLEET": FLEET}
-        self.path = self.work / "fleet-config.yaml"
+        self.path = self.work / "agents" / "fleet-config.yaml"
 
     def write_config(self, text: str = MAP) -> None:
         self.path.write_text(text, encoding="utf-8")
@@ -76,8 +76,8 @@ class ReadTests(EntryCase):
         self.assertEqual((code, err), (0, ""))
         listed = self.shown(out)
         self.assertEqual(set(listed), {"FleetLead", "Implementer"})
-        home = self.work / "agent_files" / "Implementer"
-        inbox = self.work / "agent_files" / "_inbox" / "Implementer"
+        home = self.work / "agents" / "Implementer"
+        inbox = self.work / "agents" / "Implementer" / "_inbox"
         self.assertEqual((listed["Implementer"]["home"], listed["Implementer"]["inbox"]), (str(home), str(inbox)))
         code, out, err = self.command("entry", "show", "IMPLEMENTER")
         self.assertEqual((code, err), (0, ""))
@@ -102,7 +102,7 @@ class ReadTests(EntryCase):
         self.assertEqual(self.path.read_bytes(), before)
         self.assertEqual(self.log_lines(), [])
 
-    def test_a_case_clash_and_a_user_wide_agents_map_are_errors(self) -> None:
+    def test_case_clash_is_an_error_and_user_agents_win_whole(self) -> None:
         self.write_config("agents:\n  Implementer:\n    purpose: Writes code.\n    kind: pi\n"
                           "  implementer:\n    purpose: Also writes code.\n    kind: pi\n")
         before = self.path.read_bytes()
@@ -114,9 +114,9 @@ class ReadTests(EntryCase):
         user.parent.mkdir(parents=True)
         user.write_text("agents:\n  Sneak:\n    purpose: no\n    kind: pi\n", encoding="utf-8")
         self.write_config()
-        code, _out, err = self.command("entry", "list")
-        self.assertEqual(code, 1)
-        self.assertIn("not allowed in the user-wide file", err)
+        code, out, err = self.command("entry", "list")
+        self.assertEqual((code, err), (0, ""))
+        self.assertEqual(set(self.shown(out)), {"Sneak"})
 
     def test_the_script_lists_entries(self) -> None:
         self.write_config()
@@ -150,8 +150,8 @@ class WriteTests(EntryCase):
         code, _out, err = self.command("entry", "unset", "Implementer", "lead")
         self.assertEqual((code, err), (0, ""))
         self.assertNotIn("lead:", self.path.read_text(encoding="utf-8"))
-        home = self.work / "agent_files" / "Implementer"
-        inbox = self.work / "agent_files" / "_inbox" / "Implementer"
+        home = self.work / "agents" / "Implementer"
+        inbox = self.work / "agents" / "Implementer" / "_inbox"
         code, _out, err = self.command("entry", "remove", "implementer")
         self.assertEqual((code, err), (0, ""))
         self.assertTrue(home.is_dir())

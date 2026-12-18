@@ -19,7 +19,7 @@ class StopCarryTests(RealRunCase):
     def trust_agy(self) -> None:
         path = self.home / ".gemini" / "antigravity-cli" / "settings.json"
         path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_text(json.dumps({"trustedWorkspaces": [str(self.work / "agent_files" / "Reader")]}),
+        path.write_text(json.dumps({"trustedWorkspaces": [str(self.work / "agents" / "reader")]}),
                         encoding="utf-8")
 
     def assert_carried(self, name: str, kind: str, session: str) -> None:

@@ -7,7 +7,7 @@ from __future__ import annotations
 
 import json
 from collections.abc import Callable, Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import TextIO
 
@@ -18,7 +18,7 @@ from .paths import config_dir, state_dir
 from .lockfile import locked
 from .policy import PolicyStore
 
-STRING_KEYS = ("purpose", "kind", "model", "effort", "backend", "lead", "seat_dir")
+STRING_KEYS = ("purpose", "kind", "model", "effort", "backend", "lead", "seat_dir", "lane", "role")
 SETTINGS = ("model", "effort", "backend")
 LIST_KEY = "args"
 _OPTIONS_WITH_VALUE = {"--fleet", "--fleet-name"}
@@ -55,6 +55,7 @@ def main(argv: list[str], io: Io) -> int:
     cli_tolerance.arguments_checked()
     try:
         fleet = require_fleet(args.fleet, io.env)
+        io = replace(io, env={**io.env, "FLEET_MONITOR_FLEET": fleet})
         if args.group == "agent":
             return _agent(io, args, fleet)
         _COMMANDS[args.entry_command](io, args, fleet)
@@ -190,6 +191,8 @@ def _parser():
     add.add_argument("--backend")
     add.add_argument("--lead")
     add.add_argument("--seat-dir")
+    add.add_argument("--lane")
+    add.add_argument("--role")
     add.add_argument("--arg", action="append", default=None,
                      help="One extra launch argument; repeat to build the list")
     change = _fleet(commands.add_parser("set", help="Set one string key or replace args"))
@@ -250,7 +253,7 @@ def _show(io: Io, args, _fleet: str) -> None:
 
 def _add(io: Io, args, fleet: str) -> None:
     fields = {"purpose": args.purpose, "kind": args.kind}
-    for key in ("model", "effort", "backend", "lead", "seat_dir"):
+    for key in ("model", "effort", "backend", "lead", "seat_dir", "lane", "role"):
         if getattr(args, key):
             fields[key] = getattr(args, key)
     if args.arg:
@@ -311,7 +314,9 @@ def _remove(io: Io, args, fleet: str) -> None:
 
 def _validate(io: Io, _args, fleet: str) -> None:
     config, path, document = _loaded(io)
+    config.ensure_agents(io.err)
     problems = _problems(config, _entries(document), io, fleet)
+    problems.extend(config.lane_problems())
     if problems:
         raise FleetError("; ".join(problems))
     _emit(io, {"valid": True, "path": str(path)})
@@ -320,10 +325,12 @@ def _validate(io: Io, _args, fleet: str) -> None:
 def _loaded(io: Io) -> tuple[object, Path, dict]:
     """Return the config, the project file, and its document. A missing file is an empty map."""
     config = fleet_config.load(io.env, io.cwd)
-    path = config.project_path or config.require_work_root() / fleet_config.CONFIG_NAME
+    path = fleet_config.writable_path(config)
     document = yaml_lite.load(path) if path.is_file() else yaml_lite.CommentedMap()
     if not isinstance(document, dict):
         raise FleetError(f"{path} must hold a YAML mapping")
+    if config.fleet_name is not None:
+        document = document["fleets"][config.fleet_name]
     return config, path, document
 
 
@@ -334,7 +341,7 @@ def _commit(io: Io, fleet: str, action: str, name: str, change: Callable[[dict],
     The lock covers the load, the change, the validation, and the write, the same lock a policy edit holds.
     """
     config = fleet_config.load(io.env, io.cwd)
-    path = config.project_path or config.require_work_root() / fleet_config.CONFIG_NAME
+    path = fleet_config.writable_path(config)
     with locked(path):
         config, path, document = _loaded(io)
         entries = _agents(document)
@@ -344,7 +351,12 @@ def _commit(io: Io, fleet: str, action: str, name: str, change: Callable[[dict],
         if problems:
             raise FleetError("; ".join(problems))
         config_dir(io.env, io.home, fleet, adopt=True)
-        yaml_lite.dump_checked(document, path)
+        if config.fleet_name is not None:
+            container = yaml_lite.load(path)
+            container["fleets"][config.fleet_name] = document
+        else:
+            container = document
+        yaml_lite.dump_checked(container, path)
         subject = f"{action} {name}" + (f" {key}" if key else "")
         _append(io, fleet, f"agents {subject} old={_span(old)} new={_span(new)}")
         _emit(io, {"action": action, "name": name})
@@ -370,13 +382,16 @@ def _entries(document: dict) -> dict:
 def _find(entries: dict, name: str) -> str:
     matches = [key for key in entries if key.casefold() == name.casefold()]
     if not matches:
+        peers = [key for key, entry in entries.items() if str(entry.get("lane", "")).casefold() == name.casefold()]
+        if peers:
+            raise FleetError(f"lane {name!r} is not an agent address; agents: {', '.join(peers)}")
         known = ", ".join(entries) if entries else "(none)"
         raise FleetError(f"unknown agent {name!r}; known: {known}")
     return matches[0]
 
 
 def _view(config, name: str, entry: dict) -> dict:
-    shown = dict(entry)
+    shown = {**config.entries.get(name, {}), **entry}
     shown["home"] = str(config.home(name))
     shown["inbox"] = str(config.inbox_dir(name))
     return shown
@@ -391,6 +406,7 @@ def _problems(config, entries: dict, io: Io, fleet: str) -> list[str]:
     registry, reg_problems = _load_registry_and_problems(entries, io, fleet)
     problems = _entry_problems(entries, merged, registry)
     problems.extend(reg_problems)
+    problems.extend(config.lane_problems(entries, check_folders=False))
     return problems
 
 
