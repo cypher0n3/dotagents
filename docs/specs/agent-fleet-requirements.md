@@ -1480,7 +1480,7 @@ Automatic registration SHALL modify only the selected fleet mapping in an existi
 
 The setup check SHALL ask for the role of an automatically detected persistent agent whose entry has no role.
 
-### R-FLEET-176: Policy Key Removal
+### R-FLEET-177: Policy Key Removal
 
 `fleet-monitor-policy` SHALL remove a dotted policy key, a section, or a list item through the same validating write as `set` (R-FLEET-020).
 It SHALL refuse, without writing, a key the schema requires and a removal whose result fails validation.

@@ -328,7 +328,7 @@ Kickoff reads live state, with truncation and explicit "read the file" pointers;
 
 ## Fleet Monitor Daemon
 
-Traces To: R-FLEET-005, R-FLEET-007, R-FLEET-008, R-FLEET-009, R-FLEET-010, R-FLEET-020, R-FLEET-024, R-FLEET-029, R-FLEET-041, R-FLEET-048, R-FLEET-049, R-FLEET-060, R-FLEET-062, R-FLEET-176
+Traces To: R-FLEET-005, R-FLEET-007, R-FLEET-008, R-FLEET-009, R-FLEET-010, R-FLEET-020, R-FLEET-024, R-FLEET-029, R-FLEET-041, R-FLEET-048, R-FLEET-049, R-FLEET-060, R-FLEET-062, R-FLEET-177
 
 The fleet monitor is the standalone daemon that watches the fleet through herdr.
 Captain wake is one job of this daemon: prompting the captain only when conditions say it should act.

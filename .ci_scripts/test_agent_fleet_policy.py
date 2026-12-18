@@ -166,7 +166,7 @@ class PolicyCliTests(CliCase):
         self.assertEqual(self.cli("get", "tick_seconds")[1], "600\n")
 
     def test_unset_removes_a_setting_back_to_its_default(self) -> None:
-        """R-FLEET-176: unset removes a key in a validated write and the schema default applies again."""
+        """R-FLEET-177: unset removes a key in a validated write and the schema default applies again."""
         self.seed()
         self.cli("set", "hang_watch.miss_ticks", "5")
         code, out, err = self.cli("unset", "hang_watch.miss_ticks")
