@@ -1486,7 +1486,9 @@ This requirement says where operator provenance is recorded.
 
 ### R-FLEET-176: Decision Log is the Sole Provenance Record
 
-The decision log SHALL be the sole record of operator provenance, and no work product (code, requirements, specifications, feature files, or documentation) SHALL cite a decision-log card, letter, or ruling.
+A fleet's decision log SHALL be the sole record of the provenance of that fleet's owner decisions, and no work product (code, requirements, specifications, feature files, or documentation) SHALL cite a decision-log card, letter, or ruling.
+System budget and resource allocation is not a fleet decision and is recorded by the quartermaster or admiral, except when a fleet's captain also acts as quartermaster, in which case that fleet's decision log records it.
+Every backend-capacity ruling SHALL be recorded in the backend registry configuration and the event log entry of the change that applies it, and decision-log entries and those backend-capacity event-log entries MAY cross-reference each other for discoverability and provenance reconciliation.
 
 ## Peer Requirements
 
