@@ -5,9 +5,10 @@ Spec: docs/draft_specs/fleet-setup-check.md (Areas items 1 to 3, 11, and 13).
 
 from __future__ import annotations
 
-from collections.abc import Callable
+import io
+from collections.abc import Callable, Mapping
 
-from . import units
+from . import detected_agents, units
 from .errors import FleetError
 from .herdr import Herdr, Runner, workspace_of
 from .kinds import load_kinds
@@ -20,7 +21,8 @@ SHIPPED_ROLES = ("captain", "envoy", "quartermaster", "admiral", "watcher", "bui
                  "writer", "spec-author", "feature-author", "planner", "researcher")
 
 
-def check_herdr(run: Runner, which: Which, settings: Settings, report: Report) -> None:
+def check_herdr(run: Runner, which: Which, settings: Settings, report: Report,
+                *, env: Mapping[str, str] | None = None, dry_run: bool = False) -> None:
     """Report herdr on the path, `herdr agent list` answering, and each live seat not in the agents map."""
     if which("herdr") is None:
         report.add("herdr", "herdr-installed", MISSING, "herdr is not on the path",
@@ -35,11 +37,18 @@ def check_herdr(run: Runner, which: Which, settings: Settings, report: Report) -
                    step("The fleet tools read liveness from herdr.", "Start the herdr server now?", "Yes", "No"))
         return
     report.add("herdr", "herdr-running", PRESENT, "herdr agent list answered")
+    if settings.paths is not None:
+        notes = io.StringIO()
+        settings.paths = detected_agents.sync(
+            settings.paths, seats, env=env or {}, fleet=settings.fleet,
+            herdr=Herdr(run), notes=notes, dry_run=dry_run)
+        settings.agents = dict(settings.paths.entries)
+        report.notes.extend(notes.getvalue().splitlines())
     known = {name.casefold() for name in settings.agents}
     for seat in seats:
         name = str(seat.get("name") or "")
         if name and name.casefold() not in known:
-            report.add("herdr", f"seat-{name}", INFO, f"ephemeral seat {name}: pane {seat.get('pane_id', '?')}, "
+            report.add("herdr", f"seat-{name}", INFO, f"unconfigured seat {name}: pane {seat.get('pane_id', '?')}, "
                                                       f"workspace {workspace_of(seat)}")
 
 
@@ -79,6 +88,10 @@ def check_names(settings: Settings, report: Report) -> None:
     """Report a role outside the merged role list, and the captain."""
     roles = set(SHIPPED_ROLES) | set(settings.roles)
     for name, entry in settings.agents.items():
+        if entry.get("lifetime") == "persistent" and "role" not in entry:
+            report.add("names", f"role-{name}", MISSING, f"{name}: detected persistent agent needs a role",
+                       step("A detected agent has no assigned fleet role.", f"Which role does {name} have?",
+                            *SHIPPED_ROLES[:4]))
         if "role" in entry and entry["role"] not in roles:
             report.add("names", f"role-{name}", WRONG, f"{name}: role {entry['role']!r} is not in the role list",
                        step("Tools find the captain and the envoy by role.", f"Which role does {name} have?",

@@ -6,11 +6,11 @@ Spec: docs/draft_specs/fleet-setup-check.md (The Script, Areas item 4).
 from __future__ import annotations
 
 from collections.abc import Mapping
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import TextIO
 
-from . import cli_tolerance
+from . import cli_tolerance, fleet_config
 from .errors import EXIT_USAGE, FleetError
 from .names import NAME_PATTERN
 from .setup_layout import FLEETS_NAME, ConfigPlaces, config_places, user_config_dir
@@ -18,7 +18,6 @@ from .setup_report import MISSING, PRESENT, WRONG, Report, step
 from .yamlio import load_mapping, plain
 
 AREA = "config"
-KNOWN_KEYS = ("fleet", "agents", "roles", "setup", "meta", "kinds")
 
 
 class AmbiguousFleet(FleetError):
@@ -37,6 +36,7 @@ class Settings:
     setup: dict = field(default_factory=dict)
     kinds: dict = field(default_factory=dict)
     has_meta: bool = False
+    paths: fleet_config.FleetConfig | None = None
 
 
 def _report_places(places: ConfigPlaces, report: Report) -> None:
@@ -99,7 +99,11 @@ def _safe_agents(agents: dict, path: Path, report: Report) -> dict:
 
 def _settings(data: dict, path: Path, fleet: str | None, report: Report) -> Settings:
     """Return the settings of data, reporting unknown keys, a bad agents map, and another fleet's name."""
-    problems = [f"unknown key {key}" for key in data if key not in KNOWN_KEYS]
+    problems = []
+    try:
+        fleet_config.check_document(path, data)
+    except fleet_config.FleetConfigError as error:
+        problems.append(str(error))
     agents = data.get("agents") or {}
     if not isinstance(agents, dict) or not all(isinstance(entry, dict) for entry in agents.values()):
         problems.append("agents must map each agent name to a mapping")
@@ -125,6 +129,7 @@ def _settings(data: dict, path: Path, fleet: str | None, report: Report) -> Sett
 def check_config(env: Mapping[str, str], work_root: Path, *, named: Path | None, fleet: str | None, report: Report,
                  err: TextIO) -> Settings:
     """Report the config area and return the chosen file's settings; an unreadable file raises FleetError."""
+    fleet_config.check_legacy(work_root)
     places = config_places(env, work_root)
     _report_places(places, report)
     path = _chosen(named, places)
@@ -134,8 +139,18 @@ def check_config(env: Mapping[str, str], work_root: Path, *, named: Path | None,
                         "Where should the fleet configuration live?",
                         f"Per-user, in {user_config_dir(env)}", f"Tracked, in {work_root / 'agents'}"))
         return Settings(fleet)
+    fleet_config.check_config_path(path)
     data = load_mapping(path)
     if path.name == FLEETS_NAME:
         data, fleet = _select_fleet(data, path, fleet, err)
     report.add(AREA, "config-file", PRESENT, f"using {path}")
-    return _settings(data, path, fleet, report)
+    settings = _settings(data, path, fleet, report)
+    if not any(item["id"] == "schema" for item in report.items):
+        defaults = fleet_config.FleetConfig(work_root)
+        settings.paths = replace(defaults, root=data.get("root", defaults.root),
+                                 agents_file=data.get("layout", {}).get("agents_file", defaults.agents_file),
+                                 inbox=data.get("layout", {}).get("inbox", defaults.inbox), entries=settings.agents,
+                                 project_path=path, fleet_name=fleet if path.name == FLEETS_NAME else None)
+        settings.paths.validate_layout(path)
+        fleet_config.check_legacy(work_root, settings.paths.root)
+    return settings
