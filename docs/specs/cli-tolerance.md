@@ -384,7 +384,7 @@ The adopting tools are `kickoff.py`, `fleet_setup_check.py`, and the `agent chec
 - `fleet_setup_check.py` passes its items through `triage`, a `missing` or `wrong` item being a problem, and prints the counts as `fine`, a mapping of status to count, after `items`.
   Its summary is the `check_report` summary line, which already ends its output, with the `hidden` addition of `summary` when fine items were not listed.
 - `fleet_agents.py agent check` passes its `differences` through `triage`, an `unlisted`, `wrong_kind`, or `wrong_home` row being a problem, and prints the counts as `fine` after `differences`.
-  Its summary gives the number of rows that need a fix and the number of fine rows.
+  Its summary gives the number of rows that need a fix, with the `hidden` addition of `summary` when fine rows were not listed.
 
 ## Tool Sections
 

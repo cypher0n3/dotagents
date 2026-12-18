@@ -4,15 +4,16 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from . import agent_live, detected_agents, fleet_config, herdr, kinds
+from . import agent_live, cli_tolerance, detected_agents, fleet_config, herdr, kinds, yaml_lite
 from .agent_target import Api
 from .errors import FleetError
 from .herdr import Seat
 
 CHECK_DIFFERS = 3
+FAULTS = {"unlisted", "wrong_kind", "wrong_home"}
 
 
-def run(io, fleet: str, api: Api) -> int:
+def run(io, fleet: str, api: Api, show_all: bool = False) -> int:
     fleet_config.load(io.env, io.cwd, notes=io.err)
     config, _path, document = api.loaded(io)
     entries = api.entries(document)
@@ -29,9 +30,21 @@ def run(io, fleet: str, api: Api) -> int:
     if problems:
         raise FleetError("; ".join(problems))
     rows = _differences(config, entries, found)
-    api.emit(io, {"differences": rows})
-    faults = {"unlisted", "wrong_kind", "wrong_home"}
-    return CHECK_DIFFERS if any(row["result"] in faults for row in rows) else 0
+    _write(io, rows, show_all)
+    return CHECK_DIFFERS if any(row["result"] in FAULTS for row in rows) else 0
+
+
+def _write(io, rows: list[dict], show_all: bool) -> None:
+    """Write the faults first, the fine rows counted, and the summary line (spec: Agent-Friendly Output)."""
+    shown, fine = cli_tolerance.output.triage(rows, lambda row: row["result"] in FAULTS, lambda row: row["result"],
+                                              show_all)
+    document: dict = {"differences": shown}
+    if fine:
+        document["fine"] = fine
+    fine_rows = sum(fine.values())
+    line = cli_tolerance.output.summary(f"{len(rows) - fine_rows} differences need a fix",
+                                        0 if show_all else fine_rows)
+    cli_tolerance.output.emit(f"{yaml_lite.dumps(document)}{line}\n", io.out, io.err, "fleet_agents.py", io.env)
 
 
 def _differences(config, entries: dict, found: list[Seat]) -> list[dict]:

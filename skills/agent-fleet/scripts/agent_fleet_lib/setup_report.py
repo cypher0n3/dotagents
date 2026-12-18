@@ -3,9 +3,10 @@
 from __future__ import annotations
 
 import importlib
+import io
 from dataclasses import dataclass, field
-from typing import TextIO
 
+from . import cli_tolerance
 from .yamlio import dump_yaml
 
 # The package import put skills/_lib on sys.path.
@@ -49,14 +50,25 @@ class Report:
         """Return whether any item is missing or wrong."""
         return any(entry["status"] in FINDINGS for entry in self.items)
 
-    def write(self, out: TextIO, header: dict) -> None:
-        """Print the YAML document, then one error line per finding and the summary line."""
-        document = {**header, "items": self.items}
+    def write(self, header: dict, show_all: bool) -> str:
+        """Return the YAML document, one error line per finding, and the summary line.
+
+        Findings come first; the fine items are counted, and listed after the findings only with show_all.
+        """
+        items, fine = cli_tolerance.output.triage(self.items, lambda entry: entry["status"] in FINDINGS,
+                                                  lambda entry: entry["status"], show_all)
+        document = {**header, "items": items}
+        if fine:
+            document["fine"] = fine
         if self.notes:
             document["notes"] = self.notes
-        out.write(dump_yaml(document))
         collector = check_report.Collector()
         for entry in self.items:
             if entry["status"] in FINDINGS:
                 collector.error(f"{entry['id']}: {entry['detail']}", check=entry["area"])
-        collector.finish(out)
+        block = io.StringIO()
+        collector.finish(block)
+        *errors, last = block.getvalue().splitlines()
+        hidden = 0 if show_all else sum(fine.values())
+        line = cli_tolerance.output.summary(last.removeprefix("Summary: "), hidden)
+        return dump_yaml(document) + "".join(f"{error}\n" for error in errors) + f"{line}\n"

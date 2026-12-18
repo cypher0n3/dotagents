@@ -238,7 +238,8 @@ def _agent_parser(agent) -> None:
     stop.add_argument("name")
     stop.add_argument("--wait", type=float, help="Seconds to wait for a working turn to end")
     stop.add_argument("--dry-run", action="store_true")
-    _fleet(commands.add_parser("check", help="Report differences between the map and live agents"))
+    cli_tolerance.output.add_output_switches(
+        _fleet(commands.add_parser("check", help="Report differences between the map and live agents")))
 
 
 def _fleet(command):

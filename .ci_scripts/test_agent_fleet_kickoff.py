@@ -96,7 +96,7 @@ class KickoffTests(KickoffCase):
         code, out, err = self.kick([])
         self.assertEqual((code, err), (0, ""))
         doc = self.parsed(out)
-        self.assertEqual(list(doc), ["kickoff", "liveness", "todos", "inbox", "rules", "repos", "done"])
+        self.assertEqual(list(doc), ["kickoff", "liveness", "todos", "inbox", "rules", "repos", "done", "Summary"])
         self.assertEqual(doc["kickoff"]["agent"], "coder")
         self.assertEqual(doc["kickoff"]["identity_from"], "cwd")
         self.assertEqual(doc["kickoff"]["when"], "2026-12-11 09:30")
@@ -105,7 +105,7 @@ class KickoffTests(KickoffCase):
         code, out, _ = self.kick([], cwd=self.root / "agents" / "captain")
         doc = self.parsed(out)
         self.assertEqual(code, 0)
-        self.assertEqual(list(doc)[-2:], ["evergreen", "done"])
+        self.assertEqual(list(doc)[-3:], ["evergreen", "done", "Summary"])
         self.assertEqual(doc["evergreen"]["pool_unstarted"], 1)
         self.assertIn("--tag pool", doc["evergreen"]["pool"])
         self.assertEqual(doc["evergreen"]["audit"], {"unexplained": [], "documented_exceptions": []})
@@ -117,7 +117,7 @@ class KickoffTests(KickoffCase):
         code, out, _ = self.kick([])
         doc = self.parsed(out)
         self.assertEqual(code, 0)
-        self.assertEqual(list(doc)[-2:], ["decision_log", "done"])
+        self.assertEqual(list(doc)[-3:], ["decision_log", "done", "Summary"])
         self.assertEqual(doc["decision_log"]["missing"], "agents/_data/decisions.yaml")
         self.assertIn("decision_log.py init --fleet", doc["decision_log"]["fix"])
 
@@ -233,7 +233,21 @@ class KickoffTests(KickoffCase):
                                                                    encoding="utf-8")
         items = self.parsed(self.kick([])[1])["todos"]["items"]
         self.assertEqual(len(items), 21)
-        self.assertIn("5 more; read agents/_data/todos.yaml", items[-1])
+        self.assertEqual(items[-1], "... 5 more; rerun with --all or read agents/_data/todos.yaml")
+        for switch in ("--all", "--full"):
+            with self.subTest(switch=switch):
+                self.assertEqual(len(self.parsed(self.kick([switch])[1])["todos"]["items"]), 25)
+
+    def test_unread_inbox_is_capped_and_counted_in_the_summary(self) -> None:
+        inbox = self.root / "agents" / "coder" / "_inbox"
+        inbox.mkdir(exist_ok=True)
+        for index in range(22):
+            (inbox / f"m{index:02d}.md").write_text("x", encoding="utf-8")
+        code, out, _err = self.kick([])
+        self.assertEqual(code, 0)
+        unread = self.parsed(out)["inbox"]["unread"]
+        self.assertEqual(unread[-1], "... 2 more; rerun with --all or read agents/coder/_inbox/")
+        self.assertEqual(out.splitlines()[-1], "Summary: 2 open tasks; 22 unread; 0 errors")
 
     def test_missing_board_is_reported(self) -> None:
         (self.root / "agents" / "_data" / "todos.yaml").unlink()

@@ -82,6 +82,26 @@ class SetupCheckTest(unittest.TestCase):
         self.assertIn("fleet-config.yaml", err)
         self.assertEqual({folder for folder in self.world.base.rglob("*") if folder.is_dir()}, before)
 
+    def test_by_default_only_findings_are_listed_and_fine_items_counted(self) -> None:
+        self.world.write_config(CONFIG.replace("lane: builders", "lane: testers"))
+        code, document, lines, _ = self.world.run("--fleet", "demo", all_items=False)
+        self.assertEqual(code, 3)
+        self.assertEqual([f"{e['area']}/{e['id']}" for e in document["items"]], ["agent-homes/builder1"])
+        _, everything, _, _ = self.world.run("--fleet", "demo")
+        fine = [e["status"] for e in everything["items"] if e["status"] not in ("missing", "wrong")]
+        self.assertEqual(document["fine"], {status: fine.count(status) for status in dict.fromkeys(fine)})
+        self.assertEqual(lines[-1], "Summary: 1 errors in 1 checks; 1 error lines above; "
+                                    f"{len(fine)} fine items not listed; rerun with --all")
+
+    def test_all_and_full_list_findings_before_fine_items(self) -> None:
+        self.world.write_config(CONFIG.replace("lane: builders", "lane: testers"))
+        for switch in ("--all", "--full"):
+            with self.subTest(switch=switch):
+                _, document, lines, _ = self.world.run("--fleet", "demo", switch, all_items=False)
+                self.assertEqual(document["items"][0]["id"], "builder1")
+                self.assertGreater(len(document["items"]), 1)
+                self.assertEqual(lines[-1], "Summary: 1 errors in 1 checks; 1 error lines above")
+
     def test_items_keep_the_area_order(self) -> None:
         _, document, _, _ = self.world.run("--fleet", "demo")
         areas = list(dict.fromkeys(entry["area"] for entry in document["items"]))

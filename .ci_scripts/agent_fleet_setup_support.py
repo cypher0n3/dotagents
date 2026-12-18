@@ -68,7 +68,9 @@ class World:
     def unit_run(self, argv: list[str]) -> tuple[int, str, str]:
         return 0, self.units.get(argv[2], "") + "\n", ""
 
-    def run(self, *argv: str, cwd: Path | None = None) -> tuple[int, dict, list[str], str]:
+    def run(self, *argv: str, cwd: Path | None = None, all_items: bool = True) -> tuple[int, dict, list[str], str]:
+        """Run the check; all_items adds --all, so the fine items most tests look up are listed."""
+        argv = (*argv, "--all") if all_items else argv
         out, err = io.StringIO(), io.StringIO()
         system_io = setup_check.Io(env=self.env, cwd=cwd or self.root, herdr_run=self.herdr,
                                    which=lambda name: f"/bin/{name}" if name in self.on_path else None,

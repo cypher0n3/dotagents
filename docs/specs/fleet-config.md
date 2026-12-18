@@ -385,7 +385,7 @@ Any other placeholder in a template is a configuration error that names the temp
 - `agent launch NAME [PANE]` starts a listed agent that is not running.
 - `agent relaunch NAME [--fresh] [--session ID]` exits the agent and starts it again in the same pane, resuming its session by default.
 - `agent stop NAME` exits the agent and leaves its tab open.
-- `agent check` reports differences between the map and what is running.
+- `agent check [--all]` reports differences between the map and what is running, faults first and the rest counted unless `--all` is given, as [Agent-Friendly Output](cli-tolerance.md#agent-friendly-output) describes.
 
 `entry` commands:
 

@@ -57,7 +57,7 @@ def check_arguments(io, args, usage) -> None:
 def _run(io, args, fleet: str, api: Api) -> int:
     """Dispatch one agent subcommand. NeedsTrust propagates to run."""
     if args.agent_command == "check":
-        return agent_check.run(io, fleet, api)
+        return agent_check.run(io, fleet, api, args.all)
     if args.agent_command == "launch":
         return _launch(io, args, fleet, api)
     if args.agent_command == "relaunch":
