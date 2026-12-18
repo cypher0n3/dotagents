@@ -6,7 +6,7 @@ import unittest
 from pathlib import Path
 
 from agent_fleet_test_support import agent, lib
-from test_agent_fleet_daemon import DaemonCase, PENDING_TASK
+from fleet_daemon_test_support import PENDING_TASK, DaemonCase
 from test_backend_capacity_gate_wake import REGISTRY
 
 backends = lib("backends")

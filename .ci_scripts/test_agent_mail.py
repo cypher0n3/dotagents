@@ -7,12 +7,12 @@ import json
 import os
 import subprocess
 import sys
-import tempfile
 import unittest
 from pathlib import Path
 from unittest import mock
 
 from agent_fleet_test_support import SCRIPTS, agent, call_main, lib
+from scratch_env import make_temp_dir
 
 mail = lib("mail")
 mail_cli = lib("mail_cli")
@@ -28,9 +28,7 @@ CONFIG = ("fleet: \"myfleet\"\nagents:\n  FleetLead:\n    purpose: Leads.\n    k
 
 class MailCase(unittest.TestCase):
     def setUp(self) -> None:
-        tmp = tempfile.TemporaryDirectory()
-        self.addCleanup(tmp.cleanup)
-        self.root = Path(tmp.name).resolve()
+        self.root = make_temp_dir(self)
         self.work = self.root / "work"
         (self.work / "agents" / "fleetlead").mkdir(parents=True)
         (self.work / "agents" / "fleet-config.yaml").write_text(CONFIG, encoding="utf-8")
@@ -204,6 +202,13 @@ class ListReadDeleteTests(MailCase):
                          ("20261218T090000123456Z-0123456789ab", "fleet-monitor", "2026-12-18T09:00:00Z"))
         self.assertEqual((first["subject"], first["state"], first["from"]), ("First", "unread", "FleetLead@myfleet"))
         self.assertNotIn("subject", second)
+
+    def test_an_unknown_inbox_owner_names_the_option_each_command_takes(self) -> None:
+        for argv, given in ((("list",), "pass AGENT,"), (("read", self.first["id"]), "pass --agent AGENT,")):
+            with self.subTest(command=argv[0]):
+                code, _, err = self.mail(*argv)
+                self.assertNotEqual(code, 0)
+                self.assertIn(f"no inbox: {given} or run from an agent folder", err)
 
     def test_list_defaults_to_the_current_agent_and_all_adds_read(self) -> None:
         self.cwd = self.inbox().parent

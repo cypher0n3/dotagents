@@ -204,6 +204,17 @@ class StorageTests(LogTestCase):
         self.assertIn("rewrote the inline collection at line 21 in block style", err)
         self.assertEqual(self.data()["open"][0]["blocks"], ["t1", "t2"])
 
+    def test_a_repairing_write_takes_the_lock_once(self) -> None:
+        self.path.write_text(VALID.replace("    key: k\n", "    key: k\n    blocks: [t1, t2]\n"), encoding="utf-8")
+        taken = []
+        locked = store.locked_file.locked
+        with mock.patch.object(store.locked_file, "locked",
+                               side_effect=lambda target, *a, **k: taken.append(target) or locked(target)):
+            code, _, err = self.run_cli("answer", "A", "--option", "A")
+        self.assertEqual(code, 0, err)
+        self.assertIn("repaired", err)
+        self.assertEqual(taken, [self.path])
+
     def test_second_writer_waits_for_the_lock(self) -> None:
         self.ok("init")
         released = threading.Event()

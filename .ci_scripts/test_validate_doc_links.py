@@ -5,12 +5,12 @@ from __future__ import annotations
 
 import contextlib
 import io
-import tempfile
 import unittest
 from pathlib import Path
 
 from git_test_support import write_strays
 import validate_doc_links
+from scratch_env import make_temp_dir
 
 
 class SlugifyTest(unittest.TestCase):
@@ -40,9 +40,7 @@ class LinkValidationTest(unittest.TestCase):
     """Link and anchor resolution against a temporary document tree."""
 
     def setUp(self) -> None:
-        self._tempdir = tempfile.TemporaryDirectory()
-        self.root = Path(self._tempdir.name).resolve()
-        self.addCleanup(self._tempdir.cleanup)
+        self.root = make_temp_dir(self)
 
     def write(self, relative: str, text: str) -> Path:
         """Write a document into the temporary tree and return its path."""

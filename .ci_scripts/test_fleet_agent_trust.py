@@ -5,24 +5,19 @@ from __future__ import annotations
 
 import json
 import re
-import tempfile
 import time
 import unittest
 from pathlib import Path
 from types import SimpleNamespace
 
 from agent_fleet_test_support import EMPTY_PI_SCREEN, lib
-from fleet_agent_real_support import FLEET, NOW, RealRunCase
+from fleet_agent_real_support import AGY_ID, CODEX_UUID, EXIT_LINE, FLEET, NOW, SCREENS, RealRunCase, config_text
+from scratch_env import make_temp_dir
 
 trust = lib("trust")
 kinds = lib("kinds")
 eventlog = lib("eventlog")
 Target = lib("agent_target").Target
-SCREENS = Path(__file__).resolve().parent / "fixtures" / "herdr_screens"
-CODEX_UUID = "4aa87815-c896-4f7b-bcb3-7edc7cda77dc"
-OLD_UUID = "11111111-2222-4333-8444-555555555555"
-AGY_ID = "conv-live-fixture"
-EXIT_LINE = "from the exit line"
 
 
 def _slug(home: Path) -> str:
@@ -30,19 +25,11 @@ def _slug(home: Path) -> str:
     return re.sub(r"[^A-Za-z0-9]+", "-", home.resolve().as_posix()).strip("-")
 
 
-def _config(name: str, kind: str) -> str:
-    """Return a minimal fleet map with one captain and the named worker."""
-    return (f"root: agents\nagents:\n  FleetCaptain:\n    purpose: Dispatches the fleet.\n    kind: pi\n"
-            f"  {name}:\n    purpose: Does the work.\n    kind: {kind}\n")
-
-
 class TrustRecordTests(unittest.TestCase):
     """Check actual trust files directly; no agent or herdr simulation is involved."""
 
     def setUp(self) -> None:
-        temporary = tempfile.TemporaryDirectory()
-        self.addCleanup(temporary.cleanup)
-        self.home = Path(temporary.name)
+        self.home = make_temp_dir(self)
         self.work = self.home / "work tree"
         self.agent = self.work / "agents" / "Coder"
         self.agent.mkdir(parents=True)
@@ -126,7 +113,7 @@ class TrustTests(RealRunCase):
         return [item for item in self.sends if item["text"].startswith(("/rename ", "/name "))]
 
     def test_agy_untrusted_home_is_refused_before_start(self) -> None:
-        self.write_config(_config("Reader", "agy"))
+        self.write_config(config_text("Reader", "agy"))
         self.write_settings(self.home_of("Reader"), listed=False)
         before = len(self.rows("tab"))
         code, _out, err = self.command("agent", "launch", "Reader")
@@ -140,7 +127,7 @@ class TrustTests(RealRunCase):
         self.assertEqual(self.rows("agent"), [])
 
     def test_agy_trusted_home_starts_without_changing_the_record(self) -> None:
-        self.write_config(_config("Reader", "agy"))
+        self.write_config(config_text("Reader", "agy"))
         self.write_settings(self.home_of("Reader"), listed=True)
         path = self.home / ".gemini/antigravity-cli/settings.json"
         before = path.read_bytes()
@@ -152,7 +139,7 @@ class TrustTests(RealRunCase):
 
     def assert_dialog(self, kind: str, name: str, *, state: str = "idle") -> None:
         """A real started pane remains open for the human trust step."""
-        self.write_config(_config(name, kind))
+        self.write_config(config_text(name, kind))
         screen = (SCREENS / (kind + "_trust_dialog.txt")).read_text(encoding="utf-8")
         self.configure_stub(kind, screen=screen, state=state)
         code, out, err = self.command("agent", "launch", name)
@@ -178,7 +165,7 @@ class TrustTests(RealRunCase):
         self.assertEqual(self.rows("agent")[-1]["agent_status"], "idle")
 
     def test_codex_trusted_record_starts_and_names_the_agent(self) -> None:
-        self.write_config(_config("Coder", "codex"))
+        self.write_config(config_text("Coder", "codex"))
         self.write_codex_trust(self.home_of("Coder"))
         code, out, err = self.command("agent", "launch", "Coder")
         self.assertEqual((code, err), (0, ""))
@@ -186,20 +173,20 @@ class TrustTests(RealRunCase):
         self.assertTrue(self.naming_inputs())
 
     def test_cursor_trusted_record_starts_and_names_the_agent(self) -> None:
-        self.write_config(_config("Painter", "cursor"))
+        self.write_config(config_text("Painter", "cursor"))
         self.write_cursor_trust(self.home_of("Painter"))
         code, _out, err = self.command("agent", "launch", "Painter")
         self.assertEqual((code, err), (0, ""))
         self.assertTrue(self.naming_inputs())
 
     def test_untrusted_codex_ready_screen_names_the_agent(self) -> None:
-        self.write_config(_config("Coder", "codex"))
+        self.write_config(config_text("Coder", "codex"))
         code, _out, err = self.command("agent", "launch", "Coder")
         self.assertEqual((code, err), (0, ""))
         self.assertTrue(self.naming_inputs())
 
     def test_untrusted_codex_without_a_dialog_or_ready_screen_times_out(self) -> None:
-        self.write_config(_config("Coder", "codex"))
+        self.write_config(config_text("Coder", "codex"))
         self.configure_stub("codex", screen=EMPTY_PI_SCREEN)
         began = time.monotonic()
         code, out, err = self.command("agent", "launch", "Coder")
@@ -212,7 +199,7 @@ class TrustTests(RealRunCase):
 
     def agy_up_without_session(self) -> None:
         """Start the inert Antigravity CLI with no reported resumable identity."""
-        self.write_config(_config("Reader", "agy"))
+        self.write_config(config_text("Reader", "agy"))
         self.write_settings(self.home_of("Reader"), listed=True)
         self.configure_stub("agy", session="", quit_output="")
         self.start(kind="agy", name="Reader", session="")
@@ -235,7 +222,7 @@ class TrustTests(RealRunCase):
         self.assertIn(f"--conversation={AGY_ID}", self.starts()[-1])
 
     def test_stop_logs_the_herdr_session_instead_of_the_old_log(self) -> None:
-        self.write_config(_config("Coder", "codex"))
+        self.write_config(config_text("Coder", "codex"))
         self.start(kind="codex", name="Coder", session="herdr-live")
         path = self.state / "fleet-monitor" / FLEET / eventlog.EVENT_LOG
         eventlog.append(path, f"agents relaunch Coder pane={self.pane} session={CODEX_UUID}", NOW,
@@ -246,7 +233,7 @@ class TrustTests(RealRunCase):
         self.assertFalse(self.log_lines()[-1].endswith(f"session={CODEX_UUID}"))
 
     def test_a_logged_exit_line_placeholder_is_not_a_session(self) -> None:
-        self.write_config(_config("Coder", "codex"))
+        self.write_config(config_text("Coder", "codex"))
         path = self.state / "fleet-monitor" / FLEET / eventlog.EVENT_LOG
         eventlog.append(path, f"agents relaunch Coder pane=missing session={EXIT_LINE}", NOW,
                         eventlog.limits(None))

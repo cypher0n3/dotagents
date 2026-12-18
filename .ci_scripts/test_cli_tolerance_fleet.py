@@ -14,6 +14,7 @@ from pathlib import Path
 
 from agent_fleet_test_support import NO_XDG_ENV, FakeHerdrRun, call_main, lib
 from yaml_lite_test_support import import_lib
+from scratch_env import make_temp_dir
 
 cli_tolerance = import_lib("cli_tolerance")
 event_log_cli = lib("event_log_cli")
@@ -75,9 +76,7 @@ class FleetDefaultTests(unittest.TestCase):
     """--fleet-name resolves, --fleet moves, and $FLEET_MONITOR_FLEET is reported; a bad name proves which was used."""
 
     def setUp(self) -> None:
-        tmp = tempfile.TemporaryDirectory()
-        self.addCleanup(tmp.cleanup)
-        self.home = Path(tmp.name)
+        self.home = make_temp_dir(self)
 
     def tools(self) -> dict[str, tuple[Callable, Callable, list[str]]]:
         """Each tool's main, Io factory taking (env, out, err), and the arguments after the fleet."""

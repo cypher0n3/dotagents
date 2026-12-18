@@ -5,19 +5,13 @@ import argparse
 import contextlib
 import io
 import sys
-import tempfile
 import unittest
-from pathlib import Path
 from unittest import mock
 
-import scratch_env
+from todos_test_support import TodosCase
 
-scratch_env.isolate()
-
-sys.path.insert(0, str(Path(__file__).parent.parent / "skills" / "task-management" / "scripts"))
-
-import todos  # noqa: E402
-from todos_lib import advanced_commands, basic_commands, io_ops, list_show, update_command  # noqa: E402
+import todos
+from todos_lib import advanced_commands, basic_commands, io_ops, list_show, update_command
 
 
 def _add_args(title: str, **fields: object) -> argparse.Namespace:
@@ -27,26 +21,7 @@ def _add_args(title: str, **fields: object) -> argparse.Namespace:
     return argparse.Namespace(title=title, **values)
 
 
-class _FileCase(unittest.TestCase):
-    """A test with one todos file in a temporary directory, and captured output."""
-
-    def setUp(self) -> None:
-        self._tempdir = tempfile.TemporaryDirectory()
-        self.addCleanup(self._tempdir.cleanup)
-        self.path = Path(self._tempdir.name) / "todos.yaml"
-
-    def write(self, text: str) -> None:
-        self.path.write_text(text, encoding="utf-8")
-
-    def run_command(self, command, *args, **kwargs) -> tuple[int, str, str]:
-        """Run a handler; return its exit code, standard output, and standard error."""
-        out, err = io.StringIO(), io.StringIO()
-        with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
-            code = command(self.path, *args, **kwargs)
-        return code, out.getvalue(), err.getvalue()
-
-
-class ShowWithoutTitleTest(_FileCase):
+class ShowWithoutTitleTest(TodosCase):
     """Defect 1: show on a task with no title fails with a clear error, not a KeyError."""
 
     def test_show_task_without_title_fails_cleanly(self) -> None:
@@ -58,7 +33,7 @@ class ShowWithoutTitleTest(_FileCase):
         self.assertIn("'title' is a required property", err)
 
 
-class CleanWithoutIdTest(_FileCase):
+class CleanWithoutIdTest(TodosCase):
     """Defect 2: clean counts and reports a done task with no id like any other."""
 
     def test_clean_removes_and_reports_done_task_without_id(self) -> None:
@@ -89,7 +64,7 @@ class CleanWithoutIdTest(_FileCase):
         self.assertEqual(self.path.read_text(encoding="utf-8"), text)
 
 
-class BlockedReasonClearedTest(_FileCase):
+class BlockedReasonClearedTest(TodosCase):
     """Defect 3: leaving the blocked status clears blocked_reason."""
 
     BLOCKED = "todos:\n  - id: a\n    title: A\n    status: blocked\n    blocked_reason: Waiting\n"
@@ -117,7 +92,7 @@ class BlockedReasonClearedTest(_FileCase):
         self.assertEqual(io_ops.load_yaml(self.path)["todos"][0]["blocked_reason"], "Waiting")
 
 
-class DryRunSchemaCheckTest(_FileCase):
+class DryRunSchemaCheckTest(TodosCase):
     """Defect 4: a dry run runs the write's schema check on the would-be result, and writes nothing."""
 
     # An empty acceptance criterion breaks the schema's minLength, which no field check catches.
@@ -153,7 +128,7 @@ class DryRunSchemaCheckTest(_FileCase):
         self.assertEqual(self.path.read_text(encoding="utf-8"), self.text)
 
 
-class RenameTest(_FileCase):
+class RenameTest(TodosCase):
     """Defect 5: a rename checks added dependencies against the renamed IDs, and refuses an empty ID."""
 
     def setUp(self) -> None:
@@ -181,7 +156,7 @@ class RenameTest(_FileCase):
         self.assertEqual(self.path.read_text(encoding="utf-8"), text)
 
 
-class LoadSchemaCheckTest(_FileCase):
+class LoadSchemaCheckTest(TodosCase):
     """Defect 6: loading runs the schema check a write runs."""
 
     def test_list_refuses_file_that_breaks_schema(self) -> None:
@@ -215,7 +190,7 @@ class LoadSchemaCheckTest(_FileCase):
         self.assertIn("a", out)
 
 
-class DependencyIntegrityTest(_FileCase):
+class DependencyIntegrityTest(TodosCase):
     """Defect 7: dangling dependencies and loops are refused on load, and add and update cannot make a loop."""
 
     def test_load_refuses_self_dependency(self) -> None:
@@ -251,7 +226,7 @@ class DependencyIntegrityTest(_FileCase):
         self.assertEqual(code, 0)
 
 
-class DanglingDependencyTest(_FileCase):
+class DanglingDependencyTest(TodosCase):
     """A dependency on a task that no longer exists is dropped on load with a note, and written back on a write."""
 
     BOARD = ("todos:\n  - id: a\n    title: A\n    depends_on:\n      - gone\n      - b\n"

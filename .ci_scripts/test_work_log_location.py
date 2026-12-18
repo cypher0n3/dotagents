@@ -38,6 +38,8 @@ class RootTests(WorkLogTestCase):
         self.assertEqual(self.context(self.outside, XDG_DATA_HOME="/data").root(None), Path("/data/work-log"))
         self.assertEqual(self.context(self.outside, HOME="/home/me").root(None),
                          Path("/home/me/.local/share/work-log"))
+        self.assertEqual(self.context(self.outside, XDG_DATA_HOME=" ", HOME="/home/me").root(None),
+                         Path("/home/me/.local/share/work-log"))
 
     def test_legacy_fleet_configuration_stays_refused(self) -> None:
         legacy = self.fleet / "agents" / "agent-kinds.yaml"

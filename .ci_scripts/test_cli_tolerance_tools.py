@@ -17,6 +17,7 @@ from pathlib import Path
 from decision_log_test_support import ENTRY, LogTestCase, cli
 from git_test_support import clean_git_env
 from yaml_lite_test_support import REPO, import_lib, yaml_lite
+from scratch_env import make_temp_dir
 
 cli_tolerance = import_lib("cli_tolerance")
 importlib.import_module("herdr_test_support")
@@ -212,9 +213,8 @@ class TodosTableTests(unittest.TestCase):
 
 class TodosArgumentTests(unittest.TestCase):
     def setUp(self) -> None:
-        tmp = tempfile.TemporaryDirectory()
-        self.addCleanup(tmp.cleanup)
-        self.file = Path(tmp.name) / "todos.yaml"
+        temp = make_temp_dir(self)
+        self.file = temp / "todos.yaml"
 
     def check(self, *argv: str) -> tuple[argparse.Namespace | int, str]:
         """Run check_arguments; return the namespace or the usage error's exit code, and stderr."""

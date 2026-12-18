@@ -6,8 +6,7 @@ from __future__ import annotations
 import unittest
 
 from agent_fleet_test_support import lib
-from fleet_agent_real_support import RealRunCase
-from test_fleet_agent_trust import CODEX_UUID, EXIT_LINE, OLD_UUID, _config
+from fleet_agent_real_support import CODEX_UUID, EXIT_LINE, OLD_UUID, RealRunCase, config_text
 
 trust = lib("trust")
 kinds = lib("kinds")
@@ -63,7 +62,7 @@ class CodexQuitTests(RealRunCase):
     """Check CLI results, resumed arguments, and durable sessions with real herdr."""
 
     def codex_up(self, *, session: str = "") -> None:
-        self.write_config(_config("Coder", "codex"))
+        self.write_config(config_text("Coder", "codex"))
         self.configure_stub("codex", quit_output=f"codex resume {CODEX_UUID}\n", session=session)
         self.start(kind="codex", name="Coder", session=session)
 
@@ -135,7 +134,7 @@ class CodexQuitTests(RealRunCase):
         self.assertIn(CODEX_UUID, self.starts()[-1])
 
     def test_an_older_resume_line_is_reported_without_starting(self) -> None:
-        self.write_config(_config("Coder", "codex"))
+        self.write_config(config_text("Coder", "codex"))
         self.configure_stub("codex", startup_output=f"codex resume {OLD_UUID}\n", session="", quit_output="")
         self.start(kind="codex", name="Coder", session="")
         started = len(self.starts())

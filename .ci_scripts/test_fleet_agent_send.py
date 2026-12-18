@@ -64,11 +64,12 @@ class RealSendTests(RealRunCase):
                 probe = command_gen.Gen(kind, kind, kind, "w1:p1", str(self.work), {}, spec, "", True)
                 self.assertEqual(bool(command_gen.naming_line(sys.executable, str(SEND), probe)),
                                  "session_naming" in spec)
+                # One agent takes the naming line and then the exit line, in the order a launch and a stop send them.
+                pane = start_kind(self, kind)
                 for label in ("naming", "exit"):
                     if label == "naming" and "session_naming" not in spec:
                         continue
                     with self.subTest(kind=kind, label=label, inside=inside):
-                        pane = start_kind(self, kind)
                         env = {**self.env, "HERDR_SEND_STATE_DIR": str(self.herdr_root / f"send-{len(ran)}")}
                         if inside:
                             env.update(HERDR_ENV="1", HERDR_PANE_ID="w1:p1")
@@ -97,10 +98,8 @@ class RealSendTests(RealRunCase):
                         else:
                             self.assertNotIn("--disable-working", command)
                             self.assertIn("--no-handoff", command)
-                            self.session.command(["pane", "send-text", pane, " /quit"])
-                            self.session.command(["pane", "send-keys", pane, "Enter"])
-                        wait_for(lambda: not any(row.get("name") == kind for row in self.rows("agent")),
-                                 f"{kind} stub did not exit")
+                wait_for(lambda: not any(row.get("name") == kind for row in self.rows("agent")),
+                         f"{kind} stub did not exit")
         self.assertEqual(len(ran), 24)
 
 

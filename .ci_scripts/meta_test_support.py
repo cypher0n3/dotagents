@@ -4,21 +4,19 @@ from __future__ import annotations
 
 import io
 import shutil
-import subprocess
-import tempfile
 import unittest
 from datetime import datetime, timezone
 from pathlib import Path
 
 from agent_fleet_test_support import FakeHerdrRun, agent, agent_list_json, lib
-from git_test_support import clean_git_env
+import git_test_support
+from git_test_support import git_env
+from scratch_env import make_temp_dir
 
 meta_cli = lib("meta_cli")
 bounded = lib("bounded")
 yamlio = lib("yamlio")
 
-IDENTITY = {"GIT_AUTHOR_NAME": "Test", "GIT_AUTHOR_EMAIL": "test@example.com", "GIT_COMMITTER_NAME": "Test",
-            "GIT_COMMITTER_EMAIL": "test@example.com"}
 JUSTFILE = """set shell := ["bash", "-c"]
 
 setup:
@@ -52,11 +50,6 @@ agents:
 """
 
 
-def git_env() -> dict[str, str]:
-    """Return the environment every git call of the tests uses: no inherited GIT_* variable, a fixed identity."""
-    return {**clean_git_env(), **IDENTITY}
-
-
 def git_run(argv: list[str]) -> tuple[int, str, str]:
     """The tool's git runner for tests: the real git with the test environment."""
     return bounded.run_bounded([shutil.which(argv[0]) or argv[0], *argv[1:]], git_env(), 60.0)
@@ -64,9 +57,7 @@ def git_run(argv: list[str]) -> tuple[int, str, str]:
 
 def git(cwd: Path, *argv: str) -> str:
     """Run git for test setup and return its output; a failure fails the test."""
-    done = subprocess.run(["git", "-c", "protocol.file.allow=always", "-C", str(cwd), *argv], env=git_env(),
-                          check=True, capture_output=True, text=True)
-    return done.stdout.strip()
+    return git_test_support.git(cwd, "-c", "protocol.file.allow=always", *argv)
 
 
 class MetaWorld:
@@ -147,9 +138,7 @@ class MetaCase(unittest.TestCase):
     layout: str | None = None
 
     def setUp(self) -> None:
-        tmp = tempfile.mkdtemp()
-        self.addCleanup(shutil.rmtree, tmp, True)
-        self.world = MetaWorld(Path(tmp).resolve(), layout=self.layout)
+        self.world = MetaWorld(make_temp_dir(self), layout=self.layout)
 
     def wt_add(self, child: str, name: str, branch: str) -> Path:
         code, document, _, err = self.world.run("wt-add", child, name, branch)

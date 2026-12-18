@@ -14,7 +14,7 @@ from pathlib import Path
 from unittest import mock
 
 from agent_fleet_test_support import NO_XDG_ENV, agent, lib, make_work_root
-from test_agent_fleet_daemon import PENDING_TASK, DaemonCase
+from fleet_daemon_test_support import PENDING_TASK, DaemonCase
 
 policy_mod = lib("policy")
 yamlio = lib("yamlio")
@@ -95,7 +95,7 @@ def fail_screen_reads(world, pane: str) -> None:
 
 class MultiCaptainAndHangWatchTests(DaemonCase):
     def add_second_captain(self) -> Path:
-        other = make_work_root(Path(self.tmp.name) / "two", agents=("boss",))
+        other = make_work_root(self.base / "two", agents=("boss",))
         second = policy_mod.new_captain("work_area", str(other), NO_XDG_ENV)
         second.update(name="boss", inbox=str(other / "agents" / "boss" / "_inbox"), workspace_id="w2",
                       worker_workspace_id="w2")
@@ -228,7 +228,7 @@ class WakeFileLifecycleTests(DaemonCase):
         self.assertEqual(self.wake_files(), [])
 
     def test_tidy_of_a_missing_inbox_creates_nothing(self) -> None:
-        missing = Path(self.tmp.name) / "empty"
+        missing = self.base / "empty"
         lib("wakefile").tidy_inbox(missing, self.world.clock, 60, 1, False)
         self.assertFalse(missing.exists())
 
@@ -254,7 +254,7 @@ class WakeFileLifecycleTests(DaemonCase):
 class QuartermasterTests(DaemonCase):
     def setUp(self) -> None:
         super().setUp()
-        self.coord_inbox = Path(self.tmp.name) / "coord_inbox"
+        self.coord_inbox = self.base / "coord_inbox"
         self.result = Path(self.world.env["XDG_STATE_HOME"]) / "quartermaster" / "hygiene.yaml"
         self.policy["quartermaster"] = {
             "name": "coord", "inbox": str(self.coord_inbox), "operator_inbox": str(self.coord_inbox),
@@ -360,11 +360,12 @@ class QuartermasterTests(DaemonCase):
         day = 1_800_000_000.0
         self.assertTrue(quartermaster_tick.is_due({"at": ["00:00", "23:59"]}, 0, day))
         self.assertFalse(quartermaster_tick.is_due({"every_minutes": 60}, day - 60, day))
-        self.assertFalse(quartermaster_tick.in_quiet_hours(day, None))
-        self.assertFalse(quartermaster_tick.in_quiet_hours(day, {"start": "00:00", "end": "00:00"}))
-        self.assertTrue(quartermaster_tick.in_quiet_hours(day, {"start": "00:01", "end": "00:00"}) or
-                        quartermaster_tick.in_quiet_hours(day, {"start": "00:00", "end": "23:59"}))
-        self.assertEqual(quartermaster_tick.state_home({"HOME": "/h"}), Path("/h/.local/state"))
+        duty = {"result_file": "fleet/hygiene.yaml"}
+        self.assertEqual(quartermaster_tick.result_path(duty, {"HOME": "/h"}),
+                         Path("/h/.local/state/fleet/hygiene.yaml"))
+        # An empty HOME is no home: the result stays under the user's real home, never the current directory.
+        self.assertEqual(quartermaster_tick.result_path(duty, {"HOME": ""}),
+                         Path.home() / ".local" / "state" / "fleet" / "hygiene.yaml")
 
     def test_fixed_time_duty_missed_across_midnight_is_still_due(self) -> None:
         with local_zone("America/New_York"):

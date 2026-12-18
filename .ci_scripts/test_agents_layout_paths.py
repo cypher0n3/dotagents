@@ -4,7 +4,7 @@ import io
 from unittest import mock
 
 from agent_fleet_test_support import lib
-from test_fleet_config import ReaderCase
+from fleet_config_test_support import ReaderCase
 from test_todos_fleet_fields import io_ops
 from decision_log_test_support import cli
 

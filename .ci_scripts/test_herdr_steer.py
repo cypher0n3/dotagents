@@ -8,8 +8,7 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-from herdr_test_support import FakeHerdr
-from test_herdr_queue import HerdrSendTestCase
+from herdr_test_support import FakeHerdr, HerdrSendTestCase
 
 from herdr_lib import checks, steer
 

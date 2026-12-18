@@ -14,6 +14,8 @@ from datetime import datetime, time, timedelta, timezone
 from pathlib import Path
 
 from agent_fleet_test_support import NO_XDG_ENV, call_main, lib, run_script
+from fleet_budget_test_support import CHEAP, NOW, base_policy, pool_entry
+from scratch_env import make_temp_dir
 
 budget = lib("budget")
 meter = lib("meter")
@@ -25,27 +27,10 @@ policy_cli = lib("policy_cli")
 yamlio = lib("yamlio")
 errors = lib("errors")
 
-NOW = datetime(2026, 12, 12, 12, 0, 0, tzinfo=timezone.utc)
 START = NOW - timedelta(hours=60)  # the mark is 50 with a 120-hour window
 RESETS = NOW + timedelta(hours=60)
-CHEAP = [{"model": "small", "effort": "low"}]
 GRANT_ID = "pro-20261212T090000Z"
 GOOD = "used_percent: 40\nwindow_start: '2026-12-10T00:00:00Z'\nresets_at: '2026-12-15T00:00:00Z'\n"
-
-
-def pool_entry(**extra: object) -> dict:
-    entry = {"name": "pro", "meter": {"command": ["meter"]}, "allowance": {"cheap_models": list(CHEAP)}}
-    entry.update(extra)
-    return entry
-
-
-def base_policy(*pools: dict, **budget_keys: object) -> dict:
-    data = copy.deepcopy(policy.DEFAULT_POLICY)
-    data["captains"] = [{"name": "captain", "work_area": "/w", "inbox": "/w/i", "workspace_id": "w1",
-                         "worker_workspace_id": "w1"}]
-    data["work"]["todos"] = "t.yaml"
-    data["budget"] = {"pools": list(pools or [pool_entry()]), **budget_keys}
-    return data
 
 
 def reading(used: float, at: datetime = NOW, resets: datetime = RESETS) -> object:
@@ -115,14 +100,15 @@ class BudgetPolicyTests(unittest.TestCase):
 
     def test_quiet_hours(self) -> None:
         self.assertTrue(any("HH:MM" in e for e in self.errors_for(quiet_hours={"start": "25:00", "end": "06:00"})))
-        overnight = base_policy(quiet_hours={"start": "22:00", "end": "06:00"})
-        self.assertTrue(budget.in_quiet_hours(overnight, time(23, 0)))
-        self.assertTrue(budget.in_quiet_hours(overnight, time(5, 59)))
-        self.assertFalse(budget.in_quiet_hours(overnight, time(6, 0)))
-        day = base_policy(quiet_hours={"start": "12:00", "end": "13:00"})
-        self.assertTrue(budget.in_quiet_hours(day, time(12, 30)))
-        self.assertFalse(budget.in_quiet_hours(day, time(13, 30)))
-        self.assertFalse(budget.in_quiet_hours(base_policy(), time(3, 0)))
+        in_quiet_hours = lib("wallclock").in_quiet_hours
+        overnight = {"start": "22:00", "end": "06:00"}
+        self.assertTrue(in_quiet_hours(overnight, time(23, 0)))
+        self.assertTrue(in_quiet_hours(overnight, time(5, 59)))
+        self.assertFalse(in_quiet_hours(overnight, time(6, 0)))
+        day = {"start": "12:00", "end": "13:00"}
+        self.assertTrue(in_quiet_hours(day, time(12, 30)))
+        self.assertFalse(in_quiet_hours(day, time(13, 30)))
+        self.assertFalse(in_quiet_hours(base_policy()["budget"].get("quiet_hours"), time(3, 0)))
 
     def test_find_pool_unknown(self) -> None:
         with self.assertRaises(errors.FleetError):
@@ -131,11 +117,7 @@ class BudgetPolicyTests(unittest.TestCase):
 
 class MeterTests(unittest.TestCase):
     def setUp(self) -> None:
-        self.tmp = tempfile.TemporaryDirectory()
-        self.dir = Path(self.tmp.name)
-
-    def tearDown(self) -> None:
-        self.tmp.cleanup()
+        self.dir = make_temp_dir(self)
 
     def script(self, body: str) -> list[str]:
         path = self.dir / "meter.py"
@@ -185,6 +167,25 @@ class MeterTests(unittest.TestCase):
         self.assertEqual(got.error, "command timed out after 1s")
         clock.sleep(2.5)
         self.assertFalse(marker.exists())
+
+    def test_a_finished_command_leaves_nothing_running(self) -> None:
+        marker = self.dir / "child-ran"
+        child = f"import time; time.sleep(2); open({str(marker)!r}, 'w').close()"
+        body = f"import subprocess, sys\nsubprocess.Popen([sys.executable, '-c', {child!r}])\nprint({GOOD!r})\n"
+        self.assertTrue(meter.read(self.script(body), 10, NOW).ok)
+        clock.sleep(2.5)
+        self.assertFalse(marker.exists())
+
+    def test_meter_runs_where_the_os_has_no_process_groups(self) -> None:
+        saved = getattr(os, "killpg", None)
+        if saved is not None:
+            del os.killpg
+        try:
+            got = meter.read(self.script(f"print({GOOD!r})"), 10, NOW)
+        finally:
+            if saved is not None:
+                os.killpg = saved
+        self.assertTrue(got.ok, got.error)
 
     def test_line_round_trip_and_record_rule(self) -> None:
         ok = reading(40)
@@ -460,8 +461,7 @@ class BurnCheckTests(unittest.TestCase):
 
 class CliTests(unittest.TestCase):
     def setUp(self) -> None:
-        self.tmp = tempfile.TemporaryDirectory()
-        self.home = Path(self.tmp.name)
+        self.home = make_temp_dir(self)
         self.work = self.home / "work"
         (self.work / "agents").mkdir(parents=True)
         (self.work / "t.yaml").write_text("todos: []\n", encoding="utf-8")
@@ -476,9 +476,6 @@ class CliTests(unittest.TestCase):
         self.env = {"XDG_CONFIG_HOME": str(self.home / "cfg"), "XDG_STATE_HOME": str(self.home / "state"),
                     "FLEET_MONITOR_FLEET": "alpha", "AGENT_WORK_ROOT": str(self.work), "PATH": os.defpath}
         self.log = self.home / "state" / "fleet-monitor" / "alpha" / "event_log.yaml"
-
-    def tearDown(self) -> None:
-        self.tmp.cleanup()
 
     def handle(self, now: datetime = NOW) -> object:
         return meter_cli.Io(env=self.env, home=self.home, cwd=self.work, now=lambda: now, out=io.StringIO(),

@@ -5,7 +5,7 @@ import unittest
 from unittest import mock
 
 import test_agent_fleet_unit_idle as idle
-import test_agent_fleet_unit_move as moves
+import fleet_unit_test_support as moves
 
 
 class IdleRecoveryTests(unittest.TestCase):

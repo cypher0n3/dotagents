@@ -7,7 +7,6 @@ from __future__ import annotations
 import contextlib
 import io
 import os
-import tempfile
 from datetime import datetime, timezone
 from pathlib import Path
 from unittest import mock
@@ -17,6 +16,7 @@ from test_herdr_multiline import MultiLineCase
 
 from herdr_lib import long_message
 from herdr_lib.exit_codes import EXIT_INVALID_INPUT, EXIT_SUCCESS, EXIT_USAGE_ERROR
+from scratch_env import make_temp_dir
 
 CONFIG = 'fleet: "alpha"\nagents:\n  Coder:\n    purpose: Writes code.\n    kind: claude\n'
 LONG = "x" * (long_message.LIMIT + 1)
@@ -25,9 +25,8 @@ LONG = "x" * (long_message.LIMIT + 1)
 class LongMessageTests(MultiLineCase):
     def setUp(self) -> None:
         super().setUp()
-        tmp = tempfile.TemporaryDirectory()
-        self.addCleanup(tmp.cleanup)
-        self.work = Path(tmp.name).resolve() / "work"
+        temp = make_temp_dir(self)
+        self.work = temp / "work"
         (self.work / "agents").mkdir(parents=True)
         (self.work / "agents" / "fleet-config.yaml").write_text(CONFIG, encoding="utf-8")
         os.environ.update(AGENT_WORK_ROOT=str(self.work), XDG_CONFIG_HOME=str(self.work.parent / "cfg"))
@@ -154,6 +153,25 @@ class LongMessageTests(MultiLineCase):
         self.assertEqual(code, EXIT_INVALID_INPUT, report)
         self.assertEqual(set(self.work.rglob("*")), before)
         self.assertEqual(herdr.sent, [])
+
+    def test_one_prompt_loads_the_fleet_configuration_once(self) -> None:
+        herdr = FakeHerdr(agents=[{"pane_id": "w1:p1", "name": "coder", "agent": "claude",
+                                  "cwd": str(self.work / "agents" / "coder")}])
+        herdr.workspaces = [{"id": "w1", "name": "alpha"}]
+        load = long_message.fleet_config.load
+        with mock.patch.object(long_message.fleet_config, "load", wraps=load) as loads:
+            report, code = self.quiet(herdr, "prompt", "coder@alpha", "--from", "lead", "--text", LONG)
+        self.assertEqual(code, EXIT_SUCCESS, report)
+        self.assertEqual(loads.call_count, 1)
+
+    def test_the_daemons_fleet_selection_applies_to_the_address_as_well_as_the_sender(self) -> None:
+        herdr = self.workspace_default()
+        herdr.workspaces = [{"id": "w1", "name": "unnamed"}]
+        with mock.patch.dict(os.environ, {"FLEET_MONITOR_FLEET": "alpha"}):
+            report, code = self.external(herdr, "coder@alpha")
+        self.assertEqual(code, EXIT_SUCCESS, report)
+        [path] = self.files()
+        self.assertIn('from: "lead@alpha"', path.read_text())
 
     def test_content_at_the_limit_stays_inline(self) -> None:
         herdr = FakeHerdr()

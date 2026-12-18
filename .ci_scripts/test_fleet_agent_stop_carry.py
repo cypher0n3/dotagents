@@ -10,9 +10,8 @@ import time
 import unittest
 
 from agent_fleet_test_support import lib
-from fleet_agent_real_support import RealRunCase
+from fleet_agent_real_support import AGY_ID, CODEX_UUID, RealRunCase, config_text
 from fleet_herdr_test_support import CONTAINER_MARKER, ENGINE_ENV
-from test_fleet_agent_trust import AGY_ID, CODEX_UUID, _config
 
 
 class StopCarryTests(RealRunCase):
@@ -23,7 +22,7 @@ class StopCarryTests(RealRunCase):
                         encoding="utf-8")
 
     def assert_carried(self, name: str, kind: str, session: str) -> None:
-        self.write_config(_config(name, kind))
+        self.write_config(config_text(name, kind))
         self.configure_stub(kind, session="", quit_output="")
         self.start(kind=kind, name=name, session="")
         code, _out, err = self.command("agent", "relaunch", name, "--session", session)
@@ -63,7 +62,7 @@ class StopCarryTests(RealRunCase):
         self.assertEqual(current["pane_id"], self.pane)
 
     def test_an_agy_fresh_launch_stop_still_has_no_session(self) -> None:
-        self.write_config(_config("Reader", "agy"))
+        self.write_config(config_text("Reader", "agy"))
         self.trust_agy()
         self.configure_stub("agy", session="", quit_output="")
         code, _out, err = self.command("agent", "launch", "Reader")
@@ -80,7 +79,7 @@ class StopCarryTests(RealRunCase):
         self.assertEqual(len(self.starts()), started)
 
     def codex_up(self, ignored: int, *, history: str = "") -> None:
-        self.write_config(_config("Coder", "codex"))
+        self.write_config(config_text("Coder", "codex"))
         self.configure_stub("codex", session="", ignore_quits=ignored, quit_output=history)
         self.start(kind="codex", name="Coder", session="")
 

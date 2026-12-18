@@ -7,7 +7,7 @@ import unittest
 from unittest import mock
 
 from agent_fleet_test_support import lib
-from test_agent_fleet_daemon import PENDING_TASK, DaemonCase
+from fleet_daemon_test_support import PENDING_TASK, DaemonCase
 from test_agent_fleet_notify import enable, notify_lines
 
 yamlio = lib("yamlio")

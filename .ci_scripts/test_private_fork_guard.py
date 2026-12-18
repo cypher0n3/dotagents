@@ -4,11 +4,11 @@ from __future__ import annotations
 
 import shutil
 import subprocess
-import tempfile
 import unittest
-from pathlib import Path
 
-from private_fork_test_support import GUARD, PUBLIC_URL, git, git_env
+from git_test_support import git, git_env
+from private_fork_test_support import GUARD, PUBLIC_URL
+from scratch_env import make_temp_dir
 
 SERVER, PROJECT = "https://private.example", "owner/fork"
 
@@ -18,8 +18,7 @@ class GuardTest(unittest.TestCase):
     """The guard fails when a push could go anywhere but the project's own URL."""
 
     def setUp(self) -> None:
-        self.repo = Path(tempfile.mkdtemp())
-        self.addCleanup(shutil.rmtree, self.repo, True)
+        self.repo = make_temp_dir(self)
         git(self.repo, "init", "--quiet")
         git(self.repo, "remote", "add", "upstream", PUBLIC_URL)
         git(self.repo, "remote", "set-url", "--push", "upstream", "DISABLED")

@@ -22,6 +22,7 @@ from herdr_lib.checks import (
     verify_state_unchanged,
 )
 from herdr_lib.errors import SendError
+from herdr_lib.runner import list_workspaces
 from herdr_lib.exit_codes import (
     EXIT_BLOCKED,
     EXIT_BUSY,
@@ -67,6 +68,25 @@ class ListAgentsTest(unittest.TestCase):
         with self.assertRaises(SendError) as ctx:
             list_agents(runner)
         self.assertEqual(ctx.exception.exit_code, EXIT_HERDR_ERROR)
+
+
+class ListWorkspacesTest(unittest.TestCase):
+    """Test list_workspaces."""
+
+    def test_accepts_either_result_shape(self) -> None:
+        for result in ({"workspaces": [{"id": "w1"}]}, [{"id": "w1"}]):
+            with self.subTest(result=result):
+                runner = FakeRunner()
+                runner.add_response({"result": result})
+                self.assertEqual(list_workspaces(runner), [{"id": "w1"}])
+
+    def test_names_the_failed_listing(self) -> None:
+        runner = FakeRunner()
+        runner.add_error("connection failed")
+        with self.assertRaises(SendError) as ctx:
+            list_workspaces(runner)
+        self.assertEqual(ctx.exception.exit_code, EXIT_HERDR_ERROR)
+        self.assertIn("Failed to list workspaces: connection failed", str(ctx.exception))
 
 
 class ResolveTargetTest(unittest.TestCase):

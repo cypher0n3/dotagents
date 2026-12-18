@@ -4,11 +4,11 @@
 from __future__ import annotations
 
 import os
-import tempfile
 import unittest
 from pathlib import Path
 
 import validate_agents
+from scratch_env import make_temp_dir
 
 VALID_AGENT = """---
 name: sample-agent
@@ -38,9 +38,8 @@ class ValidateAgentsTest(unittest.TestCase):
     """Behavioral tests for the agent validator."""
 
     def setUp(self) -> None:
-        self._tempdir = tempfile.TemporaryDirectory()
-        root = Path(self._tempdir.name)
-        self.addCleanup(self._tempdir.cleanup)
+        temp = make_temp_dir(self)
+        root = temp
         self.agents = root / "agents"
         self.skills = root / "skills"
         self.agents.mkdir()

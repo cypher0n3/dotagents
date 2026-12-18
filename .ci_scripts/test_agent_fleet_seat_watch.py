@@ -12,6 +12,7 @@ import unittest.mock
 from pathlib import Path
 
 from agent_fleet_test_support import NO_XDG_ENV, agent, agent_list_json, lib, make_work_root, run_script, script
+from scratch_env import make_temp_dir
 
 eventlog = lib("eventlog")
 event_log_cli = lib("event_log_cli")
@@ -100,11 +101,8 @@ class FakeStream:
 
 class SeatWatchTests(unittest.TestCase):
     def setUp(self) -> None:
-        self.tmp = tempfile.TemporaryDirectory()
-        self.fleet = Fleet(Path(self.tmp.name))
-
-    def tearDown(self) -> None:
-        self.tmp.cleanup()
+        temp = make_temp_dir(self)
+        self.fleet = Fleet(temp)
 
     def run_watch(self, argv: list[str] | None = None) -> tuple[int, seat_watch.Io]:
         streams = self.fleet.io()
@@ -211,13 +209,10 @@ class SeatEventTests(unittest.TestCase):
     """seat-watch fed by a scripted herdr event stream (R-FLEET-032)."""
 
     def setUp(self) -> None:
-        self.tmp = tempfile.TemporaryDirectory()
-        self.fleet = Fleet(Path(self.tmp.name))
+        temp = make_temp_dir(self)
+        self.fleet = Fleet(temp)
         self.base = [agent("w1:p1", "captain")]
         self.fleet.listings = [self.base]
-
-    def tearDown(self) -> None:
-        self.tmp.cleanup()
 
     def listing(self, *agents: dict):
         """Return a script step that makes herdr list the base seats plus agents."""
@@ -316,11 +311,8 @@ class SeatEventTests(unittest.TestCase):
 
 class EventLogTests(unittest.TestCase):
     def setUp(self) -> None:
-        self.tmp = tempfile.TemporaryDirectory()
-        self.path = Path(self.tmp.name) / "log" / "event_log.yaml"
-
-    def tearDown(self) -> None:
-        self.tmp.cleanup()
+        temp = make_temp_dir(self)
+        self.path = temp / "log" / "event_log.yaml"
 
     def test_append_quotes_and_round_trips(self) -> None:
         tricky = 'dispatched "x": a\\b # not a comment'
@@ -436,6 +428,20 @@ class EntryPointTests(unittest.TestCase):
             self.assertIn("hello", out)
             for name in ("seat_watch", "event_log"):
                 self.assertTrue(hasattr(script(name), "__doc__"))
+
+
+class EphemeralSeatWatchTests(unittest.TestCase):
+    def setUp(self) -> None:
+        temp = make_temp_dir(self)
+        self.fleet = Fleet(temp)
+
+    def test_ephemeral_is_never_added_to_hang_watch_or_event_records(self) -> None:
+        self.fleet.listings = [[agent("w1:p1", "captain"), agent("w1:p2", "pi-unit1")]]
+        code = seat_watch.main(
+            ["--fleet", "alpha", "--lease-minutes", "1", "--poll-seconds", "20"], self.fleet.io())
+        self.assertEqual(code, 0)
+        self.assertEqual(self.fleet.watch(), {})
+        self.assertEqual(self.fleet.events(), [])
 
 
 if __name__ == "__main__":

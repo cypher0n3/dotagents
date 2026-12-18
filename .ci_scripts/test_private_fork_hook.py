@@ -4,11 +4,11 @@ from __future__ import annotations
 
 import shutil
 import subprocess
-import tempfile
 import unittest
-from pathlib import Path
 
-from private_fork_test_support import PUBLIC_URL, SETUP, ZERO, commit, git, git_env, path_with
+from git_test_support import git, git_env
+from private_fork_test_support import PUBLIC_URL, SETUP, ZERO, commit, path_with
+from scratch_env import make_temp_dir
 
 PUBLIC_MAIN = "refs/dotagents/public-main"
 
@@ -18,8 +18,7 @@ class PrePushHookTest(unittest.TestCase):
     """The recorded private URL takes every push; any other destination takes no private commit."""
 
     def setUp(self) -> None:
-        self.tmp = Path(tempfile.mkdtemp())
-        self.addCleanup(shutil.rmtree, self.tmp, True)
+        self.tmp = make_temp_dir(self)
         self.public, self.private, self.repo = self.tmp / "public.git", self.tmp / "private.git", self.tmp / "clone"
         git(self.tmp, "init", "--quiet", "--initial-branch=main", str(self.repo))
         self.base = commit(self.repo, "public")

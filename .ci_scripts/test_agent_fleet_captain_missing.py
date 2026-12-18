@@ -6,7 +6,7 @@ from __future__ import annotations
 import unittest
 
 from agent_fleet_test_support import RULE, agent, lib
-from test_agent_fleet_daemon import DaemonCase
+from fleet_daemon_test_support import DaemonCase
 
 herdr_mod = lib("herdr")
 captain_lookup = lib("captain_lookup")

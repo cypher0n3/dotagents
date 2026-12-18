@@ -11,6 +11,7 @@ from pathlib import Path
 from unittest import mock
 
 from agent_fleet_test_support import NO_XDG_ENV, SKILL, lib, make_work_root
+from scratch_env import make_temp_dir
 
 kinds = lib("kinds")
 screen = lib("screen")
@@ -188,12 +189,9 @@ class ValidationTests(unittest.TestCase):
 
 class OverrideTests(unittest.TestCase):
     def setUp(self) -> None:
-        self.tmp = tempfile.TemporaryDirectory()
-        self.root = make_work_root(Path(self.tmp.name))
+        temp = make_temp_dir(self)
+        self.root = make_work_root(temp)
         self.override = self.root / "agents" / "fleet-config.yaml"
-
-    def tearDown(self) -> None:
-        self.tmp.cleanup()
 
     def load(self) -> dict:
         return kinds.load_kinds(workroot.config_for(NO_XDG_ENV, self.root, work_root=self.root).kinds)
@@ -231,21 +229,18 @@ class OverrideTests(unittest.TestCase):
 
 class WorkRootTests(unittest.TestCase):
     def setUp(self) -> None:
-        self.tmp = tempfile.TemporaryDirectory()
-        self.root = make_work_root(Path(self.tmp.name))
-
-    def tearDown(self) -> None:
-        self.tmp.cleanup()
+        self.base = make_temp_dir(self)
+        self.root = make_work_root(self.base)
 
     def test_env_wins_over_walk_up(self) -> None:
-        other = make_work_root(Path(self.tmp.name) / "other")
+        other = make_work_root(self.base / "other")
         found = workroot.resolve_work_root({**NO_XDG_ENV, "AGENT_WORK_ROOT": str(other)},
                                            self.root / "agents" / "coder")
         self.assertEqual(found, other.resolve())
 
     def test_env_without_agents_fails(self) -> None:
         with self.assertRaises(errors.FleetError):
-            workroot.resolve_work_root({**NO_XDG_ENV, "AGENT_WORK_ROOT": self.tmp.name}, self.root)
+            workroot.resolve_work_root({**NO_XDG_ENV, "AGENT_WORK_ROOT": str(self.base)}, self.root)
 
     def test_walk_up_from_home_and_from_repo_checkout(self) -> None:
         checkout = self.root / "repos" / "app" / "src"
@@ -255,7 +250,7 @@ class WorkRootTests(unittest.TestCase):
 
     def test_failure_names_both_sources(self) -> None:
         with self.assertRaises(errors.FleetError) as caught:
-            workroot.resolve_work_root(NO_XDG_ENV, Path(self.tmp.name))
+            workroot.resolve_work_root(NO_XDG_ENV, self.base)
         self.assertIn("AGENT_WORK_ROOT", str(caught.exception))
         self.assertIn("agents/", str(caught.exception))
 
@@ -288,6 +283,7 @@ class PathAndNameTests(unittest.TestCase):
         env = {"XDG_CONFIG_HOME": "/c", "XDG_STATE_HOME": "/s"}
         self.assertEqual(paths.config_dir(env, home, "f"), Path("/c/agent-fleet/fleets/f"))
         self.assertEqual(paths.state_dir(env, home, "f"), Path("/s/fleet-monitor/f"))
+        self.assertEqual(paths.state_dir({"XDG_STATE_HOME": " "}, home, "f"), Path("/h/.local/state/fleet-monitor/f"))
 
     def test_safe_names_follow_the_fleet_name_rule(self) -> None:
         for good in ("captain", "a", "coder-1", "x_y"):
@@ -319,11 +315,7 @@ class PackageTests(unittest.TestCase):
 
 class YamlIoTests(unittest.TestCase):
     def setUp(self) -> None:
-        self.tmp = tempfile.TemporaryDirectory()
-        self.dir = Path(self.tmp.name)
-
-    def tearDown(self) -> None:
-        self.tmp.cleanup()
+        self.dir = make_temp_dir(self)
 
     def test_atomic_write_and_load_round_trip(self) -> None:
         path = self.dir / "sub" / "x.yaml"

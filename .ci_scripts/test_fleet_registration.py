@@ -3,17 +3,16 @@
 import importlib
 import io
 import json
-import tempfile
 import unittest
-from pathlib import Path
 from types import SimpleNamespace
 from unittest import mock
 
 from agent_fleet_test_support import FakeHerdrRun, agent, agent_list_json, lib
-from test_agent_fleet_setup_check import World, item
-from test_agent_fleet_daemon import DaemonCase
-from test_fleet_config import ReaderCase
+from agent_fleet_setup_support import World, item
+from fleet_daemon_test_support import DaemonCase
+from fleet_config_test_support import ReaderCase
 from yaml_lite_test_support import import_lib
+from scratch_env import make_temp_dir
 
 yaml_lite = import_lib("yaml_lite")
 fleet_config = import_lib("fleet_config")
@@ -225,9 +224,8 @@ class RegistrationTests(ReaderCase):
 
 class SetupRegistrationTests(unittest.TestCase):
     def setUp(self):
-        temporary = tempfile.TemporaryDirectory()
-        self.addCleanup(temporary.cleanup)
-        self.world = World(Path(temporary.name))
+        temp = make_temp_dir(self)
+        self.world = World(temp)
         self.world.env["HERDR_WORKSPACE_ID"] = "w1"
         self.world.herdr.answers[("workspace", "list")] = json.dumps({"result": {"workspaces": [
             {"workspace_id": "w1", "label": "demo"}]}})

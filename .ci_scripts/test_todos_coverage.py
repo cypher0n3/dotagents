@@ -14,85 +14,10 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-import scratch_env
+from todos_test_support import FIXTURE, SCRIPTS, CliTestCase
 
-scratch_env.isolate()
-
-SCRIPTS = Path(__file__).parent.parent / "skills" / "task-management" / "scripts"
-sys.path.insert(0, str(SCRIPTS))
-
-import todos  # noqa: E402
-from todos_lib import (  # noqa: E402
-    advanced_commands, basic_commands, io_ops, list_show, models, mutations, update_command,
-)
-
-FIXTURE = """\
-meta:
-  title: Fixture
-todos:
-  - id: parent
-    title: Parent
-    status: pending
-    priority: high
-    description: Parent task
-    tags: [a]
-    due: 2026-12-01
-    acceptance_criteria: [Works]
-    assignee: {kind: agent, agent_type: coder}
-    files:
-      - {path: src/a.py, op: update, renamed_to: src/b.py, reason: Rename}
-      - {path: src/c.py, op: read}
-    subtasks:
-      - id: child
-        title: Child
-        status: blocked
-        blocked_reason: Waiting
-        depends_on: [other, keep]
-      - id: done-child
-        title: Done child
-        status: done
-  - id: other
-    title: Other
-    status: done
-    created: 2026-11-01T00:00:00Z
-    completed: 2026-11-02T00:00:00Z
-  - id: keep
-    title: Keep
-    depends_on: [parent]
-  - title: No id task
-    status: done
-"""
-
-
-class CliTestCase(unittest.TestCase):
-    """Base class: a fixture file and a helper that runs the CLI entry point."""
-
-    def setUp(self) -> None:
-        self._tempdir = tempfile.TemporaryDirectory()
-        self.addCleanup(self._tempdir.cleanup)
-        self.path = Path(self._tempdir.name) / "todos.yaml"
-        self.path.write_text(FIXTURE, encoding="utf-8")
-        # The fixture's inline lists are drift every command repairs, so tests start from the repaired file.
-        with contextlib.redirect_stderr(io.StringIO()):
-            todos.file_repair.load_repaired(self.path, todos.KIND, "todos", sys.stderr)
-        self.original = self.path.read_text(encoding="utf-8")
-
-    def cli(self, *argv: str, file: bool = True) -> tuple[int, str, str]:
-        """Run todos.main with argv; return (exit code, stdout, stderr)."""
-        args = ["todos.py", *argv] + (["--file", str(self.path)] if file else [])
-        out, err = io.StringIO(), io.StringIO()
-        with mock.patch.object(sys, "argv", args), contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
-            code = todos.main()
-        return code, out.getvalue(), err.getvalue()
-
-    def data(self) -> dict:
-        """Load the fixture file."""
-        return io_ops.load_yaml(self.path)
-
-    def assert_unchanged(self, code: int) -> None:
-        """Assert a failed command left the file as it was."""
-        self.assertEqual(code, 1)
-        self.assertEqual(self.path.read_text(encoding="utf-8"), self.original)
+import todos
+from todos_lib import basic_commands, errors, io_ops, list_show, models, mutations
 
 
 class EntryPointTest(CliTestCase):
@@ -131,6 +56,26 @@ class EntryPointTest(CliTestCase):
         self.addCleanup(sys.modules.pop, "scripts", None)
         self.assertEqual(module.__package__, "scripts")
 
+    def test_each_failure_prints_its_spec_line(self) -> None:
+        with mock.patch.object(io_ops.locked_file, "locked", side_effect=OSError("busy")):
+            self.assertEqual(self.cli("clean")[::2], (1, f"Error: cannot lock {self.path}: busy\n"))
+        with mock.patch.object(Path, "read_bytes", side_effect=PermissionError("denied")):
+            self.assertEqual(self.cli("list")[::2], (1, "Error loading YAML: denied\n"))
+        self.assertEqual(self.cli("init")[::2], (1, f"Error: {self.path} already exists\n"))
+
+    def test_a_repairing_command_takes_the_lock_once(self) -> None:
+        for argv in (["remove", "other"], ["update", "keep", "--title", "K"], ["done", "keep"]):
+            with self.subTest(argv=argv):
+                self.path.write_text(FIXTURE, encoding="utf-8")
+                taken = []
+                locked = io_ops.locked_file.locked
+                with mock.patch.object(io_ops.locked_file, "locked",
+                                       side_effect=lambda target, *a, **k: taken.append(target) or locked(target)):
+                    code, _, err = self.cli(*argv)
+                self.assertEqual(code, 0, err)
+                self.assertIn("repaired", err)
+                self.assertEqual(taken, [self.path])
+
     def test_missing_file_for_every_command(self) -> None:
         self.path.unlink()
         for argv in (["list"], ["show", "x"], ["add", "T"], ["update", "x", "--title", "T"], ["remove", "x"],
@@ -155,6 +100,13 @@ class ShowTest(CliTestCase):
         _, out, _ = self.cli("show", "other")
         self.assertIn("Created: 2026-11-01T00:00:00+00:00", out)
         self.assertIn("Completed: 2026-11-02T00:00:00+00:00", out)
+
+    def test_show_prints_timestamps_the_tool_wrote(self) -> None:
+        self.cli("add", "Fresh", "--id", "fresh")
+        self.cli("done", "fresh")
+        _, out, _ = self.cli("show", "fresh")
+        self.assertRegex(out, r"Created: \d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\+00:00")
+        self.assertRegex(out, r"Completed: \d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\+00:00")
 
     def test_show_review_flag_and_unparseable_completed(self) -> None:
         self.cli("update", "parent", "--requires-human-review")
@@ -399,33 +351,26 @@ class WriteFailureTest(CliTestCase):
     """Test that commands report a failed write and print no success message."""
 
     def test_commands_return_write_failure(self) -> None:
-        cases = (
-            (basic_commands, ["add", "T"]), (basic_commands, ["remove", "keep"]),
-            (update_command, ["update", "keep", "--title", "T"]), (advanced_commands, ["move", "child", "--root"]),
-            (advanced_commands, ["clean"]), (advanced_commands, ["meta", "--title", "T"]),
-        )
-        for module, argv in cases:
-            with mock.patch.object(module, "write_data", return_value=1):
-                code, out, _ = self.cli(*argv)
+        for argv in (["add", "T"], ["remove", "keep"], ["update", "keep", "--title", "T"], ["move", "child", "--root"],
+                     ["clean"], ["meta", "--title", "T"]):
+            with mock.patch.object(io_ops, "dump_yaml", side_effect=OSError("disk full")):
+                code, out, err = self.cli(*argv)
             self.assertEqual(code, 1, argv)
+            self.assertIn("Error writing file: disk full", err, argv)
             self.assertNotRegex(out, r"^(Added|Removed|Updated|Moved)", argv)
 
     def test_init_write_failure(self) -> None:
         new = self.path.with_name("new.yaml")
-        with mock.patch.object(basic_commands, "write_data", return_value=1):
-            self.assertEqual(basic_commands.init_file(new, None), 1)
+        with mock.patch.object(io_ops, "dump_yaml", side_effect=OSError("disk full")):
+            with self.assertRaises(errors.WriteError):
+                basic_commands.init_file(new, None)
 
     def test_atomic_write_failure_keeps_original(self) -> None:
-        err = io.StringIO()
-        with mock.patch("os.replace", side_effect=OSError("disk full")), contextlib.redirect_stderr(err):
-            self.assertEqual(io_ops.write_data(self.data(), self.path), 1)
-        self.assertIn("disk full", err.getvalue())
+        with mock.patch("os.replace", side_effect=OSError("disk full")):
+            with self.assertRaisesRegex(errors.WriteError, "disk full"):
+                io_ops.write_data(self.data(), self.path)
         self.assertEqual(self.path.read_text(encoding="utf-8"), self.original)
         self.assertEqual(sorted(p.name for p in self.path.parent.iterdir()), ["todos.yaml", "todos.yaml.lock"])
-
-    def test_write_without_validation(self) -> None:
-        self.assertEqual(io_ops.write_data({"todos": [{"id": "x"}]}, self.path, validate_after=False), 0)
-        self.assertEqual(self.data()["todos"], [{"id": "x"}])
 
 
 class StandardLibraryOnlyTest(unittest.TestCase):

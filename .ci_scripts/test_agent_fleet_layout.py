@@ -3,13 +3,13 @@
 
 from __future__ import annotations
 
-import tempfile
 import unittest
 from datetime import datetime
 from pathlib import Path
 
 from agent_fleet_test_support import NEEDS_CASE_SENSITIVE, NO_XDG_ENV, FakeHerdrRun, call_main, lib
 from git_test_support import scrubbed_os_environ
+from scratch_env import make_temp_dir
 
 kickoff = lib("kickoff")
 herdr = lib("herdr")
@@ -35,9 +35,7 @@ layout:
 class LayoutCase(unittest.TestCase):
     def setUp(self) -> None:
         self.enterContext(scrubbed_os_environ())
-        tmp = tempfile.TemporaryDirectory()
-        self.addCleanup(tmp.cleanup)
-        self.base = Path(tmp.name).resolve()
+        self.base = make_temp_dir(self)
         self.root = self.base / "work"
         (self.root / "agents" / "FleetCaptain").mkdir(parents=True)
         (self.root / "agents" / "coder").mkdir()

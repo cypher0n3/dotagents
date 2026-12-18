@@ -7,7 +7,7 @@ import io
 import unittest
 
 from agent_fleet_test_support import lib
-from test_agent_fleet_daemon import DaemonCase
+from fleet_daemon_test_support import DaemonCase
 
 heartbeat = lib("heartbeat")
 fleet_monitor = lib("fleet_monitor")

@@ -2,7 +2,7 @@
 
 from agent_fleet_test_support import lib
 from test_agents_layout_config import fleet_config
-from test_fleet_config import ReaderCase
+from fleet_config_test_support import ReaderCase
 
 
 class SetupLayoutTests(ReaderCase):

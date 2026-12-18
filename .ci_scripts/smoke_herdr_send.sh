@@ -3,30 +3,17 @@
 #
 # Uses a fake herdr on PATH emitting realistic JSON and text.
 # Tests every command, flag, and exit code, plus waiting, saved messages, and pending.
-# Uses $PYTHON, else .venv/bin/python, else python3.
-# On failure, keeps the temporary directory and prints its path and log.
+# smoke_lib.sh picks the Python and keeps the temporary directory on failure.
 
 set -uo pipefail
 export FLEET_MONITOR_FLEET=test
 
-ROOT=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
-SCRIPTS=$ROOT/skills/herdr/scripts
-CLI=$SCRIPTS/herdr_send.py
+SMOKE_NAME=herdr_send
+# shellcheck source=.ci_scripts/smoke_lib.sh
+source "$(dirname "${BASH_SOURCE[0]}")/smoke_lib.sh"
+SMOKE_CLI=$ROOT/skills/herdr/scripts/herdr_send.py
 
-if [[ -n ${PYTHON:-} ]]; then
-  PY=$PYTHON
-elif [[ -x $ROOT/.venv/bin/python ]]; then
-  PY=$ROOT/.venv/bin/python
-else
-  PY=python3
-fi
-PY=$(command -v "$PY")
-
-WORK=$(mktemp -d)
-LOG=$WORK/log.txt
 FAKE_HERDR=$WORK/herdr
-pass=0
-fail=0
 
 cat >"$FAKE_HERDR" <<'FAKE_HERDR_EOF'
 #!/usr/bin/env bash
@@ -151,25 +138,6 @@ FAKE_HERDR_EOF
 
 chmod +x "$FAKE_HERDR"
 export PATH=$WORK:$PATH
-
-step() {
-  local want=$1 pattern=$2 out rc
-  shift 2
-  out=$(PATH=${CLI_PATH:-$PATH} "$PY" "$CLI" "$@" 2>&1)
-  rc=$?
-  printf '$ herdr_send %s\n%s\n[rc=%s]\n\n' "$*" "$out" "$rc" >>"$LOG"
-  if [[ $rc == "$want" ]]; then
-    if grep -Eq "$pattern" <<<"$out"; then
-      pass=$((pass + 1))
-    else
-      fail=$((fail + 1))
-      printf 'FAIL: herdr_send %s (rc=%s, want %s, /%s/)\n%s\n' "$*" "$rc" "$want" "$pattern" "$out"
-    fi
-  else
-    fail=$((fail + 1))
-    printf 'FAIL: herdr_send %s (rc=%s, want %s, /%s/)\n%s\n' "$*" "$rc" "$want" "$pattern" "$out"
-  fi
-}
 
 export HERDR_ENV=1
 export HERDR_PANE_ID=w1:p1
@@ -311,9 +279,4 @@ export HERDR_ENV=1
 
 step 20 'not found in PATH' check coder
 
-echo "smoke_herdr_send: passed=$pass failed=$fail"
-if ((fail > 0)); then
-  echo "smoke_herdr_send: kept $WORK; see $LOG"
-  exit 1
-fi
-rm -rf "$WORK"
+smoke_finish

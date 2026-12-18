@@ -9,10 +9,11 @@ import json
 import os
 import subprocess
 import sys
-import tempfile
 import unittest
 from pathlib import Path
 from unittest import mock
+
+from scratch_env import make_temp_dir
 
 import validate_skills_spec
 
@@ -43,9 +44,7 @@ class ValidateSkillsSpecTest(unittest.TestCase):
     """Behavioral tests for the reference-validator wrapper."""
 
     def setUp(self) -> None:
-        self._tempdir = tempfile.TemporaryDirectory()
-        self.addCleanup(self._tempdir.cleanup)
-        self.root = Path(self._tempdir.name)
+        self.root = make_temp_dir(self)
         self.skills = self.root / "skills"
         self.skills.mkdir()
         fake = self.root / "fake_validator.py"

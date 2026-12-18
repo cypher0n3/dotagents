@@ -15,6 +15,7 @@ from pathlib import Path
 from unittest import mock
 
 from agent_fleet_test_support import NO_XDG_ENV, SKILL, call_main, lib
+from scratch_env import make_temp_dir
 
 backends = lib("backends")
 policy = lib("policy")
@@ -129,13 +130,9 @@ def _entry(backend: str | None = None) -> dict:
 
 class EntryReadTests(unittest.TestCase):
     def setUp(self) -> None:
-        self.tmp = tempfile.TemporaryDirectory()
-        self.root = Path(self.tmp.name)
+        self.root = make_temp_dir(self)
         self.env = dict(NO_XDG_ENV)
         self.policy = {"captains": [{"work_area": str(self.root)}]}
-
-    def tearDown(self) -> None:
-        self.tmp.cleanup()
 
     def write(self, text: str) -> None:
         (self.root / "agents").mkdir(parents=True, exist_ok=True)
@@ -374,14 +371,10 @@ class PolicyTests(unittest.TestCase):
 
 class CliCase(unittest.TestCase):
     def setUp(self) -> None:
-        self.tmp = tempfile.TemporaryDirectory()
-        self.home = Path(self.tmp.name)
+        self.home = make_temp_dir(self)
         self.env = {"XDG_CONFIG_HOME": str(self.home / "cfg"), "FLEET_MONITOR_FLEET": "alpha"}
         self.dir = self.home / "cfg" / "agent-fleet" / "fleets" / "alpha"
         self.assertEqual(self.cli("set", "captains.0.work_area", str(self.home))[0], 0)
-
-    def tearDown(self) -> None:
-        self.tmp.cleanup()
 
     def cli(self, *argv: str) -> tuple[int, str, str]:
         """Run the policy CLI; the note that --fleet defaulted to $FLEET_MONITOR_FLEET is checked and dropped."""

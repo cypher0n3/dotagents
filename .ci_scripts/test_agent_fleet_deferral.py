@@ -5,15 +5,13 @@ from __future__ import annotations
 
 import unittest
 
-import test_agent_fleet_noidle as noidle_tests
 from agent_fleet_test_support import RULE, agent
-
-WINDOW = noidle_tests.WINDOW
+from fleet_daemon_test_support import WINDOW, LadderCase
 
 APPROVAL_DIALOG = "Allow this command to run?\n> 1. Yes\n  2. No\n"
 
 
-class CaptainLadderTests(noidle_tests.LadderCase):
+class CaptainLadderTests(LadderCase):
     def setUp(self) -> None:
         super().setUp()
         self.board([])

@@ -3,44 +3,22 @@
 
 from __future__ import annotations
 
-import tempfile
 import unittest
 from pathlib import Path
 from unittest import mock
 
 from agent_fleet_test_support import NEEDS_CASE_SENSITIVE
+from fleet_config_test_support import FleetConfigError, ReaderCase, fleet_config
 from yaml_lite_test_support import import_lib
 
-fleet_config = import_lib("fleet_config")
-FleetConfigError = fleet_config.FleetConfigError
 
-
-class ReaderCase(unittest.TestCase):
-    def setUp(self) -> None:
-        self.tmp = tempfile.TemporaryDirectory()
-        self.addCleanup(self.tmp.cleanup)
-        self.base = Path(self.tmp.name).resolve()
-        self.xdg = self.base / "xdg"
-        self.work = self.base / "work"
-        self.work.mkdir()
-        self.env = {"XDG_CONFIG_HOME": str(self.xdg), "HOME": str(self.base / "home")}
-
-    def write(self, path: Path, text: str) -> Path:
-        path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_text(text, encoding="utf-8")
-        return path
-
-    def user(self, text: str) -> Path:
-        return self.write(self.xdg / "agent-fleet" / "fleet-config.yaml", text)
-
-    def load(self, cwd: Path | None = None, flag: str | None = None, **env: str):
-        return fleet_config.load({**self.env, **env}, cwd or self.work, flag)
-
-    def assert_error(self, *fragments: str, **kwargs) -> None:
-        with self.assertRaises(FleetConfigError) as caught:
-            self.load(**kwargs)
-        for fragment in fragments:
-            self.assertIn(fragment, str(caught.exception))
+class ErrorTypeTests(unittest.TestCase):
+    def test_a_config_error_is_a_tool_error_and_still_a_value_error(self) -> None:
+        tool_error = import_lib("cli_tolerance").ToolError
+        for error_type in (FleetConfigError, fleet_config.FleetSelectionError):
+            with self.subTest(error_type=error_type.__name__):
+                self.assertTrue(issubclass(error_type, tool_error))
+                self.assertTrue(issubclass(error_type, ValueError))
 
 
 class DefaultsTests(ReaderCase):
@@ -144,8 +122,6 @@ class CaseTests(ReaderCase):
         self.write(self.work / "Agents" / "fleet-config.yaml", 'layout:\n  agents_file: "agents/{name}/AGENTS.md"\n')
         config = self.load()
         self.assertEqual(config.home("FLEETCAPTAIN"), self.work / "Agents" / "FleetCaptain")
-        self.assertEqual(config.canonical_name("fleetcaptain"), "FleetCaptain")
-        self.assertEqual(config.canonical_name("newbie"), "newbie")
 
     @NEEDS_CASE_SENSITIVE
     def test_two_folders_differing_only_in_case_is_an_error_naming_both(self) -> None:
@@ -157,6 +133,26 @@ class CaseTests(ReaderCase):
                 action()
             self.assertIn("Coder", str(caught.exception))
             self.assertIn("coder", str(caught.exception).replace("Coder", ""))
+
+
+class EntryLookupTests(ReaderCase):
+    def setUp(self) -> None:
+        super().setUp()
+        self.write(self.work / "agents" / "fleet-config.yaml",
+                   "agents:\n  Captain:\n    purpose: Leads.\n    kind: claude\n")
+        (self.work / "agents" / "captain" / "notes").mkdir(parents=True)
+        (self.work / "agents" / "stranger").mkdir(parents=True)
+        self.config = self.load()
+
+    def test_entry_key_finds_the_configured_spelling_ignoring_case(self) -> None:
+        self.assertEqual(self.config.entry_key("CAPTAIN"), "Captain")
+        self.assertIsNone(self.config.entry_key("coder"))
+
+    def test_agent_at_names_only_a_configured_agent_whose_home_holds_cwd(self) -> None:
+        self.assertEqual(self.config.agent_at(self.work / "agents" / "captain" / "notes"), "Captain")
+        self.assertIsNone(self.config.agent_at(self.work / "agents" / "stranger"))
+        self.assertIsNone(self.config.agent_at(self.work))
+        self.assertIsNone(self.load(cwd=self.base).agent_at(self.base))
 
 
 class InferenceTests(ReaderCase):

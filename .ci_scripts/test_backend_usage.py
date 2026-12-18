@@ -1,16 +1,17 @@
 #!/usr/bin/env python3
-"""Tests for Step 4: fleet_backends.py usage (cross-fleet capacity view)."""
+"""Tests for fleet_backends.py usage (cross-fleet capacity view)."""
 
 from __future__ import annotations
 
 import copy
 import json
-import tempfile
 import unittest
 from datetime import datetime, timezone
 from pathlib import Path
 
 from agent_fleet_test_support import NO_XDG_ENV, call_main, lib
+from backends_test_support import CustomRegistryCase
+from scratch_env import make_temp_dir
 
 fleet_backends = lib("fleet_backends")
 herdr = lib("herdr")
@@ -22,8 +23,7 @@ NOW = datetime(2026, 12, 14, 12, 0, tzinfo=timezone.utc)
 
 class BackendUsageTests(unittest.TestCase):
     def setUp(self) -> None:
-        self.tmp = tempfile.TemporaryDirectory()
-        self.home = Path(self.tmp.name)
+        self.home = make_temp_dir(self)
         self.cfg = self.home / "cfg"
         self.state = self.home / "state"
         self.env = {"XDG_CONFIG_HOME": str(self.cfg), "XDG_STATE_HOME": str(self.state)}
@@ -102,9 +102,6 @@ class BackendUsageTests(unittest.TestCase):
              "agent": "claude", "agent_status": "working"},
         ]
         self.herdr_down = False
-
-    def tearDown(self) -> None:
-        self.tmp.cleanup()
 
     def _write_fleet(self, fleet: str, work_area: Path, ws: str) -> None:
         data = copy.deepcopy(policy.DEFAULT_POLICY)
@@ -207,10 +204,56 @@ class BackendUsageTests(unittest.TestCase):
         data = yamlio.plain(yamlio.load_yaml(self._tmp_yaml(out)))
         self.assertEqual(data["backends"], "unknown")
 
+    def test_usage_counts_the_seats_the_daemon_counts(self) -> None:
+        # A captain's own seat is never a worker; a watched worker in another workspace is.
+        self.live_agents.append({"name": "captain-alpha", "pane_id": "ws-a:p0", "workspace_id": "ws-a",
+                                 "agent": "claude", "agent_status": "working"})
+        self.live_agents.append({"name": "far1", "pane_id": "ws-z:p1", "workspace_id": "ws-z",
+                                 "agent": "claude", "agent_status": "working"})
+        self._write_agents(self.alpha_work, {
+            "loc1": {"purpose": "code", "kind": "pi", "backend": "gpu-a"},
+            "cld1": {"purpose": "rev", "kind": "claude", "backend": "example-cloud"},
+            "cld2": {"purpose": "rev", "kind": "claude", "backend": "example-cloud"},
+            "far1": {"purpose": "rev", "kind": "claude", "backend": "example-cloud"},
+        })
+        store = policy.PolicyStore(self.cfg / "agent-fleet" / "fleets" / "alpha")
+        store.hang_watch_path().write_text(yamlio.dump_yaml({"captain-alpha": ["far1"]}), encoding="utf-8")
+        code, out, err = self.run_usage()
+        self.assertEqual(code, 0, err)
+        data = yamlio.plain(yamlio.load_yaml(self._tmp_yaml(out)))
+        cloud = next(item for item in data["backends"] if item["name"] == "example-cloud")
+        alpha = next(f for f in cloud["fleets"] if f["fleet"] == "alpha")
+        self.assertEqual(alpha["working"], 2)
+        self.assertEqual(data["unassigned"], {"total": 1, "working": 1})
+
     def _tmp_yaml(self, text: str) -> Path:
         path = self.home / "out.yaml"
         path.write_text(text, encoding="utf-8")
         return path
+
+
+class CustomRegistryUsageTests(CustomRegistryCase):
+    def test_usage_counts_real_herdr_fields_reads_the_policy_registry_and_counts_actionable_tasks(self) -> None:
+        # Finding 6: `usage --fleet alpha` resolves policy's backends.registry (custom_reg), not default path.
+        code, out, err = self.backends_cli("usage", "--fleet", "alpha")
+        self.assertEqual(code, 0, err)
+        tmp_out = self.home / "usage.yaml"
+        tmp_out.write_text(out, encoding="utf-8")
+        data = yamlio.plain(yamlio.load_yaml(tmp_out))
+        cloud = next(item for item in data["backends"] if item["name"] == "example-cloud")
+        # Finding 1: agent_status == "working" is counted as 1 working, spare 5.
+        self.assertEqual(cloud["working"], 1)
+        self.assertEqual(cloud["spare"], 5)
+        alpha = cloud["fleets"][0]
+        self.assertEqual(alpha["working"], 1)
+        self.assertEqual(alpha["spare"], 3)
+        # Finding 7: only t1 is actionable (assignee kind agent) + pending + unblocked.
+        self.assertEqual(alpha["ready_tasks"], 1)
+
+        # Finding 6 also applies to list without parent --fleet when single fleet configures backends.registry.
+        code, out, err = self.backends_cli("list")
+        self.assertEqual(code, 0, err)
+        self.assertIn("example-cloud", out)
 
 
 if __name__ == "__main__":

@@ -1,19 +1,23 @@
 #!/usr/bin/env python3
-"""Tests for Step 3: local-vs-cloud agent entry rule, notional gate, launch templates, and wake lines."""
+"""Tests for the local-vs-cloud agent entry rule, notional gate, launch templates, and wake lines."""
 
 from __future__ import annotations
 
 import copy
+import json
 import tempfile
 import unittest
 from datetime import datetime, time, timezone
 from pathlib import Path
 
 from agent_fleet_test_support import NO_XDG_ENV, call_main, lib
+from scratch_env import make_temp_dir
 
+backend_usage = lib("backend_usage")
 backends = lib("backends")
 command_gen = lib("command_gen")
 fleet_agents = lib("fleet_agents")
+herdr = lib("herdr")
 notional_gate = lib("notional_gate")
 policy = lib("policy")
 yamlio = lib("yamlio")
@@ -61,11 +65,45 @@ class LocalBackendClassificationTests(unittest.TestCase):
         self.assertIsNone(backends.local_backend({"backend": "gpu-a"}, None))
         self.assertIsNone(backends.local_backend({"kind": "pi"}, REGISTRY))
 
+    def test_wake_and_usage_classify_local_and_cloud_through_local_backend(self) -> None:
+        called: list[str] = []
+        orig = backends.local_backend
+
+        def spy(entry: object, registry: object) -> str | None:
+            called.append(str(entry.get("backend")) if isinstance(entry, dict) else "")
+            return orig(entry, registry)
+
+        reg = [
+            {"name": "gpu-a", "type": "local", "endpoint": "http://gpu-a.example:8080", "models": ["m1"],
+             "lanes": 4, "status": "available", "load": {"kind": "prometheus", "path": "/metrics", "metric": "req"}},
+            {"name": "example-cloud", "type": "cloud", "lanes": 6, "status": "available"},
+        ]
+        orig_fn = backends.local_backend
+        backends.local_backend = spy
+        try:
+            backends.section(
+                backends.Reading({}, "alpha", reg, [], {"loc": "gpu-a", "cld": "example-cloud"}),
+                lambda _u, _t: b"req 1\n",
+                self.fail,
+            )
+            with tempfile.TemporaryDirectory() as tmp:
+                reg_file = Path(tmp) / "backends.yaml"
+                reg_file.write_text(yamlio.dump_yaml({"backends": reg}), encoding="utf-8")
+                backend_usage.render_usage(
+                    [reg_file], [], {"XDG_CONFIG_HOME": tmp},
+                    herdr=herdr.Herdr(lambda _a: json.dumps({"result": {"agents": []}})),
+                    fetch=lambda _u, _t: b"req 1\n",
+                )
+        finally:
+            backends.local_backend = orig_fn
+        self.assertIn("gpu-a", called)
+        self.assertIn("example-cloud", called)
+        self.assertGreaterEqual(len(called), 4)
+
 
 class NotionalGateClassificationTests(unittest.TestCase):
     def setUp(self) -> None:
-        self.tmp = tempfile.TemporaryDirectory()
-        self.root = Path(self.tmp.name)
+        self.root = make_temp_dir(self)
         self.env = dict(NO_XDG_ENV)
         self.policy = copy.deepcopy(policy.DEFAULT_POLICY)
         self.policy["captains"] = [policy.new_captain("work_area", str(self.root), NO_XDG_ENV)]
@@ -83,9 +121,6 @@ class NotionalGateClassificationTests(unittest.TestCase):
         )
         self.reg_path = self.root / "backends.yaml"
         self.reg_path.write_text(yamlio.dump_yaml({"backends": REGISTRY}), encoding="utf-8")
-
-    def tearDown(self) -> None:
-        self.tmp.cleanup()
 
     def _gate(self, seat: str, reg_path: Path | None) -> notional_gate.Decision:
         io = notional_gate.GateIo(

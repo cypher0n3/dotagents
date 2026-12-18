@@ -10,7 +10,7 @@ import unittest
 from pathlib import Path
 
 from agent_fleet_test_support import NO_XDG_ENV, SKILL, FakeNotifyHost, lib, run_script
-from test_agent_fleet_daemon import DaemonCase
+from fleet_daemon_test_support import DaemonCase
 
 watchdog = lib("watchdog")
 units = lib("units")
@@ -49,7 +49,7 @@ class WatchdogCase(DaemonCase):
         super().setUp()
         self.units = FakeUnits()
         self.notify = FakeNotifyHost(commands=("notify-send",), bus=True)
-        self.inbox = Path(self.tmp.name) / "operator"
+        self.inbox = self.base / "operator"
         self.policy["operator_inbox"] = str(self.inbox)
         self.write_policy()
         self.beat(0)

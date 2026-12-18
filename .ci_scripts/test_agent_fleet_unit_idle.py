@@ -2,11 +2,13 @@
 
 from __future__ import annotations
 
+import json
 import plistlib
 import unittest
 from pathlib import Path
 
-import test_agent_fleet_unit_move as moves
+import fleet_unit_test_support as moves
+from agent_fleet_test_support import SKILL
 from test_agent_fleet_unit_transient import sigtermed
 
 
@@ -76,7 +78,7 @@ class IdleDefinitionTests(moves.UnitMoveCase):
         self.launchctl.jobs[f"quartermaster-hygiene.{moves.FLEET}"] = moves.Job(False, False, True)
         self.before = self.launchctl.states()
         self.launchctl = RunAtLoadLaunchctl(self.launchctl.jobs, self.watchdog)
-        source = moves.SKILL / "references" / "launchd" / "fleet-monitor-watchdog.plist"
+        source = SKILL / "references" / "launchd" / "fleet-monitor-watchdog.plist"
         body = source.read_text().replace("@FLEET@", moves.FLEET)
         for token in ("HOME", "AGENTS_ROOT", "CONFIG_HOME", "STATE_HOME", "DATA_HOME", "CACHE_HOME", "PATH"):
             body = body.replace("@" + token + "@", str(self.cfg / token.lower()))
@@ -108,7 +110,7 @@ class IdleDefinitionTests(moves.UnitMoveCase):
         self.assertEqual(path, self.old)
         record = moves.unit_move.state_path(self.new)
         self.assertTrue(record.exists())
-        data = moves.json.loads(record.read_text())
+        data = json.loads(record.read_text())
         job = next(job for job in data["jobs"] if job["label"] == self.watchdog)
         self.assertFalse(job["running"])
         self.assertFalse(job["disabled"])
@@ -131,7 +133,7 @@ class IdleDefinitionTests(moves.UnitMoveCase):
         self.assertFalse(self.launchctl.jobs[self.watchdog].loaded)
         record = moves.unit_move.state_path(self.new)
         self.assertTrue(record.exists())
-        data = moves.json.loads(record.read_text())
+        data = json.loads(record.read_text())
         job = next(job for job in data["jobs"] if job["label"] == self.watchdog)
         self.assertFalse(job["running"])
         self.assertFalse(job["disabled"])

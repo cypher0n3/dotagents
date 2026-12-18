@@ -10,7 +10,8 @@ import unittest
 from pathlib import Path
 
 from git_test_support import STRAY_NAMES, scrubbed_os_environ, write_strays
-from install_test_support import SKILL_TARGETS, LinkTestCase, make_temp_dir, tools_without_python
+from install_test_support import SKILL_TARGETS, LinkTestCase, tools_without_python
+from scratch_env import make_temp_dir
 
 START = "# >>> dotagents external skills (managed by the installer; do not edit)"
 END = "# <<< dotagents external skills"

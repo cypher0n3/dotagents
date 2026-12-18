@@ -5,9 +5,8 @@ from __future__ import annotations
 
 import unittest
 
-from herdr_test_support import FakeHerdr
+from herdr_test_support import FakeHerdr, HerdrSendTestCase, headed
 from test_herdr_profiles import fixture
-from test_herdr_queue import HerdrSendTestCase, headed
 
 from herdr_lib.exit_codes import EXIT_BLOCKED, EXIT_BUSY, EXIT_SUCCESS, EXIT_WORKING_REFUSED
 

@@ -3,10 +3,10 @@
 
 from __future__ import annotations
 
+import dataclasses
 import io
 import os
 import stat
-import tempfile
 import unittest
 from pathlib import Path
 from unittest import mock
@@ -16,6 +16,7 @@ from agent_fleet_test_support import lib
 from decision_log_test_support import LogTestCase, yaml_lite
 from test_decision_log_rules import VALID
 from yaml_lite_test_support import import_lib
+from scratch_env import make_temp_dir
 
 scratch_env.isolate()
 
@@ -42,11 +43,10 @@ def kind(**extra: object) -> object:
 
 class HelperCase(unittest.TestCase):
     def setUp(self) -> None:
-        temp = tempfile.TemporaryDirectory()
-        self.addCleanup(temp.cleanup)
-        self.dir = Path(temp.name) / "repo"
+        temp = make_temp_dir(self)
+        self.dir = temp / "repo"
         self.dir.mkdir()
-        self.tmp = Path(temp.name) / "tmp"
+        self.tmp = temp / "tmp"
         patcher = mock.patch.dict(os.environ, {"TMPDIR": str(self.tmp)})
         patcher.start()
         self.addCleanup(patcher.stop)
@@ -115,6 +115,42 @@ class DriftTests(HelperCase):
         data, err = self.repair("n: 1\n", kind(normalise=extra))
         self.assertEqual(data, {"n": 2})
         self.assertIn("set n to 2", err)
+
+
+class EditingTests(HelperCase):
+    def counted_kind(self) -> tuple[object, list[Path]]:
+        """A kind whose lock records each path it locks."""
+        taken: list[Path] = []
+
+        def lock(path: Path):
+            taken.append(path)
+            return locked_file.locked(path)
+        return dataclasses.replace(kind(), lock=lock), taken
+
+    def test_editing_takes_the_lock_once_and_yields_the_repaired_data_already_written(self) -> None:
+        self.path.write_text("status: Open\n", encoding="utf-8")
+        counted, taken = self.counted_kind()
+        err = io.StringIO()
+        with file_repair.editing(self.path, counted, "tool", err) as data:
+            self.assertEqual(data, {"status": "open"})
+            self.assertEqual(self.path.read_text(encoding="utf-8"), "status: open\n")
+        self.assertEqual(taken, [self.path])
+        self.assertIn(f"Note: repaired {self.path}: read status Open as open", err.getvalue())
+
+    def test_editing_in_a_dry_run_writes_nothing(self) -> None:
+        self.path.write_text("status: Open\n", encoding="utf-8")
+        err = io.StringIO()
+        with file_repair.editing(self.path, kind(), "tool", err, dry_run=True) as data:
+            self.assertEqual(data, {"status": "open"})
+        self.assertEqual(self.path.read_text(encoding="utf-8"), "status: Open\n")
+        self.assertIn("would repair", err.getvalue())
+
+    def test_load_held_repairs_without_taking_the_lock(self) -> None:
+        self.path.write_text("status: Open\n", encoding="utf-8")
+        counted, taken = self.counted_kind()
+        data = file_repair.load_held(self.path, counted, "tool", io.StringIO())
+        self.assertEqual((data, taken), ({"status": "open"}, []))
+        self.assertEqual(self.path.read_text(encoding="utf-8"), "status: open\n")
 
 
 class AmbiguityTests(HelperCase):

@@ -2,36 +2,15 @@
 """Tests for advanced operations (ID rename, timestamps, assignee, filters, meta)."""
 
 import argparse
-import sys
-import tempfile
 import unittest
-from pathlib import Path
 
-import scratch_env
+from todos_test_support import MINIMAL, TodosCase
 
-scratch_env.isolate()
-
-sys.path.insert(0, str(Path(__file__).parent.parent / "skills" / "task-management" / "scripts"))
-
-from todos_lib import advanced_commands, basic_commands, io_ops, list_show, update_command  # noqa: E402
-
-MINIMAL = """---
-todos:
-  - id: task-1
-    title: Test task
-    status: pending
-    assignee:
-      kind: human
-"""
+from todos_lib import advanced_commands, basic_commands, cli_tolerance, io_ops, list_show, update_command
 
 
-class IdRenameTest(unittest.TestCase):
+class IdRenameTest(TodosCase):
     """Test ID rename with dependency rewrite."""
-
-    def setUp(self) -> None:
-        self._tempdir = tempfile.TemporaryDirectory()
-        self.root = Path(self._tempdir.name)
-        self.addCleanup(self._tempdir.cleanup)
 
     def test_rename_id_rewrites_dependencies(self) -> None:
         path = self.root / "todos.yaml"
@@ -82,17 +61,12 @@ todos:
         path.write_text(content, encoding="utf-8")
 
         args = argparse.Namespace(new_id="task-2")
-        result = update_command.update_todo(path, "task-1", args, dry_run=False)
-        self.assertEqual(result, 1)
+        with self.assertRaises(cli_tolerance.ToolError):
+            update_command.update_todo(path, "task-1", args, dry_run=False)
 
 
-class TimestampTest(unittest.TestCase):
+class TimestampTest(TodosCase):
     """Test timestamp management."""
-
-    def setUp(self) -> None:
-        self._tempdir = tempfile.TemporaryDirectory()
-        self.root = Path(self._tempdir.name)
-        self.addCleanup(self._tempdir.cleanup)
 
     def test_add_stamps_created(self) -> None:
         path = self.root / "todos.yaml"
@@ -134,13 +108,8 @@ class TimestampTest(unittest.TestCase):
         self.assertNotIn("completed", data["todos"][0])
 
 
-class AssigneeTest(unittest.TestCase):
+class AssigneeTest(TodosCase):
     """Test assignee field operations."""
-
-    def setUp(self) -> None:
-        self._tempdir = tempfile.TemporaryDirectory()
-        self.root = Path(self._tempdir.name)
-        self.addCleanup(self._tempdir.cleanup)
 
     def test_change_assignee_kind(self) -> None:
         path = self.root / "todos.yaml"
@@ -170,13 +139,8 @@ class AssigneeTest(unittest.TestCase):
         self.assertTrue(data["todos"][0]["assignee"]["requires_human_review"])
 
 
-class ListFiltersTest(unittest.TestCase):
+class ListFiltersTest(TodosCase):
     """Test list command filtering."""
-
-    def setUp(self) -> None:
-        self._tempdir = tempfile.TemporaryDirectory()
-        self.root = Path(self._tempdir.name)
-        self.addCleanup(self._tempdir.cleanup)
 
     def test_filter_by_status(self) -> None:
         path = self.root / "todos.yaml"
@@ -276,13 +240,8 @@ todos:
         self.assertNotIn("untagged", output)
 
 
-class DryRunTest(unittest.TestCase):
+class DryRunTest(TodosCase):
     """Test dry-run on done and start commands."""
-
-    def setUp(self) -> None:
-        self._tempdir = tempfile.TemporaryDirectory()
-        self.root = Path(self._tempdir.name)
-        self.addCleanup(self._tempdir.cleanup)
 
     def test_done_dry_run(self) -> None:
         path = self.root / "todos.yaml"
@@ -305,13 +264,8 @@ class DryRunTest(unittest.TestCase):
         self.assertEqual(path.read_text(), original)
 
 
-class MetaTest(unittest.TestCase):
+class MetaTest(TodosCase):
     """Test meta command."""
-
-    def setUp(self) -> None:
-        self._tempdir = tempfile.TemporaryDirectory()
-        self.root = Path(self._tempdir.name)
-        self.addCleanup(self._tempdir.cleanup)
 
     def test_meta_set_title(self) -> None:
         path = self.root / "todos.yaml"

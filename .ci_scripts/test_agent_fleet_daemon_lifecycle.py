@@ -11,7 +11,7 @@ from pathlib import Path
 from unittest import mock
 
 from agent_fleet_test_support import NO_XDG_ENV, RULE, agent, lib, make_work_root
-from test_agent_fleet_daemon import DaemonCase
+from fleet_daemon_test_support import DaemonCase
 
 fleet_monitor = lib("fleet_monitor")
 daemon_mod = lib("daemon")
@@ -23,7 +23,7 @@ lockfile = lib("lockfile")
 
 class StartupTests(DaemonCase):
     def test_tools_resolve_under_agents_root_override(self) -> None:
-        other = Path(self.tmp.name) / "other-root"
+        other = self.base / "other-root"
         code, err = self.run_ticks(argv=["--fleet", "alpha", "--agents-root", str(other)])
         self.assertEqual(code, 78)
         self.assertIn(str(other / "skills" / "herdr" / "scripts" / "herdr_send.py"), err)
@@ -76,7 +76,7 @@ class StopSignalTests(DaemonCase):
         self.assertEqual([e["skip_reason"] for e in stops], ["stopping: SIGTERM"])
 
     def test_signal_during_a_send_lets_it_finish_and_skips_the_next_captain(self) -> None:
-        other = make_work_root(Path(self.tmp.name) / "two", agents=("boss",))
+        other = make_work_root(self.base / "two", agents=("boss",))
         second = policy_mod.new_captain("work_area", str(other), NO_XDG_ENV)
         second.update(name="boss", inbox=str(other / "agents" / "boss" / "_inbox"), workspace_id="w2",
                       worker_workspace_id="w2")

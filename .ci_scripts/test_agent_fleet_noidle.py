@@ -3,7 +3,7 @@
 
 from __future__ import annotations
 
-import os
+import copy
 import tempfile
 import threading
 import time
@@ -12,18 +12,20 @@ from pathlib import Path
 from unittest import mock
 
 from agent_fleet_test_support import NO_XDG_ENV, RULE, agent, lib
-from test_agent_fleet_daemon import PENDING_TASK, DaemonCase
+from fleet_daemon_test_support import PENDING_TASK, WINDOW, CaptainLadderCase, QuartermasterCase
+from scratch_env import make_temp_dir
 
 eventlog = lib("eventlog")
 noidle_log = lib("noidle_log")
 noidle_outcome = lib("noidle_outcome")
 noidle_captain = lib("noidle_captain")
 noidle_quartermaster = lib("noidle_quartermaster")
+quartermaster_tick = lib("quartermaster_tick")
+errors = lib("errors")
 policy_mod = lib("policy")
 duty_flags = lib("duty_flags")
 wakelog = lib("wakelog")
 
-WINDOW = 600
 DRAFT_SCREEN = f"output\n{RULE}\n> half typed\n{RULE}\n"
 
 
@@ -55,9 +57,8 @@ class MissCountTests(unittest.TestCase):
 
 class LockedLadderTests(unittest.TestCase):
     def setUp(self) -> None:
-        self.tmp = tempfile.TemporaryDirectory()
-        self.addCleanup(self.tmp.cleanup)
-        self.path = Path(self.tmp.name) / eventlog.EVENT_LOG
+        temp = make_temp_dir(self)
+        self.path = temp / eventlog.EVENT_LOG
 
     def test_concurrent_checks_never_write_the_same_miss(self) -> None:
         def decide(lines: list[str]) -> str:
@@ -217,43 +218,7 @@ class CaptainOutcomeTests(unittest.TestCase):
                                                         [notional], [], "captain", 0), "notional")
 
 
-class LadderCase(DaemonCase):
-    def setUp(self) -> None:
-        super().setUp()
-        self.daemon = None
-
-    def tick(self, advance: float = 0) -> None:
-        """Advance the fake clock and run one tick of one live daemon, so in-memory pane tracking persists."""
-        if self.daemon is None:
-            self.daemon = self.live_daemon()
-        self.world.advance(advance)
-        self.daemon.tick()
-
-    def tick_twice(self, advance: float) -> list[str]:
-        """Tick the live daemon and a second instance that loaded the same state, at the same moment."""
-        self.world.advance(advance)
-        self.daemon.tick()
-        self.second.tick()
-        return [entry.get("skip_reason", "") for entry in self.log()]
-
-    def events(self, name: str) -> list[str]:
-        path = self.state / eventlog.EVENT_LOG
-        lines = eventlog.entries(path.read_text(encoding="utf-8")) if path.is_file() else []
-        texts = [line.split(" ", 1)[1] for line in lines]
-        return [" ".join(text.split(" ")[:3]) if text.startswith("REVIEW-WAKE ") else text for text in texts
-                if text.split(" ")[0] in ("REVIEW-WAKE", "CHECKED", "MISS") and f" {name} " in f"{text} "]
-
-
-class CaptainLadderTests(LadderCase):
-    def setUp(self) -> None:
-        super().setUp()
-        self.board([])
-        self.policy["prompting"]["duty_seconds"] = 660
-        self.write_policy()
-
-    def cards(self, command: str) -> list[list[str]]:
-        return [call for call in self.world.calls if call[2:3] == [command] and "no-idle:captain" in call]
-
+class CaptainLadderTests(CaptainLadderCase):
     def test_each_rung_without_a_admiral(self) -> None:
         self.tick()
         self.tick(WINDOW)
@@ -272,7 +237,7 @@ class CaptainLadderTests(LadderCase):
                       " ".join(self.cards("add")[0]))
 
     def test_unaddressable_admiral_is_a_visible_error(self) -> None:
-        self.policy["captains"][0].update(admiral="coord", admiral_inbox=str(Path(self.tmp.name) / "coord_in"))
+        self.policy["captains"][0].update(admiral="coord", admiral_inbox=str(self.base / "coord_in"))
         self.write_policy()
         self.tick()
         # Exercise the defensive guard after loading a valid policy, simulating a lost runtime address.
@@ -283,11 +248,11 @@ class CaptainLadderTests(LadderCase):
             self.tick(WINDOW)
         self.assertEqual(self.events("captain")[-1], "MISS 2 captain backlog-review: admiral")
         self.assertEqual(self.cards("add"), [])
-        self.assertFalse((Path(self.tmp.name) / "coord_in").exists())
+        self.assertFalse((self.base / "coord_in").exists())
         self.assertTrue(any("no addressable recipient" in entry.get("skip_reason", "") for entry in self.log()))
 
     def test_admiral_rung_pings_the_named_admiral(self) -> None:
-        coord_inbox = Path(self.tmp.name) / "coord_in"
+        coord_inbox = self.base / "coord_in"
         self.policy["captains"][0].update(admiral_inbox=str(coord_inbox), admiral="coord")
         self.write_policy()
         self.tick()
@@ -359,7 +324,7 @@ class CaptainLadderTests(LadderCase):
         self.assertEqual(self.events("captain")[-1], "MISS 2 captain backlog-review: operator")
 
     def test_a_hung_captain_pane_goes_to_the_operator(self) -> None:
-        self.policy["captains"][0].update(admiral="coord", admiral_inbox=str(Path(self.tmp.name) / "coord_in"))
+        self.policy["captains"][0].update(admiral="coord", admiral_inbox=str(self.base / "coord_in"))
         self.write_policy()
         self.tick()
         self.world.agents[0] = agent("w1:p1", "captain", status="blocked")
@@ -394,37 +359,6 @@ class CaptainLadderTests(LadderCase):
         self.tick_twice(WINDOW)
         self.assertEqual([text for text in self.events("captain") if text.startswith("MISS")],
                          ["MISS 1 captain backlog-review: reprompt", "MISS 2 captain backlog-review: operator"])
-
-
-class QuartermasterCase(LadderCase):
-    """A fleet with a quartermaster seat and one hygiene duty; holds no tests of its own."""
-
-    def setUp(self) -> None:
-        super().setUp()
-        self.coord_inbox = Path(self.tmp.name) / "coord_inbox"
-        self.operator_inbox = Path(self.tmp.name) / "operator_inbox"
-        self.policy["quartermaster"] = {
-            "name": "coord", "inbox": str(self.coord_inbox), "operator_inbox": str(self.operator_inbox),
-            "urgent_push": [], "budget": {"over_pace_percent": 10, "behind_pace_percent": 10,
-                                          "small_adjustment_max_percent": 5},
-            "hygiene": {"branch_cap": 20, "worktree_cap": 20}}
-        self.policy["schedule"] = {"duties": [{"name": "hygiene-count", "every_minutes": 600,
-                                               "result_file": "quartermaster/hygiene.yaml", "max_age_minutes": 9000}]}
-        self.write_policy()
-        self.world.agents.append(agent("w0:p1", "coord"))
-        self.world.tails["w0:p1"] = "c"
-        self.board([{**PENDING_TASK, "status": "in_progress"}])
-
-    def result(self, text: str = "repos: []\n") -> None:
-        path = Path(self.world.env["XDG_STATE_HOME"]) / "quartermaster" / "hygiene.yaml"
-        path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_text(text, encoding="utf-8")
-        os.utime(path, (self.world.clock, self.world.clock))
-
-    def outcome(self, kind: str) -> None:
-        wake_id = next(entry["wake_id"] for entry in reversed(self.decisions("coord")) if "wake_id" in entry)
-        eventlog.append(self.state / eventlog.EVENT_LOG, f"OUTCOME coord duty={wake_id} kind={kind}",
-                        self.world.clock + 1, eventlog.Limits())
 
 
 class QuartermasterLadderTests(QuartermasterCase):
@@ -532,6 +466,50 @@ class PolicyTests(unittest.TestCase):
             "set captains.0.quartermaster NAME captains.0.quartermaster_inbox PATH"])
         policy["captains"][0].update(quartermaster="Bad Name", quartermaster_inbox="/c")
         self.assertEqual(len(policy_mod.policy_errors(policy)), 1)
+
+
+class QuartermasterCollisionTests(QuartermasterCase):
+    def colliding_seats(self, reverse=False):
+        """Keep the captain and workers in w1, with colliding quartermasters in w0."""
+        collisions = [agent("w0:p2", "COORD", status="blocked"), agent("w0:p1", "coord", status="idle")]
+        self.world.agents = [row for row in self.world.agents if not row["pane_id"].startswith("w0:")]
+        self.world.agents += list(reversed(collisions)) if reverse else collisions
+        self.world.tails["w0:p2"] = "blocked"
+
+    def test_daemon_reports_both_spellings_in_either_order_without_duty_or_outcome_changes(self):
+        for reverse in (False, True):
+            with self.subTest(reverse=reverse):
+                self.colliding_seats(reverse)
+                code, err = self.run_ticks()
+                self.assertEqual(code, 0, err)
+                entry = self.last("coord")
+                self.assertEqual(entry["decision"], "error", entry)
+                self.assertIn("COORD", entry["skip_reason"])
+                self.assertIn("coord", entry["skip_reason"])
+                self.assertFalse([call for call in self.world.prompts() if call[3].casefold() == "coord"])
+                self.assertFalse(self.events("coord"))
+                state = lib("yamlio").load_mapping(self.state / "state.yaml")
+                self.assertFalse(state.get("outcome_checks", {}).get("coord"))
+                self.assertFalse(state.get("quartermaster", {}).get("duties"))
+
+    def test_ambiguous_duty_delivery_is_refused(self):
+        self.colliding_seats()
+        daemon = self.live_daemon()
+        ctx = daemon._context(self.world.agents, {})
+        with self.assertRaisesRegex(errors.FleetError, "COORD.*coord"):
+            quartermaster_tick._wake(ctx, {}, self.policy["schedule"]["duties"], [], [])
+        self.assertFalse(self.world.prompts())
+
+    def test_ambiguous_violation_retry_preserves_the_open_check(self):
+        self.colliding_seats()
+        daemon = self.live_daemon()
+        ctx = daemon._context(self.world.agents, {})
+        ctx.outcome_checks["coord"] = {"violation": True, "ids": ["duty-1"]}
+        before = copy.deepcopy(ctx.outcome_checks)
+        with self.assertRaisesRegex(errors.FleetError, "COORD.*coord"):
+            noidle_quartermaster.retry_violation(ctx, {})
+        self.assertEqual(ctx.outcome_checks, before)
+        self.assertFalse(self.world.prompts())
 
 
 if __name__ == "__main__":

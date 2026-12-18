@@ -7,6 +7,7 @@ import contextlib
 import importlib
 import io
 import os
+import re
 import subprocess
 import sys
 import threading
@@ -296,6 +297,24 @@ class ValidationTests(WorkLogTestCase):
         self.assertEqual(code, 0, err)
         self.assertIn("would repair", err)
         self.assertEqual(self.add("Two")["citation"], f"{DAY}:2")
+
+    def test_each_write_takes_the_day_files_lock_once_even_when_it_repairs(self) -> None:
+        self.add()
+        path = self.root / "2026-12-usnyc" / f"{DAY}.yaml"
+        commands = (("add", "Two", "--kind", "note", "--agent", "coder"),
+                    ("append", "1", "--text", "x", "--agent", "coder"), ("delete", "1", "--force"))
+        for argv in commands:
+            with self.subTest(command=argv[0]):
+                path.write_text(re.sub(r"last_entry: \d+", "last_entry: 0", path.read_text(encoding="utf-8")),
+                                encoding="utf-8")
+                taken = []
+                locked = store.locked_file.locked
+                with mock.patch.object(store.locked_file, "locked",
+                                       side_effect=lambda target, *a, **k: taken.append(target) or locked(target)):
+                    code, _, err = self.run_cli(*argv)
+                self.assertEqual(code, 0, err)
+                self.assertIn("repaired", err)
+                self.assertEqual(taken.count(path), 1)
 
 
 class SynonymTests(WorkLogTestCase):

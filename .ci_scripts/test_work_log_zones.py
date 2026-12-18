@@ -16,6 +16,7 @@ from pathlib import Path
 from unittest import mock
 
 from work_log_test_support import DAY, NOW, SCRIPTS, WorkLogTestCase, yaml_lite, zones
+from scratch_env import make_temp_dir
 
 errors = importlib.import_module("work_log_lib.errors")
 refresh = importlib.import_module("refresh_timezone_codes")
@@ -67,9 +68,7 @@ class CodeTests(unittest.TestCase):
 
 class RefreshTests(unittest.TestCase):
     def setUp(self) -> None:
-        tmp = tempfile.TemporaryDirectory()
-        self.addCleanup(tmp.cleanup)
-        self.base = Path(tmp.name)
+        self.base = make_temp_dir(self)
         self.xml = self.base / "common" / "bcp47" / "timezone.xml"
         self.xml.parent.mkdir(parents=True)
         self.xml.write_text(XML, encoding="utf-8")
@@ -262,6 +261,8 @@ class RepairableRootZoneChangeTests(WorkLogTestCase):
         self.assertIn("saved the original", err)
         copy = Path(err.split("saved the original ")[1].split(" as ")[1].split(";")[0])
         self.assertEqual(copy.read_text(encoding="utf-8"), "timezone: [unclosed\n")
+        self.assertEqual(copy.parent.parts[-2:], ("agent-tool-repair", "work_log"))
+        self.assertEqual(copy.stat().st_mode & 0o777, 0o600)
 
     def test_day_files_without_a_valid_zone_still_need_force(self) -> None:
         self.root_file.unlink()

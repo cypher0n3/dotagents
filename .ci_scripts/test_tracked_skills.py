@@ -7,7 +7,6 @@ import contextlib
 import io
 import shutil
 import subprocess
-import tempfile
 import unittest
 from pathlib import Path
 
@@ -15,6 +14,7 @@ from git_test_support import scrubbed_os_environ, write_strays
 import tracked_skills
 from validate_doc_links import discover_markdown
 from validate_skills import discover_skill_dirs
+from scratch_env import make_temp_dir
 
 
 def write(path: Path, text: str = "x\n") -> None:
@@ -35,8 +35,7 @@ class OutsideCloneTest(unittest.TestCase):
     """Outside a git clone every entry counts as tracked."""
 
     def test_everything_is_tracked(self) -> None:
-        root = Path(tempfile.mkdtemp())
-        self.addCleanup(shutil.rmtree, root, ignore_errors=True)
+        root = make_temp_dir(self)
         write(root / "skills/a/SKILL.md")
         self.assertIsNone(tracked_skills.tracked_names(root / "skills"))
         self.assertEqual(tracked_skills.untracked_entries(root / "skills"), [])
@@ -51,10 +50,8 @@ class CloneTest(unittest.TestCase):
         patcher = scrubbed_os_environ()
         patcher.start()
         self.addCleanup(patcher.stop)
-        self.repo = Path(tempfile.mkdtemp()).resolve()
-        self.addCleanup(shutil.rmtree, self.repo, ignore_errors=True)
-        self.external = Path(tempfile.mkdtemp()).resolve()
-        self.addCleanup(shutil.rmtree, self.external, ignore_errors=True)
+        self.repo = make_temp_dir(self)
+        self.external = make_temp_dir(self)
         subprocess.run(["git", "init", "-q", str(self.repo)], check=True)
         self.skills = self.repo / "skills"
         write(self.skills / "ours/SKILL.md")

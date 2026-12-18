@@ -8,11 +8,11 @@ import io
 import shutil
 import subprocess
 import sys
-import tempfile
 import unittest
 from pathlib import Path
 
 from repo_copy import isolated_environ
+from scratch_env import make_temp_dir
 
 REPO = Path(__file__).resolve().parents[1]
 SPEC = importlib.util.spec_from_file_location("external_skills", REPO / "scripts" / "external_skills.py")
@@ -37,8 +37,7 @@ class TempTestCase(unittest.TestCase):
     """Gives each test a temporary root, a home, and an environment that leads nowhere else."""
 
     def setUp(self) -> None:
-        self.root = Path(tempfile.mkdtemp()).resolve()
-        self.addCleanup(shutil.rmtree, self.root, ignore_errors=True)
+        self.root = make_temp_dir(self)
         self.home = self.root / "home"
         self.home.mkdir()
         patcher = isolated_environ(self.home)

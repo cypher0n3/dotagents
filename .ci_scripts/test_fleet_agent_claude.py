@@ -9,9 +9,9 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-from agent_fleet_test_support import git, lib
-from fleet_agent_real_support import FLEET, NOW, RealRunCase
-from test_fleet_agent_trust import _config
+from git_test_support import git
+from agent_fleet_test_support import lib
+from fleet_agent_real_support import FLEET, NOW, RealRunCase, config_text
 
 eventlog = lib("eventlog")
 trust = lib("trust")
@@ -29,10 +29,10 @@ QUIT_LINE = f"claude --model haiku --resume {QUIT_UUID}\n"
 REJECT = f"No conversation found with session ID: {HERDR_UUID}\n"
 
 
-def short_naming_wait(io, target, *, before) -> None:
+def short_naming_wait(io, target, *, before) -> bool:
     """Shorten only a negative naming confirmation, keeping real startup bounds."""
     with mock.patch.object(agent_live, "BOUND_SECONDS", 3):
-        REAL_CONFIRM_NAMED(io, target, before=before)
+        return REAL_CONFIRM_NAMED(io, target, before=before)
 
 
 class ClaudeHistoryTests(unittest.TestCase):
@@ -86,7 +86,7 @@ class ClaudeSessionTests(RealRunCase):
 
     def claude_up(self, *, quit_output: str = "claude\n" + QUIT_LINE, state: str = "idle") -> None:
         """Start the inert Claude program through the real server."""
-        self.write_config(_config("Coder", "claude"))
+        self.write_config(config_text("Coder", "claude"))
         self.write_claude_trust(self.home_of("Coder"))
         self.configure_stub("claude", quit_output=quit_output, state="idle")
         self.start(kind="claude", name="Coder", session=HERDR_UUID)
@@ -140,7 +140,7 @@ class ClaudeSessionTests(RealRunCase):
         self.assertTrue(any(line.endswith("failed") for line in self.log_lines()))
 
     def test_a_naming_send_that_does_not_take_fails_launch_and_relaunch(self) -> None:
-        self.write_config(_config("Coder", "claude"))
+        self.write_config(config_text("Coder", "claude"))
         self.write_claude_trust(self.home_of("Coder"))
         self.configure_stub("claude", ignore_names=True, title="Claude Code")
         for operation, flags in [("launch", ()), ("relaunch", ("--fresh",))]:
@@ -192,7 +192,7 @@ class ClaudeSessionTests(RealRunCase):
         self.assertNotIn(OLD_UUID, err)
 
     def test_an_old_renamed_line_does_not_count(self) -> None:
-        self.write_config(_config("Coder", "claude"))
+        self.write_config(config_text("Coder", "claude"))
         self.write_claude_trust(self.home_of("Coder"))
         self.configure_stub("claude", startup_output="Session renamed to: Coder\n", ignore_names=True)
         with mock.patch.object(agent_live, "confirm_named", short_naming_wait):
@@ -203,7 +203,7 @@ class ClaudeSessionTests(RealRunCase):
 
     def codex_title(self, title: str) -> tuple[int, str, str]:
         """Run real naming confirmation against a title emitted by the stub."""
-        self.write_config(_config("Coder", "codex"))
+        self.write_config(config_text("Coder", "codex"))
         path = self.home / ".codex/config.toml"
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text(f'[projects."{self.home_of("Coder").as_posix()}"]\ntrust_level = "trusted"\n',
@@ -224,7 +224,7 @@ class ClaudeSessionTests(RealRunCase):
         self.assertIn("naming did not take", err)
 
     def test_agy_model_is_passed_on_the_start(self) -> None:
-        text = _config("Reader", "agy").replace("kind: agy\n", "kind: agy\n    model: gemini-4-neon-low\n")
+        text = config_text("Reader", "agy").replace("kind: agy\n", "kind: agy\n    model: gemini-4-neon-low\n")
         self.write_config(text)
         path = self.home / ".gemini/antigravity-cli/settings.json"
         path.parent.mkdir(parents=True)
@@ -235,8 +235,8 @@ class ClaudeSessionTests(RealRunCase):
         self.assertIn("gemini-4-neon-low", self.starts()[-1])
 
     def test_claude_trust_on_the_git_root_above_the_home_is_enough(self) -> None:
-        self.write_config(_config("Coder", "claude"))
-        git("init", "-q", "-b", "main", cwd=self.work)
+        self.write_config(config_text("Coder", "claude"))
+        git(self.work, "init", "-q", "-b", "main")
         self.write_claude_trust(self.work)
         code, out, err = self.command("agent", "launch", "Coder")
         self.assertEqual((code, err), (0, ""))

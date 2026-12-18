@@ -12,7 +12,7 @@ from pathlib import Path
 from unittest import mock
 
 from herdr_test_support import FakeHerdr, message
-from test_fleet_config import ReaderCase
+from fleet_config_test_support import ReaderCase
 from herdr_lib import cli_tolerance, commands, pending
 from herdr_lib.cli_parser import setup_arg_parser
 
@@ -50,6 +50,14 @@ class SenderNameTests(unittest.TestCase):
             self.assertIn("1", notes.getvalue())
             self.assertEqual(pending.drop_role_records(Path(temporary), notes), 0)
             self.assertEqual(len(notes.getvalue().splitlines()), 1)
+
+    def test_after_the_first_sweep_no_later_command_reads_the_stores(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary) / "state"
+            self.assertEqual(pending.drop_role_records(root, io.StringIO()), 0)
+            with mock.patch.object(pending, "all_pane_stores") as stores:
+                self.assertEqual(pending.drop_role_records(root, io.StringIO()), 0)
+            stores.assert_not_called()
 
     def test_formatter_never_emits_an_old_bare_sender_header(self) -> None:
         with self.assertRaises(message.MessageError):

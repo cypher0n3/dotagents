@@ -4,7 +4,7 @@ import os
 from unittest import mock
 
 from agent_fleet_test_support import agent, lib
-from test_agent_fleet_daemon import DaemonCase
+from fleet_daemon_test_support import DaemonCase
 
 sender = lib('sender')
 

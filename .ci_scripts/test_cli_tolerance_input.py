@@ -9,7 +9,6 @@ import io
 import json
 import os
 import sys
-import tempfile
 import time
 import unittest
 from collections.abc import Callable
@@ -17,6 +16,7 @@ from pathlib import Path
 from unittest import mock
 
 from yaml_lite_test_support import import_lib
+from scratch_env import make_temp_dir
 
 cli_tolerance = import_lib("cli_tolerance")
 cli_tolerance_mode = import_lib("cli_tolerance.mode")
@@ -90,9 +90,7 @@ def run(tool: Tool, *argv: str, stdin: io.TextIOBase | None = None, env: dict | 
 
 class InputCase(unittest.TestCase):
     def setUp(self) -> None:
-        self.tmp = tempfile.TemporaryDirectory()
-        self.addCleanup(self.tmp.cleanup)
-        self.dir = Path(self.tmp.name)
+        self.dir = make_temp_dir(self)
 
     def doc(self, data: object, name: str = "ops.yaml") -> str:
         path = self.dir / name

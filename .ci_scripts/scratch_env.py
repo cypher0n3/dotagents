@@ -7,6 +7,8 @@ import atexit
 import os
 import shutil
 import tempfile
+import unittest
+from pathlib import Path
 
 
 def isolate() -> str:
@@ -22,3 +24,10 @@ def isolate() -> str:
         os.makedirs(os.environ[name], exist_ok=True)
     tempfile.tempdir = None
     return scratch
+
+
+def make_temp_dir(test: unittest.TestCase, prefix: str | None = None) -> Path:
+    """Create a temporary directory that is removed when the test ends."""
+    path = Path(tempfile.mkdtemp(prefix=prefix)).resolve()
+    test.addCleanup(shutil.rmtree, path, ignore_errors=True)
+    return path

@@ -11,136 +11,15 @@ import os
 import subprocess
 import tempfile
 import unittest
-from dataclasses import dataclass
 from pathlib import Path
 from unittest import mock
 
 from agent_fleet_test_support import SKILL, lib
+from fleet_unit_test_support import FLEET, UID, HandoverCase, Job, Launchctl, UnitMoveCase, config_paths, unit_move
 from yaml_lite_test_support import import_lib
 
 paths = lib("paths")
-unit_move = lib("unit_move")
-config_paths = import_lib("config_paths")
 locked_file = import_lib("locked_file")
-UID = 501
-FLEET = "alpha"
-
-
-@dataclass
-class Job:
-    loaded: bool
-    running: bool
-    disabled: bool = False
-    plist: str = ""
-
-
-class CallerKilled(BaseException):
-    """launchd stopped the process that asked it to boot out its own job; nothing after the call runs."""
-
-
-class Launchctl:
-    """A fake launchctl: print, print-disabled, bootout, and bootstrap over a table of jobs; never the real one.
-
-    As real launchd does, a bootout of the job running the caller, named by XPC_SERVICE_NAME in the fake's environment
-    (the live environment by default), kills the caller.
-    """
-
-    def __init__(self, jobs: dict[str, Job], env: dict[str, str] | None = None) -> None:
-        self.jobs = jobs
-        self.env = os.environ if env is None else env
-        self.calls: list[list[str]] = []
-        self.fail: set[tuple[str, str]] = set()
-        self.sticky: set[str] = set()
-        self.garbled = False
-        self.refuse_under: Path | None = None
-        # (verb, label or "new") -> an error raised after the call took effect, as a timeout or interrupt would.
-        self.raise_after: dict[tuple[str, str], BaseException] = {}
-        self.idle_labels: set[str] = set()
-        self.completing: set[str] = set()
-
-    def __call__(self, argv: list[str]) -> tuple[int, str, str]:
-        result = self.answer(argv)
-        key = (argv[1], argv[-1].rsplit("/", 1)[-1] if argv[1] == "bootout" else Path(argv[-1]).stem)
-        if self.refuse_under is None and argv[1] == "bootstrap" and ("bootstrap", "new") in self.raise_after \
-                and FLEET in argv[-1] and "agent-fleet" in argv[-1]:
-            raise self.raise_after.pop(("bootstrap", "new"))
-        if key in self.raise_after:
-            raise self.raise_after.pop(key)
-        return result
-
-    def answer(self, argv: list[str]) -> tuple[int, str, str]:
-        self.calls.append(list(argv))
-        if argv[0] != "launchctl":
-            raise AssertionError(f"only launchctl is stubbed: {argv}")
-        verb = argv[1]
-        if verb == "print-disabled":
-            lines = "".join(f'\t"{label}" => disabled\n' for label, job in self.jobs.items() if job.disabled)
-            return 0, f"disabled services = {{\n{lines}}}\n", ""
-        label = argv[-1].rsplit("/", 1)[-1] if verb in ("print", "bootout") else Path(argv[-1]).stem
-        if verb == "bootout" and label == self.env.get("XPC_SERVICE_NAME"):
-            raise CallerKilled(label)
-        job = self.jobs.setdefault(label, Job(False, False))
-        if (verb, label) in self.fail:
-            return 5, "", f"{verb} failed: 5: Input/output error"
-        if verb == "print":
-            return self.print(argv[-1], label, job)
-        if verb == "bootout":
-            if label not in self.sticky:
-                job.loaded = job.running = False
-            return 0, "", ""
-        if verb != "bootstrap" or not Path(argv[-1]).is_file():
-            raise AssertionError(f"unexpected launchctl call: {argv}")
-        if self.refuse_under is not None and Path(argv[-1]).is_relative_to(self.refuse_under):
-            return 5, "", "bootstrap failed: 5: Input/output error"
-        job.loaded, job.running, job.plist = True, True, argv[-1]
-        if label in self.idle_labels:
-            self.completing.add(label)
-        return 0, "", ""
-
-    def print(self, target: str, label: str, job: Job) -> tuple[int, str, str]:
-        if not job.loaded:
-            return 113, "", f'Could not find service "{label}" in domain for user gui: {UID}\n'
-        if self.garbled:
-            return 0, "unrecognized output\n", ""
-        state = "running" if job.running else "not running"
-        if label in self.completing:
-            self.completing.remove(label)
-            job.running = False
-        return 0, f"{target} = {{\n\tpath = {job.plist}\n\tstate = {state}\n}}\n", ""
-
-    def verbs(self, *verbs: str) -> list[list[str]]:
-        return [call for call in self.calls if call[1] in verbs]
-
-    def states(self) -> dict[str, tuple[bool, bool, bool]]:
-        return {label: (job.loaded, job.running, job.disabled) for label, job in self.jobs.items()}
-
-
-class UnitMoveCase(unittest.TestCase):
-    def setUp(self) -> None:
-        tmp = tempfile.TemporaryDirectory()
-        self.addCleanup(tmp.cleanup)
-        self.cfg = Path(tmp.name)
-        self.old = self.cfg / "fleet-monitor" / FLEET
-        self.new = self.cfg / "agent-fleet" / "fleets" / FLEET
-        (self.old / "launchd").mkdir(parents=True)
-        (self.old / "policy.yaml").write_text("captains: []\n", encoding="utf-8")
-        self.launchctl = Launchctl({})
-        for job, state in (("fleet-monitor", Job(True, True)), ("fleet-monitor-watchdog", Job(False, False, True)),
-                           ("quartermaster-hygiene", Job(False, False)), ("quartermaster-seat-watch",
-                                                                          Job(False, False))):
-            label = f"{job}.{FLEET}"
-            plist = self.old / "launchd" / f"{label}.plist"
-            plist.write_text(f"<plist><string>{self.old}/logs</string><string>{label}</string></plist>\n",
-                             encoding="utf-8")
-            if state.loaded:
-                state.plist = str(plist)
-            self.launchctl.jobs[label] = state
-        self.before = self.launchctl.states()
-
-    def move(self, **kwargs: object) -> tuple[Path, list[str]]:
-        notes: list[str] = []
-        mover = unit_move.launchd_mover(self.launchctl, UID, notes.append, sleep=lambda _seconds: None, **kwargs)
-        return config_paths.adopt(self.old, self.new, notes.append, mover), notes
 
 
 class RollbackTests(UnitMoveCase):
@@ -311,32 +190,6 @@ class RecoveryTests(UnitMoveCase):
     def test_without_a_record_launchd_is_not_asked(self) -> None:
         self.assertEqual(self.recover(), [])
         self.assertEqual(self.launchctl.calls, [])
-
-
-class HandoverCase(UnitMoveCase):
-    """A mover that is itself one of the jobs to reload hands that job to a detached helper (R3, F1)."""
-
-    def hand_over(self, own: str) -> tuple[Path, list[str], list[Path]]:
-        spawned: list[Path] = []
-        notes: list[str] = []
-        mover = unit_move.launchd_mover(self.launchctl, UID, notes.append, own=own, spawn=spawned.append,
-                                        sleep=lambda _seconds: None)
-        return config_paths.adopt(self.old, self.new, notes.append, mover), notes, spawned
-
-    def run_helper(self, record: Path) -> int:
-        return unit_move.run_helper(record, self.launchctl, UID, sleep=lambda _seconds: None)
-
-    def age(self, record: Path) -> None:
-        then = record.stat().st_mtime - unit_move.HELPER_SECONDS - 1
-        os.utime(record, (then, then))
-
-    def stale_watchdog_handover(self) -> tuple[str, Path]:
-        own = f"fleet-monitor-watchdog.{FLEET}"
-        self.launchctl.jobs[own] = Job(True, True, plist=str(self.old / "launchd" / f"{own}.plist"))
-        self.before = self.launchctl.states()
-        _, _, spawned = self.hand_over(own)
-        self.age(spawned[0])
-        return own, spawned[0]
 
 
 class OwnJobTests(HandoverCase):
@@ -606,6 +459,48 @@ class PlatformTests(unittest.TestCase):
                 self.assertNotIn(".config", body)
                 self.assertNotIn("agent-fleet/fleets", body)
                 self.assertNotRegex(body, r"CONFIG_HOME")
+
+
+class InterruptedHandoverTests(HandoverCase):
+    def interrupted(self, moved: bool) -> Path:
+        own = f"fleet-monitor-watchdog.{FLEET}"
+        self.launchctl.jobs[own] = Job(True, True, plist=str(self.old / "launchd" / f"{own}.plist"))
+        self.before = self.launchctl.states()
+        record = unit_move.state_path(self.new)
+        record.parent.mkdir(parents=True, exist_ok=True)
+        jobs = [{"label": label, "plist": f"{label}.plist"} for label in (own, f"fleet-monitor.{FLEET}")]
+        record.write_text(json.dumps({"old": str(self.old), "new": str(self.new), "own": own,
+                                      "link": None, "jobs": jobs}))
+        daemon = self.launchctl.jobs[f"fleet-monitor.{FLEET}"]
+        daemon.loaded = daemon.running = False
+        if moved:
+            os.rename(self.old, self.new)
+        self.age(record)
+        return record
+
+    def test_stale_recovery_restores_every_job_and_rewrites_plists_before_clearing(self) -> None:
+        record = self.interrupted(moved=True)
+        unit_move.recover(self.new.parent, FLEET, self.launchctl, UID, lambda _text: None)
+        self.assertEqual(self.launchctl.states(), self.before)
+        self.assertFalse(record.exists())
+        daemon = f"fleet-monitor.{FLEET}"
+        self.assertEqual(self.launchctl.jobs[daemon].plist, str(self.new / "launchd" / f"{daemon}.plist"))
+        for plist in (self.new / "launchd").glob("*.plist"):
+            self.assertNotIn(str(self.old), plist.read_text())
+
+    def test_a_helper_also_restores_other_jobs_missing_at_handover(self) -> None:
+        record = self.interrupted(moved=True)
+        self.assertEqual(self.run_helper(record), 0)
+        self.assertEqual(self.launchctl.states(), self.before)
+        self.assertFalse(record.exists())
+
+    def test_a_record_written_before_the_move_restores_jobs_from_the_old_folder(self) -> None:
+        record = self.interrupted(moved=False)
+        unit_move.recover(self.new.parent, FLEET, self.launchctl, UID, lambda _text: None)
+        self.assertEqual(self.launchctl.states(), self.before)
+        self.assertTrue(self.old.exists())
+        self.assertFalse(self.new.exists())
+        self.assertFalse(record.exists())
 
 
 if __name__ == "__main__":

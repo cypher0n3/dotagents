@@ -3,11 +3,10 @@
 
 from __future__ import annotations
 
-import tempfile
 import unittest
-from pathlib import Path
 
 from agent_fleet_test_support import FakeNotifyHost, agent, agent_list_json, call_main, lib
+from scratch_env import make_temp_dir
 
 note_cli = lib("note_cli")
 notes = lib("notes")
@@ -23,9 +22,7 @@ NOW = 1_797_429_900.0  # 2026-12-16T14:05:00Z
 
 class NoteCase(unittest.TestCase):
     def setUp(self) -> None:
-        tmp = tempfile.TemporaryDirectory()
-        self.addCleanup(tmp.cleanup)
-        self.root = Path(tmp.name)
+        self.root = make_temp_dir(self)
         self.work = self.root / "work"
         (self.work / "agents").mkdir(parents=True)
         self.env = {"HOME": str(self.root / "home"), "XDG_CONFIG_HOME": str(self.root / "cfg"),

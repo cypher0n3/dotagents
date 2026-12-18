@@ -7,7 +7,8 @@ import shutil
 import unittest
 
 from git_test_support import scrubbed_os_environ
-from powershell_test_support import INSTALLER, REPO, PowerShellTestCase, make_temp_dir
+from powershell_test_support import INSTALLER, REPO, PowerShellTestCase
+from scratch_env import make_temp_dir
 
 # The helper and the modules it and the agent generator import.
 COPIED = ("scripts/external_skills.py", "scripts/private_skills.py", "scripts/exclude_block.py",

@@ -1,14 +1,13 @@
 """Agent-only case-insensitive validation and opaque identifier preservation (R-PEER-012)."""
 
 import copy
-import tempfile
 import unittest
-from pathlib import Path
 from unittest import mock
 
 from agent_fleet_test_support import agent, lib
 from test_agent_fleet_seat_watch import Fleet
-from test_fleet_config import ReaderCase
+from fleet_config_test_support import ReaderCase
+from scratch_env import make_temp_dir
 
 
 class PolicyAgentNameTests(ReaderCase):
@@ -49,9 +48,8 @@ class PolicyAgentNameTests(ReaderCase):
 
 class SeatWatchNameTests(unittest.TestCase):
     def setUp(self):
-        temporary = tempfile.TemporaryDirectory()
-        self.addCleanup(temporary.cleanup)
-        self.fleet = Fleet(Path(temporary.name))
+        temp = make_temp_dir(self)
+        self.fleet = Fleet(temp)
 
     def watcher(self):
         return lib("seat_watch").Watcher("alpha", self.fleet.io())

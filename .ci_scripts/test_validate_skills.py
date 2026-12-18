@@ -7,12 +7,12 @@ import contextlib
 import io
 import shutil
 import subprocess
-import tempfile
 import unittest
 from pathlib import Path
 
 from git_test_support import scrubbed_os_environ
 import validate_skills
+from scratch_env import make_temp_dir
 
 VALID_SKILL = """---
 name: sample-skill
@@ -38,9 +38,7 @@ class ValidateSkillsTest(unittest.TestCase):
     """Behavioral tests for the skill validator."""
 
     def setUp(self) -> None:
-        self._tempdir = tempfile.TemporaryDirectory()
-        self.root = Path(self._tempdir.name)
-        self.addCleanup(self._tempdir.cleanup)
+        self.root = make_temp_dir(self)
 
     def validate(self, name: str, text: str) -> validate_skills.Report:
         """Validate a single generated skill and return the report."""
@@ -187,9 +185,7 @@ class PrivateSkillsTest(unittest.TestCase):
         patcher = scrubbed_os_environ()
         patcher.start()
         self.addCleanup(patcher.stop)
-        temp = tempfile.TemporaryDirectory()
-        self.addCleanup(temp.cleanup)
-        self.repo = Path(temp.name).resolve()
+        self.repo = make_temp_dir(self)
         self.skills = self.repo / "skills"
         write_skill(self.skills, "sample-skill", VALID_SKILL)
         subprocess.run(["git", "init", "-q", str(self.repo)], check=True)

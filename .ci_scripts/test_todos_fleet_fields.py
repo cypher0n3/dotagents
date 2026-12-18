@@ -11,16 +11,11 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-import scratch_env
+from todos_test_support import SCRIPTS, TodosCase
 
-scratch_env.isolate()
+import todos
 
-SCRIPTS = Path(__file__).parent.parent / "skills" / "task-management" / "scripts"
-sys.path.insert(0, str(SCRIPTS))
-
-import todos  # noqa: E402
-
-from todos_lib import io_ops  # noqa: E402
+from todos_lib import cli_tolerance, io_ops
 
 EXAMPLE = SCRIPTS.parent / "assets" / "todos-example.yaml"
 
@@ -46,11 +41,9 @@ todos:
 """
 
 
-class FleetFieldsTest(unittest.TestCase):
+class FleetFieldsTest(TodosCase):
     def setUp(self) -> None:
-        self._tempdir = tempfile.TemporaryDirectory()
-        self.addCleanup(self._tempdir.cleanup)
-        self.path = Path(self._tempdir.name) / "todos.yaml"
+        super().setUp()
         self.path.write_text(RUAMEL_FILE, encoding="utf-8")
 
     def cli(self, *argv: str) -> tuple[int, str]:
@@ -115,7 +108,7 @@ class FleetFieldsTest(unittest.TestCase):
             with self.subTest(field=field, value=value):
                 data["todos"][0][field] = value
                 with self.assertRaises(ValueError):
-                    io_ops.validate_schema(data, io_ops.SCHEMA_PATH)
+                    io_ops.validate_schema(data)
                 del data["todos"][0][field]
 
 
@@ -125,16 +118,15 @@ class ExistingFilesTest(unittest.TestCase):
             with tempfile.TemporaryDirectory() as temp, self.subTest(source=source[:30]):
                 path = Path(temp) / "todos.yaml"
                 path.write_text(source, encoding="utf-8")
-                self.assertEqual(io_ops.write_data(io_ops.load_yaml(path), path), 0)
+                io_ops.write_data(io_ops.load_yaml(path), path)
                 self.assertEqual(path.read_text(encoding="utf-8"), source)
 
     def test_non_mapping_file_is_an_error(self) -> None:
         with tempfile.TemporaryDirectory() as temp:
             path = Path(temp) / "todos.yaml"
             path.write_text("- a\n", encoding="utf-8")
-            with contextlib.redirect_stderr(io.StringIO()) as err:
-                self.assertEqual(todos.list_todos(path, "all"), 1)
-            self.assertIn("must hold a YAML mapping", err.getvalue())
+            with self.assertRaisesRegex(cli_tolerance.ToolError, "must hold a YAML mapping"):
+                todos.list_todos(path, "all")
 
 
 # A hand-edited todos file with inline lists and mappings.
@@ -146,11 +138,9 @@ FLOW_FILE = """todos:
 """
 
 
-class FlowRepairTest(unittest.TestCase):
+class FlowRepairTest(TodosCase):
     def setUp(self) -> None:
-        self._tempdir = tempfile.TemporaryDirectory()
-        self.addCleanup(self._tempdir.cleanup)
-        self.path = Path(self._tempdir.name) / "todos.yaml"
+        super().setUp()
         self.path.write_text(FLOW_FILE, encoding="utf-8")
 
     def cli(self, *argv: str) -> tuple[int, str, str]:

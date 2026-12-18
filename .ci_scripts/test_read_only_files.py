@@ -11,7 +11,7 @@ from decision_log_test_support import LogTestCase, yaml_lite
 from test_agent_fleet_policy import CliCase, NOW
 from test_decision_log_rules import VALID
 from test_file_repair import HelperCase, kind
-from test_todos_coverage import CliTestCase, FIXTURE
+from todos_test_support import FIXTURE, CliTestCase
 from yaml_lite_test_support import import_lib
 
 file_repair = import_lib("file_repair")
@@ -196,7 +196,7 @@ class SharedReaderTests(HelperCase):
         content = b"status: Open\r\n"
         self.path.write_bytes(content)
         file_kind = kind()
-        with mock.patch.object(file_repair.repair, "_copy") as copy:
+        with mock.patch.object(file_repair.repair, "save_copy") as copy:
             lock = mock.Mock(side_effect=AssertionError("a read tried to take the write lock"))
             writer = mock.Mock(side_effect=AssertionError("a read tried to write"))
             file_kind = dataclasses.replace(file_kind, lock=lock, write=writer)

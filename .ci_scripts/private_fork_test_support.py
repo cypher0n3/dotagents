@@ -3,42 +3,21 @@
 from __future__ import annotations
 
 import os
-import subprocess
 from pathlib import Path
 
 import scratch_env
-from git_test_support import clean_git_env
+from git_test_support import git
 
 scratch_env.isolate()
 
 REPO = Path(__file__).resolve().parent.parent
 TEMPLATES = REPO / "templates" / "private-fork"
-HOOK = TEMPLATES / "hooks" / "pre-push"
 GUARD = TEMPLATES / "guard-public-push.sh"
 SYNC = REPO / "scripts" / "private_fork_sync.sh"
 SCHEDULE = TEMPLATES / "schedule"
 SETUP = REPO / "scripts" / "private_fork_setup.sh"
 PUBLIC_URL = "https://public.example/owner/dotagents.git"
-PRIVATE_URL = "git@private.example:owner/dotagents-private.git"
 ZERO = "0" * 40
-
-
-def git_env() -> dict[str, str]:
-    """Return an environment for git with no user configuration and a fixed identity."""
-    return {
-        **clean_git_env(),
-        "GIT_AUTHOR_NAME": "Test",
-        "GIT_AUTHOR_EMAIL": "test@example.com",
-        "GIT_COMMITTER_NAME": "Test",
-        "GIT_COMMITTER_EMAIL": "test@example.com",
-    }
-
-
-def git(cwd: Path, *args: str, env: dict[str, str] | None = None) -> str:
-    """Run git in cwd and return its stripped output."""
-    result = subprocess.run(["git", *args], cwd=cwd, env=env or git_env(), check=True,
-                            capture_output=True, text=True)
-    return result.stdout.strip()
 
 
 def commit(repo: Path, name: str, text: str | None = None) -> str:

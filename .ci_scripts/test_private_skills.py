@@ -7,12 +7,12 @@ import importlib.util
 import shutil
 import subprocess
 import sys
-import tempfile
 import unittest
 from pathlib import Path
 
 from git_test_support import write_strays
 from repo_copy import isolated_environ, xorc_cases
+from scratch_env import make_temp_dir
 
 REPO = Path(__file__).resolve().parents[1]
 
@@ -63,13 +63,11 @@ class RepoTestCase(unittest.TestCase):
     """A throwaway clone with one tracked skill, review."""
 
     def setUp(self) -> None:
-        home = Path(tempfile.mkdtemp())
-        self.addCleanup(shutil.rmtree, home, ignore_errors=True)
+        home = make_temp_dir(self)
         patcher = isolated_environ(home)
         patcher.start()
         self.addCleanup(patcher.stop)
-        self.repo = Path(tempfile.mkdtemp()).resolve()
-        self.addCleanup(shutil.rmtree, self.repo, ignore_errors=True)
+        self.repo = make_temp_dir(self)
         subprocess.run(["git", "init", "-q", str(self.repo)], check=True)
         write(self.repo / "skills/review/SKILL.md", TRACKED)
         write(self.repo / "skills/review/references/guide.md", "public guide\n")

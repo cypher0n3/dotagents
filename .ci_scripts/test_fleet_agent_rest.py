@@ -3,6 +3,7 @@
 
 from __future__ import annotations
 
+import copy
 import json
 import os
 import shutil
@@ -12,7 +13,7 @@ from pathlib import Path
 from io import StringIO
 from unittest import mock
 
-from agent_fleet_test_support import EMPTY_PI_SCREEN
+from agent_fleet_test_support import EMPTY_PI_SCREEN, lib
 from fleet_agent_real_support import FLEET, RealRunCase, fleet_agents
 
 from test_fleet_agent_run import MAP, command_gen, errors, flag
@@ -328,6 +329,21 @@ class StopTests(RealRunCase):
 
 
 class CallerTests(RealRunCase):
+    def write_policy(self, captains: list[str], quartermaster: str | None = None) -> Path:
+        """Write a valid fleet policy naming these captains and, when given, the quartermaster."""
+        data = copy.deepcopy(lib("policy").DEFAULT_POLICY)
+        data["captains"] = [{"name": name, "work_area": f"/work/{index}", "inbox": f"/work/{index}/inbox",
+                             "workspace_id": f"w{index}", "worker_workspace_id": f"x{index}"}
+                            for index, name in enumerate(captains)]
+        if quartermaster:
+            data["quartermaster"] = {"name": quartermaster, "inbox": "/q", "operator_inbox": "/q", "urgent_push": [],
+                                     "hygiene": {"branch_cap": 20, "worktree_cap": 20}}
+        directory = self.config_home / "agent-fleet" / "fleets" / FLEET
+        directory.mkdir(parents=True, exist_ok=True)
+        path = directory / "policy.yaml"
+        path.write_text(lib("yamlio").dump_yaml(data), encoding="utf-8")
+        return path
+
     def test_the_operator_the_captain_and_the_quartermaster_may_act_and_others_may_not(self) -> None:
         self.write_config()
         captain = self.start(name="FleetCaptain")
@@ -352,9 +368,7 @@ class CallerTests(RealRunCase):
         self.assertIn("quartermaster", err)
         code, _out, err = self.command("agent", "relaunch", "FleetCaptain", "--dry-run")
         self.assertEqual((code, err), (0, ""))
-        directory = self.config_home / "agent-fleet" / "fleets" / FLEET
-        directory.mkdir(parents=True)
-        directory.joinpath("policy.yaml").write_text("quartermaster:\n  name: Quartermaster\n", encoding="utf-8")
+        self.write_policy(["FleetCaptain"], quartermaster="Quartermaster")
         quartermaster = self.start(name="Quartermaster")
         code, _out, err = self.command("agent", "relaunch", "FleetCaptain", "--dry-run",
                                        env={**self.env, "HERDR_PANE_ID": quartermaster})
@@ -364,14 +378,11 @@ class CallerTests(RealRunCase):
         self.write_config("root: agents\nagents:\n  FleetCaptain:\n    purpose: Dispatches.\n    kind: pi\n"
                           "  Implementer:\n    purpose: Writes code.\n    kind: pi\n")
         captain = self.start(name="FleetCaptain")
-        directory = self.config_home / "agent-fleet" / "fleets" / FLEET
-        directory.mkdir(parents=True)
-        policy = directory / "policy.yaml"
-        policy.write_text("captains:\n  - name: fleetcaptain\n", encoding="utf-8")
+        self.write_policy(["fleetcaptain"])
         env = {**self.env, "HERDR_PANE_ID": captain}
         code, _out, err = self.command("agent", "launch", "Implementer", "--dry-run", env=env)
         self.assertEqual((code, err), (0, ""))
-        policy.write_text("captains:\n  - name: fleetcaptain\n  - name: othercaptain\n", encoding="utf-8")
+        self.write_policy(["fleetcaptain", "othercaptain"])
         code, _out, err = self.command("agent", "launch", "Implementer", "--dry-run", env=env)
         self.assertEqual(code, 1)
         self.assertIn("quartermaster", err)

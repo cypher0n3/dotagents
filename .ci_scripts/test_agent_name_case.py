@@ -9,9 +9,8 @@ from types import SimpleNamespace
 from unittest import mock
 
 from agent_fleet_test_support import NEEDS_CASE_SENSITIVE, lib
-from herdr_test_support import FakeHerdr
-from test_fleet_config import ReaderCase
-from test_herdr_queue import HerdrSendTestCase
+from herdr_test_support import FakeHerdr, HerdrSendTestCase
+from fleet_config_test_support import ReaderCase
 from test_todos_lane_claims import TODOS
 from yaml_lite_test_support import import_lib
 
@@ -139,7 +138,7 @@ class RuntimeNameCaseTests(unittest.TestCase):
     def test_agent_action_refuses_case_colliding_live_names(self):
         found = [SimpleNamespace(name=name) for name in ("Juniper", "JUNIPER")]
         with self.assertRaises(lib("errors").FleetError) as caught:
-            lib("agent_live").named(found, "juniper")
+            lib("herdr").unique_named_seat(found, "juniper")
         self.assertIn("Juniper", str(caught.exception))
         self.assertIn("JUNIPER", str(caught.exception))
 
@@ -159,3 +158,52 @@ class RuntimeNameCaseTests(unittest.TestCase):
                               fleet="demo", time="2026-12-18T00:00:00Z", now=1, gate=gate)
         lib("noidle_captain")._alert_admiral(ctx, {"name": "Captain", "admiral": "coord"}, "review", 2)
         self.assertEqual(gate.prompt.call_args.args[2]["name"], "codex")
+
+    def test_admiral_escalation_refuses_case_colliding_admiral_seats(self):
+        gate = mock.Mock()
+        ctx = SimpleNamespace(seats=[SimpleNamespace(name="Coord", kind="codex"),
+                                     SimpleNamespace(name="coord", kind="claude")],
+                              kinds={}, fleet="demo", time="2026-12-18T00:00:00Z", now=1, gate=gate)
+        entries = lib("noidle_captain")._alert_admiral(ctx, {"name": "Captain", "admiral": "coord"}, "review", 2)
+        gate.prompt.assert_not_called()
+        self.assertEqual(entries[0].decision, "error")
+        self.assertIn("ambiguous agent names: Coord, coord", entries[0].skip_reason)
+
+    def test_hung_excerpt_reads_no_pane_when_captain_names_collide(self):
+        herdr = mock.Mock()
+        ctx = SimpleNamespace(seats=[SimpleNamespace(name="Captain", pane="w1:p1"),
+                                     SimpleNamespace(name="captain", pane="w1:p2")], herdr=herdr)
+        self.assertEqual(lib("noidle_captain").last_output(ctx, "captain"), "")
+        herdr.tail.assert_not_called()
+
+    def test_unique_named_matches_without_case_and_refuses_case_only_clash(self):
+        unique_named = fleet_config.unique_named
+        self.assertEqual(unique_named({"Juniper": {}, "oak": {}}, "JUNIPER"), "Juniper")
+        self.assertIsNone(unique_named({"oak": {}}, "juniper"))
+        self.assertEqual(unique_named([("Oak", 1)], "OAK", lambda row: row[0]), ("Oak", 1))
+        with self.assertRaises(fleet_config.FleetConfigError) as caught:
+            unique_named(["Juniper", "JUNIPER"], "juniper")
+        self.assertEqual(str(caught.exception), "ambiguous agent names: Juniper, JUNIPER")
+        with self.assertRaises(lib("errors").FleetError):
+            unique_named(["Juniper", "JUNIPER"], "juniper", error=lib("errors").FleetError)
+
+    def test_entry_lookups_match_without_case_and_refuse_case_only_clash(self):
+        lifetimes = lib("lifetimes")
+        entries = {"Juniper": {"lifetime": "on-call"}}
+        self.assertEqual(lifetimes.entry_for(entries, "JUNIPER"), {"lifetime": "on-call"})
+        self.assertEqual(lifetimes.entry_for(entries, "oak"), {})
+        self.assertFalse(lifetimes.ephemeral_seat(entries, "juniper", "claude"))
+        self.assertEqual(lib("fleet_agents")._kind({"Codex": {"cli": "codex"}}, "codex"), {"cli": "codex"})
+        self.assertEqual(lib("mail").match_key(SimpleNamespace(entries=entries), "jUnIpEr"), "Juniper")
+        self.assertEqual(lib("mail").match_key(SimpleNamespace(entries=entries), "oak"), "oak")
+        with self.assertRaises(lib("errors").FleetError):
+            lifetimes.entry_for({"Juniper": {}, "JUNIPER": {}}, "juniper")
+
+    def test_quartermaster_pane_refuses_case_colliding_live_names(self):
+        herdr = mock.Mock()
+        herdr.agents.return_value = [{"name": "Qm", "pane_id": "w1:p1"}, {"name": "qm", "pane_id": "w1:p2"},
+                                     {"name": "other", "pane_id": "w1:p3"}]
+        role = lib("quartermaster_role")
+        with self.assertRaises(lib("errors").FleetError):
+            role.named_pane(herdr, "QM")
+        self.assertEqual(role.named_pane(herdr, "OTHER"), "w1:p3")

@@ -7,8 +7,7 @@ import unittest
 from unittest import mock
 
 from agent_fleet_test_support import EMPTY_PI_SCREEN, lib
-from fleet_agent_real_support import FLEET, NOW, RealRunCase
-from test_fleet_agent_trust import CODEX_UUID, SCREENS, _config
+from fleet_agent_real_support import CODEX_UUID, FLEET, NOW, SCREENS, RealRunCase, config_text
 
 eventlog = lib("eventlog")
 agent_live = lib("agent_live")
@@ -16,7 +15,7 @@ agent_live = lib("agent_live")
 
 class LaunchSessionTests(RealRunCase):
     def codex_up(self) -> None:
-        self.write_config(_config("Coder", "codex"))
+        self.write_config(config_text("Coder", "codex"))
         self.configure_stub("codex", session="", quit_output=f"codex resume {CODEX_UUID}\n")
         self.start(kind="codex", name="Coder", session="")
 
@@ -59,7 +58,7 @@ class LaunchSessionTests(RealRunCase):
         self.stopped_relaunch_has_no_session()
 
     def test_a_ready_launch_logs_the_herdr_session_after_unknown(self) -> None:
-        self.write_config(_config("Coder", "codex"))
+        self.write_config(config_text("Coder", "codex"))
         self.configure_stub("codex", session="sess-new")
         code, _out, err = self.command("agent", "launch", "Coder")
         self.assertEqual((code, err), (0, ""))

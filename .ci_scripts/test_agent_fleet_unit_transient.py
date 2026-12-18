@@ -6,7 +6,7 @@ import json
 import unittest
 from pathlib import Path
 
-import test_agent_fleet_unit_move as moves
+import fleet_unit_test_support as moves
 
 unit_move = moves.unit_move
 FIXTURES = Path(__file__).resolve().parent / "launchctl-fixtures"

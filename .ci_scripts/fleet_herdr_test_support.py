@@ -15,6 +15,8 @@ import time
 import uuid
 from pathlib import Path
 
+from run_tests import MAIN, SUBSET_ENV
+
 IMAGE = "localhost/dotagents-herdr-tests:local"
 CONTAINER_MARKER = "DOTAGENTS_HERDR_CONTAINER"
 CONTAINER_PYTHON = "/usr/bin/python3"
@@ -115,7 +117,7 @@ def _python_launcher(binary: Path, session_name: str) -> None:
     target.chmod(0o755)
 
 
-def _fast_launcher_source(routing: dict, prefix: list[str], name: str, container: bool, audit: Path) -> str:
+def _launcher_source(routing: dict, prefix: list[str], name: str, container: bool, audit: Path) -> str:
     """Forward real CLI calls with Bash builtins, preserving the complete JSONL argument audit."""
     source = "#!/bin/bash\n"
     source += "".join("export " + key + "=" + shlex.quote(value) + "\n" for key, value in routing.items())
@@ -167,6 +169,9 @@ class Session:
         if not self.root.is_relative_to(self.tree):
             raise AssertionError("herdr routing root must be inside the private test tree")
         self.name = "q9-" + uuid.uuid4().hex[:16]
+        if os.environ.get(SUBSET_ENV) == MAIN:
+            # The main CI job has no herdr, so an unlisted module would skip there and run nowhere.
+            raise AssertionError(f"{type(test).__module__} starts real herdr: add it to run_tests.REAL_HERDR_MODULES")
         self.program, reason = dependency()
         if reason:
             _unavailable(test, reason)
@@ -225,22 +230,8 @@ class Session:
         # The launcher is also used by stub agents, so its routing is immutable.
         routing = {name: value for name, value in self.env.items()
                    if name in {"HOME", "PATH", "DOTAGENTS_STUB_ROOT"} or name.startswith(("XDG_", "HERDR_"))}
-        source = (
-            "#!/usr/bin/env python3\nimport json, os, subprocess, sys\n"
-            + "os.environ.update(" + repr(routing) + ")\n"
-            + "args = sys.argv[1:]\n"
-            + "inside = " + repr(bool(self.container)) + " and os.environ.get(" + repr(CONTAINER_MARKER)
-            + ") == " + repr(self.name) + "\n"
-            + "command = " + repr(["/usr/local/bin/herdr", "--session", self.name])
-            + " if inside else " + repr(self.prefix) + "\n"
-            + "environment = None if inside else " + repr(ENGINE_ENV if self.container else None) + "\n"
-            + "with open(" + repr(str(self.root / "herdr-calls.jsonl")) + ", 'a', encoding='utf-8') as stream:\n"
-            + "    stream.write(json.dumps(args) + '\\n')\n"
-            + "sys.exit(subprocess.run(command + args, check=False, env=environment).returncode)\n"
-        )
-        if os.environ.get("FLEET_HERDR_FAST_CLI") == "1":
-            source = _fast_launcher_source(routing, self.prefix, self.name, bool(self.container),
-                                           self.root / "herdr-calls.jsonl")
+        source = _launcher_source(routing, self.prefix, self.name, bool(self.container),
+                                  self.root / "herdr-calls.jsonl")
         launcher.write_text(source, encoding="utf-8")
         launcher.chmod(0o755)
         return launcher

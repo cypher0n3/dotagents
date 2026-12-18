@@ -11,6 +11,8 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 from agent_fleet_test_support import NO_XDG_ENV, SKILL, call_main, lib
+from backends_test_support import CustomRegistryCase
+from scratch_env import make_temp_dir
 
 backends = lib("backends")
 errors = lib("errors")
@@ -102,8 +104,7 @@ class PolicyBackendsRemovedTests(unittest.TestCase):
 
 class FleetBackendsCliTests(unittest.TestCase):
     def setUp(self) -> None:
-        self.tmp = tempfile.TemporaryDirectory()
-        self.home = Path(self.tmp.name)
+        self.home = make_temp_dir(self)
         self.cfg = self.home / "cfg"
         self.state = self.home / "state"
         self.env: dict[str, str] = {
@@ -115,9 +116,6 @@ class FleetBackendsCliTests(unittest.TestCase):
         self.work_alpha.mkdir()
         self._write_fleet("alpha", self.work_alpha, quartermaster="coord")
         self.panes: dict[str, str] = {"coord": "%10", "captain-a": "%20"}
-
-    def tearDown(self) -> None:
-        self.tmp.cleanup()
 
     def _write_fleet(self, fleet: str, work_area: Path, quartermaster: str | None = None) -> None:
         data = copy.deepcopy(policy.DEFAULT_POLICY)
@@ -325,6 +323,63 @@ class FleetBackendsCliTests(unittest.TestCase):
             self.run_cli("remove", "cloud-b", "--ruling", "log:7", env_extra={"HERDR_PANE_ID": "%10"})[0],
             0,
         )
+
+
+class CustomRegistryGuardTests(CustomRegistryCase):
+    def test_non_operator_needs_a_ruling_for_endpoint_models_type_and_load(self) -> None:
+        pane = "ws-a:p0"
+        self.live_agents.append({"name": "quartermaster-alpha", "pane_id": pane})
+        policy_path = self.cfg / "agent-fleet" / "fleets" / "alpha" / "policy.yaml"
+        configured = yamlio.plain(yamlio.load_yaml(policy_path))
+        configured["quartermaster"] = {
+            "name": "quartermaster-alpha", "inbox": str(self.home / "quartermaster-inbox"),
+            "operator_inbox": str(self.home / "operator-inbox"), "urgent_push": [],
+            "hygiene": {"branch_cap": 20, "worktree_cap": 20},
+        }
+        policy_path.write_text(yamlio.dump_yaml(configured), encoding="utf-8")
+        for argv in (
+            ("set", "gpu-a", "endpoint", "http://other.example:8080"),
+            ("set", "gpu-a", "models", "--model", "m2"),
+            ("set", "gpu-a", "load", "--kind", "ollama_ps", "--path", "/api/ps"),
+            ("unset", "gpu-a", "load"),
+            ("set", "example-cloud", "type", "cloud"),
+        ):
+            with self.subTest(argv=argv):
+                code, _, err = self.backends_cli(*argv, pane=pane)
+                self.assertEqual(code, 1, f"expected ruling refusal for {argv}")
+                self.assertIn("--ruling", err)
+        # With --ruling, quartermaster-role caller is allowed.
+        code, _, err = self.backends_cli(
+            "set", "gpu-a", "endpoint", "http://other.example:8080", "--ruling", "log:9", pane=pane,
+        )
+        self.assertEqual(code, 0, err)
+        code, _, err = self.backends_cli("unset", "gpu-a", "load", "--ruling", "log:10", pane=pane)
+        self.assertEqual(code, 0, err)
+
+    def test_limit_refuses_a_sum_above_the_backend_lanes(self) -> None:
+        # example-cloud has lanes: 6, alpha has 4; setting alpha to 7 or beta to 3 must fail.
+        before = self.custom_reg.read_text(encoding="utf-8")
+        code, _, err = self.backends_cli("limit", "example-cloud", "alpha", "7", "--ruling", "log:9")
+        self.assertEqual(code, 1)
+        self.assertIn("lanes", err)
+        self.assertEqual(self.custom_reg.read_text(encoding="utf-8"), before)
+        code, _, err = self.backends_cli("limit", "example-cloud", "beta", "3", "--ruling", "log:9")
+        self.assertEqual(code, 1)
+        self.assertIn("lanes", err)
+        self.assertEqual(self.custom_reg.read_text(encoding="utf-8"), before)
+        # Setting beta to 2 (4 + 2 = 6 <= 6) succeeds.
+        code, _, err = self.backends_cli("limit", "example-cloud", "beta", "2", "--ruling", "log:9")
+        self.assertEqual(code, 0, err)
+
+    def test_remove_refuses_when_a_configured_fleet_policy_is_invalid(self) -> None:
+        beta_policy = self.cfg / "agent-fleet" / "fleets" / "beta" / "policy.yaml"
+        beta_policy.parent.mkdir(parents=True, exist_ok=True)
+        beta_policy.write_text("captains: []\n", encoding="utf-8")
+        before = self.custom_reg.read_text(encoding="utf-8")
+        code, _, err = self.backends_cli("remove", "gpu-a")
+        self.assertEqual(code, 1)
+        self.assertIn("beta", err)
+        self.assertEqual(self.custom_reg.read_text(encoding="utf-8"), before)
 
 
 if __name__ == "__main__":

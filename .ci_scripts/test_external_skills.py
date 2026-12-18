@@ -12,6 +12,7 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
+from git_test_support import git
 from external_skills_test_support import (END, REPO, START, CommandTestCase, TempTestCase, external_skills,
                                           make_skill, skill_copies)
 
@@ -356,8 +357,7 @@ class ForeignLinkTest(CommandTestCase):
                 self.assertEqual(self.skipped(repo), expected)
 
     def test_worktrees_have_their_own_sections(self) -> None:
-        subprocess.run(["git", "-C", str(self.repo), "-c", "user.email=t@t", "-c", "user.name=t", "commit", "-qm", "s"],
-                       check=True)
+        git(self.repo, "commit", "-qm", "s")
         worktree = self.root / "wt"
         subprocess.run(["git", "-C", str(self.repo), "worktree", "add", "-q", str(worktree)], check=True)
         sections = {}

@@ -11,8 +11,7 @@ from pathlib import Path
 from typing import Any
 from unittest import mock
 
-from herdr_test_support import FakeHerdr
-from test_herdr_queue import HerdrSendTestCase
+from herdr_test_support import FakeHerdr, HerdrSendTestCase
 
 from herdr_lib import commands, pending
 from herdr_lib.exit_codes import EXIT_SUCCESS, EXIT_USAGE_ERROR

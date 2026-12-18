@@ -6,7 +6,7 @@ import os
 from pathlib import Path
 
 from agent_fleet_test_support import NO_XDG_ENV, agent, lib, make_work_root
-from test_agent_fleet_daemon import DaemonCase
+from fleet_daemon_test_support import DaemonCase
 
 policy_mod = lib("policy")
 
@@ -21,7 +21,7 @@ class MissingSweepTests(DaemonCase):
         os.utime(path, (self.world.clock - 7200, self.world.clock - 7200))
 
     def add_second_captain(self) -> Path:
-        root = make_work_root(Path(self.tmp.name) / "beta", ("captain2",))
+        root = make_work_root(self.base / "beta", ("captain2",))
         captain = policy_mod.new_captain("work_area", str(root), NO_XDG_ENV, self.policy["captains"])
         self.policy["captains"].append(captain)
         self.write_policy()

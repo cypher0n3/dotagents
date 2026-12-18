@@ -3,14 +3,14 @@
 
 from __future__ import annotations
 
-import tempfile
 import unittest
 from pathlib import Path
 from unittest import mock
 
 from agent_fleet_test_support import RULE, agent, lib
-from test_agent_fleet_daemon import DaemonCase
+from fleet_daemon_test_support import DaemonCase
 from test_agent_fleet_seat_watch import Fleet
+from scratch_env import make_temp_dir
 
 degraded = lib("degraded")
 eventlog = lib("eventlog")
@@ -27,9 +27,8 @@ def event_texts(path: Path) -> list[str]:
 
 class DegradedStatesTests(unittest.TestCase):
     def setUp(self) -> None:
-        self.tmp = tempfile.TemporaryDirectory()
-        self.addCleanup(self.tmp.cleanup)
-        self.path = Path(self.tmp.name) / "event_log.yaml"
+        temp = make_temp_dir(self)
+        self.path = temp / "event_log.yaml"
         self.clock = 1_800_000_000.0
 
     def states(self) -> degraded.DegradedStates:
@@ -148,9 +147,8 @@ class DaemonDegradedTests(DaemonCase):
 
 class SeatWatchDegradedTests(unittest.TestCase):
     def setUp(self) -> None:
-        self.tmp = tempfile.TemporaryDirectory()
-        self.addCleanup(self.tmp.cleanup)
-        self.fleet = Fleet(Path(self.tmp.name))
+        temp = make_temp_dir(self)
+        self.fleet = Fleet(temp)
 
     def run_watch(self) -> str:
         streams = self.fleet.io()

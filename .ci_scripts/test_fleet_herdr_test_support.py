@@ -2,8 +2,8 @@
 
 import contextlib
 import io
+import json
 import os
-import runpy
 import sys
 import subprocess
 import tempfile
@@ -12,6 +12,11 @@ from pathlib import Path
 from unittest import mock
 
 import fleet_herdr_test_support as support
+
+
+def setUpModule():
+    """Let these tests build sessions in any subset; the main subset's refusal has its own test."""
+    unittest.enterModuleContext(mock.patch.dict(os.environ, {support.SUBSET_ENV: "all"}))
 
 
 class DependencyTests(unittest.TestCase):
@@ -218,6 +223,8 @@ class IsolationTests(unittest.TestCase):
 
 
 class SessionTests(unittest.TestCase):
+    """Sessions against a mocked server process, with the real Bash launcher."""
+
     def session(self, root, tree=None):
         test = unittest.TestCase()
         self.addCleanup(test.doCleanups)
@@ -231,6 +238,27 @@ class SessionTests(unittest.TestCase):
                 mock.patch.object(support.Session, "command", return_value=created):
             session = support.Session(test, root, tree=tree)
         return session, process
+
+    def test_the_main_subset_refuses_an_unlisted_real_herdr_module(self):
+        test = unittest.TestCase()
+        with tempfile.TemporaryDirectory() as folder, \
+                mock.patch.dict(os.environ, {support.SUBSET_ENV: support.MAIN}), \
+                mock.patch.object(support, "dependency") as dependency, \
+                mock.patch.object(support.subprocess, "Popen") as popen:
+            with self.assertRaisesRegex(AssertionError, "unittest.case starts real herdr: add it to "
+                                                        "run_tests.REAL_HERDR_MODULES"):
+                support.Session(test, Path(folder))
+        dependency.assert_not_called()
+        popen.assert_not_called()
+
+    def test_the_launcher_is_bash_and_audits_to_herdr_calls(self):
+        with tempfile.TemporaryDirectory() as folder:
+            session, _process = self.session(Path(folder))
+            source = session._launcher().read_text()
+            self.assertTrue(source.startswith("#!/bin/bash\n"))
+            self.assertIn(str(Path(folder) / "herdr-calls.jsonl"), source)
+            with mock.patch.object(session, "raw"):
+                session.close()
 
     def test_launcher_and_cleanup_are_pinned_to_the_unique_session(self):
         with tempfile.TemporaryDirectory() as folder:
@@ -295,7 +323,7 @@ class SessionTests(unittest.TestCase):
             self.assertEqual(prefix[-1], session.name)
             session.prefix = prefix
             source = session._launcher().read_text()
-            self.assertIn("environment = None if inside else " + repr(support.ENGINE_ENV), source)
+            self.assertIn("exec /usr/bin/env -i ", source)
             with mock.patch.object(session, "raw"), \
                     mock.patch.object(support, "_run", return_value=subprocess.CompletedProcess([], 0)) as run:
                 session.close()
@@ -340,31 +368,64 @@ class SessionTests(unittest.TestCase):
     def test_container_launcher_routes_children_natively_and_host_calls_through_the_engine(self):
         with tempfile.TemporaryDirectory() as folder:
             session, _process = self.session(Path(folder))
+            engine = Path(folder) / "engine"
+            engine.write_text("#!/bin/bash\nprintf '%s\\n' \"$@\"\nenv | sort\n", encoding="utf-8")
+            engine.chmod(0o755)
             session.container = "test-id"
-            session.prefix = ["/tools/podman", "exec", "test-id", "/usr/local/bin/herdr", "--session", session.name]
+            session.prefix = [str(engine), "exec", "test-id", "/usr/local/bin/herdr", "--session", session.name]
             launcher = session._launcher()
             for marker in (None, "another-session", session.name):
                 with self.subTest(marker=marker):
                     environment = dict(session.env)
                     if marker:
                         environment[support.CONTAINER_MARKER] = marker
-                    with mock.patch.dict(os.environ, environment, clear=True), \
-                            mock.patch.object(sys, "argv", [str(launcher), "agent", "list"]), \
-                            mock.patch.object(subprocess, "run",
-                                              return_value=subprocess.CompletedProcess([], 0)) as run:
-                        with self.assertRaises(SystemExit) as exited:
-                            runpy.run_path(str(launcher), run_name="__main__")
-                    self.assertEqual(exited.exception.code, 0)
+                    result = subprocess.run(["/bin/bash", str(launcher), "agent", "list"], env=environment,
+                                            check=False, capture_output=True, text=True, timeout=10)
                     if marker == session.name:
-                        expected = ["/usr/local/bin/herdr", "--session", session.name, "agent", "list"]
-                        self.assertEqual(run.call_args.args[0], expected)
-                        self.assertIsNone(run.call_args.kwargs["env"])
+                        # Inside its own container the launcher execs the image's herdr, absent on this host.
+                        self.assertEqual(result.returncode, 127)
+                        self.assertIn("/usr/local/bin/herdr", result.stderr)
                     else:
-                        self.assertEqual(run.call_args.args[0], session.prefix + ["agent", "list"])
-                        self.assertEqual(run.call_args.kwargs["env"], support.ENGINE_ENV)
+                        self.assertEqual(result.returncode, 0, result.stderr)
+                        lines = result.stdout.splitlines()
+                        self.assertEqual(lines[:7], session.prefix[1:] + ["agent", "list"])
+                        names = {line.split("=", 1)[0] for line in lines[7:] if "=" in line}
+                        self.assertLessEqual(names - {"PWD", "SHLVL", "_"}, set(support.ENGINE_ENV))
             with mock.patch.object(session, "raw"), \
                     mock.patch.object(support, "_run", return_value=subprocess.CompletedProcess([], 0)):
                 session.close()
+
+
+class LauncherSourceTests(unittest.TestCase):
+    def test_arguments_audit_reply_and_exit_code_are_preserved(self):
+        arguments = ["agent", "start", "", 'quote"', "back\\slash", "line\nnext", "\t\r\x01", "café 日本"]
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            receiver = root / "receiver"
+            receiver.write_text("#!/bin/bash\nprintf '%s\\n' \"$PRIVATE_ROUTE\"\nprintf '%s\\n' \"$@\"\nexit 7\n")
+            receiver.chmod(0o700)
+            audit = root / "audit"
+            launcher = root / "herdr"
+            launcher.write_text(support._launcher_source(
+                {"PRIVATE_ROUTE": "private ' session"}, [str(receiver), "--session", "unique"], "unique", False, audit))
+            result = subprocess.run(["/bin/bash", str(launcher), *arguments], check=False,
+                                    capture_output=True, timeout=5)
+            self.assertEqual(result.returncode, 7)
+            expected = "private ' session\n--session\nunique\n" + "\n".join(arguments) + "\n"
+            self.assertEqual(result.stdout.decode(), expected)
+            self.assertEqual(result.stderr, b"")
+            self.assertEqual(json.loads(audit.read_text()), arguments)
+
+    def test_container_routes_use_native_child_and_allowlisted_host_engine(self):
+        source = support._launcher_source(
+            {"HOME": "/private/home"}, ["/tools/podman", "exec", "private-container", "herdr", "--session", "unique"],
+            "unique", True, Path("/private/audit"))
+        self.assertIn('if [ "${DOTAGENTS_HERDR_CONTAINER-}" = unique ]; then', source)
+        self.assertIn('exec /usr/local/bin/herdr --session unique "$@"', source)
+        self.assertIn("exec /usr/bin/env -i ", source)
+        self.assertIn('/tools/podman exec private-container herdr --session unique "$@"', source)
+        self.assertNotIn("os.environ", source)
+        self.assertNotIn("API_KEY", source)
 
 
 if __name__ == "__main__":
