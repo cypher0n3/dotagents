@@ -253,12 +253,12 @@ class EntryPointTests(LogTestCase):
                                 capture_output=True, text=True, check=False)
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertTrue((Path(os.environ["XDG_DATA_HOME"]) / "decision-log" / "decisions.yaml").exists())
-        lead = self.root / "work" / "agent_files" / "lead"
+        lead = self.root / "work" / "agents" / "lead"
         lead.mkdir(parents=True)
         result = subprocess.run([sys.executable, str(ENTRY), "init"], cwd=lead,
                                 capture_output=True, text=True, check=False)
         self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertTrue((lead / "decisions.yaml").exists())
+        self.assertTrue((lead.parent / "_data" / "decisions.yaml").exists())
 
     def test_usage_errors(self) -> None:
         for argv in ((), ("show",), ("close", "A"), ("add",), ("list", "--status", "bogus"),

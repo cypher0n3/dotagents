@@ -29,7 +29,7 @@ class Context:
     def fleet(self) -> fleet_config.FleetConfig:
         """Return the fleet configuration's root and layout, found as kickoff finds it; kinds are not used."""
         try:
-            return fleet_config.load(self.env, self.cwd, self.config_file, legacy=False)
+            return fleet_config.load(self.env, self.cwd, self.config_file)
         except fleet_config.FleetConfigError as error:
             raise DecisionLogError(str(error)) from error
 
@@ -41,7 +41,7 @@ class Context:
             return Path(self.env["DECISION_LOG_FILE"])
         config = self.fleet
         if config.work_root is not None:
-            return config.root_dir() / "lead" / "decisions.yaml"
+            return config.data_dir() / "decisions.yaml"
         if self.strict:
             raise DecisionLogError(f"strict fleet mode: AGENT_WORK_ROOT is not set and no {fleet_config.CONFIG_NAME} "
                                    f"or {config.root}/ found above {self.cwd}")
@@ -67,7 +67,9 @@ class Context:
         recorder = {"pane": self.env.get("HERDR_PANE_ID") or OUTSIDE_HERDR}
         agent = self.fleet.infer_agent(self.cwd) if self.fleet.work_root is not None else None
         if agent is not None:
-            recorder["agent"] = agent
+            known = next((name for name in self.fleet.entries if name.casefold() == agent.casefold()), None)
+            if known is not None:
+                recorder["agent"] = known
         return recorder
 
 
