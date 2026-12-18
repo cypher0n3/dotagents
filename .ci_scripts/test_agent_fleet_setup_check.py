@@ -8,6 +8,7 @@ import io
 import shutil
 import unittest
 from pathlib import Path
+from unittest import mock
 
 from agent_fleet_test_support import agent, agent_list_json, lib, run_script
 from agent_fleet_setup_support import CONFIG, World, findings, item, yaml_lite
@@ -443,6 +444,16 @@ class LegacyDiscoveryTests(unittest.TestCase):
                                       for path in self.world.base.rglob("*")}, before)
                     old.unlink()
                     config.write_text(CONFIG, encoding="utf-8")
+
+
+class ZoneProblemTests(unittest.TestCase):
+    def test_a_zone_lookup_os_error_is_reported_as_an_unknown_zone(self) -> None:
+        # Python 3.13's tzdata fallback opens a directory key such as "Europe" and raises IsADirectoryError.
+        records = lib("setup_records")
+        root_file = make_temp_dir(self) / "root.yaml"
+        root_file.write_text("timezone: Europe\n", encoding="utf-8")
+        with mock.patch.object(records, "ZoneInfo", side_effect=IsADirectoryError(21, "Is a directory")):
+            self.assertIn("not a known IANA zone", records._zone_problem(root_file))
 
 
 if __name__ == "__main__":
