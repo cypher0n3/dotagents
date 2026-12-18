@@ -170,6 +170,7 @@ lint-python:
 
 # Check that every tracked Python file is linted, compile everything, and run the
 # offline unit tests, except the PowerShell installer tests (see test-powershell).
+# Each test module runs in its own process, DOTAGENTS_TEST_JOBS at a time (default: the CPU count).
 # Uses .venv when present, else python3 on PATH; the tests need only the standard library.
 test-python:
     #!/usr/bin/env bash
@@ -183,15 +184,7 @@ test-python:
     roots=()
     while IFS= read -r root; do roots+=("$root"); done < <(python3 .ci_scripts/python_lint_roots.py {{ python_roots }})
     python3 -m compileall -q "${roots[@]}"
-    cd .ci_scripts
-    modules=()
-    for test in test_*.py; do
-        case "$test" in
-            test_install_powershell_*) ;;
-            *) modules+=("${test%.py}") ;;
-        esac
-    done
-    python3 -m unittest "${modules[@]}"
+    python3 .ci_scripts/run_tests.py
 
 # Run the PowerShell installer tests with the local pwsh, else in a container
 # through test-powershell-container when podman or docker is present. With neither,

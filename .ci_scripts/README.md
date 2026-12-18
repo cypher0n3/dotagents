@@ -40,6 +40,9 @@ Only [Python Lint](#python-lint) needs third-party tools, and those check the co
 
 Each script and module has an offline unit test beside it, named `test_<script>.py`, using only `unittest`.
 Run them with `just test-python`, which first runs the Python quality gate and compiles every Python file, then runs every `test_*.py` in this directory except the PowerShell installer tests.
+[`run_tests.py`](run_tests.py) runs the modules in parallel, each in its own `python3 -m unittest` process, with as many workers as `DOTAGENTS_TEST_JOBS` sets, by default the CPU count.
+It prints one line per module as it ends, the whole output of each module that failed or skipped tests, and a summary, and exits non-zero when any module failed.
+Each module keeps its files in its own temporary directories, and each real herdr session has a unique name and socket directory, so modules do not collide when they run at the same time.
 
 The installer tests are split by topic, with shared fixtures in a support module:
 `test_install_hermes.py`, `test_install_settings.py`, `test_install_links.py`, `test_install_xorc.py`, and `test_install_external.py` use [`install_test_support.py`](install_test_support.py), and the `test_install_powershell_*.py` files use [`powershell_test_support.py`](powershell_test_support.py).
@@ -90,7 +93,7 @@ GitHub CI runs that recipe in the Linux PowerShell image and still runs `just te
 GitLab CI runs the same read-only recipe in that Linux PowerShell image, and fails the job when `pwsh` is not available.
 The junction-migration test only runs on Windows, since junctions do not exist elsewhere; it warns and skips itself on every other system, including inside the container.
 
-Real-herdr lifecycle tests print the unavailable dependency reason to standard error once per skipped class, including in `just test-python` output.
+Real-herdr lifecycle tests print the unavailable dependency reason to standard error once per skipped class, which `just test-python` shows with the skipping module's output.
 Set `FLEET_REQUIRE_REAL_HERDR=1` to fail instead of skipping when neither a host herdr nor its local container fallback is available:
 
 ```bash
