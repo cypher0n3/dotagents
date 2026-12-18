@@ -1,0 +1,54 @@
+roles:
+  captain:
+    purpose: Plans the work, dispatches it, and lands it.
+    subagent: null
+    dispatched: false
+  envoy:
+    purpose: Gives the operator one thread to direct the fleet.
+    subagent: null
+    dispatched: false
+  quartermaster:
+    purpose: Manages resources shared across fleets.
+    subagent: null
+    dispatched: false
+  admiral:
+    purpose: Sets strategy across fleets.
+    subagent: null
+    dispatched: false
+  watcher:
+    purpose: Watches seats, notifications, and events and relays what matters.
+    subagent: null
+    dispatched: false
+  builder:
+    purpose: Implements one scoped change at a time, with tests.
+    subagent: coder
+    dispatched: true
+  reviewer:
+    purpose: Reviews changes and reports findings without editing code.
+    subagent: reviewer
+    dispatched: true
+    read_only: true
+  tester:
+    purpose: Runs tests and diagnoses failures.
+    subagent: test-runner
+    dispatched: true
+  writer:
+    purpose: Writes and revises project documentation.
+    subagent: docs-writer
+    dispatched: true
+  spec-author:
+    purpose: Writes and revises requirements and specifications.
+    subagent: spec-author
+    dispatched: true
+  feature-author:
+    purpose: Writes and revises acceptance scenarios.
+    subagent: feature-author
+    dispatched: true
+  planner:
+    purpose: Plans test-gated implementation work.
+    subagent: planner
+    dispatched: true
+  researcher:
+    purpose: Collects evidence without making changes.
+    subagent: researcher
+    dispatched: true

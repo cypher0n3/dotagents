@@ -4,16 +4,16 @@
 <plist version="1.0">
 <dict>
 	<key>Label</key>
-	<string>coordinator-hygiene.@FLEET@</string>
+	<string>quartermaster-seat-watch.@FLEET@</string>
 	<key>ProgramArguments</key>
 	<array>
 		<string>/usr/bin/env</string>
 		<string>python3</string>
-		<string>@HOME@/.agents/skills/agent-fleet/scripts/repo_hygiene.py</string>
+		<string>@HOME@/.agents/skills/agent-fleet/scripts/seat_watch.py</string>
 		<string>--fleet</string>
 		<string>@FLEET@</string>
-		<string>--result</string>
-		<string>fleet-monitor/@FLEET@/hygiene.yaml</string>
+		<string>--lease-minutes</string>
+		<string>30</string>
 	</array>
 	<key>EnvironmentVariables</key>
 	<dict>
@@ -31,15 +31,21 @@
 		<string>@CACHE_HOME@</string>
 	</dict>
 	<key>StandardOutPath</key>
-	<string>@STATE_HOME@/fleet-monitor/@FLEET@/coordinator-hygiene.stdout.log</string>
+	<string>@STATE_HOME@/fleet-monitor/@FLEET@/quartermaster-seat-watch.stdout.log</string>
 	<key>StandardErrorPath</key>
-	<string>@STATE_HOME@/fleet-monitor/@FLEET@/coordinator-hygiene.stderr.log</string>
+	<string>@STATE_HOME@/fleet-monitor/@FLEET@/quartermaster-seat-watch.stderr.log</string>
 	<key>RunAtLoad</key>
 	<true/>
 	<key>StartCalendarInterval</key>
-	<dict>
-		<key>Minute</key>
-		<integer>0</integer>
-	</dict>
+	<array>
+		<dict>
+			<key>Minute</key>
+			<integer>0</integer>
+		</dict>
+		<dict>
+			<key>Minute</key>
+			<integer>30</integer>
+		</dict>
+	</array>
 </dict>
 </plist>

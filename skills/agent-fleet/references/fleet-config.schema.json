@@ -57,7 +57,7 @@
             "type": "string",
             "minLength": 1
           },
-          "lead": {
+          "captain": {
             "type": "string",
             "minLength": 1
           },
@@ -77,11 +77,23 @@
           },
           "lifetime": {
             "type": "string",
-            "enum": ["persistent"]
+            "enum": [
+              "persistent",
+              "on-call"
+            ]
           },
           "role": {
             "type": "string",
             "minLength": 1
+          },
+          "specializations": {
+            "type": [
+              "string",
+              "array"
+            ],
+            "items": {
+              "type": "string"
+            }
           }
         }
       }
@@ -93,11 +105,53 @@
       "type": "object"
     },
     "meta": {
-      "type": "object"
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "path"
+      ],
+      "properties": {
+        "path": {
+          "type": "string",
+          "minLength": 1
+        },
+        "worktree_layout": {
+          "type": "string",
+          "enum": [
+            "child-worktrees-in-meta",
+            "siblings"
+          ]
+        },
+        "pin_owner": {
+          "type": "string",
+          "minLength": 1
+        },
+        "owner_questions": {
+          "type": "string",
+          "minLength": 1
+        },
+        "gates": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "string",
+            "minLength": 1
+          }
+        }
+      }
     },
     "fleet": {
       "type": "string",
       "minLength": 1
+    },
+    "mail": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "drain_limit": {
+          "type": "integer",
+          "minimum": 1
+        }
+      }
     }
   }
 }

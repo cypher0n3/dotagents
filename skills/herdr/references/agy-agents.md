@@ -28,7 +28,7 @@ agy needs more setup and supervision than Codex, Cursor, or Claude Code, so fini
 Launch every agy seat in `--mode auto` where the user has approved it, or in `--mode accept-edits` at least, and resume with the same `--mode` flag after `agy --conversation <id>`.
 `auto` lets agy decide which actions need a prompt, while deny rules still apply; `accept-edits` approves file edits only, and commands still follow the allow, ask, and deny lists.
 An account without auto mode prints "auto mode is not available for this account" and falls back to the default mode, which prompts for everything; check the seat's status line after launch to confirm the mode it got.
-Both modes let a seat edit files without a prompt, so a read-only seat's brief must forbid tracked edits, and the lead checks `git status` and `HEAD` in its worktree before acting on its verdict.
+Both modes let a seat edit files without a prompt, so a read-only seat's brief must forbid tracked edits, and the captain checks `git status` and `HEAD` in its worktree before acting on its verdict.
 `--dangerously-skip-permissions` still honors deny rules, but use it only when the user has approved unattended runs for that seat.
 
 ## Folder Trust
@@ -92,14 +92,14 @@ Read the pane first with `herdr agent read <name> --source recent-unwrapped --li
 agy keeps the menu highlight wherever the last answer left it, so a blind "Down, Enter" has landed on "Persist to settings.json" more than once.
 Count the moves from the currently highlighted line, read the screen again, and press Enter only when the highlight is on the option you mean.
 
-- The lead who dispatched the seat answers its one-time prompts, approving or declining each on whether the command is safe and reasonable in that seat's own worktree.
+- The captain who dispatched the seat answers its one-time prompts, approving or declining each on whether the command is safe and reasonable in that seat's own worktree.
 - Never choose a persist, always-allow, or remember option; a rule change goes through whoever owns the shared settings file.
-- Never answer a blocked dialog for another lead's seat.
+- Never answer a blocked dialog for another captain's seat.
 - After declining, prompt the seat to use an already-allowed command for the same job.
 - If a seat answers a decline by trying a workaround instead, such as redirecting output into a file, decoding raw git objects with `zlib-flate`, or reaching the same data through a different tool, decline that too and close the seat; a seat that hunts for a way around a denial is not safe to leave running.
 
-Fix repeated stalls at the root (launch mode, rules, brief, trust) instead of nudging the seat, and route a stalled seat to its lead, not to the user.
-A stall watcher that tells the lead after about 5 minutes and declines with a "No" option after about 30 minutes, never approving, keeps unattended seats moving.
+Fix repeated stalls at the root (launch mode, rules, brief, trust) instead of nudging the seat, and route a stalled seat to its captain, not to the user.
+A stall watcher that tells the captain after about 5 minutes and declines with a "No" option after about 30 minutes, never approving, keeps unattended seats moving.
 
 ## Quotas and Models
 
@@ -131,7 +131,7 @@ agy has separate quota pools: a Gemini pool, and a pool shared by its Claude and
 
 ## Supervision and Cleanup
 
-- The lead that dispatched agy seats checks them more often than other workers.
+- The captain that dispatched agy seats checks them more often than other workers.
 - Close an agy seat when its unit is done, because idle seats still hold memory; reopen it for the next unit.
 - When an agy seat closes: remove its trust entry, remove its worktree once its work is landed, and remove it from the hang watch list as the `agent-fleet` skill describes.
 - Audit regularly by reading agy transcripts for commands that no rule covers, that were denied, or that chained or wrapped commands, and fix the briefs before adding rules.

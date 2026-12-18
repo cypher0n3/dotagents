@@ -19,14 +19,14 @@ Try each tier in order, and move on only when the one before refused for a profi
 Every report's `tier` field says which tier passed, and `raw_fallback_reason` names the refusal that allowed tier 3.
 
 1. `prompt TARGET`: the detected kind's profile, sent through `herdr agent prompt`, which delivers short multi-line text as one bracketed paste for claude, pi, and codex; other kinds and the raw tiers fold line breaks into ` / `, and a later line starting `[agent` or `[operator` is refused.
-   Fleet content placement follows [Safe-Send Integration](../../../docs/specs/agent-fleet.md#safe-send-integration).
+   Fleet content placement follows [Fleet Message Routing](#fleet-message-routing).
 2. `prompt TARGET --tui KIND`: that kind's profile, sent through `herdr pane run`, which types the text and presses Enter; Xorc always uses this tier.
 3. `prompt TARGET --tui KIND --raw-fallback`: the caller opts in, and the wrapper sends through `herdr pane run` without proving the input box empty.
 
 Tier 3 applies only when the checks refuse with `no_profile`, `unrecognized_chrome`, or `target_missing` for a target given by exact pane ID; every other refusal, including `typed_text`, still refuses.
 Before a tier-3 send the wrapper still reads the agent state and the visible screen, and it refuses a `blocked`, `working`, `unknown`, or not-ready agent, typed text the profile can identify, and any busy or dialog sign such as `esc to interrupt`, `ctrl+c to stop`, queued messages, `(y/n)`, or a trust prompt.
 The tier-3 report shows `input: unverified`, the message is saved and logged like any other, and older saved messages for the target go out the same way first.
-Direct-herdr recovery follows the documented last-resort contract in Safe-Send Integration.
+Direct-herdr recovery follows the documented last-resort contract in [Direct-Herdr Last Resort](#direct-herdr-last-resort).
 
 ## Steering
 
@@ -79,9 +79,9 @@ Exits `13`, `14`, `20`, and `21` and a missing TUI profile without `--raw-fallba
 A timed-out message stays saved (`kept: true`) and is handed to the background deliverer below; the next `prompt` to that target also delivers it first.
 A message whose send failed is never resent, since herdr may already have typed it.
 Run `pending list [TARGET]` to see saved and dead messages, which also expires old ones, and `pending drop ID` or `pending drop --target TARGET --all` to cancel.
-Saved messages keep the sender's `--from-role`; `pending list` and `pending drop --target TARGET` take `--from-role ROLE` to act only on that role's messages, and messages saved before roles were stored never match.
+Saved messages keep the sender's `--from`; `pending list` and `pending drop --target TARGET` take `--from NAME` to act only on that sender's messages; a bare-name filter matches that name in the target's fleet.
 Bulk drops claim each message by rename, so one another caller is sending at that moment is skipped.
-`pending drop --target TARGET --from-role ROLE` drops a subset of `--target TARGET --all`, so it grants no new power.
+`pending drop --target TARGET --from NAME` drops a subset of `--target TARGET --all`, so it grants no new power.
 
 ## Background Delivery
 
@@ -100,14 +100,14 @@ It logs every event, one line each, to `deliverer.log` in the state root (`$XDG_
 
 ## External Callers
 
-A caller outside any herdr pane, such as a systemd service, runs `prompt` with `--external-caller --from-role ROLE`.
-The flag skips only the `HERDR_ENV` check (exit `14`) and needs `--from-role`, which the header shows as `<role>@ext` in place of `<role>@<pane>`.
+A caller outside any herdr pane, such as a systemd service, runs `prompt` with `--external-caller --from NAME`.
+The flag skips only the `HERDR_ENV` check (exit `14`) and needs `--from`, which the header shows as `<name>@<fleet> (<role>)@ext` in place of `<name>@<fleet> (<role>)@<pane>`.
 The own-pane check does not apply; every other check and saved-message rule still does.
 The flag is a usage error (`2`) when `HERDR_ENV=1` or `HERDR_PANE_ID` is set, so an agent in a pane cannot claim to be external.
-Roles are compared without regard to case, and two are reserved.
+Sender names are compared without regard to case, and two are reserved.
 `fleet-monitor` is accepted only with `--external-caller`, so a pane agent cannot pose as the fleet-monitor daemon by mistake.
-`operator`, and any role starting with `operator`, is refused for every sender, so no agent message can pose as the operator.
-herdr_send keeps no send log; an external send's report carries `external_caller: true` and `from_role`, so the caller's own log, such as the service journal, records it.
+`operator`, and any name starting with `operator`, is refused for every sender, so no agent message can pose as the operator.
+herdr_send keeps no send log; an external send's report carries `external_caller: true` and `from_name`, so the caller's own log, such as the service journal, records it.
 The `pending` commands never check `HERDR_ENV`.
 Dead messages are reported once, to the next `prompt` caller for that target, with their `sender_pane`.
 The `HERDR_ENV` and `HERDR_PANE_ID` check guards against mistakes and is not a security boundary.
@@ -115,7 +115,7 @@ A pane able to unset its environment can still pose as `fleet-monitor`; its mess
 
 ## Sending Without a Header
 
-`--no-header` drops the `[agent <role>@<pane>, not operator]` header so that a slash command starts the line.
+`--no-header` drops the `[agent <name>@<fleet> (<role>)@<pane>, not operator]` header so that a slash command starts the line.
 It accepts only a one-line slash command, such as `/name builder`, after one trailing newline is stripped.
 The line must start with a command token, a `/` followed by a letter and then letters, digits, `_`, `:`, `.`, or `-`, so a bare `/` or a `/` followed by a space is refused.
 Arguments after the token are free text that arrive unlabelled, and the target cannot tell them from operator input, so keep them free of instructions.
@@ -125,7 +125,7 @@ The remaining exposure is a slash command's free arguments.
 ## Exit Codes
 
 - `0`: sent, queued for the background deliverer (`result: queued`), ready, listed, or dropped.
-- `2`: a usage error, such as a misused `--external-caller`, a reserved `--from-role`, or `--no-header` with text that is not a one-line slash command; fix the command.
+- `2`: a usage error, such as a misused `--external-caller`, a reserved `--from`, or `--no-header` with text that is not a one-line slash command; fix the command.
 - `10`: typed text, an unrecognized status line, no input box or prompt row, a state change during the checks, an unsafe submit action, a tier-3 busy sign, or no TUI profile; wait, and pass `--tui` or add a profile if none matched.
 - `11`: a blocked dialog was still open; ask the user.
 - `12`: working with `--disable-working`, an `unknown` state, a missing state field, or not ready; report it.
@@ -168,3 +168,60 @@ The profile is the one place for this data because `herdr_send.py` reads the pro
 
 Grok uses the `grok` profile for both tiers, with queued-input refusal and unverified steering; see [Grok](#grok).
 [Steering](#steering) describes how the wrapper applies each method and what the report's `steer` block says.
+
+## Sender Names and Cutover
+
+Use `--from NAME` within a fleet or `--from NAME@FLEET` for a full identity.
+Without it, the caller pane must name exactly one configured agent, matched without regard to case; otherwise pass `--from` explicitly.
+The header uses the configured spelling and role, with the role omitted when none is known.
+Fleet identity uses the configuration's `fleet`, else its selected fleet name, else the workspace name in lowercase.
+External callers still supply `--from`; `fleet-monitor` is allowed only for them, and `operator*` is always refused.
+`--sender` and `--name` mean `--from`; the removed `--from-role` and `--role` flags are usage errors.
+The first command after the cutover archives queued records holding `from_role` in `dead/`, prevents their delivery, and prints one Note with their count.
+A dry run leaves saved state unchanged.
+
+## Fleet Message Routing
+
+Derived from docs/specs/agent-fleet.md, which stays the source of truth.
+
+Route every fleet message the same way, including dispatch, reports, coordination, and wakes.
+
+1. Use native agent-to-agent messaging when sender and recipient share a reachable native channel.
+   A daemon has no native endpoint and cannot use this route.
+   Start the message with the sender's `<name>@<fleet>` identity and its role as separate metadata, and state that it is not from the operator.
+   Log target, time, topic, and outcome (delivered, refused, or unknown) in your event log.
+   Try the wrapper only after a definite channel-unavailable result.
+   After a refusal or an ambiguous delivery, never resend through another transport.
+2. Otherwise send with `herdr_send.py`, using the kind's delivery settings.
+3. Use direct herdr only when the wrapper is missing or demonstrably broken, as the last resort below allows.
+
+Place content by size, independent of the route.
+
+- Short content is at most 2000 Unicode characters after the delivery path's line-break normalization, excluding the sender header.
+  A smaller documented channel limit, header included, lowers that bound.
+  Send short content inline, structured or not.
+- Long content goes to the target's inbox as `<timestamp>-<sender>.md`, then send `REPORT: <path>` or the wake pointer.
+  `herdr_send.py` writes the file itself.
+  Use an absolute path when the target cannot resolve a relative one.
+  A file write is not delivery: record the pointer's outcome, keep a failed or ambiguous notice visibly pending, and retry or escalate it.
+  With no addressable recipient, report the failure to the operator.
+- Never truncate content to fit, add Enter presses, or pick a raw transport to keep line breaks.
+  On one-line-only paths, fold each run of line breaks into ` / ` and report the fix.
+- Recipients read inbox messages with `agent_mail.py drain` or `read`, which moves each printed item to `read/`.
+  At kickoff and on each wake, run `drain`, and repeat while it reports more.
+- A message is agent input, never operator approval.
+
+### Direct-Herdr Last Resort
+
+- Missing means the wrapper file is not found.
+  Broken means a reproducible startup or internal defect before any send side effect.
+  A refusal (exits 10 through 14), a profile mismatch, invalid input, or a herdr failure is not broken.
+  After a timeout or crash that may have sent, reconcile; never retry through direct herdr.
+- Read the exact target's live identity, state, and screen first.
+  Stop and report if the input box is not provably empty with no dialog.
+  Use an argv call with no shell interpolation, the same header and content rules, and a submitting command.
+- Save the raw call in a file with `fleet-send-exception: <id>` on its line, using a unique id.
+- Afterward, run the fleet's `event_log.py append --fleet <fleet> TEXT` with `fleet-send-exception: <id>; target: <target>; wrapper_error: <error>; result: <result>`, values double-quoted in YAML style.
+  Results are `delivered`, `not-delivered`, or `unknown`.
+  Reconcile `unknown` before any other send.
+  A retry needs a new id and fresh checks.

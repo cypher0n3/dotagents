@@ -25,7 +25,7 @@ Run `python3 scripts/todos.py update TASK_ID --file PATH` with field flags to ch
 Run `python3 scripts/todos.py done TASK_ID --file PATH` to mark a task done.
 Run `python3 scripts/todos.py start TASK_ID --file PATH` to mark a task in progress, `show TASK_ID` for every field and subtask, `move TASK_ID --parent ID` or `--root` to re-parent it, `remove TASK_ID [--recursive]` to delete it, and `clean` to drop done tasks.
 Assign a fleet task with `--assignee NAME`, naming an agent or lane; run `start` from your agent folder to claim it under the task lock before working.
-Let the lead release a dead peer's claim by setting the task back to `pending`.
+Let the captain release a dead peer's claim by setting the task back to `pending`.
 Add `--dry-run` to `add`, `update`, `done`, `start`, `remove`, `move`, or `clean` to preview the change without writing it.
 Run `python3 scripts/todos.py --help` for all commands and `COMMAND --help` for options.
 
@@ -38,6 +38,6 @@ See `assets/todos-example.yaml` for an example and `assets/todos-schema.json` fo
 Switches work before or after the command name, a few synonyms are accepted (`--state` for `--status`, `--path` for `--file`), enumerated values are case-insensitive, and a usage error prints a corrected example.
 An argument error the parser catches exits with 2, and one the tool detects itself exits with 1.
 
-The behavior this tool guarantees is specified in [Task Management](../../docs/specs/task-management.md).
+The behavior this tool guarantees is summarized in [Board Rules](references/board-rules.md).
 
 For several operations at once, pass `--input FILE` or pipe a YAML or JSON document; `--help` shows the format and an example.

@@ -6,7 +6,7 @@
 herdr tab create --workspace "$HERDR_WORKSPACE_ID" --cwd "$PWD" --label Reviewer --no-focus
 herdr pane list --workspace "$HERDR_WORKSPACE_ID"  # find the new tab's pane ID
 herdr agent start reviewer --kind codex --pane <pane-id>
-python3 scripts/herdr_send.py prompt reviewer --text "Review the current diff." --from-role implementer --reply
+python3 scripts/herdr_send.py prompt reviewer --text "Review the current diff." --from implementer --reply
 herdr agent wait reviewer --until done
 herdr agent read reviewer --source recent-unwrapped --lines 120
 ```
@@ -24,7 +24,7 @@ wait-output also matches output that already exists.
 
 ## Cross-Agent Messaging With `herdr_send.py`
 
-Follow [Safe-Send Integration](../../../docs/specs/agent-fleet.md#safe-send-integration) for route selection and content placement.
+Follow [Fleet Message Routing](safe-send.md#fleet-message-routing) for route selection and content placement.
 
 Check a target is ready:
 
@@ -38,7 +38,7 @@ Send a message expecting a reply:
 ```bash
 python3 scripts/herdr_send.py prompt reviewer \
   --text "Review the diff" \
-  --from-role implementer \
+  --from implementer \
   --reply
 ```
 
@@ -68,7 +68,7 @@ Send a task to Xorc:
 python3 scripts/herdr_send.py prompt w1:p4 \
   --tui xorc \
   --text "Run the plan" \
-  --from-role architect
+  --from architect
 ```
 
 Run a command in a shell pane:

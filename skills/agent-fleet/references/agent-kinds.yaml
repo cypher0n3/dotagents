@@ -245,6 +245,7 @@ agent_kinds:
       record: "~/.gemini/antigravity-cli/settings.json, trustedWorkspaces"
     notes: "Verified live 2026-12-11. /goal-tweak is queued while a step runs, then applied. The state is briefly unknown right after start, then idle."
 
+  # Fleet-only kind: herdr cannot start it; use a project launch template, never agent start.
   xorc:
     verified: true
     ready: unverified

@@ -17,7 +17,7 @@ title: Fleet Monitor Policy
 type: object
 additionalProperties: false
 required:
-  - leads
+  - captains
   - work
   - gates
   - stall
@@ -27,9 +27,9 @@ required:
   - hang_watch
   - tick_seconds
 properties:
-  leads:
+  captains:
     type: array
-    description: The leads this instance serves, one entry per lead (a one-lead fleet has one entry, and the daemon rejects an empty list).
+    description: The captains this instance serves, one entry per captain (a one-captain fleet has one entry, and an empty list uses the admiral as acting captain with its configured work root and workspace).
     items:
       type: object
       required:
@@ -41,31 +41,37 @@ properties:
       properties:
         name:
           type: string
-          description: Lead agent name, matching [a-z][a-z0-9_-]{0,31} without regard to case.
+          description: Captain agent name, matching [a-z][a-z0-9_-]{0,31} without regard to case.
         work_area:
           type: string
-          description: Absolute path to this lead's project work root containing the configured agent root (default agent_files/), where fleet-config.yaml is looked up.
+          description: Absolute path to this captain's project work root containing the configured agent root (default agent_files/), where fleet-config.yaml is looked up.
         inbox:
           type: string
-          description: Absolute path of the lead's inbox directory, where wake files are written (by default the work_area's configured layout.inbox, normally agent_files/_inbox/<lead> under its work_area).
+          description: Absolute path of the captain's inbox directory, where wake files are written (by default the work_area's configured layout.inbox, normally agent_files/_inbox/<captain> under its work_area).
         workspace_id:
           type: string
-          description: Herdr workspace ID where the lead runs; used only when workspace_label is not set, because an ID lasts one herdr server lifetime.
+          description: Herdr workspace ID where the captain runs; used only when workspace_label is not set, because an ID lasts one herdr server lifetime.
         workspace_label:
           type: string
-          description: Optional label of the lead's herdr workspace, resolved to its ID with herdr workspace list and compared case-insensitively.
+          description: Optional label of the captain's herdr workspace, resolved to its ID with herdr workspace list and compared case-insensitively.
         worker_workspace_id:
           type: string
-          description: Herdr workspace ID where this lead's worker agents run; seat-watch maps a new seat in this workspace to this lead.
-        coordinator:
+          description: Herdr workspace ID where this captain's worker agents run; seat-watch maps a new seat in this workspace to this captain.
+        quartermaster:
           type: string
-          description: Optional coordinator agent name, matching [a-z][a-z0-9_-]{0,31}; requires coordinator_inbox, and the second no-idle miss also sends a REPORT ping to this seat.
-        coordinator_inbox:
+          description: Optional quartermaster agent name, matching [a-z][a-z0-9_-]{0,31}; requires quartermaster_inbox, and the second no-idle miss also sends a REPORT ping to this seat.
+        quartermaster_inbox:
           type: string
-          description: Optional absolute path of a coordinator's inbox; without it the lead has no coordinator, and the no-idle ladder skips the coordinator rung.
-  coordinator_lead:
+          description: Optional absolute path of a quartermaster's inbox; without it the captain has no quartermaster, and the no-idle ladder skips the quartermaster rung.
+        admiral:
+          type: string
+          description: Optional strategic escalation recipient; requires admiral_inbox.
+        admiral_inbox:
+          type: string
+          description: Absolute inbox path of the strategic escalation recipient.
+  quartermaster_captain:
     type: string
-    description: Optional lead name (matching an entry in leads) that holds the coordinator role on a single-fleet host with several leads and no coordinator.
+    description: Optional captain name (matching an entry in captains) that holds the quartermaster role on a single-fleet host with several captains and no quartermaster.
   work:
     type: object
     required:
@@ -74,7 +80,7 @@ properties:
     properties:
       todos:
         type: string
-        description: Path to todos.yaml relative to each lead's work_area; unset defaults to {root}/_todos/todos.yaml from fleet-config.yaml.
+        description: Path to todos.yaml relative to each captain's work_area; unset defaults to {root}/_todos/todos.yaml from fleet-config.yaml.
       statuses:
         type: array
         items:
@@ -98,7 +104,7 @@ properties:
       min_other_agents_working:
         type: integer
         minimum: 0
-        description: Minimum worker agents (not counting the lead) that should be running when pending actionable work exists.
+        description: Minimum worker agents (not counting the captain) that should be running when pending actionable work exists.
   stall:
     type: object
     required:
@@ -132,11 +138,11 @@ properties:
       cooldown_seconds:
         type: integer
         minimum: 0
-        description: Minimum seconds between prompts to the lead.
+        description: Minimum seconds between prompts to the captain.
       max_prompts_per_hour:
         type: integer
         minimum: 1
-        description: Maximum prompts delivered to lead in any rolling hour.
+        description: Maximum prompts delivered to captain in any rolling hour.
       duty_seconds:
         type: integer
         minimum: 60
@@ -144,12 +150,12 @@ properties:
       stuck_input_ticks:
         type: integer
         minimum: 1
-        description: Consecutive ticks with the same unsubmitted lead input before the stuck-input operator signal fires.
+        description: Consecutive ticks with the same unsubmitted captain input before the stuck-input operator signal fires.
       wake_file_ttl_seconds:
         type: integer
         minimum: 60
         default: 3600
-        description: Seconds after which an unread fleet-monitor file in the lead's inbox is moved to read/.
+        description: Seconds after which an unread fleet-monitor file in the captain's inbox is moved to read/.
       wake_file_retention_days:
         type: integer
         minimum: 1
@@ -184,17 +190,17 @@ properties:
       file:
         type: string
         default: hang_watch.yaml
-        description: Hang watch list keyed by lead, relative to the policy directory; edited only through fleet-monitor-policy watch, which backs it up first.
+        description: Hang watch list keyed by captain, relative to the policy directory; edited only through fleet-monitor-policy watch, which backs it up first.
       min_minutes_between_wakes:
         type: integer
         minimum: 1
         default: 30
-        description: At most one hang-watch wake per lead per this many minutes; reasons for all of a lead's watched agents are batched into it.
+        description: At most one hang-watch wake per captain per this many minutes; reasons for all of a captain's watched agents are batched into it.
       miss_ticks:
         type: integer
         minimum: 1
         default: 3
-        description: The list holds only name-to-lead mappings; every name is checked against the live herdr listing each tick, a miss is flagged in wake_log.yaml, and the name is dropped through the writer after this many consecutive misses.
+        description: The list holds only name-to-captain mappings; every name is checked against the live herdr listing each tick, a miss is flagged in wake_log.yaml, and the name is dropped through the writer after this many consecutive misses.
   backups:
     type: object
     properties:
@@ -203,9 +209,80 @@ properties:
         minimum: 1
         default: 10
         description: Number of timestamped backups (hang_watch.yaml.bak-*, rotated event logs) kept; older ones are deleted by the writer.
-  coordinator:
+  admiral:
     type: object
-    description: Present only in a coordinator wake instance; the coordinator is woken on the duty schedule and reads the results of the timed tools.
+    description: Strategic agent directed by the owner; covers absent quartermaster and captain duties in separate records.
+    required:
+      - name
+      - inbox
+      - operator_inbox
+      - urgent_push
+    properties:
+      name:
+        type: string
+      inbox:
+        type: string
+      operator_inbox:
+        type: string
+      urgent_push:
+        type: array
+        items:
+          type: string
+      work_area:
+        type: string
+        description: Required when captains is empty; project work root for the admiral acting as captain.
+      workspace_id:
+        type: string
+        description: Required when captains is empty; herdr workspace of the acting captain.
+      worker_workspace_id:
+        type: string
+        description: Required when captains is empty; workspace of the acting captain's workers.
+      workspace_label:
+        type: string
+      budget:
+        type: object
+        description: Budget pace percentages; the whole object and each key are optional, and a missing key takes its default.
+        properties:
+          over_pace_percent:
+            type: integer
+            minimum: 0
+            default: 5
+            description: Usage above the straight-line mark by more than this percent flags a pool over-pace and escalates the same hour.
+          behind_pace_percent:
+            type: integer
+            minimum: 0
+            default: 15
+            description: Usage below the straight-line mark by more than this percent flags a pool behind-pace.
+          small_adjustment_max_percent:
+            type: integer
+            minimum: 0
+            default: 2
+            description: A change to a pool's target up to this percent is the quartermaster's call; larger changes, money, and hard caps go to the operator.
+      hygiene:
+        type: object
+        required:
+          - branch_cap
+          - worktree_cap
+        properties:
+          branch_cap:
+            type: integer
+            minimum: 1
+            description: Branches per repository above which repo-hygiene sets the over-cap flag.
+          worktree_cap:
+            type: integer
+            minimum: 1
+            description: Worktrees per repository above which repo-hygiene sets the over-cap flag.
+      event_log:
+        type: object
+        properties:
+          max_entries:
+            type: integer
+            minimum: 100
+            default: 2000
+            description: Entries in the quartermaster event log before it rotates to a timestamped file; rotations beyond backups.keep are deleted.
+  quartermaster:
+    type: object
+    description: Present only in a quartermaster wake instance; the quartermaster is woken on the duty schedule and reads the results of the timed tools.
     required:
       - name
       - inbox
@@ -215,10 +292,10 @@ properties:
     properties:
       name:
         type: string
-        description: Coordinator agent name, matching [a-z][a-z0-9_-]{0,31} without regard to case.
+        description: Quartermaster agent name, matching [a-z][a-z0-9_-]{0,31} without regard to case.
       inbox:
         type: string
-        description: Absolute path of the coordinator's inbox, where duty wake files are written.
+        description: Absolute path of the quartermaster's inbox, where duty wake files are written.
       operator_inbox:
         type: string
         description: Absolute path of the operator's primary durable inbox, where decision requests and status notes go.
@@ -245,7 +322,7 @@ properties:
             type: integer
             minimum: 0
             default: 2
-            description: A change to a pool's target up to this percent is the coordinator's call; larger changes, money, and hard caps go to the operator.
+            description: A change to a pool's target up to this percent is the quartermaster's call; larger changes, money, and hard caps go to the operator.
       hygiene:
         type: object
         required:
@@ -267,10 +344,10 @@ properties:
             type: integer
             minimum: 100
             default: 2000
-            description: Entries in the coordinator event log before it rotates to a timestamped file; rotations beyond backups.keep are deleted.
+            description: Entries in the quartermaster event log before it rotates to a timestamped file; rotations beyond backups.keep are deleted.
   schedule:
     type: object
-    description: Duty schedule of a coordinator wake instance; each timed tool runs from a systemd user timer and writes its result file, and the daemon wakes the coordinator on the schedule.
+    description: Duty schedule of a quartermaster wake instance; each timed tool runs from a systemd user timer and writes its result file, and the daemon wakes the quartermaster on the schedule.
     properties:
       quiet_hours:
         type: object
@@ -307,7 +384,7 @@ properties:
               description: Fixed local times HH:MM of the duty, for example the three daily status notes.
             result_file:
               type: string
-              description: Result file the timed tool writes under the XDG state path, which the coordinator only reads.
+              description: Result file the timed tool writes under the XDG state path, which the quartermaster only reads.
             max_age_minutes:
               type: integer
               minimum: 1
@@ -499,7 +576,8 @@ properties:
                 role:
                   type: string
                   enum:
-                    - coordinator
+                    - quartermaster
+                    - admiral
                     - operator
                 name:
                   type: string
@@ -517,14 +595,14 @@ properties:
         minimum: 1
         default: 10
         description: Minutes after a review or duty wake within which the daemon looks for a visible outcome.
-      missing_lead_refire_hours:
+      missing_captain_refire_hours:
         type: integer
         minimum: 1
         default: 4
-        description: Hours between re-fired missing-lead operator cards while the lead stays missing.
+        description: Hours between re-fired missing-captain operator cards while the captain stays missing.
   operator_inbox:
     type: string
-    description: Absolute path where the outside watchdog writes its operator alert files; coordinator.operator_inbox serves when absent, else the first lead's decision log.
+    description: Absolute path where the outside watchdog writes its operator alert files; quartermaster.operator_inbox serves when absent, else the first captain's decision log.
   notify:
     type: object
     additionalProperties: false
@@ -548,7 +626,7 @@ properties:
       hung_excerpt:
         type: boolean
         default: true
-        description: Whether a hung lead's notification carries its pane's last output, redacted and cut short.
+        description: Whether a hung captain's notification carries its pane's last output, redacted and cut short.
       quiet_hours:
         type: object
         additionalProperties: false
@@ -617,7 +695,7 @@ properties:
     description: Seconds between daemon ticks.
   prompt:
     type: object
-    description: Optional overrides for the complete wake body; each key defaults to an empty string, and an empty value means no text, so the wake body carries a one-line pointer to the lead's AGENTS.md "Handling a WAKE" section instead; multi-line values are set with fleet-monitor-policy set <key> --file <path>.
+    description: Optional overrides for the complete wake body; each key defaults to an empty string, and an empty value means no text, so the wake body carries a one-line pointer to the captain's AGENTS.md "Handling a WAKE" section instead; multi-line values are set with fleet-monitor-policy set <key> --file <path>.
     properties:
       header:
         type: string
@@ -642,15 +720,15 @@ properties:
       no_idle_violation:
         type: string
         default: ""
-        description: Reminder content written in place of the no-idle short form in the next lead wake after a miss.
+        description: Reminder content written in place of the no-idle short form in the next captain wake after a miss.
 
 # Example policy:
 #
 # Location: ~/.config/agent-fleet/fleets/<fleet>/policy.yaml
-# leads:
-#   - name: lead
+# captains:
+#   - name: captain
 #     work_area: /home/user/projects/example
-#     inbox: /home/user/projects/example/agent_files/_inbox/lead
+#     inbox: /home/user/projects/example/agent_files/_inbox/captain
 #     workspace_id: w1
 #     worker_workspace_id: w1
 # work:
@@ -685,7 +763,7 @@ properties:
 #   keep: 10
 # tick_seconds: 600
 # prompt:
-#   # Optional overrides, empty by default; the fixed instructions live in the lead's AGENTS.md "Handling a WAKE".
+#   # Optional overrides, empty by default; the fixed instructions live in the captain's AGENTS.md "Handling a WAKE".
 #   header: ''
 #   verify_line: ''
 #   hourly_duties: ''

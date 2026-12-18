@@ -54,10 +54,11 @@ These skills shape how an agent plans work and reports back on it.
 - [`update-todos`](update-todos/SKILL.md) *(user-invoked only)* - Update the step and todo status of a Cursor, Claude Code, or Xorc plan.
 - [`task-management`](task-management/SKILL.md) - Manage structured task lists with human and agent assignees, priorities, dependencies.
 - [`decision-log`](decision-log/SKILL.md) - Keep a YAML log of lettered decisions an operator owes, open questions, and unfixed review findings, with recommendations, silent defaults, numbered rulings, and answer history.
+- [`work-log`](work-log/SKILL.md) - Keep an append-only log of what was done and learned, one YAML file per day.
 - [`grill-me`](grill-me/SKILL.md) - Prompt me with questions, one at a time, until we have a shared understanding.
 - [`agent-feedback`](agent-feedback/SKILL.md) *(user-invoked only)* - Quick prompt to indicate that the provided info was produced by another agent for consideration.
 - [`herdr`](herdr/SKILL.md) - Control Herdr panes, tabs, workspaces, and other agents.
-- [`agent-fleet`](agent-fleet/SKILL.md) - Run a fleet of agents in herdr panes with a lead, a task board, inbox file drops, and a fleet-monitor daemon.
+- [`agent-fleet`](agent-fleet/SKILL.md) - Run a fleet of agents in herdr panes with a captain, a task board, inbox file drops, and a fleet-monitor daemon.
 
 ## Git Workflow
 

@@ -14,6 +14,10 @@
 
 - Do NOT add trailers to commit messages or pull requests unless I explicitly authorize them; this includes `Co-Authored-By`, session links, and generated-with notices.
 
+## Command Output
+
+- Read a command's full output; when you expect thousands of lines, save it to a file first (`cmd > out.log`) and read that with `head`, `tail`, or `grep`, never piping the command into them.
+
 ## Worktrees
 
 - NEVER create a worktree of a repo inside that same repo, including under `.claude/worktrees/`; its repo-wide tooling may sweep the nested worktree in.
