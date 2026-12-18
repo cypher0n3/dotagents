@@ -211,7 +211,7 @@ properties:
         description: Number of timestamped backups (hang_watch.yaml.bak-*, rotated event logs) kept; older ones are deleted by the writer.
   admiral:
     type: object
-    description: Strategic agent directed by the owner; covers absent quartermaster and captain duties in separate records.
+    description: Strategic agent directed by the owner; holds the quartermaster duties (hygiene, budget, event_log) unless a quartermaster is configured, and acts as captain when captains is empty, in separate records.
     required:
       - name
       - inbox
@@ -282,7 +282,7 @@ properties:
             description: Entries in the quartermaster event log before it rotates to a timestamped file; rotations beyond backups.keep are deleted.
   quartermaster:
     type: object
-    description: Present only in a quartermaster wake instance; the quartermaster is woken on the duty schedule and reads the results of the timed tools.
+    description: Optional seat that takes the shared-resource duties from the admiral; when present it is woken on the duty schedule and reads the results of the timed tools, and must name a different agent from the admiral.
     required:
       - name
       - inbox
