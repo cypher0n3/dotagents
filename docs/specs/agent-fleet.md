@@ -55,7 +55,7 @@ Nested work roots are not supported; the sibling-worktree rule prevents them.
 
 Traces To: R-FLEET-003, R-FLEET-004, R-FLEET-006, R-FLEET-067, R-FLEET-068, R-FLEET-069, R-FLEET-070, R-FLEET-071, R-FLEET-072, R-FLEET-073, R-FLEET-076
 
-The [Fleet Configuration and Agent File Layout](fleet-config.md) specification defines `fleet-config.yaml`, its schema, path resolution, discovery, precedence, and the legacy kinds file.
+The [Fleet Configuration and Agent File Layout](fleet-config.md) specification defines `fleet-config.yaml`, its schema, path resolution, discovery, precedence, the agents map, and the legacy kinds file.
 This document's other sections use the default layout in their examples, and each place that names an agent home, an inbox, or the work root resolves it through that specification.
 
 ## Skill Structure
@@ -143,7 +143,11 @@ The herdr skill implements:
 - Fail-closed policy: unverifiable input frame, unsubmitted text, or blocked dialog all refuse the send.
 - Working target handling: working targets are allowed by default, and senders rely on each agent's own queuing and steering of a message it receives while working and never rebuild queuing on top.
 - Steering: a message to a working target should steer the running turn, through the steer method its TUI profile names (R-FLEET-042); see [Steer Methods](../../skills/herdr/references/safe-send.md#steer-methods).
-  Only `--disable-working` refuses them with exit 12; it is a rare opt-in, not for routine use, and no caller in this repository passes it.
+  Only `--disable-working` refuses a working target, with exit 12.
+  It is a rare opt-in, not for routine use.
+  The agent tool's exit send is the one caller that passes it, because that send must not reach an agent that became busy after the idle check.
+  Inside a pane, that exit send and the naming send omit `--external-caller`.
+  Outside a pane, they pass `--external-caller` and `--from-role fleet-agents`, because a message saved as `fleet-monitor` would be dropped by the daemon's sweep.
 - Multi-line text follows the delivery path, because the two paths treat a line break differently.
   `herdr agent prompt`, which tier 1 uses, delivers the text as one bracketed paste followed by Enter for claude, pi, and codex, the only kinds verified, so a multi-line message stays one message and tier 1 accepts it for those kinds; every other kind, cursor and agy included, folds line breaks as the raw paths do until it is verified.
   `herdr pane run` and `pane send-text` type raw characters, so a line break submits the message early; tier 2, tier 3, `--tui`, `--raw-fallback`, xorc, and the `run` command use `pane run`, and for them `herdr_send.py` folds each run of line breaks into ` / ` with a `Note:` line, as [Single-Line Text](cli-tolerance.md#single-line-text) defines.
@@ -199,7 +203,10 @@ Once environment, validation, and target resolution succeed, `prompt` saves the 
 On timeout or refusal, the message stays saved; `prompt` then starts the pane's background deliverer unless one runs and returns `result: queued` with exit 0, or, with `--no-handoff` or when the deliverer cannot start (`handoff_error`), returns the last refusal code (not 0).
 The background deliverer, `herdr_send.py deliver <pane>`, is started detached in a new session, holds an exclusive lock on the pane's `deliverer.lock` while it runs so a second one exits at once, delivers the pane's saved messages oldest first with every check on every attempt, kills a message as `expired` when its time runs out, and logs each event to `deliverer.log` under the state root ([Safe Sends](../../skills/herdr/references/safe-send.md) is authoritative).
 A later `prompt` to the same target delivers saved messages oldest first.
-A repeated identical `prompt` of 20 characters or more within 60 seconds does not save or send a second copy, as [Retried Commands](cli-tolerance.md#retried-commands) defines.
+A repeated identical `prompt` of 20 characters or more within 60 seconds does not save or send a second copy, as [Retried Commands](cli-tolerance.md#retried-commands) defines, unless the caller passes `--again`.
+The fleet naming send passes `--again`, so a new session's rename and the resend are typed.
+Every fleet exit, including stop, an up relaunch, and `--fresh`, sends the exit once more with `--again` when the first send was not typed and the agent is still the foreground.
+That resend does not rely on `/quit` or `/exit` being shorter than 20 characters.
 
 Exit codes are:
 
@@ -318,11 +325,10 @@ The script is pure reads, with truncation and explicit "read the file" pointers.
 
 ## Fleet Monitor Daemon
 
-Traces To: R-FLEET-005, R-FLEET-007, R-FLEET-008, R-FLEET-009, R-FLEET-010, R-FLEET-020, R-FLEET-024, R-FLEET-029, R-FLEET-041, R-FLEET-048, R-FLEET-049, R-FLEET-060, R-FLEET-062, R-FLEET-118
+Traces To: R-FLEET-005, R-FLEET-007, R-FLEET-008, R-FLEET-009, R-FLEET-010, R-FLEET-020, R-FLEET-024, R-FLEET-029, R-FLEET-041, R-FLEET-048, R-FLEET-049, R-FLEET-060, R-FLEET-062
 
 The fleet monitor is the standalone daemon that watches the fleet through herdr.
 Leader wake is one job of this daemon: prompting the lead only when conditions say it should act.
-R-FLEET-118 defines the naming rule; no migration command or compatibility layer is provided.
 Detection is deterministic; every prompt tells the lead to verify before acting.
 
 Two executables, `fleet_monitor.py` (the daemon, called `fleet-monitor` below) and `fleet_monitor_policy.py` (the config CLI, called `fleet-monitor-policy`), both in `skills/agent-fleet/scripts/` and invoked by their installed path under `~/.agents/skills/agent-fleet/scripts/`:
@@ -334,7 +340,6 @@ Two executables, `fleet_monitor.py` (the daemon, called `fleet-monitor` below) a
   A single `set <key> <value>` and `set <key> --file <path>` stay as they are; `--file` still takes one key and multi-line values such as prompt templates.
   An odd number of KEY VALUE arguments is a usage error.
   Keys required together, such as `coordinator` and `coordinator_inbox`, are set in that one call, as Self-Coordinating Lead states.
-- `fleet-monitor-policy local list`, `local add`, and `local remove` edit the `seats.local` entries as whole entries (see Local Seats in Policy).
 
 Both take `--fleet <name>` (or the `FLEET_MONITOR_FLEET` environment variable), and everything the daemon owns is instanced by fleet name so several fleets can share one host.
 
@@ -352,7 +357,7 @@ When a reload changes a lead's `work_area` or `name`, the daemon resets that lea
 
 XDG layout:
 
-- Config: `~/.config/fleet-monitor/<fleet>/policy.yaml` (plus seeded `policy.schema.json`)
+- Config: `~/.config/agent-fleet/fleets/<fleet>/policy.yaml` (plus seeded `policy.schema.json`), in the folder of [Fleet Configuration Folder](config-paths.md)
 - State: `state.yaml` (per-agent output hashes keyed by agent name with a pane-ID fallback, cadence timestamps, cooldown and rate-limit clocks) and the decision log `wake_log.yaml` under `~/.local/state/fleet-monitor/<fleet>/`
 - Systemd user template unit `fleet-monitor@<fleet>.service` (`After=herdr.service`, `Restart=on-failure`, `RestartPreventExitStatus=78`), started by hand and not enabled at login by default.
   Fleet setup does not install or enable the unit, because a user service persists across sessions and starting a daemon should be an explicit operator choice, not a side effect of setup.
@@ -372,11 +377,12 @@ Two mechanisms make that concrete:
   When a name disappears from `herdr agent list` but a tracked pane ID persists under a new name, the daemon carries the state over to the new name.
   When both the name and the pane are gone, the state is dropped.
 - Pane-ID fallback: when a tracked pane still exists in herdr's pane listing but herdr's agent list no longer shows an agent for it (herdr lost agent detection for the kind), the daemon keeps tracking that pane by ID and reads its output directly until the agent reappears, then returns to name tracking.
+  A tracked pane that herdr's agent list still shows outside the lead's scope, such as an agent moved to another workspace, is not a fallback: its state is dropped, so an idle agent's still screen never reads as a hang for the old lead.
 
 Hang watch (R-FLEET-034) is part of this daemon and not a second daemon.
 The hang watch reuses the stall hash with each kind's `stall_ignore`, the name map with rename handling and the pane-ID fallback, the `blocked` reason, and the skip and backoff behavior, and adds the following:
 
-- A hang watch list, keyed by lead and holding the herdr names that lead dispatches, at `~/.config/fleet-monitor/<fleet>/hang_watch.yaml` (format in the coordinator interfaces reference); an entry is a herdr name, or `pane:<pane id>` for a seat herdr cannot name.
+- A hang watch list, keyed by lead and holding the herdr names that lead dispatches, at `~/.config/agent-fleet/fleets/<fleet>/hang_watch.yaml` (format in the coordinator interfaces reference); an entry is a herdr name, or `pane:<pane id>` for a seat herdr cannot name.
   Beside the listed names, the daemon also watches every non-lead seat in the lead's `worker_workspace_id`.
   This is the one bounded exception to the no-roster rule (R-FLEET-019): the list holds only the name-to-lead mapping, never status, panes, or other state.
   Every tick the daemon checks each listed name against the live herdr listing, flags a missing name with a `watch-miss: <name>` warning in that tick's `wake_log.yaml` entry, and drops it, with a `watch-drop: <name>` warning, through the writer after `hang_watch.miss_ticks` consecutive misses (default 3).
@@ -538,35 +544,30 @@ A failed prompt delivery (any exit other than 0) does NOT consume the cooldown.
 Unsubmitted input in the target pane is busy (exit 10), not working.
 This is the same rule the safe-send gate enforces, so the daemon and the send-gate never fight the operator.
 
-Wake reasons (each tick may carry several):
+Wake reasons follow [Wake Triggers](backend-capacity.md#wake-triggers): low work below the minimum with an idle lead and spare capacity, independent hourly duties, or an agent that may be hung.
+With ready (`pending`, actionable) work the low-work reason is `work-pending`, repeated under the cooldown and hourly cap.
+Otherwise `backlog-review` fires once per entry into the low-work state and stays pending until delivered, including while the lead is busy.
+The lead is not counted as a worker.
+Both low-work reasons are held while full, as [Full Fleets](backend-capacity.md#full-fleets) specifies; hourly duties and hang wakes continue, and the tick log names whichever low-work reason was held.
+`hourly-duties` fires every `prompting.duty_seconds`, even when the lead is working.
 
-- `work-pending`: at least one actionable task has status `pending` while fewer than `gates.min_other_agents_working` worker agents are running.
-  The lead is not counted as a worker, so "other" means other than the lead.
-- `stall-likely: <agent>`: a working pane's output tail is unchanged for `stall.seconds` (default 1800; hash of tail lines after removing the kind's `stall_ignore` patterns, falling back to the raw tail hash for a kind with none, so stalls may never be detected for it); evidence ships in the wake.
-  The threshold is one fixed policy value rather than an adaptive per-agent one, which would need history tracking; an operator tunes it when needed.
-  Agent TUIs redraw while working (elapsed-time counters, spinners, token counts), so a raw tail hash changes every tick and a stuck agent would never read as stalled; only real new output, such as tool calls and text, counts as progress.
-  Only agents of kinds with confirmed `stall_ignore` (`verified: true`) are evaluated, and the live verification runs confirm each kind's patterns.
-- `blocked: <agent>`: any agent sits in herdr `blocked` (approval or question dialog), or is idle or done while its pane matches the kind's `blocked_pattern`, for kinds whose dialogs herdr does not detect.
-- `backlog-review`: actionable-work count is zero; on the first tick and on the transition, then per `prompting.backlog_review_seconds`.
-  The transition stays pending until a wake carrying `backlog-review` is delivered, so a tick that cannot wake the lead, such as one in cooldown, does not lose it; actionable work returning clears it.
-- `running-review`: lead idle while few agents (at least 1, under `gates.running_review_max_agents`) run; per `prompting.review_seconds`.
-- `stuck-input`: the lead's input box holds the SAME unsubmitted draft for `prompting.stuck_input_ticks` consecutive ticks.
-  The gate refuses a target with unsubmitted input (exit 10), so this reason can never be delivered to the lead.
-  Instead it is an operator-facing signal: the daemon writes a `stuck-input` entry in `wake_log.yaml` and opens one decision-log card, once per stuck draft, asking the operator to clear or submit the lead's input; the silent default is that the daemon keeps re-checking each tick and closes the card itself once the input box is empty.
-  A Cursor screen whose only unknown rows are its `ctrl+c to stop` hint split over rows while it reflows after a width change reads as unverified (`reflowing`), never as empty and never as a draft, so it opens no card.
-  The daemon runs the decision-log CLI with `--fleet`, `AGENT_WORK_ROOT` set to the lead's work area, and `DECISION_LOG_FILE` removed from its environment, so the card always lands in that work area's fleet log.
-  A card is used, rather than only the log line or a board task, because it reaches the operator, is de-duplicated by its key, and carries a silent default.
-  There is no precondition exception for a stuck draft.
-- `board-blocked`: board todos with status `blocked`, any assignee kind; listed with reasons in the wake.
-- `hourly-duties`: duties checklist appended to any wake per `prompting.duty_seconds`; never fires alone.
-- `no-idle-violation`: the daemon's re-prompt after a missed outcome check on a review wake or coordinator duty wake; specified in No-Idle Protocol, with its own outcome check.
+- `stall-likely: <agent>`: a working pane's output tail is unchanged for `stall.seconds` (default 1800), after removing its kind's `stall_ignore` patterns; evidence ships in the wake.
+  Only verified kinds are evaluated, and hang wakes follow `hang_watch.min_minutes_between_wakes`.
+- `blocked: <agent>`: herdr reports `blocked`, or an idle or done pane matches its kind's `blocked_pattern`; this shares the hang cadence and reaches a working lead.
+- `stuck-input` is an operator-facing signal, never a delivered wake reason: an unchanged draft held for `prompting.stuck_input_ticks` opens one decision-log card, which closes when the input box is empty.
+  The CLI uses `--fleet`, the lead's `AGENT_WORK_ROOT`, and no `DECISION_LOG_FILE` override.
+  Unverified Cursor reflow is neither an empty input box nor a draft and opens no card.
 
-Actionable work has one definition, used by `work-pending` and `backlog-review`: a board task whose status is in `work.statuses` (default `pending` and `in_progress`) and whose assignee kind is in `work.assignee_kinds` (default `agent`).
-Status `blocked` is never actionable; blocked tasks are counted only by `board-blocked`, which is their own reason.
-`in_progress` counts so that work under way keeps `backlog-review` quiet.
-Queued work is an actionable task with status `pending`.
-A todo with no explicit status counts as `pending`.
-Unassigned pool tasks are not actionable work; they are counted against `evergreen.min_units`.
+Blocked tasks and review text are wake content, never independent reasons.
+The hourly wake lists applicable blocked tasks, the running review, and the backlog review; low-work wakes also list blocked tasks.
+The no-idle reminder appears in the next wake of any reason.
+The removed `prompting.backlog_review_seconds`, `prompting.review_seconds`, and `gates.running_review_max_agents` still load in old policies, and policy `check` and the daemon log name them as ignored.
+
+Actionable work is a task with a status in `work.statuses` (default `pending` and `in_progress`) and an assignee kind in `work.assignee_kinds` (default `agent`).
+Blocked tasks are never actionable.
+Only `pending` tasks are ready for dispatch; `in_progress` alone does not prevent backlog review.
+A task with no explicit status counts as `pending`.
+Unassigned pool tasks count against `evergreen.min_units`, rather than as actionable work.
 
 The policy schema reference is at `skills/agent-fleet/references/policy-schema.yaml`.
 
@@ -672,10 +673,11 @@ Repository paths in task metadata alone are not enough, because without an inven
 
 ## Coordinator Role
 
-Traces To: R-FLEET-030, R-FLEET-031, R-FLEET-032, R-FLEET-033, R-FLEET-034, R-FLEET-035, R-FLEET-036, R-FLEET-037, R-FLEET-038, R-FLEET-039, R-FLEET-040, R-FLEET-041, R-FLEET-125
+Traces To: R-FLEET-030, R-FLEET-031, R-FLEET-032, R-FLEET-033, R-FLEET-034, R-FLEET-035, R-FLEET-036, R-FLEET-037, R-FLEET-038, R-FLEET-039, R-FLEET-040, R-FLEET-041, R-FLEET-125, R-FLEET-146
 
-An inter-fleet coordinator allocates threads, local lanes, and cloud budget shares under [R-FLEET-125](agent-fleet-requirements.md#r-fleet-125-reallocate-existing-shares-between-fleets).
-It owns shared resources (host budgets, heavy-run locks, and model hosts) and cross-host messaging, which a single-host fleet cannot do for itself, and it owns no project work.
+An inter-fleet coordinator covers the fleets on one host, allocating threads, local lanes, and cloud budget shares under [R-FLEET-125](agent-fleet-requirements.md#r-fleet-125-reallocate-existing-shares-between-fleets).
+It owns shared host resources (host budgets, heavy-run locks, and model hosts) and owns no project work.
+Coordinating fleets across hosts is out of scope, and this tooling provides no cross-host messaging or cross-host relay (R-FLEET-146).
 The coordinator is itself an agent, so every general rule for agents in this specification applies to it.
 The reference [Coordinator Interfaces](../../skills/agent-fleet/references/coordinator-interfaces.md) holds the file formats and the interfaces of the tools built elsewhere.
 
@@ -703,7 +705,7 @@ The coordinator reacts to these events:
 - A lead reports a landing: record it in the event log and release the resources the unit held.
 - A lead needs the heavy-run lane: the lead calls the lock tool directly and holds an expiring lease; the coordinator only arbitrates the queue and may override a lease.
 - A lead asks for another shared resource (model host time or budget room): grant or queue it.
-- A shared repository update is relayed: verify that the cherry check shows no local-only commits and the tree is clean, pull with rebase, install, and relay the update to other hosts; stop and ask when local work would be lost.
+- A shared repository update is applied: verify that the cherry check shows no local-only commits and the tree is clean, pull with rebase, and install; stop and ask when local work would be lost.
 - A model host changes: ask leads to pause seats on that host, change it with a backup, test it, resume, and align the context limit in every client configuration that names that backend.
   The coordinator may restart services and tune configuration with a backup; network, access, sudo, reboot, and power changes are operator-only.
 - A peer reports a denial or an approver's refusal: route it to the operator only, and never perform it for the peer.
@@ -785,7 +787,6 @@ Specified here only as interfaces (inputs, outputs, and home), and built outside
 
 - Heavy-run lock, a tool the lead calls directly, with an expiring lease and a holder identity.
 - Budget ledger and pace check.
-- Cross-host relay with an acknowledgment id.
 - Host change runbook helper.
 
 The interfaces are in the coordinator interfaces reference.
@@ -795,7 +796,7 @@ The interfaces are in the coordinator interfaces reference.
 Traces To: R-FLEET-030, R-FLEET-031, R-FLEET-035, R-FLEET-044, R-FLEET-045, R-FLEET-046, R-FLEET-047, R-FLEET-048, R-FLEET-049, R-FLEET-050, R-FLEET-051, R-FLEET-052, R-FLEET-053, R-FLEET-054, R-FLEET-055, R-FLEET-056, R-FLEET-057, R-FLEET-058, R-FLEET-059
 
 This section specifies how a lead or the coordinator never ends a wake idle, how the daemon checks the outcome of each review wake, and how notional work is bounded by backends and budgets.
-Without it, the daemon wakes a lead when its board has no actionable work (`backlog-review`) and when the lead is idle while few workers run (`running-review`), but nothing checks what the lead did after the wake.
+Wake triggers follow [Backend Capacity](backend-capacity.md#wake-triggers), and the outcome protocol checks delivered wakes only while the fleet is below its minimum and not full.
 A lead could acknowledge a wake and return to idle, the daemon would wake it again on the next cycle with no escalation, and nothing handled a lead that stopped responding to wakes at all.
 The decisions behind the protocol are recorded in Resolved Design Decisions at the end of this section.
 
@@ -805,8 +806,8 @@ The no-idle rule (R-FLEET-044, R-FLEET-045, R-FLEET-046) binds leads and the coo
 Its full wording lives once, as a "No idleness" rule in `skills/agent-fleet/SKILL.md`, and the wording is part of the skill's code-side change and is not restated here (R-FLEET-047).
 The daemon's default prompts carry a short form that points to the skill's rule:
 
-- the default review prompts, which are the pointer lines the wake carries for `backlog-review` and `running-review`;
-- the violation prompt, which is the text of the `no-idle-violation` wake reason;
+- the default backlog and running review content in applicable wakes;
+- the violation reminder carried in the next lead wake;
 - the kickoff seed text for a new lead, which carries the new text;
 - the example `AGENTS.md` in the skill's references.
 
@@ -822,10 +823,11 @@ A `blocked: need direction` card is a decision-log card whose question starts wi
 
 Traces To: R-FLEET-048, R-FLEET-050
 
-The daemon records an outcome check when it delivers a `backlog-review` or `running-review` wake for a lead, or a duty wake for the coordinator.
+The daemon records an outcome check only for a delivered lead wake while the fleet is below its minimum and not full, or for a coordinator duty wake.
+A fleet that reaches its minimum or becomes full clears its lead check without a miss.
 The check lives in `state.yaml` under `outcome_checks`, one entry per lead or coordinator with the wake reason, the wake time, the due time, and a digest of the board, so a restart loses no check.
 The window is the policy key `no_idle.outcome_window_minutes` (integer, minimum 1, default 10, optional, and the whole `no_idle` mapping is optional), and the due time is the wake time plus the window.
-A lead has one ladder, shared by `backlog-review`, `running-review`, and `no-idle-violation` wakes, and the coordinator has its own.
+All qualifying lead wakes share one ladder; the coordinator has its own.
 
 At the first tick at or after the due time, the daemon decides the check in this order:
 
@@ -840,8 +842,7 @@ The visible outcomes for a lead are read live, never from the lead's own claim:
   A dispatch changes an assignee or status, so it is a board change.
 - Notional-work entry: a board task tagged `notional` was created after the wake.
 - Blocked card: a decision-log card in the lead's fleet log, whose question starts `blocked: need direction` and whose requester is the lead, was created after the wake.
-- Work in motion, for `running-review` only: at the due time herdr lists at least one worker of the lead's fleet as `working`.
-  A `backlog-review` wake has no actionable work, so motion alone does not count there.
+- Reaching `gates.min_other_agents_working` or becoming full clears the lead check without collecting a miss.
 
 The visible outcome for the coordinator on a duty wake is one line the coordinator writes itself with the event log writer, `event-log append`, in this exact form:
 
@@ -902,7 +903,7 @@ Deferral, covered by the wake preconditions in the Fleet Monitor Daemon section 
 
 Delivered-but-inert wakes are judged by evidence, never by pane status:
 
-- Outcome checks use only the work evidence defined in Outcome Checks: a board change or dispatch, a notional-work entry, a blocked card, work in motion for `running-review`, or the coordinator's own `OUTCOME` line.
+- Outcome checks use only the work evidence defined in Outcome Checks: a board change or dispatch, a notional-work entry, a blocked card, reaching the minimum, or the coordinator's own `OUTCOME` line.
   Pane status, including a pane that reads `working`, is not an outcome.
 - A pane that shows a rate-limit or capacity screen, or `working` with no evidence across windows, therefore takes misses on the ladder like any other wake with no outcome.
 - An approval dialog is a `blocked` state: the lead's wake is skipped as `lead-blocked`, a pane `blocked` for one outcome window continuously is hung under the Escalation Ladder and goes to the operator by card, and the daemon never answers the dialog (R-FLEET-035, R-FLEET-036).
@@ -917,7 +918,7 @@ The daemon writes these event-log lines through the event log writer, each a sin
 - `CHECKED <lead> <reason>: <outcome>` when a check finds a visible outcome, with `<outcome>` one of `board`, `notional`, `blocked-card`, `motion`, or `coordinator-line` (the coordinator's own `OUTCOME` line, which keeps its own name so the two writers never share a form);
 - `MISS <n> <lead> <reason>: <rung>` when a check misses, with `<n>` the miss count and `<rung>` one of `reprompt`, `coordinator`, or `operator`.
 
-The miss count is the number of `MISS` lines for that lead since its most recent `CHECKED` line, read back from the event log, and there is one count per lead across all review reasons, including `no-idle-violation`.
+The miss count is the number of `MISS` lines for that lead since its most recent `CHECKED` line, read back from the event log, and there is one count per lead across all review reasons, including the reminder carried as content.
 At each event-log rotation, the writer carries each ladder's newest `MISS` or `CHECKED` line, one per lead ladder and one for the coordinator ladder, forward into the new live log, so pruning rotated files by `backups.keep` can never restart a ladder lower.
 A carried line keeps its original timestamp and original text, followed by the suffix `carried-from <backup name>`, where `<backup name>` is the file name of the rotated log it came from; a line carried again has its suffix replaced by the newest backup name.
 The carried lines are written first in the new log, under the same lock as the rotation, and a reader treats a carried line exactly like the original after removing the suffix.
@@ -925,13 +926,11 @@ The daemon ignores `REVIEW-WAKE` lines when resuming and reads the newest `MISS`
 
 The lead ladder, by miss count `n`:
 
-1. `n = 1`: write a wake with the reason `no-idle-violation`.
-   The wake names the outcome missed, either `backlog-review` or `running-review`, and carries the firmer violation prompt.
-   Deliver that wake under [Safe-Send Integration](#safe-send-integration), inline when short.
-   This wake is subject to `prompting.cooldown_seconds` and the normal wake preconditions, and it is exempt from `prompting.max_prompts_per_hour`, as the hang reasons are.
-   It writes its own `REVIEW-WAKE` line with the reason `no-idle-violation` when delivered, and its outcome check counts toward the same ladder and does not start another.
-   When a precondition blocks it, such as the cooldown or a non-empty input box, the daemon retries on later eligible ticks under the same preconditions.
-   The outcome window keeps running while it is blocked, `MISS` is written once per window and not per attempt, and a lead blocked through the next window takes the next miss.
+1. `n = 1`: attach the firmer no-idle reminder and the missed outcome to the next lead wake of any reason.
+   It is content, not a reason, and follows that wake's cadence and delivery preconditions.
+   No second window runs before this reminder is delivered.
+   Delivery writes its `REVIEW-WAKE` line and starts the second window from the delivery time, on the same ladder.
+
 2. `n = 2`: if the lead's `coordinator` and `coordinator_inbox` are set, send the lead, wake reason, and missed windows to that coordinator under [Safe-Send Integration](#safe-send-integration).
    A failed notification stays visibly pending and is retried; the next missed window still reaches the operator rung.
    If `coordinator_inbox` is not set, take the operator rung instead (R-FLEET-051).
@@ -1028,7 +1027,7 @@ The wake asks the lead to repair names with herdr commands, under these rules:
 
 ### Self-Coordinating Lead
 
-Traces To: R-FLEET-030, R-FLEET-031, R-FLEET-051
+Traces To: R-FLEET-030, R-FLEET-031, R-FLEET-051, R-FLEET-098, R-FLEET-146
 
 A lead's policy entry may set `leads[].coordinator_inbox` (string, optional, no default): the absolute path of a coordinator's inbox, which the schema checks is absolute.
 It may also set `leads[].coordinator` (string, optional, no default): the coordinator's agent name, matching `[a-z][a-z0-9_-]{0,31}` like the other names.
@@ -1037,97 +1036,23 @@ The validation error names both keys and the command `set leads.<index>.coordina
 Setting either key alone is refused and the file is left unchanged.
 The inbox is not filled in from the layout.
 An inbox alone does not support silent escalation.
-A lead entry without it has no coordinator, as on a single-fleet host, and nothing is inferred from which fleets or agents happen to be running.
+A lead entry without both keys has no separate coordinator, and nothing is inferred from which fleets or agents happen to be running.
 
-A lead with no coordinator takes these on for its own fleet:
+How authority works without a separate coordinator depends on how many fleets are configured on the host (see [Host-Scoped Coordination and Single-Fleet Hosts](backend-capacity.md#host-scoped-coordination-and-single-fleet-hosts)):
 
-- the coordinator's small calls: a change to a pool's target up to `coordinator.budget.small_adjustment_max_percent` (default 2, the key's definition in the coordinator section), applied to pool targets only;
-- reading the timed budget pace and backend check results from the same state-path result files the coordinator would read, with `fleet-monitor-policy` and the meter reader as its tools.
+- On a host with one configured fleet and no coordinator, the designated lead holds the full coordinator role (including non-money budget grants under R-FLEET-098, backend registry updates under R-FLEET-143, and timed check results), while operator-only actions (money, hard caps, allowances, reserves, and reset-eve windows) stay the operator's.
+  When that single fleet has several leads, `coordinator_lead` in the policy names the lead holding the role; with none named, no lead holds it and `fleet_monitor_policy.py check` reports that.
+- On a host with several configured fleets and no coordinator (or a multi-lead single fleet with no `coordinator_lead`), each lead takes only the coordinator's small calls for its own fleet: a change to a pool's target up to `coordinator.budget.small_adjustment_max_percent` (default 2) applied to pool targets only, plus reading timed budget pace and backend check results.
+  Allowances, reserves, reset-eve windows, grants, larger changes, money, and hard caps are not such a lead's to change.
 
-Allowances, reserves, reset-eve windows, grants, larger changes, money, and hard caps are not the lead's to change; a grant goes to the coordinator, and the rest go to the operator.
-The outcome checks in this section stay in the daemon, and on the lead ladder the coordinator rung is skipped for such a lead.
+The outcome checks in this section stay in the daemon, and on the lead ladder the coordinator rung is skipped when there is no separate coordinator.
 
-### Local Seats in Policy
+### Backend Capacity and Registry
 
-Traces To: R-FLEET-052
+Traces To: R-FLEET-052, R-FLEET-053, R-FLEET-054, R-FLEET-055, R-FLEET-137, R-FLEET-140, R-FLEET-141, R-FLEET-142, R-FLEET-143, R-FLEET-144, R-FLEET-145
 
-The policy key `seats.local` is a list (default empty) of entries, each a mapping with:
-
-- `backend`: string, required; the `name` of a backend in the registry, which `fleet-monitor-policy set` refuses when the registry has no such backend;
-- `kind`: string; an agent kind from the agent-kinds data;
-- `model`: string; the model a seat of that kind runs;
-- `name_pattern`: string; a shell-style pattern matched against the seat's herdr name.
-
-Each entry names either `name_pattern`, or both `kind` and `model`; an entry with any other combination is invalid.
-The daemon derives a seat's backend on every tick by taking the first entry that matches the seat in list order, matching `kind` and `model` against the live herdr listing and the kind data's model report, and `name_pattern` against the herdr name.
-When the model of a seat cannot be read, only a `name_pattern` entry can match it.
-A seat that matches no entry counts as cloud, and nothing about the match is stored in fleet state or on the board (R-FLEET-019).
-Matching by `kind` and `model` works only once a kind reports its model, so until then `name_pattern` is the usable form.
-
-Entries are edited only through `fleet-monitor-policy`, because setting one key at a time fails whole-entry validation:
-
-- `fleet-monitor-policy local list` prints the entries with their indexes.
-- `fleet-monitor-policy local add --backend <name> (--name-pattern <glob> | --kind <kind> --model <model>)` validates the whole entry, including that the backend exists in the registry, and appends it.
-- `fleet-monitor-policy local remove <index>` removes the entry at that index.
-
-`local add` and `local remove` take the same lock and validation as `set`, and the daemon picks them up at its next hot reload.
-
-### Backend Registry
-
-Traces To: R-FLEET-052, R-FLEET-053
-
-The backend registry is a YAML file at the path in `backends.registry` (string, default `~/.config/fleet-monitor/<fleet>/backends.yaml`), read live by the daemon and by `fleet-monitor-policy`, and written by hand or by the one validating writer command `fleet-monitor-policy backends` (`show`, `check`, `set`) under the shared lock.
-It is configuration like the policy and holds no fleet state.
-The real file is private configuration, because it names private hosts and endpoints.
-The public repository carries only the schema, `skills/agent-fleet/references/backend-registry-schema.yaml`, and an example, `skills/agent-fleet/references/backend-registry-example.yaml`, which uses placeholder host names and example ruling numbers.
-
-The file has one top-level key, `backends`, a list with one entry per backend and these keys:
-
-- `name`: string, required, unique, matching `[a-z][a-z0-9_-]{0,31}`.
-- `endpoint`: string, required; the base URL the backend serves requests on.
-- `models`: list of strings, required, non-empty; the models it serves.
-- `lanes`: integer, required, minimum 1; the concurrent requests it can serve in total.
-- `status`: string, required; one of `available`, `reserved`, `away`, or `suspect`.
-- `load`: mapping, optional; how to read live load, and absent when the backend offers no status endpoint:
-  - `kind`: string, required; `prometheus` for a Prometheus-style `/metrics` endpoint such as llama.cpp serves, or `ollama_ps` for Ollama's `/api/ps`.
-  - `path`: string, required; the path appended to `endpoint`, for example `/metrics` or `/api/ps`.
-  - `metric`: string; required for `prometheus`, the gauge whose value is the number of requests in flight.
-- `lane_limits`: list, optional; each entry a mapping with:
-  - `holder`: string, required; a fleet name or host name that shares the backend.
-  - `lanes`: integer, required, minimum 0; the holder's limit.
-  - `ruling`: string, required; the operator ruling behind the limit, as `<log-id>:<number>`; coordinator moves cite a standing ruling recorded with `--evidence` in the coordinator's private decision log.
-
-The schema also fixes that `lane_limits` holders are unique within a backend and that the sum of limits is not required to equal `lanes`, since limits are visibility only.
-`backends.holders` (list of strings, default the fleet name) names the holders this fleet counts as, and this fleet's limit on a backend is the entry whose `holder` is the first of those names that has one.
-`backends.timeout_seconds` (integer, minimum 1, default 3) bounds each live load read.
-
-### Visibility Without Enforcement
-
-Traces To: R-FLEET-054
-
-The daemon never leases, locks, or refuses a dispatch or a notional seat by backend capacity.
-Backend use is read from the backend's own load reading and from seats by herdr state, never from seat processes, since an idle local seat holds a process but no lane.
-The daemon compares this fleet's `working` seats on a backend, the seats matched by `seats.local`, with this fleet's lane limit, and marks the backend `OVER LIMIT` in the wake when the working count is greater than the limit.
-Coordinator moves follow [Coordinator Role](#coordinator-role) and preserve the backend total; append their old and new limits to the event log, and have leads report spare or starved capacity rather than taking another fleet's share.
-
-### Backend Section in Review Wakes
-
-Traces To: R-FLEET-055
-
-A `backlog-review` or `running-review` wake carries a `Backends:` section after the board-blocked items and before the running-review and hourly-duties markers.
-The section has one line per backend that has a `seats.local` entry in this fleet's policy, in registry order:
-
-The heading line is `Backends:`, and each backend line, indented two spaces, has the form `<name>: status <status>, load <n> of <lanes>, seats <total> (<working> working), limit <n>`.
-It reads `load unknown` in place of the load phrase when no reading is available, `no limit` in place of the limit phrase when the registry has none for this fleet, and ends with `OVER LIMIT` when the working count is greater than the limit.
-
-The live load is read once per wake, within `backends.timeout_seconds`, with these rules:
-
-- `prometheus`: GET `endpoint` plus `path` and take the numeric value of the sample named `load.metric`.
-- `ollama_ps`: GET `endpoint` plus `path` and count the entries in its `models` list.
-- Any timeout, connection failure, non-success response, unparsable body, or missing `load` mapping produces `load unknown`, and the wake still goes out.
-
-The wake records only the line and never the endpoint, so the backend's address does not enter the board, the event log, or the inbox.
-A backend registry that cannot be read is a degraded state under R-FLEET-041's rules, and the wake carries the warning `degraded: fleet-monitor: backend registry unreadable` in place of the section.
+The host-wide backend registry (local and cloud entries, `notes`, and `lane_limits`), `fleet_backends.py` management tool, agent local-versus-cloud classification (`backends.local_backend`), dispatch-wake `Backends:` section, and cross-fleet `usage` capacity view are specified in [Backend Capacity](backend-capacity.md).
+They moved there from this section to keep this document within the repository line limit.
 
 ### Budget Allowance Policy
 
@@ -1177,7 +1102,7 @@ Each `grant add` and `grant remove` appends one line to the fleet event log thro
 The guard decides who may run `grant add` and `grant remove`, in this order, and money stays the operator's, so a pool with `money: true` skips step 3 and refuses every pane caller:
 
 1. A caller whose `HERDR_PANE_ID` is unset or empty is outside herdr, which is the operator, and is allowed.
-2. The coordinator's name is `coordinator.name` of the policy, else the one name that every lead's `coordinator` entry shares; with none or several names no pane caller is allowed.
+2. The coordinator role holder's name is `coordinator.name` of the policy, else the one name that every lead's `coordinator` entry shares, else on a single-fleet host with no coordinator the designated lead under R-FLEET-146 (`leads[0].name` for a one-lead fleet or `coordinator_lead` for a multi-lead fleet); with none or several names no pane caller is allowed.
 3. The coordinator's seat is read live, as `herdr agent get <name>` reports its pane; a caller whose `HERDR_PANE_ID` equals that pane is allowed.
    When herdr cannot be reached or the name is not a live seat, the guard cannot confirm the seat and refuses.
 4. Any other caller is refused with exit code `1` and the message `budget decisions belong to the coordinator (<name>)`, where `<name>` is the coordinator's name, or `the operator` when there is none.
@@ -1226,9 +1151,9 @@ The gate decides in this order, and the first rule that ends in a decision ends 
 The lead declares the seat's facts at gate time, and the gate reads them from nothing else: not from kind data and not from herdr, and the kinds schema does not change.
 The lead SHALL open the seat with exactly the facts it declared.
 
-1. A seat that `seats.local` marks as local is allowed, matched by the declared `kind` and `model` or by the seat name against `name_pattern`.
+1. A seat whose entry sets `backend` naming a readable `local` registry entry (as decided by `backends.local_backend`) is local and is allowed.
    Its backend's lane limit is visibility only, so the gate does not check it.
-2. A seat that matches no local entry is cloud and must name `--pool`, a pool that exists in `budget.pools`; a seat with no pool, or with an unknown pool, is denied.
+2. Every other seat (a `cloud` entry, a missing entry, an unreadable registry, no `backend`, or no entry) is cloud and must name `--pool`, a pool that exists in `budget.pools`; a seat with no pool, or with an unknown pool, is denied.
 3. Look for an unexpired grant on the pool in `budget.grants`, the first in list order.
    A grant replaces the reserve, pace gate, and reset-eve limits and nothing else, so the cheap-model list, the grant's own line, and the burn check in rules 5 through 8 still apply to a grant's pool.
 4. Without a grant, a pool with `money: true` is denied, a pool with no effective allowance is denied, and a time inside `budget.quiet_hours` is denied.
@@ -1281,7 +1206,7 @@ Each decision below records the operator's answer from the review that settled i
 - Outcome checks and an escalation ladder: the daemon checks every review wake for a visible outcome within a window of 10 minutes by default, and a miss climbs lead, coordinator, then operator (Outcome Checks and Escalation Ladder).
 - Seat inference comes from policy, over several backends: local inference comes from several backends, not one, such as two separate servers that each serve local models, and a backend may serve other models too.
   Each backend has its own limits, such as the concurrent requests or threads it can serve, and the fleet policy and registry take those limits into account.
-  Several fleets on one host may share a backend, so each lead sees the backend's live load, which includes the other fleets' use, and it is the lead's duty to stay within its share (Local Seats in Policy, Backend Registry, Visibility Without Enforcement).
+  Several fleets on one host may share a backend, so each lead sees the backend's live load, which includes the other fleets' use, and it is the lead's duty to stay within its share (Local Inference, Backend Registry, Visibility Without Enforcement).
 - Leads see the backends and decide: the fleet gives visibility and no checkout mechanism, and the daemon never leases, locks, or refuses a dispatch by backend capacity.
   Leads read what each backend offers and how it is shared, track which of their seats use which backend, and decide for themselves how to stay within the shares (Visibility Without Enforcement, Backend Section in Review Wakes).
 - A backend registry, lane limits, and a backend section in wakes: lane limits exist for a backend shared by several hosts that run different fleets, and they are visibility and not enforcement (Backend Registry).
@@ -1296,7 +1221,7 @@ Each decision below records the operator's answer from the review that settled i
 The operator settled these conflicts with the earlier requirements and specification before the promotion:
 
 - Fleet state needs no widening of R-FLEET-019: the backend registry is configuration like the policy, a seat's backend is derived live by matching its kind and model against the policy, and the ladder's miss count is read back from the fleet event log, where the daemon records each review wake and its outcome.
-- For `running-review`, work already in motion counts as an outcome, so a miss means nothing is moving and the lead did nothing.
+- Reaching the minimum or becoming full prevents a lead outcome miss.
 - A lead never invents work, which R-FLEET-045 states beside the no-idle requirement.
 - The pace gate and the pace check use one straight-line mark.
   The hourly check keeps flagging pools, and the gate, read at each wake, stops notional work at the day mark minus the reserve and as soon as the pool is flagged over pace.
@@ -1357,7 +1282,9 @@ The fleet setup installs the job beside the daemon's unit and, like that unit, d
 
 Each run reads `state.yaml` and `tick_seconds` read-only and asks the platform whether the daemon is enabled or active (`systemctl --user is-enabled` and `is-active` on Linux; `schtasks` on Windows, not built).
 On a system with no supported query, the watchdog checks the heartbeat only and notes that the daemon-down check is skipped.
-On macOS, `launchctl print gui/<uid>/fleet-monitor.<fleet>` is a bounded read-only query: a recognized running job is loaded and running, a recognized waiting/stopped job is loaded and down, a missing job is heartbeat-only with an explicit note, and an unreadable or unfamiliar answer is unknown and never down (R-FLEET-123).
+On macOS, `launchctl print gui/<uid>/fleet-monitor.<fleet>` is a bounded read-only query (R-FLEET-123).
+A successful print with a valid outer service state means loaded: only `running` means running, and every other state, including `SIGTERMed` or an unfamiliar state value, means not running.
+A missing job is heartbeat-only with an explicit note; a failed query or malformed answer is unknown and never down.
 The launchd daemon template uses `--launchd`, `KeepAlive.SuccessfulExit=false`, and `ThrottleInterval=30`: only errors that normally exit 78 become exit 0 in this mode, after logging the cause; status codes, other failures, instance locking, and signal handling stay unchanged.
 Templates invoke Python directly through `/usr/bin/env`, declare PATH including both Homebrew locations, and put stdout/stderr under the fleet state directory; distinct placeholders are rendered from shell HOME, fleet, and XDG values and checked with `plutil -lint` before loading, never expanded by launchd.
 All jobs run at load; the watchdog also runs every 300 seconds, hygiene at minute 0, and seat watch at minutes 0 and 30 with its existing 30-minute lease; missed calendar firings coalesce on wake, and scheduled jobs never use KeepAlive.

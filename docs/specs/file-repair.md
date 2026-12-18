@@ -15,20 +15,21 @@ Each rule below is a contract that the tests in `.ci_scripts/` check, once for t
 A file is in scope when one tool is its only writer and its content is YAML read through [YAML Lite and Schema Lite](yaml-lite.md).
 Each entry names the owning tool, the commands whose run repairs the file, and the kind of the file, which is the data the tool passes to the helper.
 
-- The decision log, owned by `decision_log.py`: every command except `init`.
+- The decision log, owned by `decision_log.py`: mutating commands except `init`.
   Its kind is `skills/decision-log/assets/decision-log-schema.json`, and its key order is that of the [Card Schema](decision-log.md#card-schema).
-- The todos file, owned by `todos.py`: every command except `init`.
+- The todos file, owned by `todos.py`: mutating commands except `init`.
   Its kind is `skills/task-management/assets/todos-schema.json`.
-- The fleet-monitor policy, `policy.yaml`, owned by `fleet_monitor_policy.py`: every command that reads it.
+- The fleet-monitor policy, `policy.yaml`, owned by `fleet_monitor_policy.py`: `set` and mutating `grant` commands.
   Its kind is the policy schema, `skills/agent-fleet/references/policy-schema.yaml`.
-- The hang watch list, owned by `fleet_monitor_policy.py watch`: every `watch` command.
+- The hang watch list, owned by `fleet_monitor_policy.py watch`: `watch add` and `watch remove`.
   Its kind is a mapping of lead name to a list of unique agent names, and it has no schema.
 - The event log, owned by `event_log.py`: `append`.
   Its kind is a list of strings, each written as a double-quoted scalar, and it has no schema.
 
 The herdr pending queue is not in scope: each saved message is a JSON file that only `herdr_send.py` writes and that an agent has no reason to open, and the tool already skips a record it cannot read.
 The daemon's `state.yaml` and the operator's own configuration files, the fleet configuration and the backend registry, are not in scope either, because no tool run repairs a file its tool does not own.
-The fleet-monitor daemon and every other reader of these files only read them, never repair them, and keep refusing a file that is invalid as it stands, as [R-FLEET-020](agent-fleet-requirements.md#r-fleet-020-one-validating-writer-per-structured-file) already requires.
+Read commands never rewrite their input files, acquire writer locks, or create repair copies.
+The fleet-monitor daemon and every other non-owning reader keep refusing a file that is invalid as it stands, as [R-FLEET-020](agent-fleet-requirements.md#r-fleet-020-one-validating-writer-per-structured-file) already requires.
 
 ## Shared Helper
 
@@ -52,12 +53,16 @@ The helper repairs in this order.
 3. Otherwise take the lock the owning tool already uses for writing the file, read and normalise again, and continue only with what that second read finds, so two runs never repair the same file twice.
 4. Validate the normalised data with the kind's schema and the tool's own checks.
    A failure is an [ambiguity](#ambiguous-content), and nothing is written, even when other drift was repairable.
-5. With `--dry-run` on a command that has it, report each repair as `Note: would repair <file>: <what>` and write nothing.
+5. An explicit mutating command with `--dry-run` reports each repair as `Note: would repair <file>: <what>` and writes nothing.
+   Dry-run loading instead validates and returns the first in-memory result before step 3, so it takes no writer lock and creates no file or repair copy.
 6. Otherwise make the [repair copy](#repair-copy), then write the normalised data through the tool's existing writer, then report each repair as `Note: repaired <file>: <what>`.
    A copy that cannot be made is an error, and the file is left unchanged.
 
 The command then runs on the repaired data.
-A read-only command such as `list` or `show` therefore repairs the file too, and takes the lock only at step 3.
+A read-only command such as `list` or `show` never persists repairs.
+An owning reader may use dry-run loading to normalise its returned view in memory; repeated reads see the same original drift until an explicit mutation writes it.
+Policy reads use a normalized in-memory view, and policy path lookup resolves the existing old or new fleet folder without moving it.
+An explicit fleet-folder move preserves each policy file's bytes, comments, key order, encoding, and line endings exactly.
 
 ## Repairable Drift
 

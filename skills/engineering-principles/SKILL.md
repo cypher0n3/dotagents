@@ -227,9 +227,18 @@ Run checks and gates as the `just-ci` skill directs.
 
 ### Configuration Precedence
 
-The more explicitly set value wins, in the fixed order runtime flag, then environment variable, then configuration.
-A value authored in a selected document (a scenario, a battery, a defaults file) is configuration-tier, however specifically that document was chosen for the run.
-This is a stable rule across the board; do not re-derive precedence from how specific a source feels.
+Most specific wins, always.
+Take each setting from the first of these that sets it:
+
+1. A command-line flag.
+2. A positional command-line value.
+3. A value from an input file named on the command line.
+4. An environment variable.
+5. A configuration file.
+6. The built-in default.
+
+A file that only replaces the configuration file, such as --config FILE, ranks as the configuration file.
+Use this order in every tool unless a prior convention was established.
 
 ### Source Control and Workflow
 

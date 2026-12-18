@@ -46,14 +46,14 @@ Exit codes: 0 for success, 3 when `check-in` or `watch` finds a pool stale or un
 
 The `budget.pools[]` entries of the coordinator's policy ([Budget Allowance Policy](agent-fleet.md#budget-allowance-policy)) are the only declarations of a pool.
 A lead fleet's policy refers to a pool by name only, and where the fleet lowers an allowance it keeps a `fleet_override` entry.
-The coordinator's policy is found by the name the lead's policy already gives its coordinator: it is the one policy at `$XDG_CONFIG_HOME/fleet-monitor/*/policy.yaml` (default `~/.config/fleet-monitor/*/policy.yaml`) whose `coordinator` section has that name.
+The coordinator's policy is found by the name the lead's policy already gives its coordinator: it is the one policy at `$XDG_CONFIG_HOME/agent-fleet/fleets/*/policy.yaml` (default `~/.config/agent-fleet/fleets/*/policy.yaml`) whose `coordinator` section has that name.
 None, or several, is an error that names the candidates, and so is a pool name that policy does not declare; the gate and `add` read the pool's meter, allowance, and window from it.
 A declaration gains these optional keys, set once with `fleet-monitor-policy set` and not part of the pacing rules the records carry:
 
 - `unit`: `percent` (default) or `amount`; an amount pool is a pool of credit or money whose meter reports an amount.
 - `window_hours`: number, minimum 1; the expected length of the pool's window, which [Window Objects](#window-objects) checks.
 - `meter.step`: number, minimum 0, default 1; the smallest change the meter reports, such as one whole percent, and 0 for a continuous meter.
-- `members`: list of mappings with `name_pattern`, a regular expression matched against the seat's herdr name, as `seats.local` entries match; the seats that spend this pool.
+- `members`: list of mappings with `name_pattern`, a regular expression matched against the seat's herdr name; the seats that spend this pool.
 - `coordination_only`: boolean, default false; true when only leads and the coordinator spend the pool and no worker seat does.
 
 The shared `budget` mapping gains:

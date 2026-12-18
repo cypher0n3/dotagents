@@ -59,6 +59,14 @@ document-length:
     - "docs/dev_docs/**"
 
 # -----------------------------------------------------------------------------
+# heading-title-case (custom)
+# -----------------------------------------------------------------------------
+# Names whose own spelling wins over title case.
+heading-title-case:
+  ignoreWords:
+    - "macOS"
+
+# -----------------------------------------------------------------------------
 # no-h1-content (custom)
 # -----------------------------------------------------------------------------
 # Repository documentation puts only badges or a table of contents between the

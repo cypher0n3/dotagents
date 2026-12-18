@@ -1,0 +1,329 @@
+# Backend Capacity
+
+## Overview
+
+This specification defines the host-wide backend registry for local and cloud backends, the `fleet_backends.py` management tool, agent backend classification, the review-wake backend section, the cross-fleet capacity view, and host-scoped single-fleet coordinator authority.
+It builds on the `agents` map of [Fleet Configuration](fleet-config.md) and the daemon and coordinator contracts of [Agent Fleet Coordination](agent-fleet.md).
+The backend registry, local inference classification, visibility rules, and review-wake backend section moved here from [Agent Fleet Coordination](agent-fleet.md) to keep that document within the repository line limit.
+Every requirement traced here lives in [Agent Fleet Coordination Requirements](agent-fleet-requirements.md).
+
+## Backend Registry
+
+Traces To: R-FLEET-052, R-FLEET-053, R-FLEET-140, R-FLEET-141
+
+The backend registry is a plain YAML file shared by all fleets on one host, located at `$XDG_CONFIG_HOME/agent-fleet/backends.yaml` (or `~/.config/agent-fleet/backends.yaml` when `XDG_CONFIG_HOME` is unset), in the folder of [Fleet Configuration Folder](config-paths.md), by default, unless overridden by `backends.registry` in a fleet's policy.
+When a mutating `fleet_backends.py` command (`add`, `set`, `unset`, `limit`, `remove`) runs without `--fleet` and without `--registry`, it resolves every configured fleet on the host through `backends.registry_path`, with an omitted `backends.registry` resolving to the host default.
+If any configured fleet's policy fails validation, the mutating command refuses with exit code 1 and names that fleet.
+If the resolved paths differ across fleets, the mutating command refuses with exit code 1, lists each fleet with its resolved path, and tells the caller to pass `--fleet NAME` or `--registry PATH`.
+When every configured fleet resolves to one path, the command uses it; when no fleet is configured, it uses the host default.
+Read commands (`list`, `show`, `usage`, `validate`) without `--fleet` and without `--registry` do not refuse when fleets resolve to differing paths or when a fleet's policy fails validation, because read commands are how an operator or coordinator diagnoses the mismatch:
+
+- When fleets resolve to differing registry files, `list`, `show`, and `usage` read each fleet's own file and tag each entry with its `registry` path, and `usage` still covers every fleet.
+- When a configured fleet's policy fails validation, `list`, `show`, and `usage` exit 0, report that fleet's values as `unknown`, and print a warning naming the fleet and its error.
+- `validate` reports both differing paths and invalid fleet policies as problems and exits nonzero.
+
+It is configuration like the policy and holds no fleet state.
+The real file belongs to private configuration because it names private hosts and endpoints.
+The public repository carries only the schema, `skills/agent-fleet/references/backend-registry-schema.yaml`, and an example, `skills/agent-fleet/references/backend-registry-example.yaml`, which uses placeholder host names and example ruling numbers.
+
+Each entry represents one local backend or one cloud account or plan, so two plans of one provider are two entries.
+No entry, including its `notes`, holds credentials or account identifiers.
+Budgets stay in the budget pools; this file holds thread limits only.
+
+```yaml
+backends:
+  - name: gpu-a
+    type: local
+    endpoint: http://gpu-server-a.example:8080
+    models: ["example-model"]
+    lanes: 4
+    status: available
+    lane_limits:
+      - holder: alpha
+        lanes: 3
+        ruling: "example-log:1"
+  - name: example-cloud
+    type: cloud
+    lanes: 6
+    status: available
+    notes: >-
+      Best for long reviews.
+      Slow in the early afternoon, so start big jobs before noon.
+    lane_limits:
+      - holder: alpha
+        lanes: 4
+        ruling: "example-log:2"
+      - holder: beta
+        lanes: 2
+        ruling: "example-log:2"
+```
+
+The file has one top-level key, `backends`, a list with one entry per backend and these keys:
+
+- `name`: string, required, unique, matching `[a-z][a-z0-9_-]{0,31}`.
+- `type`: string, required; `local` or `cloud`.
+- `lanes`: integer, required, minimum 1; the most threads that may work at once across all fleets.
+  For a cloud service the operator sets it, since providers do not report one.
+- `status`: string, required; one of `available`, `reserved`, `away`, or `suspect`.
+- `endpoint`: string; required for `local` and refused for `cloud`; the base URL the local backend serves requests on.
+- `models`: list of strings; required and non-empty for `local` and refused for `cloud`; the models the local backend serves.
+- `load`: mapping; optional for `local` and refused for `cloud`; how to read live load, absent when a local backend offers no status endpoint:
+  - `kind`: string, required; `prometheus` for a Prometheus-style `/metrics` endpoint such as llama.cpp serves, or `ollama_ps` for Ollama's `/api/ps`.
+  - `path`: string, required; the path appended to `endpoint`, for example `/metrics` or `/api/ps`.
+  - `metric`: string; required for `prometheus`, the gauge whose value is the number of requests in flight.
+- `notes`: string, optional for both `local` and `cloud`; free-form information or instructions for whoever uses the backend, in short prose of at most 500 characters.
+  Leads and the coordinator read it before they put an agent on the backend, and no tool acts on it.
+  A limit or status belongs in its own key, which wins over `notes`.
+- `lane_limits`: list, optional; each entry a mapping with:
+  - `holder`: string, required; a fleet name or host name that shares the backend.
+  - `lanes`: integer, required, minimum 0; the holder's limit.
+  - `ruling`: string, required; the operator ruling behind the limit, as `<log-id>:<number>`; coordinator moves cite a standing ruling recorded with `--evidence` in the coordinator's private decision log.
+
+The schema and validator enforce that `lane_limits` holders are unique within a backend, that `type` governs the required and refused keys, and that `notes` is at most 500 characters.
+The sum of `lane_limits` is not required to equal `lanes`, since limits are visibility only.
+In a fleet's policy, `backends.holders` (list of strings, default the fleet name) names the holders this fleet counts as, and this fleet's limit on a backend is the entry whose `holder` is the first of those names that has one.
+`backends.timeout_seconds` (integer, minimum 1, default 3) bounds each live load read.
+
+## Agent Classification and Launch Rules
+
+Traces To: R-FLEET-052, R-FLEET-137
+
+An agent's entry in the project fleet configuration is the only source for which backend that agent uses, and the registry's `type` says whether that backend is local or cloud.
+One shared function, `backends.local_backend`, is the only function that decides whether an agent counts as local or cloud.
+
+- An agent counts as local only when its entry sets `backend` and that name resolves to a readable `local` entry in the registry.
+- Every other agent (an agent naming a `cloud` entry, an agent naming a missing entry, an agent when the registry is missing or unreadable, an agent with no `backend`, or an agent with no entry) counts as cloud, so a missing entry or unreadable registry can only block local notional work.
+- An agent with no `backend` is counted as `unassigned` in wakes and capacity views instead of being guessed from its kind or model.
+- A cloud `backend` is passed to the agent's launch command only when its kind defines a `backend` template in `setting_args`, and is not an error when the kind has none.
+- A local `backend` requires a `backend` template in the kind's `setting_args` when generating commands.
+  No shipped kind has one yet, because `setting_args` templates ship only after a live check.
+- The fleet policy does not hold `seats.local`, the policy schema refuses that key, and the backend is never stored in fleet state.
+
+## Visibility Without Enforcement and Counting Use
+
+Traces To: R-FLEET-054, R-FLEET-140, R-FLEET-145
+
+Limits for both local and cloud backends stay information only under R-FLEET-054: no tool or daemon leases, locks, or refuses a launch or notional seat by backend capacity.
+Use is counted from live sources:
+
+- One agent that herdr reports as `working` is one thread in use, and idle agents use none.
+- Because herdr does not report subagents that an agent runs inside its own session, each wake line says `agents`, and a lead counts subagents against its limit itself.
+- A local backend's own load reading is shown beside the agent count, because other programs may use it.
+- Ollama's `/api/ps` reports loaded models and not requests in flight, so its reading is shown as `load unknown (<n> models loaded)` instead of reporting loaded models as requests in flight.
+- Any value that cannot be read is reported as `unknown`, never `0`.
+- Coordinator limit moves follow [Coordinator Role](agent-fleet.md#coordinator-role) and preserve the backend total, append their old and new limits to the event log, and rely on leads reporting spare or starved capacity rather than taking another fleet's share.
+
+## Wake Section
+
+Every wake that encourages dispatching carries the `Backends:` section, so a lead sees its thread limits and current use before it starts work.
+Those are the wakes whose reasons include `work-pending`, `backlog-review`, or `hourly-duties`, as [Wake Triggers](#wake-triggers) defines them.
+
+The section has a line for each backend the fleet's agents use or the fleet has a limit on, so spare capacity on an unused backend shows too, and one for unassigned agents:
+
+```text
+Backends: do not dispatch past a limit. Count your subagents. With no spare thread, leave ready work queued; that is not idleness.
+  gpu-a: status available, load 3 of 4, agents 3 (2 working), limit 3, spare 1
+  example-cloud: status available, agents 5 (4 working), limit 4, spare 0
+  unassigned: agents 1 (1 working)
+```
+
+- The heading carries the reminder, and it is the only place a wake states it.
+  A lead starts at most `spare` more threads on a backend, its own subagents included.
+- `spare` is the fleet's limit minus its working agents, never below 0.
+  It is `unknown` when either number cannot be read, and left out when the fleet has no limit.
+- `OVER LIMIT` keeps its meaning and stands in place of `spare`.
+- A backend whose `status` is not `available` shows its status and no `spare`.
+- A wake with no backend line to show leaves out the heading and its lines, and keeps the line of [Minimum Working Agents](#minimum-working-agents).
+- When the registry cannot be read, the wake carries the existing degraded warning in place of the section.
+- The section is built from one reading for each wake, and informs the lead without blocking a dispatch.
+
+### Wake Triggers
+
+Three things wake a lead, and nothing else does.
+Only the first needs the lead to be idle, meaning herdr reports it `idle` or `done`.
+Ready work means actionable board tasks with status `pending`; `in_progress` tasks alone do not count as ready work.
+
+1. The fleet is below its minimum, its lead is idle, and the fleet is not full.
+   - With ready work on the board, the reason is `work-pending`, and it repeats under the existing cooldown and hourly cap.
+   - With no ready work, the reason is `backlog-review`, sent once each time the fleet enters that state, and then left to the hourly wake.
+     It stays pending until delivered, so a busy lead gets it when it next goes idle, if the state still holds.
+2. The hourly duties are due, every `prompting.duty_seconds`, whatever the lead's state.
+   `hourly-duties` now fires on its own.
+3. An agent may be hung: `stall-likely` or `blocked: <agent>`, whatever the lead's state, spaced by `hang_watch.min_minutes_between_wakes` as today.
+
+What used to fire on its own becomes content:
+
+- Blocked tasks, the running review, and the backlog review are listed in the hourly wake when they apply, and blocked tasks also in a `work-pending` or `backlog-review` wake.
+  `board-blocked` and `running-review` are no longer reasons.
+- The no-idle reminder goes in the lead's next wake of any reason, and `no-idle-violation` is no longer a reason.
+- `prompting.backlog_review_seconds`, `prompting.review_seconds`, and `gates.running_review_max_agents` have no use left and are removed.
+  A policy that still holds one loads, and `check` and the daemon's log name it as ignored.
+
+The outcome check changes with the triggers:
+
+- It opens only for a delivered wake that finds the fleet below its minimum and not full, so a busy or full fleet never collects a miss.
+- After the first miss, the next window starts when the wake carrying the reminder is delivered, so the coordinator is not alerted before the lead has seen it.
+- The later steps of the ladder, the alerts for a hung or missing lead, and the coordinator's own duty wakes stay as they are.
+
+### No Idleness Within Limits
+
+Today's wake text pushes a lead to keep agents busy and never says when to stop, so leads dispatch past their limits.
+The "No idleness" rule in the `agent-fleet` skill gains one sentence: limits come first, and ready work waiting for a thread is queued work, not idleness.
+The short form in wakes, the kickoff seed, and the example lead `AGENTS.md` say "within backend limits" where they tell a lead to refill, queue, or dispatch.
+The example's line about keeping agents busy says the same.
+A lead that is at its limits with ready work waiting asks the coordinator for more threads, or escalates when there is none, and does not exceed the limit meanwhile.
+
+### Minimum Working Agents
+
+`gates.min_other_agents_working` is how many worker agents a lead keeps working while ready work remains, and its default becomes 1 in place of 3.
+
+- A wake that carries the `Backends:` section starts that section with a line giving the count and the setting, even when it has no backend line to show:
+
+  ```text
+  Working agents: 0, minimum 1 while ready work remains
+  ```
+
+- The minimum is a floor and not a target, and backend limits come first: a full fleet below its minimum is not at fault.
+- The under-dispatch alarm and the lead's own alarm step use the same setting, and neither counts a full fleet.
+- The default changes in the policy defaults, the schema example, the setup commands, and the example lead `AGENTS.md`.
+  Text that quotes the number points to the setting instead.
+- A policy file that already sets the key keeps its value, so an existing fleet is changed with `fleet_monitor_policy.py set gates.min_other_agents_working 1`.
+
+### Full Fleets
+
+The daemon leaves `work-pending` and `backlog-review` out of a tick's reasons when the fleet is full, because both low-work reasons require spare capacity.
+
+- A fleet is full when it has at least one limit or assigned worker, and every backend that it has a limit on or that a worker's entry names has no spare thread or a `status` other than `available`.
+- The low-work wake still goes out when that cannot be shown: a worker entry with no `backend`, an available backend with no limit for the fleet, or a limit, working count, or registry that cannot be read.
+- Only `work-pending` and `backlog-review` are held; hourly duties and hang reasons keep their own cadence.
+  The hourly wake still goes out on a full fleet and lists the empty board when applicable.
+- The tick's log entry names the held reason as `work-pending: fleet full` or `backlog-review: fleet full`.
+  A held reason consumes no cooldown, and fires on the first tick after a thread frees if the lead is idle and the low-work state still holds.
+  A held backlog review fires once after release when the fleet remains below its minimum with no ready work.
+  A wake delivered for another reason while full does not delay that release.
+- No setting turns this off.
+
+## Backend Registry Tool
+
+Traces To: R-FLEET-142, R-FLEET-143
+
+`skills/agent-fleet/scripts/fleet_backends.py` is the one command-line tool for the backend registry, in the style of `fleet_agents.py`.
+It replaces the `fleet_monitor_policy.py backends` subcommands, which are removed with no alias.
+It is Python with the standard library only, with its logic in `skills/agent-fleet/scripts/agent_fleet_lib/`.
+
+### Commands
+
+The tool supports these subcommands:
+
+- `list [--type local|cloud]`: prints the entries in YAML, with limits and notes, optionally filtered by type.
+- `show NAME`: prints one entry in YAML, with its limits and notes.
+- `add NAME --type TYPE --lanes N [--ruling LOG:N] [--status S] [--notes TEXT] [--endpoint URL] [--model M ...]`: creates a new entry, with `status` defaulting to `available`.
+  Refuses a name that already exists and names `set`.
+- `set NAME KEY VALUE`: changes one scalar setting (`lanes`, `status`, `notes`, `endpoint`, or `type`).
+  `set NAME lanes N [--ruling LOG:N]` updates total lanes.
+  `set NAME models --model M [--model M ...]` replaces the model list.
+  `set NAME load --kind KIND --path PATH [--metric NAME]` sets how live load is read for a local backend.
+- `unset NAME KEY`: clears an optional setting (`notes` or `load`).
+- `limit NAME FLEET N --ruling LOG:N`: sets one fleet's limit on the backend.
+- `limit NAME FLEET --remove`: removes one fleet's limit from the backend.
+- `limit NAME --move N --from FLEET --to FLEET --ruling LOG:N`: lowers the `--from` fleet's limit by `N` and raises the `--to` fleet's limit by `N` in one atomic write, so the total across the two fleets never changes; refuses when `--from` has no limit or its limit is below `N`.
+- `remove NAME [--ruling LOG:N]`: deletes the entry, and refuses while any configured fleet's agent entry names it, listing those agents.
+- `validate`: checks the registry file against its schema and cross-checks all configured fleets' agent entries for unknown backend names.
+- `usage [--fleet NAME]`: prints the cross-fleet capacity view defined in [Capacity View](#capacity-view).
+
+Every command other than `add`, `list`, `validate`, and `usage` refuses an unknown backend name and lists the known names.
+Each mutating command validates the resulting document before an atomic write under the shared lock, so an invalid change leaves the file untouched, and preserves comments and untouched keys.
+Each mutation appends an event to the event log with the old and new values, omitting endpoints so private addresses never enter the log.
+
+### Caller Guard and Rulings
+
+Anyone may run the read commands (`list`, `show`, `validate`, `usage`).
+Only the coordinator, the lead holding the coordinator role on a single-fleet host, or the operator may run a mutating command (`add`, `set`, `unset`, `limit`, `remove`).
+The tool checks the caller by `HERDR_PANE_ID` against live herdr state, following the same guard pattern as budget grants (R-FLEET-098):
+
+1. A caller with `HERDR_PANE_ID` unset or empty is outside herdr, which is the operator, and is allowed.
+2. Otherwise, the tool resolves the host's coordinator role holder (the configured coordinator, or the single-fleet lead holding the coordinator role under [Host-Scoped Coordination and Single-Fleet Hosts](#host-scoped-coordination-and-single-fleet-hosts)).
+   If the caller's `HERDR_PANE_ID` matches that live seat's pane, the caller is allowed.
+3. Any other caller is refused with a non-zero exit code naming the coordinator role holder (or `the operator` when there is none).
+
+The coordinator role changes `status`, `notes`, and `lane_limits` within `lanes` on its own call, with limit moves under R-FLEET-125.
+Adding or removing a backend and changing `lanes` follow the operator's word, so `add`, `remove`, and `set NAME lanes` require `--ruling LOG:N` when the caller is not the operator.
+
+## Capacity View
+
+Traces To: R-FLEET-144, R-FLEET-145
+
+`fleet_backends.py usage [--fleet NAME]` reads the shared registry, each configured fleet's policy and agent entries, each fleet's task board, and the live herdr listing, and prints YAML:
+
+```yaml
+backends:
+  - name: example-cloud
+    type: cloud
+    status: available
+    notes: Best for long reviews.
+    lanes: 6
+    working: 4
+    spare: 2
+    fleets:
+      - fleet: alpha
+        limit: 4
+        working: 4
+        spare: 0
+        ready_tasks: 3
+      - fleet: beta
+        limit: 2
+        working: 0
+        spare: 2
+        ready_tasks: 0
+```
+
+- By default it covers every configured fleet on the host, and `--fleet NAME` filters the fleet list to one fleet.
+- For each backend, `working` is the count of live `working` agents assigned to that backend across the fleets, and `spare` is `max(0, lanes - working)` (or `unknown` when herdr is unreadable).
+- For each local backend, live load is included when readable, with Ollama's reading shown as `unknown` plus its loaded-model count rather than requests in flight.
+- For each fleet entry, `limit` is the fleet's lane limit on that backend (or `null`/omitted when none is set), `working` is the fleet's live `working` agents on that backend, `spare` is `max(0, limit - working)` when a limit is set (or `unknown` when unreadable), and `ready_tasks` counts unblocked, unstarted (`pending`, actionable) tasks on the fleet's board.
+- Agents with no `backend` are reported under an `unassigned` summary entry when present.
+- `notes` is printed here and by `show`, and omitted from wakes.
+- Any value that cannot be read (unreadable registry, unreachable herdr, unreadable board, or unreadable fleet config) is reported as `unknown`, never `0`.
+- `usage` is strictly read-only: it stores nothing and changes nothing.
+
+The coordinator runs `usage` before moving allocation under R-FLEET-125, and a lead may run it at any time.
+
+## Host-Scoped Coordination and Single-Fleet Hosts
+
+Traces To: R-FLEET-030, R-FLEET-051, R-FLEET-098, R-FLEET-146
+
+Coordination covers the fleets on one host.
+Coordinating fleets across hosts is out of scope, and this tooling does not support cross-host messaging or a cross-host relay.
+
+On a host with one configured fleet and no coordinator, that fleet's lead holds the coordinator role as well as its own:
+
+- "One configured fleet" means one fleet policy file under `$XDG_CONFIG_HOME/agent-fleet/fleets/<fleet>/policy.yaml`, regardless of which fleets happen to be running.
+- When the single fleet has one lead, that lead holds the coordinator role.
+- When the single fleet has several leads, its policy names the lead holding the role in `coordinator_lead` (string, matching a lead in `leads[]`); with none named, no lead holds the role and `fleet_monitor_policy.py check` reports that.
+- The lead holding the coordinator role has the coordinator's duties and authority, including non-money budget grants under R-FLEET-098, registry changes under R-FLEET-143, and reading timed check results.
+- Operator-only actions (money pools, hard caps, allowances, reserves, reset-eve windows, and the R-FLEET-036 list) stay the operator's.
+- The rule that a coordinator owns no project work does not apply to a single-fleet lead holding the role, and there is no other fleet to move allocation to or from.
+- Tools accept that lead's herdr pane wherever they accept the coordinator's pane, and wakes name it as holding the coordinator role.
+- A host with several configured fleets and no coordinator keeps the narrower rule of R-FLEET-051, where each lead makes only the small calls for its own fleet and cannot make grants or change the registry.
+- Adding a second configured fleet ends the single-fleet rule, and `fleet_monitor_policy.py check` reports that a coordinator is needed.
+
+## Verification
+
+Unit and functional tests cover this contract:
+
+- Registry schema tests cover required and refused keys for `local` and `cloud`, `lane_limits` uniqueness, and the 500-character limit on `notes`.
+- Agent classification and notional gate tests cover an agent on a `local` entry, a `cloud` entry, a missing entry, an unreadable registry, and no `backend`, with the gate allowing only the readable `local` entry and launch command generation accepting a cloud `backend` without a template.
+- `fleet_backends.py` tests cover every create, read, update, and delete command, limit moves that preserve totals, refused invalid changes leaving the file untouched, comment preservation, event logging without endpoints, `remove` refusal when referenced by an agent entry, and caller and `--ruling` checks.
+- Wake-trigger tests cover idle and working leads, low-work state entry and delivery, independent hourly duties, hang reasons, content-only reviews and blocked tasks, obsolete settings, and reminder delivery before the second outcome window.
+  `TriggerTests.test_in_progress_is_not_ready_work` in the [wake-trigger tests](../../.ci_scripts/test_fleet_wake_triggers.py) proves that an `in_progress`-only board selects `backlog-review`.
+- Full-fleet tests cover both held low-work reasons, their named log entries, hourly and hang wakes while full, the empty-board content, no outcome miss or alarm while full, unknown capacity permitting wakes, and first-tick release without cooldown, with backlog review sent once.
+- Dispatch-wake tests cover the exact reminder, spare and unknown values, unavailable and over-limit backends, unused limited backends, the working-agent minimum line with and without backend lines, the default of 1, preserved configured values, and no-idle wording in wakes, kickoff, and the example.
+- Review-wake tests cover local and cloud backend lines, `agents` wording, `OVER LIMIT`, `unassigned` agents, omitted `notes`, and Ollama's `load unknown (<n> models loaded)` wording.
+- `usage` tests cover multi-fleet capacity output with a fake herdr, `--fleet` filtering, `ready_tasks`, and `unknown` reporting for unreadable boards, herdr, and registries.
+- Single-fleet coordinator role tests cover one fleet with one lead, one fleet with several leads (with and without `coordinator_lead`), two fleets with no coordinator, grants, registry mutation guards, wakes, and `fleet_monitor_policy.py check`.
+
+## Traceability
+
+- [Agent Fleet Coordination Requirements](agent-fleet-requirements.md) (R-FLEET-030, R-FLEET-051, R-FLEET-052, R-FLEET-053, R-FLEET-054, R-FLEET-055, R-FLEET-098, R-FLEET-125, R-FLEET-137, R-FLEET-140 through R-FLEET-150)
+- [Agent Fleet Coordination](agent-fleet.md)
+- [Fleet Configuration and Agent File Layout](fleet-config.md)
