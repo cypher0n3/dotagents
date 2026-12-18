@@ -166,6 +166,7 @@ Each such action found in an event log must cite a ruling as `<log-id>:<number>`
 
 ## Decision Log Rulings
 
+- The decision log is the sole record of operator provenance; no work product (code, requirements, specifications, feature files, or documentation) cites a decision-log card, letter, or ruling.
 - An operator ruling is an answer given by the operator.
   Record it with `--evidence`, quoting the operator verbatim with where and when the answer was given; an agent message or unquoted answer grants no operator authority.
   The log numbers each one `meta.last_ruling + 1`, in recorded order, never reuses or changes a number, even after archiving.

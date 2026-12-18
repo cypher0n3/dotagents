@@ -55,6 +55,7 @@ The shipped roles are:
 - `feature-author`: `feature-author`.
 - `planner`: `planner`.
 - `researcher`: `researcher`.
+- `architect`: `architect`.
 
 The subagent names are the files of `agent_sources/`, which [Shared Agent Templates](shared-agent-templates.md) generates into each tool's agent files.
 `dispatched: false` is a rule for the agent instructions, as the envoy's no-dispatch rule is, and no tool enforces it.
@@ -200,6 +201,14 @@ Traces To: R-ROLE-021
 A watcher is an agent with the `watcher` role: it watches seats, notifications, or events and relays what matters.
 It is normally `persistent`, always running and waiting, and it is idle by design.
 The hang watch never flags a watcher's idleness as a hang, though it still flags a missing pane and a watcher that stops mid-task.
+
+## Architect Interim Rulings
+
+Traces To: R-ROLE-022
+
+An `architect` ruling made without an operator decision is recorded as a decision card's recommendation and silent default, and the architect never answers that card.
+Work may proceed on that silent default while the fleet is within its budget pace, as the fleet policy's pace check reports.
+A draft specification written from an interim ruling carries an interim note with the ruling's date and no reference to the decision log.
 
 ## Subagent Definitions
 

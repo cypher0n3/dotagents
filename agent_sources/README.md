@@ -38,6 +38,8 @@ A project can override any agent by putting a file with the same name in its too
   Tier `standard`; preloads `engineering-principles`, `spec-authoring`, `requirements-authoring`, and `markdown-writer`.
 - [`feature-author`](feature-author.md) - writes and revises Gherkin feature files that trace to requirements and specifications, then lints them.
   Tier `standard`; preloads `engineering-principles`, `feature-files-authoring`, and `markdown-writer`.
+- [`architect`](architect.md) - answers design, specification, and rules questions against the repository's record, and records interim rulings where no operator decision exists.
+  Tier `strong`; preloads `engineering-principles`, `decision-log`, `spec-authoring`, and `requirements-authoring`; shares the color `blue` with `researcher`.
 - [`docs-writer`](docs-writer.md) - writes, revises, and audits Markdown documentation against the repository's own conventions and leaves it lint clean.
   Tier `standard`; preloads `markdown-writer`, and loads the skill for the document type, or `code-review-precision` for an audit, on match.
 
