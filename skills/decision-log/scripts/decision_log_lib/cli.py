@@ -105,7 +105,8 @@ def build_parser() -> TolerantParser:
                         "(default: herdr pane $HERDR_PANE_ID)")
     answer.add_argument("--evidence-when", metavar="TIMESTAMP",
                         help=f"When they were given, normalised to {_UTC_FORM} (default: now)")
-    answer.add_argument("--option", help="The chosen option's letter or text; one the card lacks is added")
+    answer.add_argument("--option", help=("The chosen option's letter or text; text that matches no option "
+                                          "adds one, and a letter the card lacks is an error"))
     answer.add_argument("--option-text", type=_free_text("--option-text"), help="The text of an option the answer adds")
     answer.add_argument("--note", type=_free_text("--note"))
     answer.add_argument("--by")
