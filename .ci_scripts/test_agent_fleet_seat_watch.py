@@ -28,7 +28,7 @@ class Fleet:
     def __init__(self, base: Path) -> None:
         self.base = base
         self.env = {"HOME": str(base), "XDG_CONFIG_HOME": str(base / "cfg"), "XDG_STATE_HOME": str(base / "st")}
-        self.config = base / "cfg" / "fleet-monitor" / "alpha"
+        self.config = base / "cfg" / "agent-fleet" / "fleets" / "alpha"
         self.log = base / "st" / "fleet-monitor" / "alpha" / "event_log.yaml"
         self.policy = copy.deepcopy(policy_mod.DEFAULT_POLICY)
         self.policy["leads"] = [policy_mod.new_lead("work_area", str(make_work_root(base)), NO_XDG_ENV)]

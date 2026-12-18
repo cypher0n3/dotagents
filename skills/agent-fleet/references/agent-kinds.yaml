@@ -7,17 +7,40 @@
 # Live verification of each kind is run by the verification agent, which may propose changes; accepted proposals
 # are folded into this file and the compatibility matrix. claude, codex, cursor, agy, and xorc were verified live
 # on 2026-12-11; pi was verified earlier.
+# A quit-line relaunch logs the id taken from that line, or unknown when the line has none.
+# It does not log the display text "from the exit line".
+# An up relaunch takes herdr's id when trusted and present, else the quit line.
+# Stop logs that id, else the quit line this exit printed, else the last logged id unchanged.
+# A logged resume of an id keeps that id unless a later quit line names another. A fresh start needs a quit line after its echo.
+# A launch logs unknown before the start.
+# A relaunch logs a session id only after the start succeeds. --fresh logs unknown before the start.
+# quit_line is the resume line after this tool's start-command echo, not session_source text.
+# herdr false never takes herdr's id, including after --wait.
+# A codex title matches "{name} | *". The naming send passes --again.
+# A refused or queued send is not a delivered naming send.
+# The last exact start echo is the anchor, and a quit id is a line after it.
+# Stop waits for an empty input box and resends the exit once with --again when it was not typed.
 
 agent_kinds:
   pi:
     verified: true
+    session_args:
+      - "--session"
+      - "{session_uuid}"
+    setting_args:
+      model:
+        - "--model"
+        - "{model}"
+      effort:
+        - "--thinking"
+        - "{effort}"
     task_commands:
       new_precise: "/goal-direct {brief}"
       new_draft: "/goal"
       redirect_running: "/goal-tweak {guidance}"
       resume_idle: "/goal-resume"
-    relaunch_command: "herdr agent start {name} --pane {pane} --kind pi -- --session {session_uuid}"
     session_naming: "/name {name}"
+    title: "{name}"
     exit_command: "/quit"
     state_field: "agent_status"
     stall_ignore: []
@@ -31,13 +54,23 @@ agent_kinds:
 
   claude:
     verified: true
+    session_args:
+      - "--resume"
+      - "{session_uuid}"
+    setting_args:
+      model:
+        - "--model"
+        - "{model}"
+      effort:
+        - "--effort"
+        - "{effort}"
     task_commands:
       new_precise: "/goal {brief}"
       new_draft: "/goal {brief}"
       redirect_running: "/goal {brief}"
       resume_idle: "/goal resume"
-    relaunch_command: "herdr agent start {name} --pane {pane} --kind claude -- --resume {session_uuid}"
     session_naming: "/rename {name}"
+    title: "{name}"
     exit_command: "/exit"
     state_field: "agent_status"
     stall_ignore:
@@ -61,23 +94,33 @@ agent_kinds:
     goal_loop: true
     delivery:
       mode: prompt
-    session_source: "herdr agent_session.value; also printed on /exit as 'claude ... --resume <uuid>'"
+    session_source: "the /exit line 'claude ... --resume <uuid>'; herdr agent_session is not a resume id"
+    quit_line:
+      pattern: "claude ... --resume <uuid>"
+      herdr: false
     interrupt_key: "Esc"
     trust:
       step: prompt_per_folder
-      detail: "The first start in a new folder shows a folder-trust dialog, which herdr reports as blocked; accept it at dispatch."
-      record: "~/.claude.json, the user config's projects map: projects.\"<path>\".hasTrustDialogAccepted"
+      detail: "The first start in a new folder shows a folder-trust dialog, which herdr reports as blocked. The tool does not answer. Accept the dialog, then run the remaining command the tool printed."
+      record: "~/.claude.json, projects.\"<path>\".hasTrustDialogAccepted, where <path> is the agent home or any ancestor up to and including the git root. When the home has no git root, only the home is checked."
     notes: "Verified live 2026-12-11. A brief saying 'show me the plan, do not edit' only drafts. A new /goal replaces the active one and restarts the goal timer. After Esc the goal stays active, so /goal resume continues it."
 
   codex:
     verified: true
+    session_args:
+      - "resume"
+      - "{session_uuid}"
+    setting_args:
+      model:
+        - "--model"
+        - "{model}"
     task_commands:
       new_precise: "TASK: {brief}"
       new_draft: "TASK: {brief}"
       redirect_running: "TASK: {brief}"
       resume_idle: "TASK: continue"
-    relaunch_command: "herdr agent start {name} --pane {pane} --kind codex -- resume {session_uuid}"
     session_naming: "/rename {name}"
+    title: "{name} | *"
     exit_command: "/quit"
     state_field: "agent_status"
     stall_ignore:
@@ -106,22 +149,34 @@ agent_kinds:
     delivery:
       mode: prompt
     session_source: "agent_session is null on first start; take the uuid from the /quit line 'codex resume <uuid>' or the ~/.codex/sessions rollout file name"
+    quit_line:
+      pattern: "codex resume <uuid>"
     interrupt_key: "Esc"
     trust:
       step: prompt_per_folder
-      detail: "The first start in a new folder asks to trust it; accept it at dispatch."
-      record: "~/.codex/config.toml, [projects.\"<path>\"] trust_level = \"trusted\""
+      detail: "The first start in a new folder asks to trust it. The tool does not answer. Accept the dialog, then run the remaining command the tool printed."
+      record: "~/.codex/config.toml, [projects.\"<path>\"] trust_level = \"trusted\", where <path> is the agent home or any ancestor up to and including the git root. When the home has no git root, only the home is checked."
+    blocked_pattern: '^\s*1\.\s+Trust and continue\b'
+    detection_gaps:
+      - "The first-start trust dialog can be reported as idle; blocked_pattern keys on the choice row '1. Trust and continue'."
     notes: "Verified live 2026-12-11 with plain {brief} and continue; the fleet keeps the TASK: prefix so plain-prompt dispatches stay greppable. A mid-turn message is applied at the next tool boundary."
 
   cursor:
     verified: true
+    session_args:
+      - "--resume"
+      - "{session_uuid}"
+    setting_args:
+      model:
+        - "--model"
+        - "{model}"
     task_commands:
       new_precise: "TASK: {brief}"
       new_draft: "TASK: {brief}"
       redirect_running: "TASK: {brief}"
       resume_idle: "TASK: continue"
-    relaunch_command: "herdr agent start {name} --pane {pane} --kind cursor -- --resume={session_uuid}"
     session_naming: "/rename {name}"
+    title: "{name}"
     exit_command: "/quit"
     state_field: "agent_status"
     stall_ignore:
@@ -142,11 +197,13 @@ agent_kinds:
     delivery:
       mode: prompt
     session_source: "herdr agent_session.value (the chat id); also printed on /quit as 'agent --resume=<id>'"
+    quit_line:
+      pattern: "agent --resume=<id>"
     interrupt_key: "Esc"
     trust:
       step: prompt_per_folder
-      detail: "The first start in a new folder shows 'Workspace Trust Required'; accept it at dispatch."
-      record: "~/.cursor/projects/<slug>/.workspace-trusted, where <slug> is the folder path without its leading slash, with slashes as hyphens"
+      detail: "The first start in a new folder shows Workspace Trust Required. The tool does not answer. Accept the dialog, then run the remaining command the tool printed."
+      record: "~/.cursor/projects/<slug>/.workspace-trusted, where <slug> is the resolved path with each run of characters other than ASCII letters and digits replaced by one hyphen, and with leading and trailing hyphens dropped"
     blocked_pattern: '^\s*[│┃║|]?\s*▶\s*\[a\]\s*Trust this workspace'
     detection_gaps:
       - "The first-start Workspace Trust Required dialog is reported as idle, not blocked; blocked_pattern keys on the live '▶ [a] Trust this workspace' selector, because the dialog box stays drawn after trust is accepted."
@@ -154,12 +211,17 @@ agent_kinds:
 
   agy:
     verified: true
+    session_args:
+      - "--conversation={session_uuid}"
+    setting_args:
+      model:
+        - "--model"
+        - "{model}"
     task_commands:
       new_precise: "/goal {brief}"
       new_draft: "/goal {brief}"
       redirect_running: "/goal-tweak {guidance}"
       resume_idle: "/goal resume"
-    relaunch_command: "herdr agent start {name} --pane {pane} --kind agy -- --conversation={session_uuid}"
     exit_command: "/quit"
     state_field: "agent_status"
     stall_ignore:
@@ -175,22 +237,22 @@ agent_kinds:
     goal_loop: true
     delivery:
       mode: prompt
-    session_source: "herdr agent_session.value (source herdr:antigravity_cli, the conversation id); also the /quit line 'agy --conversation=<id>'"
+    session_source: "herdr agent_session.value (source herdr:antigravity_cli, the conversation id)"
     interrupt_key: "Esc"
     trust:
       step: trusted_workspaces
-      detail: "Back up ~/.gemini/antigravity-cli/settings.json, add the work folder to trustedWorkspaces at dispatch, before the seat starts (it is read only at start), log the edit, and remove the entry at close."
+      detail: "The home must already be listed in trustedWorkspaces. The tool reads that list before starting and does not write the file."
       record: "~/.gemini/antigravity-cli/settings.json, trustedWorkspaces"
     notes: "Verified live 2026-12-11. /goal-tweak is queued while a step runs, then applied. The state is briefly unknown right after start, then idle."
 
   xorc:
     verified: true
+    ready: unverified
     task_commands:
       new_precise: "/goal {brief}"
       new_draft: "{brief}"
       redirect_running: "{guidance}"
       resume_idle: "/goal resume"
-    relaunch_command: "XDG_DATA_HOME={seat_dir}/data XDG_STATE_HOME={seat_dir}/state xorc --approval-mode approve-for-me --backend {backend} -r {session_uuid} {workdir}"
     exit_command: "/quit"
     state_field: "agent_status"
     stall_ignore:
@@ -208,6 +270,8 @@ agent_kinds:
       mode: run
       tui: xorc
     session_source: "agent_session is null; take the thread id from the status line 'session: <id>' or the /quit line 'xorc --resume <uuid>'"
+    quit_line:
+      pattern: "xorc --resume <uuid>"
     interrupt_key: "Ctrl+C once (twice within 2 s exits)"
     launch_env: "XDG_DATA_HOME=<seat>/data XDG_STATE_HOME=<seat>/state xorc --approval-mode approve-for-me --backend <id> <workdir>; per-seat XDG dirs keep threads apart"
     trust:
@@ -218,7 +282,7 @@ agent_kinds:
       - "A long-lived pane can lose detection mid-session (agent_not_found)."
       - "GOAL BLOCK is reported as done; the [GOAL ...] tag on the status line tells blocked from finished, and blocked_pattern reads it."
       - "agent_session is null."
-    notes: "Verified live 2026-12-11. Sends go through herdr_send.py --tui xorc (pane send-text and Enter); herdr agent prompt and agent start refuse xorc. A bare /goal prints status, so a draft is a plain message such as 'Draft a plan for X; do not edit files', and plain text steers a running goal (while blocked, '/goal <text>' queues a follow-up goal instead). After a cancel the audit worker may keep retrying and refuse resume ('another goal inference cycle is active'); /goal clear stops it. A goal may end GOAL BLOCK missing_goal_audit_result. While the Pending send (FIFO) list shows, typed text and Enter can join a queued row (Ctrl+Up selects a row, Esc deletes it), and Up or Down leaves the transcript scrolled so visible reads show stale text. On a saturated model host the provider stream timeout is 5 minutes."
+    notes: "Verified live 2026-12-11. The ready wait is unverified because no idle fixture was taken from a real pane, so a launch fails at once instead of waiting out the bound. A launch with no launch template is refused before start, so that wait is not reached. Sends go through herdr_send.py --tui xorc (pane send-text and Enter); herdr agent prompt and agent start refuse xorc. A bare /goal prints status, so a draft is a plain message such as 'Draft a plan for X; do not edit files', and plain text steers a running goal (while blocked, '/goal <text>' queues a follow-up goal instead). After a cancel the audit worker may keep retrying and refuse resume ('another goal inference cycle is active'); /goal clear stops it. A goal may end GOAL BLOCK missing_goal_audit_result. While the Pending send (FIFO) list shows, typed text and Enter can join a queued row (Ctrl+Up selects a row, Esc deletes it), and Up or Down leaves the transcript scrolled so visible reads show stale text. On a saturated model host the provider stream timeout is 5 minutes."
 
   grok:
     verified: false
@@ -227,8 +291,8 @@ agent_kinds:
       new_draft: "TASK: {brief}"
       redirect_running: "TASK: {brief}"
       resume_idle: "TASK: continue"
-    relaunch_command: "herdr agent start {name} --pane {pane} --kind grok -- --resume {session_uuid}"
     session_naming: "/rename {name}"
+    title: "{name}"
     exit_command: "/quit"
     state_field: "agent_status"
     stall_ignore: []
@@ -251,10 +315,14 @@ agent_kinds:
 #   resume_idle: Template for resuming an idle goal.
 #   Placeholders: {brief}, {guidance}
 #
-# relaunch_command: string - For fresh starts, drop the argument holding {session_uuid}, with its flag or subcommand.
-#   Placeholders: {name}, {pane}, {session_uuid}; xorc also takes {seat_dir}, {backend}, and {workdir}.
+# session_args, setting_args, launch: optional argument templates. A generated command uses them.
+#   setting_args and launch ship only after a live check. session_args may also come from the kind's
+#   documented resume form. relaunch_command is refused.
 #
 # session_naming: string - Optional thread-name command; {name} is cased here, lowercase for herdr relaunch.
+# title: string - Rule for the terminal title after that command. {name} is the agent name. * matches the rest.
+# ready: unverified - The ready wait fails at once. Omit it when the empty-box check has a real fixture.
+#   A launch with no launch template is refused before start, so this wait is not reached on that path.
 # exit_command: string - Optional command to exit the agent.
 #
 # state_field: string - Which herdr field holds the agent state.
@@ -269,11 +337,10 @@ agent_kinds:
 #
 # interrupt_key: string - The key that interrupts a running turn.
 #
-# trust: object - First-run trust handling, an explicit kickoff and dispatch step.
-#   step: none, prompt_per_folder (accept the folder-trust prompt on the first start in a new folder), or
-#   trusted_workspaces (edit the kind's trusted list at dispatch and remove the entry at close). detail: how.
-#   record: optional, where the kind records that a folder is trusted; back up a settings file before editing it,
-#   log the edit, and undo it at close.
+# trust: object - First-run trust handling. The tool never writes a trust record and never answers a dialog.
+#   step: none, prompt_per_folder (when the record is absent, stop at the dialog with needs_trust; the operator
+#   accepts it and runs the remaining command), or trusted_workspaces (read the list before start and refuse
+#   when the home is absent). detail: how. record: optional, where the kind records that a folder is trusted.
 #
 # blocked_pattern: regex string - Matched against the visible screen of an agent herdr reports as idle or done;
 #   a match means the agent is blocked, covering a herdr detection gap (xorc GOAL BLOCK, cursor trust dialog).
@@ -301,5 +368,7 @@ agent_kinds:
 #   tui: optional TUI profile name passed to the wrapper (replaces the earlier xorc-only send_flags).
 #
 # session_source: string - Source of {session_uuid}: a herdr agent get field or a regex on the pane's resume line.
+# quit_line: object - pattern is the exit's resume sample. A missing line stops and does not start.
+#   herdr false means the tool does not resume herdr's agent_session.
 #
 # notes: string - Implementation notes and verification status.

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+from collections.abc import Callable
 from pathlib import Path
 
 from . import locked_file, yaml_lite
@@ -19,9 +20,9 @@ def load_yaml(path: Path) -> object:
         raise FleetError(f"invalid YAML in {path}: {error}") from error
 
 
-def load_mapping(path: Path) -> dict:
+def load_mapping(path: Path, *, reader: Callable[[Path], object] = load_yaml) -> dict:
     """Parse the YAML file at path and require a mapping; an empty file is an empty mapping."""
-    data = load_yaml(path)
+    data = reader(path)
     if data is None:
         return {}
     if not isinstance(data, dict):

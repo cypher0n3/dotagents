@@ -12,14 +12,14 @@ import os
 from collections.abc import Callable, Iterator, Mapping
 from pathlib import Path
 
-from . import backends, budget, file_repair, fleet_config, schema_lite, yaml_lite
+from . import budget, file_repair, fleet_config, schema_lite, yaml_lite
 from .errors import FleetError
 from .lockfile import locked
 from .names import NAME_PATTERN, is_safe_name
 from .paths import REFERENCES
 from .wakefile import WakeBody, render
 from .workroot import config_for
-from .yamlio import atomic_write, dump_yaml, load_mapping, plain_mapping
+from .yamlio import atomic_write, dump_yaml, load_mapping, load_yaml, plain_mapping
 
 POLICY_SCHEMA_SOURCE = REFERENCES / "policy-schema.yaml"
 POLICY_FILE = "policy.yaml"
@@ -30,11 +30,11 @@ DEFAULT_POLICY: dict = {
     "leads": [],
     "work": {"statuses": ["pending", "in_progress"],
              "assignee_kinds": ["agent"]},
-    "gates": {"min_other_agents_working": 3, "running_review_max_agents": 3},
+    "gates": {"min_other_agents_working": 1},
     "evergreen": {"min_units": 3},
     "stall": {"seconds": 1800, "hash_lines": 20, "evidence_lines": 6},
-    "prompting": {"cooldown_seconds": 300, "max_prompts_per_hour": 6, "backlog_review_seconds": 21600,
-                  "duty_seconds": 3600, "review_seconds": 3600, "stuck_input_ticks": 2,
+    "prompting": {"cooldown_seconds": 300, "max_prompts_per_hour": 6,
+                  "duty_seconds": 3600, "stuck_input_ticks": 2,
                   "wake_file_ttl_seconds": 3600, "wake_file_retention_days": 7},
     "log": {"max_entries": 2000},
     "hang_watch": {"file": "hang_watch.yaml", "min_minutes_between_wakes": 30, "miss_ticks": 3},
@@ -113,6 +113,13 @@ def _semantic_errors(policy: dict) -> list[str]:
         errors.append(f"$.hang_watch.file: {hang_file!r} must be a file name inside the policy directory")
     if "coordinator" in policy:
         errors.extend(_coordinator_errors(policy["coordinator"]))
+    if "coordinator_lead" in policy:
+        coord_lead = policy["coordinator_lead"]
+        lead_names = {lead["name"] for lead in policy["leads"]}
+        if not is_safe_name(coord_lead):
+            errors.append(f"$.coordinator_lead: {coord_lead!r} must match [a-z][a-z0-9_-]{{0,31}}")
+        elif coord_lead not in lead_names:
+            errors.append(f"$.coordinator_lead: {coord_lead!r} must match a lead name in leads")
     if "schedule" in policy:
         errors.extend(_schedule_errors(policy["schedule"]))
     inbox = policy.get("operator_inbox")
@@ -122,12 +129,25 @@ def _semantic_errors(policy: dict) -> list[str]:
     registry = (policy.get("backends") or {}).get("registry")
     if registry is not None and not (os.path.isabs(registry) or registry.startswith("~")):
         errors.append(f"$.backends.registry: {registry!r} must be an absolute or ~-relative path")
-    return errors + backends.seat_entry_errors(policy) + budget.budget_errors(policy)
+    return errors + budget.budget_errors(policy)
+
+
+IGNORED_SETTINGS = (("prompting", "backlog_review_seconds"), ("prompting", "review_seconds"),
+                    ("gates", "running_review_max_agents"))
+
+
+def ignored_settings(policy: dict) -> list[str]:
+    """Name obsolete settings accepted only for compatibility with existing policy files."""
+    return [f"ignored: {section}.{key}" for section, key in IGNORED_SETTINGS
+            if key in (policy.get(section) or {})]
 
 
 def policy_errors(policy: dict) -> list[str]:
     """Return every way policy breaks the schema or its extra rules; the one validation every reader shares."""
     data = plain_mapping(policy)
+    for section, key in IGNORED_SETTINGS:
+        if isinstance(data.get(section), dict):
+            data[section].pop(key, None)
     errors = [str(error) for error in schema_lite.iter_errors(data, policy_schema())]
     return errors or _semantic_errors(data)
 
@@ -143,7 +163,8 @@ def require_valid(policy: dict, source: str) -> dict:
 class PolicyStore:
     """The per-fleet policy directory: policy.yaml, its seeded schema, and the hang watch list."""
 
-    def __init__(self, directory: Path) -> None:
+    def __init__(self, directory: Path, *, reader: Callable[[Path], object] = load_yaml) -> None:
+        self._reader = reader
         self.directory = directory
         self.policy_path = directory / POLICY_FILE
         self.schema_path = directory / SCHEMA_FILE
@@ -156,7 +177,7 @@ class PolicyStore:
         """Return the policy as loaded, comments kept, without validating it."""
         if not self.exists():
             raise FleetError(f"no policy at {self.policy_path}; start with: set leads.0.work_area <absolute path>")
-        return load_mapping(self.policy_path)
+        return load_mapping(self.policy_path, reader=self._reader)
 
     def load_valid(self) -> dict:
         """Return the validated policy as plain data."""
@@ -176,16 +197,9 @@ class PolicyStore:
         with locked(self.policy_path):
             policy = self.load() if self.exists() else copy.deepcopy(DEFAULT_POLICY)
             change(policy)
-            self._require_known_backends(require_valid(policy, "(not written)"))
+            require_valid(policy, "(not written)")
             self.seed_schema()
             atomic_write(self.policy_path, dump_yaml(file_repair.schema_order(policy, policy_schema())))
-
-    def _require_known_backends(self, policy: dict) -> None:
-        """Refuse a seats.local backend the registry does not hold; with no seats.local the registry is not read."""
-        if not backends.local_entries(policy):
-            return
-        path = backends.registry_path(policy, self.directory)
-        backends.require_known_backends(policy, backends.load_registry(path), path)
 
     def hang_watch_path(self, policy: dict | None = None) -> Path:
         """Return the hang watch list path named by policy, else by policy.yaml as it stands, else the default.
@@ -289,14 +303,11 @@ def _rename_lead(lead: dict, name: object, env: Mapping[str, str]) -> None:
     lead["name"] = name
 
 
-def _list_item(name: str, items: list, index: int, field: str, value: object, *, env: Mapping[str, str]) -> dict:
+def _list_item(items: list, index: int, field: str, value: object, *, env: Mapping[str, str]) -> dict:
     """Return items[index], appending a new lead when index is the next free slot."""
     if index > len(items):
         raise FleetError(f"list index {index} is past the end; the next new item is {len(items)}")
     if index == len(items):
-        if name == "local":
-            raise FleetError("add a seats.local entry whole with: local add --backend <name> "
-                             "(--name-pattern <glob> | --kind <kind> --model <model>)")
         items.append(new_lead(field, value, env, items))
     return items[index]
 
@@ -315,7 +326,7 @@ def set_key(policy: dict, key: str, value: object, env: Mapping[str, str]) -> di
         if following.isdigit():
             if not isinstance(node.get(part), list):
                 node[part] = []
-            node = _list_item(part, node[part], int(following), parts[index + 2], value, env=env)
+            node = _list_item(node[part], int(following), parts[index + 2], value, env=env)
         else:
             if not isinstance(node.get(part), dict):
                 node[part] = {}
@@ -332,16 +343,3 @@ def render_wake_sample(policy: dict) -> str:
     body = WakeBody(reasons=["work-pending", "stall-likely:<agent>", "hourly-duties"],
                     board_blocked=["<task>: <blocker>"], duties=True, running_review=True)
     return render(body, policy.get("prompt") or {})
-
-
-def add_local(policy: dict, entry: dict) -> None:
-    """Append one whole seats.local entry; validation of the result happens in PolicyStore.edit."""
-    policy.setdefault("seats", {}).setdefault("local", []).append(entry)
-
-
-def remove_local(policy: dict, index: int) -> None:
-    """Remove the seats.local entry at index."""
-    entries = (policy.get("seats") or {}).get("local") or []
-    if not 0 <= index < len(entries):
-        raise FleetError(f"seats.local has no entry {index}; see: local list")
-    del entries[index]

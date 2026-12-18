@@ -33,12 +33,17 @@ class DaemonCase(unittest.TestCase):
         self.notify = FakeNotifyHost()
         self.root = make_work_root(base)
         self.inbox = self.root / "agent_files" / "_inbox" / "lead"
-        self.config = base / "cfg" / "fleet-monitor" / "alpha"
+        self.config = base / "cfg" / "agent-fleet" / "fleets" / "alpha"
+        # The host-shared backend registry (docs/specs/config-paths.md, Layout).
+        self.registry_file = base / "cfg" / "agent-fleet" / "backends.yaml"
+        self.registry_file.parent.mkdir(parents=True)
         self.state = base / "state" / "fleet-monitor" / "alpha"
         self.policy = copy.deepcopy(policy_mod.DEFAULT_POLICY)
+        self.policy["gates"]["min_other_agents_working"] = 3
         self.policy["leads"] = [policy_mod.new_lead("work_area", str(self.root), NO_XDG_ENV)]
         self.policy["prompting"]["cooldown_seconds"] = 300
         self.write_policy()
+        self.registry_file.write_text("backends: []\n", encoding="utf-8")
         self.world.agents = [agent("w1:p1", "lead", status="idle"), agent("w1:p2", "coder", status="idle")]
         self.world.tails = {"w1:p1": "lead output\n", "w1:p2": "coder output\n"}
         self.board([PENDING_TASK])
@@ -264,7 +269,7 @@ class ReasonTests(DaemonCase):
         self.run_ticks()
         self.assertIn("blocked:coder", self.reasons())
 
-    def test_backlog_review_on_transition_then_periodic(self) -> None:
+    def test_backlog_review_once_then_hourly_content(self) -> None:
         self.board([])
         self.policy["prompting"]["cooldown_seconds"] = 0
         self.policy["no_idle"] = {"outcome_window_minutes": 100000}  # keep the no-idle ladder out of this cadence
@@ -276,16 +281,18 @@ class ReasonTests(DaemonCase):
         self.assertEqual(self.last()["skip_reason"], "no-reason")
         self.world.advance(21600)
         self.run_ticks()
-        self.assertIn("backlog-review", self.reasons())
+        self.assertEqual(self.reasons(), ["hourly-duties"])
+        self.assertIn("Backlog review:", self.wake_text())
 
-    def test_backlog_review_periodic_with_the_default_no_idle_window(self) -> None:
+    def test_hourly_wake_carries_backlog_after_first_miss(self) -> None:
         self.board([])
         self.policy["prompting"]["cooldown_seconds"] = 0
         self.write_policy()
         self.run_ticks()
         self.world.advance(21600)
         self.run_ticks()
-        self.assertIn("backlog-review", self.reasons())
+        self.assertEqual(self.reasons(), ["hourly-duties"])
+        self.assertIn("Backlog review:", self.wake_text())
         events = (self.state / "event_log.yaml").read_text(encoding="utf-8")
         self.assertIn("MISS 1 lead backlog-review: reprompt", events)
 
@@ -293,21 +300,21 @@ class ReasonTests(DaemonCase):
         reasons = lib("reasons")
         now = 1_800_000_000.0
         clock = {"backlog": now - 10, "actionable_prev": 1}
-        self.assertTrue(reasons._backlog_due(clock, 0, now, 21600))
-        self.assertTrue(reasons._backlog_due(clock, 0, now + 300, 21600))
+        self.assertTrue(reasons._backlog_due(clock, True))
+        self.assertTrue(reasons._backlog_due(clock, True))
         reasons.stamp_cadence(clock, reasons.Found(reasons=["backlog-review"]), now + 300)
-        self.assertFalse(reasons._backlog_due(clock, 0, now + 600, 21600))
-        self.assertFalse(reasons._backlog_due(clock, 2, now + 900, 21600))
-        self.assertTrue(reasons._backlog_due(clock, 0, now + 1200, 21600))
-        self.assertFalse(reasons._backlog_due(clock, 1, now + 1500, 21600))
-        self.assertFalse(reasons._backlog_due(clock, 1, now + 1800, 21600))
+        self.assertFalse(reasons._backlog_due(clock, True))
+        self.assertFalse(reasons._backlog_due(clock, False))
+        self.assertTrue(reasons._backlog_due(clock, True))
+        self.assertFalse(reasons._backlog_due(clock, False))
+        self.assertFalse(reasons._backlog_due(clock, False))
         self.assertNotIn("backlog_pending", clock)
 
-    def test_in_progress_work_keeps_backlog_quiet_and_blocked_is_board_blocked(self) -> None:
+    def test_in_progress_is_not_ready_and_blocked_tasks_are_content(self) -> None:
         self.board([{**PENDING_TASK, "status": "in_progress"},
                     {"id": "b1", "title": "Stuck", "status": "blocked", "blocked_reason": "needs key"}])
         self.run_ticks()
-        self.assertEqual(self.reasons(), ["board-blocked", "hourly-duties"])
+        self.assertEqual(self.reasons(), ["backlog-review", "hourly-duties"])
         self.assertIn("b1: Stuck (needs key)", self.wake_text())
 
     def test_running_review(self) -> None:
@@ -315,14 +322,14 @@ class ReasonTests(DaemonCase):
         self.world.agents[1] = agent("w1:p2", "coder", status="working")
         self.world.tails["w1:p2"] = "moving"
         self.run_ticks()
-        self.assertIn("running-review", self.reasons())
+        self.assertNotIn("running-review", self.reasons())
         self.assertIn("Running review:", self.wake_text())
 
-    def test_hourly_duties_never_fires_alone(self) -> None:
+    def test_hourly_duties_fires_independently(self) -> None:
         self.board([{**PENDING_TASK, "status": "in_progress"}])
         self.run_ticks()
-        self.assertEqual(self.last()["skip_reason"], "no-reason")
-        self.assertEqual(self.world.prompts(), [])
+        self.assertEqual(self.last()["decision"], "wake")
+        self.assertIn("hourly-duties", self.reasons())
 
     def test_pool_low_warning_and_under_dispatch_alarm(self) -> None:
         self.policy["prompting"]["cooldown_seconds"] = 0

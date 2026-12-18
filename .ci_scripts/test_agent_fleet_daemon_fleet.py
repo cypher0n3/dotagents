@@ -48,6 +48,19 @@ class TrackingTests(DaemonCase):
         state = yamlio.plain(yamlio.load_mapping(self.state / "state.yaml"))
         self.assertNotIn("coder", state["leads"]["lead"]["agents"])
 
+    def test_agent_moved_to_another_workspace_is_dropped_not_stall_watched(self) -> None:
+        self.world.agents[1] = agent("w1:p2", "coder", status="working")
+        self.board([])
+        self.run_ticks()
+        self.world.agents[1] = agent("w1:p2", "coder", status="idle", workspace_id="w9")
+        self.world.panes = {"w1:p1", "w1:p2"}
+        self.run_ticks()
+        self.world.advance(1800)
+        self.run_ticks()
+        self.assertFalse(any(reason.startswith("stall-likely") for reason in self.last().get("reasons", [])))
+        state = yamlio.plain(yamlio.load_mapping(self.state / "state.yaml"))
+        self.assertNotIn("coder", state["leads"]["lead"]["agents"])
+
     def test_unnamed_pane_label_and_unreadable_tail(self) -> None:
         self.world.agents[1] = agent("w1:p2", "", status="working")
         del self.world.tails["w1:p2"]
@@ -98,7 +111,7 @@ class MultiLeadAndHangWatchTests(DaemonCase):
         self.world.tails["w2:p2"] = "b"
         self.run_ticks()
         self.assertEqual(self.last("lead")["reasons"], ["work-pending", "hourly-duties"])
-        self.assertEqual(self.last("boss")["reasons"], ["backlog-review", "running-review", "hourly-duties"])
+        self.assertEqual(self.last("boss")["reasons"], ["backlog-review", "hourly-duties"])
         self.assertEqual(list((other / "agent_files" / "_inbox" / "boss").glob("*.md")), [])
         self.assertEqual([p[3] for p in self.world.prompts()], ["lead", "boss"])
 

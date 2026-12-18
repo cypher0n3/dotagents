@@ -1,0 +1,597 @@
+"""Launch, relaunch, stop, and check (spec: docs/specs/fleet-config.md, Agent Tool).
+
+Herdr and herdr_send are injected on Io. A dry run, and a kind with verified false, only print.
+The event log is written after the exit checks pass and before anything closes, so a refused turn
+leaves the log unchanged and the record still precedes the close.
+"""
+
+from __future__ import annotations
+
+import re
+from dataclasses import replace
+from typing import NoReturn
+
+from . import agent_check, agent_live, backends, cli_tolerance, command_gen, eventlog, kinds, trust
+from .agent_target import Api, Plan, Target
+from .errors import FleetError
+from .herdr import Seat
+from .paths import config_dir, state_dir
+from .policy import PolicyStore
+from .reasons import WORKING
+
+NEEDS_TRUST = 3
+# Long enough to see /quit or /exit land, and short enough that one miss stays inside the herdr bound.
+EXIT_SEE_SECONDS = 2.0
+_PENDING = "from the exit line"
+_BLANK_SESSIONS = frozenset({_PENDING, "unknown", "pending"})
+_RECORDED = re.compile(r"agents (?:launch|relaunch|stop) (\S+) pane=(\S+)(?: session=(.*?))?(?: pending)?$")
+_START_RECORD = re.compile(r"agents (?:launch|relaunch) (\S+) pane=(\S+) session=(.*)$")
+
+
+class NeedsTrust(cli_tolerance.ToolError):
+    """The agent is up and waiting on a trust dialog. This is exit 3, not a failed start."""
+
+    def __init__(self, pane: str, step: str, remaining: list[str]) -> None:
+        self.pane = pane
+        self.step = step
+        self.remaining = remaining
+
+
+def run(io, args, fleet: str, api: Api) -> int:
+    """Run one agent subcommand."""
+    try:
+        return _run(io, args, fleet, api)
+    except NeedsTrust as stop:
+        api.emit(io, {"status": "needs_trust", "pane": stop.pane, "step": stop.step,
+                      "remaining": list(stop.remaining)})
+        return NEEDS_TRUST
+
+
+def check_arguments(io, args, usage) -> None:
+    """Report the usage errors of an agent subcommand that need no file, before a batch runs any operation."""
+    wait = getattr(args, "wait", None)
+    if args.agent_command != "check" and wait is not None and wait < 0:
+        usage(io, "--wait SECONDS must be zero or greater")
+
+
+def _run(io, args, fleet: str, api: Api) -> int:
+    """Dispatch one agent subcommand. NeedsTrust propagates to run."""
+    if args.agent_command == "check":
+        return agent_check.run(io, fleet, api)
+    if args.agent_command == "launch":
+        return _launch(io, args, fleet, api)
+    if args.agent_command == "relaunch":
+        return _relaunch(io, args, fleet, api)
+    return _stop(io, args, fleet, api)
+
+
+def _launch(io, args, fleet: str, api: Api) -> int:
+    target, entries = _load(io, api, args.name, fleet)
+    _require_startable(io, target)
+    found = agent_live.seats(io, target.kinds)
+    caller = agent_live.allow(io, target, entries, found, fleet, action="launch")
+    if agent_live.named(found, target.name):
+        raise FleetError(f"{target.name} is already running")
+    trust.refuse_unlisted(io, target)
+    agent_live.prepare_home(target, create=not _previewing(args, target))
+    pane, prelude = agent_live.pane_for_launch(io, target, args.pane)
+    plan = _plan(target, pane, "", True, agent_live.tools(io), exit_too=False, prelude=prelude)
+    agent_live.require_rename(io, target.spec)
+    if _previewing(args, target):
+        _show(io, api, {"caller": caller, "running": False, "pane": pane}, plan, target.spec)
+        return 0
+    config_dir(io.env, io.home, fleet, adopt=True)
+    _record(io, api, fleet, "launch", target.name, pane=pane, session="unknown")
+    final = _run_start(io, api, target, plan, session="", fresh=True, opened="checked")
+    _record_ready_session(io, api, fleet, target, final)
+    api.emit(io, {"action": "launch", "name": target.name, "pane": final})
+    return 0
+
+
+def _relaunch(io, args, fleet: str, api: Api) -> int:
+    target, entries = _load(io, api, args.name, fleet)
+    _require_startable(io, target)
+    found = agent_live.seats(io, target.kinds)
+    caller = agent_live.allow(io, target, entries, found, fleet, action="relaunch")
+    live = agent_live.named(found, target.name)
+    if live is None:
+        return _relaunch_down(io, args, fleet, api, target, caller=caller, fallback="")
+    return _relaunch_up(io, args, fleet, api, target, caller=caller, live=live)
+
+
+def _relaunch_up(io, args, fleet: str, api: Api, target: Target, *, caller: str, live: Seat) -> int:
+    spec = agent_live.kind_spec(target, live.kind)
+    session = args.session or (live.session if trust.trusts_herdr_session(spec) else "")
+    trust.refuse_unlisted(io, target)
+    waited = live.state == WORKING and getattr(args, "wait", None) is not None
+    if waited:
+        live = agent_live.until_idle(io, target, args.wait)
+        if live is None:
+            return _relaunch_down(io, args, fleet, api, target, caller=caller, fallback=session)
+        spec = agent_live.kind_spec(target, live.kind)
+        if not args.session and trust.trusts_herdr_session(spec):
+            session = live.session
+    pending = not args.fresh and not session and trust.names_quit_line(spec)
+    problem = agent_live.turn_problem(io, target, live, fresh=args.fresh, session=session,
+                                      need_session=not pending, waited=waited)
+    if problem:
+        raise FleetError(problem)
+    agent_live.prepare_home(target, create=not _previewing(args, target))
+    prelude = (command_gen.cd_line(live.pane, str(target.home)),)
+    logged = _PENDING if pending else session
+    plan = _plan(target, live.pane, "" if pending else session, args.fresh, agent_live.tools(io), exit_too=True,
+                 prelude=prelude, exit_spec=spec)
+    agent_live.require_rename(io, target.spec)
+    checks = {"caller": caller, "running": True, "state": live.state, "pane": live.pane, "session": logged,
+              "input": "empty", "dialog": False}
+    if _previewing(args, target):
+        _show(io, api, checks, plan, target.spec)
+        return 0
+    config_dir(io.env, io.home, fleet, adopt=True)
+    _record_fresh(io, api, fleet, target.name, live.pane, fresh=args.fresh)
+    before = agent_live.pane_history(io, live.pane) if pending else None
+    if pending:
+        _record(io, api, fleet, "relaunch", target.name, pane=live.pane, session="", pending=True)
+    _confirm_exit(io, api, target, live, plan.exiting, rest=[*plan.prelude, *plan.start, *plan.naming])
+    plan, session = _gap_or_down(io, api, fleet, target, live=live, plan=plan, session=logged, before=before)
+    return _finish_relaunch(io, api, fleet, target, plan, session=session, fresh=args.fresh, opened="exit sent")
+
+
+def _relaunch_down(io, args, fleet: str, api: Api, target: Target, *, caller: str, fallback: str) -> int:
+    """Relaunch an agent that has already exited. The exit send is skipped."""
+    recorded = _last_record(io, fleet, target.name)
+    session = args.session or _stored_session(fallback) or (recorded[1] if recorded else "")
+    if not args.fresh and not session:
+        raise FleetError(agent_live.NO_SESSION)
+    trust.refuse_unlisted(io, target)
+    agent_live.prepare_home(target, create=not _previewing(args, target))
+    pane = agent_live.down_pane(io, target, recorded)
+    prelude = (command_gen.cd_line(pane, str(target.home)),)
+    plan = _plan(target, pane, session, args.fresh, agent_live.tools(io), exit_too=False, prelude=prelude)
+    agent_live.require_rename(io, target.spec)
+    checks = {"caller": caller, "running": False, "pane": pane, "session": session}
+    if _previewing(args, target):
+        _show(io, api, checks, plan, target.spec)
+        return 0
+    config_dir(io.env, io.home, fleet, adopt=True)
+    _record_fresh(io, api, fleet, target.name, pane, fresh=args.fresh)
+    return _finish_relaunch(io, api, fleet, target, plan, session=session, fresh=args.fresh, opened="checked")
+
+
+def _stop(io, args, fleet: str, api: Api) -> int:
+    target, entries = _load(io, api, args.name, fleet)
+    found = agent_live.seats(io, target.kinds)
+    caller = agent_live.allow(io, target, entries, found, fleet, action="stop")
+    live = agent_live.named(found, target.name)
+    if live is None:
+        return _stopped(io, api, args, target, caller=caller, pane="", session="")
+    waited = live.state == WORKING and getattr(args, "wait", None) is not None
+    if waited:
+        live = agent_live.until_idle(io, target, args.wait)
+        if live is None:
+            return _stopped(io, api, args, target, caller=caller, pane="", session="")
+    problem = agent_live.turn_problem(io, target, live, fresh=True, session=live.session, need_session=False,
+                                      waited=waited)
+    if problem:
+        raise FleetError(problem)
+    spec = agent_live.kind_spec(target, live.kind)
+    plan = _plan(target, live.pane, live.session, True, agent_live.tools(io), exit_too=True, prelude=(),
+                 start_too=False, exit_spec=spec)
+    checks = {"caller": caller, "running": True, "state": live.state, "pane": live.pane, "session": live.session,
+              "input": "empty", "dialog": False}
+    if _previewing(args, target):
+        _show(io, api, checks, plan, target.spec)
+        return 0
+    config_dir(io.env, io.home, fleet, adopt=True)
+    _record_stop(io, api, fleet, target, live, plan=plan, spec=spec)
+    return _stopped(io, api, args, target, caller=caller, pane=live.pane, session=live.session)
+
+
+def _stopped(io, api: Api, args, target: Target, *, caller: str, pane: str, session: str) -> int:
+    if _previewing(args, target):
+        _show(io, api, {"caller": caller, "running": False, "pane": pane, "session": session},
+              Plan(pane, "", (), (), ()), target.spec)
+        return 0
+    api.emit(io, {"action": "stop", "name": target.name, "pane": pane, "running": False})
+    return 0
+
+
+def _load(io, api: Api, name: str, fleet: str) -> tuple[Target, dict]:
+    config, _path, document = api.loaded(io)
+    entries = api.entries(document)
+    key = api.find(entries, name)
+    entry = dict(entries[key])
+    merged = kinds.load_kinds(config.kinds)
+    spec = api.kind(merged, str(entry.get("kind", "")))
+    if spec is None:
+        raise FleetError(f"{key}: kind {entry.get('kind')} does not exist")
+    problems = api.problems(config, entries, io, fleet)
+    if problems:
+        raise FleetError("; ".join(problems))
+    registry = _load_registry_optional(io, fleet)
+    is_local = backends.local_backend(entry, registry) is not None
+    return Target(config, merged, key, entry, spec, config.home(key), backend_is_local=is_local), entries
+
+
+def _load_registry_optional(io, fleet: str) -> list[dict] | None:
+    directory = config_dir(io.env, io.home, fleet)
+    store = PolicyStore(directory)
+    try:
+        policy = store.load_valid() if store.exists() else {}
+        path = backends.registry_path(policy, io.env, io.home)
+        return backends.load_registry(path) if path.is_file() else None
+    except FleetError:
+        return None
+
+
+def _plan(target: Target, pane: str, session: str, fresh: bool, pair: tuple[str, str], *, exit_too: bool,
+          prelude: tuple[str, ...], start_too: bool = True, exit_spec: dict | None = None) -> Plan:
+    """Return the commands this action would run. The exit uses the live kind; stop omits the start."""
+    gen = _gen(target, pane, session, fresh)
+    closing = replace(gen, spec=exit_spec) if exit_spec is not None else gen
+    naming = command_gen.naming_line(pair[0], pair[1], gen) if start_too else ""
+    exiting = command_gen.exit_line(pair[0], pair[1], closing) if exit_too else ""
+    start = command_gen.start_lines(gen) if start_too else ()
+    return Plan(pane, exiting, prelude, start, (naming,) if naming else ())
+
+
+def _reported(io, target: Target, session: str, fresh: bool) -> str | None:
+    """Return the session to show. After --fresh that is herdr's new value, or null when it has none."""
+    if not fresh:
+        return session
+    found = agent_live.named(agent_live.seats(io, target.kinds), target.name)
+    return (found.session if found else "") or None
+
+
+def _gen(target: Target, pane: str, session: str, fresh: bool) -> command_gen.Gen:
+    return command_gen.Gen(name=target.name, herdr_name=target.name.casefold(), kind=str(target.entry.get("kind")),
+                           pane=pane, home=str(target.home), entry=target.entry, spec=target.spec, session=session,
+                           fresh=fresh, backend_is_local=target.backend_is_local)
+
+
+def _run_start(io, api: Api, target: Target, plan: Plan, *, session: str, fresh: bool, opened: str) -> str:
+    pane = plan.pane
+    if pane == agent_live.NEW_PANE:
+        before = agent_live.pane_ids(io)
+        opened = _attempt(io, api, plan.prelude[0], opened=opened, remaining=[plan.prelude[0]], session=session)
+        pane = agent_live.created(io, before)
+        gen = _gen(target, pane, session, fresh)
+        start = command_gen.start_lines(gen)
+        text = command_gen.naming_line(*agent_live.tools(io), gen)
+        naming = (text,) if text else ()
+        prelude: tuple[str, ...] = ()
+    else:
+        start, naming, prelude = plan.start, plan.naming, plan.prelude
+    if not agent_live.wait_clear(io, pane, target.name):
+        _timed_out(io, api, opened, [*prelude, *start, *naming], session)
+    opened = _run_lines(io, api, [*prelude, *start], opened=opened, session=session, tail=list(naming))
+    outcome = agent_live.wait_ready(io, target, watch_dialog=trust.awaits_dialog(io, target))
+    if outcome == "needs_trust":
+        raise NeedsTrust(pane, trust.step_text(target), list(naming))
+    if outcome != "ready":
+        _start_timed_out(io, api, pane, list(naming), session)
+    _name_seat(io, api, target, naming, opened=opened, session=session)
+    return pane
+
+
+def _gap_or_down(io, api: Api, fleet: str, target: Target, *, live: Seat, plan: Plan, session: str,
+                 before: list[str] | None) -> tuple[Plan, str]:
+    """Take the quit line. A missing line logs unknown and stops, and never starts."""
+    plan, session, missed = _resume_after_exit(
+        io, api, target, live, plan, fleet=fleet, session=session, before=before)
+    if missed is None:
+        return plan, session
+    _record(io, api, fleet, "relaunch", target.name, pane=live.pane, session="unknown")
+    _report_down(io, api, target.name, live.pane, missed)
+
+
+def _finish_relaunch(io, api: Api, fleet: str, target: Target, plan: Plan, *, session: str, fresh: bool,
+                     opened: str) -> int:
+    """Start, then record the session. A failed start records the failure and leaves the last good session."""
+    final = _start_or_fail(io, api, fleet, target, plan, session=session, fresh=fresh, opened=opened)
+    logged = "unknown" if fresh or not session else session
+    _record(io, api, fleet, "relaunch", target.name, pane=final, session=logged)
+    body = {"action": "relaunch", "name": target.name, "pane": final, "session": _reported(io, target, session, fresh)}
+    api.emit(io, body)
+    return 0
+
+
+def _start_or_fail(io, api: Api, fleet: str, target: Target, plan: Plan, *, session: str, fresh: bool,
+                   opened: str) -> str:
+    try:
+        return _run_start(io, api, target, plan, session=session, fresh=fresh, opened=opened)
+    except (FleetError, NeedsTrust):
+        _record_failed(io, api, fleet, target.name, plan.pane)
+        raise
+
+
+def _record_stop(io, api: Api, fleet: str, target: Target, live: Seat, *, plan: Plan, spec: dict) -> None:
+    """Log herdr's id, else the quit line this exit printed, else the last id the log already holds."""
+    if trust.trusts_herdr_session(spec) and live.session.strip():
+        _record(io, api, fleet, "stop", target.name, pane=live.pane, session=live.session.strip())
+        _confirm_exit(io, api, target, live, plan.exiting)
+        return
+    if trust.names_quit_line(spec):
+        _stop_at_quit_line(io, api, fleet, target, live=live, plan=plan, spec=spec)
+        return
+    _confirm_exit(io, api, target, live, plan.exiting)
+    _record(io, api, fleet, "stop", target.name, pane=live.pane, session=_held_session(io, fleet, target.name))
+
+
+def _stop_at_quit_line(io, api: Api, fleet: str, target: Target, *, live: Seat, plan: Plan, spec: dict) -> None:
+    """Read the session from this exit when herdr has none this kind can use."""
+    before = _confirm_exit(io, api, target, live, plan.exiting)
+    found = _take_session(io, fleet, target, spec, live, lines=agent_live.pane_history(io, live.pane),
+                          before=before, herdr_id=live.session)
+    chosen = found or _held_session(io, fleet, target.name)
+    _record(io, api, fleet, "stop", target.name, pane=live.pane, session=chosen)
+
+
+def _confirm_exit(io, api: Api, target: Target, live: Seat, command: str, *,
+                  rest: list[str] | None = None) -> list[str]:
+    """Send every exit once the input box is empty, and once more with `--again` if it was not typed.
+
+    The return is the pane history from before the first send. Nothing is typed once the shell
+    is the foreground. ``rest`` is what a relaunch still has to run.
+    """
+    pending = list(rest or [])
+    if agent_live.shell_foreground(io, live.pane):
+        return agent_live.pane_history(io, live.pane)
+    if not agent_live.wait_box(io, target, live.pane):
+        _exit_missed(io, api, live.pane, command, live.session, typed=False, rest=pending)
+    before = agent_live.pane_history(io, live.pane)
+    text = command_gen.send_text(command)
+    _close(io, api, command, session=live.session, rest=pending)
+    if _exit_landed(io, target, live, before, text=text):
+        return before
+    if agent_live.shell_foreground(io, live.pane):
+        return before
+    resend = command_gen.with_again(command)
+    _close(io, api, resend, session=live.session, rest=pending)
+    if _exit_landed(io, target, live, before, text=text):
+        return before
+    _exit_missed(io, api, live.pane, resend, live.session, typed=True, rest=pending)
+
+
+def _exit_landed(io, target: Target, live: Seat, before: list[str], *, text: str) -> bool:
+    """Return whether the process left or the exit text showed up within the short bound."""
+    def ready() -> bool:
+        if agent_live.shell_foreground(io, live.pane):
+            return True
+        seat = agent_live.named(agent_live.seats(io, target.kinds), live.name)
+        if seat is None:
+            return True
+        added = trust.lines_after(before, agent_live.pane_history(io, live.pane))
+        return bool(text) and any(text in line for line in added)
+
+    return agent_live.poll(io, ready, EXIT_SEE_SECONDS)
+
+
+def _exit_missed(io, api: Api, pane: str, command: str, session: str, *, typed: bool,
+                 rest: list[str] | None = None) -> NoReturn:
+    """Fail with the pane's last lines and the exit command that did not land."""
+    lines = agent_live.pane_text(io, pane)
+    last = "exit sent" if typed else "stop"
+    api.emit(io, {"last_step": last, "session": session, "remaining": [command, *(rest or [])],
+                  "last_lines": list(lines)})
+    detail = "exit was not typed" if typed else "input box was not ready"
+    raise FleetError(f"{detail}; last step that worked: {last}")
+
+
+def _name_seat(io, api: Api, target: Target, naming: tuple[str, ...], *, opened: str, session: str) -> None:
+    """Send the naming line and require it to take. The ready wait has already required the input box."""
+    for command in naming:
+        _send_naming(io, api, target, command, opened=opened, session=session)
+
+
+def _send_naming(io, api: Api, target: Target, command: str, *, opened: str, session: str) -> None:
+    """Send the naming line, and send it once more when the title does not change within the bound."""
+    before = _history_of(io, target)
+    opened = _attempt(io, api, command, opened=opened, remaining=[command], session=session)
+    if _name_took(io, target, before):
+        return
+    opened = _attempt(io, api, command, opened=opened, remaining=[command], session=session)
+    if _name_took(io, target, before):
+        return
+    _report_stop(io, api, opened, [command], session, message=f"naming did not take; last step that worked: {opened}")
+
+
+def _name_took(io, target: Target, before: list[str]) -> bool:
+    """Return whether the title matches, or a line added after before says the session was renamed."""
+    try:
+        agent_live.confirm_named(io, target, before=before)
+    except FleetError:
+        return False
+    return True
+
+
+def _history_of(io, target: Target) -> list[str]:
+    """Return the scrollback snapshot for the live seat, or nothing when the seat is gone."""
+    seat = agent_live.named(agent_live.seats(io, target.kinds), target.name)
+    return agent_live.pane_history(io, seat.pane) if seat else []
+
+
+def _record_fresh(io, api: Api, fleet: str, name: str, pane: str, *, fresh: bool) -> None:
+    """Log unknown before a --fresh start. The id this replaces is gone once --fresh is asked for."""
+    if fresh:
+        _record(io, api, fleet, "relaunch", name, pane=pane, session="unknown")
+
+
+def _record_failed(io, api: Api, fleet: str, name: str, pane: str) -> None:
+    """Append a failed relaunch. It has no session field, so the last good session stays."""
+    api.append(io, fleet, f"agents relaunch {name} pane={pane} failed")
+
+
+def _resume_after_exit(io, api: Api, target: Target, live: Seat, plan: Plan, *, fleet: str, session: str,
+                       before: list[str] | None) -> tuple[Plan, str, list[str] | None]:
+    """Wait out the exit. A quit-line kind then takes its session from the shared source.
+
+    The third value is the post-exit pane text when the quit line has no session.
+    """
+    if not agent_live.wait_clear(io, live.pane, live.name):
+        _timed_out(io, api, "exit sent", [*plan.prelude, *plan.start, *plan.naming], session)
+    if before is None:
+        return plan, session, None
+    spec = agent_live.kind_spec(target, live.kind)
+    found = _take_session(io, fleet, target, spec, live, lines=agent_live.pane_history(io, live.pane),
+                          before=before, herdr_id=live.session)
+    if not found:
+        return plan, "", agent_live.pane_text(io, live.pane)
+    resumed = _plan(target, live.pane, found, False, agent_live.tools(io), exit_too=False, prelude=plan.prelude)
+    return resumed, found, None
+
+
+def _run_lines(io, api: Api, commands: list[str], *, opened: str, session: str, tail: list[str]) -> str:
+    """Run each command. A failure reports the last one that worked and everything still to run."""
+    for index, command in enumerate(commands):
+        opened = _attempt(io, api, command, opened=opened, remaining=[*commands[index:], *tail], session=session)
+    return opened
+
+
+def _close(io, api: Api, command: str, *, session: str, rest: list[str]) -> None:
+    """Run one send. An exit reaches this only from ``_confirm_exit``."""
+    try:
+        agent_live.close_send(io, command)
+    except agent_live.SendTimeout as error:
+        _report_stop(io, api, "recorded", [command, *rest], session,
+                     message=f"{error}; last step that worked: recorded")
+
+
+def _attempt(io, api: Api, command: str, *, opened: str, remaining: list[str], session: str) -> str:
+    try:
+        agent_live.execute(io, command)
+    except FleetError as error:
+        _report_stop(io, api, opened, remaining, session, message=f"{error}; last step that worked: {opened}")
+    return command
+
+
+def _require_startable(io, target: Target) -> None:
+    """Refuse a kind herdr cannot start when the kind also has no launch template."""
+    if target.spec.get("launch"):
+        return
+    kind = str(target.entry.get("kind") or "")
+    if kind.casefold() in {name.casefold() for name in agent_live.start_kinds(io)}:
+        return
+    raise FleetError(f"kind {kind} is refused: herdr cannot start it and it has no launch template")
+
+
+def _previewing(args, target: Target) -> bool:
+    return bool(getattr(args, "dry_run", False) or not target.spec.get("verified", False))
+
+
+def _show(io, api: Api, checks: dict, plan: Plan, spec: dict) -> None:
+    body = {"dry_run": True, "checks": checks, "commands": plan.lines()}
+    if not spec.get("verified", False):
+        body["verified"] = False
+    api.emit(io, body)
+
+
+def _record_ready_session(io, api: Api, fleet: str, target: Target, pane: str) -> None:
+    """After a launch reaches ready, append the session herdr reported. A failed start leaves unknown."""
+    if not trust.trusts_herdr_session(target.spec):
+        return
+    found = agent_live.named(agent_live.seats(io, target.kinds), target.name)
+    session = (found.session if found else "").strip()
+    if not session:
+        return
+    _record(io, api, fleet, "launch", target.name, pane=pane, session=session)
+
+
+def _record(io, api: Api, fleet: str, action: str, name: str, *, pane: str, session: str,
+            pending: bool = False) -> None:
+    """Append one launch, relaunch, or stop. Pending has no session field, so the placeholder cannot be resumed."""
+    if pending:
+        api.append(io, fleet, f"agents {action} {name} pane={pane} pending")
+        return
+    api.append(io, fleet, f"agents {action} {name} pane={pane} session={session}")
+
+
+def _held_session(io, fleet: str, name: str) -> str:
+    """Return the last session field. A blank field, and a missing log, are unknown."""
+    path = state_dir(io.env, io.home, fleet) / eventlog.EVENT_LOG
+    if not path.is_file():
+        return "unknown"
+    found = None
+    folded = name.casefold()
+    for text in eventlog.entries(path.read_text(encoding="utf-8")):
+        match = _RECORDED.search(text)
+        if match and match.group(1).casefold() == folded and match.group(3) is not None:
+            found = match.group(3).strip()
+    if not found or found in _BLANK_SESSIONS:
+        return "unknown"
+    return found
+
+
+def _take_session(io, fleet: str, target: Target, spec: dict, live: Seat, *, lines: list[str],
+                  before: list[str] | None, herdr_id: str) -> str:
+    """Return herdr's id when this kind trusts it and has one, else the quit line, else empty."""
+    if trust.trusts_herdr_session(spec) and herdr_id.strip():
+        return herdr_id.strip()
+    if not trust.names_quit_line(spec):
+        return ""
+    started = _started_session(io, fleet, target.name, live.pane)
+    return trust.session_after_exit(spec, target.entry, lines, before, started=started)
+
+
+def _started_session(io, fleet: str, name: str, pane: str) -> str | None:
+    """Return the id this tool resumed, empty for a fresh start, or None when this pane has no start."""
+    path = state_dir(io.env, io.home, fleet) / eventlog.EVENT_LOG
+    if not path.is_file():
+        return None
+    found = None
+    folded = name.casefold()
+    for text in eventlog.entries(path.read_text(encoding="utf-8")):
+        match = _START_RECORD.search(text)
+        if match and match.group(1).casefold() == folded and match.group(2) == pane:
+            found = match.group(3).strip()
+    if found is None:
+        return None
+    if not found or found in _BLANK_SESSIONS:
+        return ""
+    return found
+
+
+def _stored_session(text: str | None) -> str:
+    """Return a session id. Display text, pending, and unknown are not ids."""
+    session = (text or "").strip()
+    if session in _BLANK_SESSIONS:
+        return ""
+    return session
+
+
+def _last_record(io, fleet: str, name: str) -> tuple[str, str] | None:
+    path = state_dir(io.env, io.home, fleet) / eventlog.EVENT_LOG
+    if not path.is_file():
+        return None
+    found = None
+    for text in eventlog.entries(path.read_text(encoding="utf-8")):
+        match = _RECORDED.search(text)
+        if match and match.group(1).casefold() == name.casefold():
+            found = (match.group(2), _stored_session(match.group(3)))
+    return found
+
+
+def _timed_out(io, api: Api, last: str, remaining: list[str], session: str) -> None:
+    _report_stop(io, api, last, remaining, session, message=f"timed out; last step that worked: {last}")
+
+
+def _start_timed_out(io, api: Api, pane: str, remaining: list[str], session: str) -> None:
+    """The ready wait ran out. Name the pane and the lines still on it."""
+    lines = agent_live.pane_text(io, pane)
+    api.emit(io, {"last_step": "start", "session": session, "remaining": list(remaining), "pane": pane,
+                  "last_lines": list(lines)})
+    raise FleetError("timed out; last step that worked: start")
+
+
+def _report_down(io, api: Api, name: str, pane: str, lines: list[str]) -> NoReturn:
+    """Stop after the exit when the quit line has no session. The agent is already down."""
+    resume = f"agent relaunch {name} --session ID"
+    fresh = f"agent relaunch {name} --fresh"
+    api.emit(io, {"agent": "down", "pane": pane, "command": resume, "remedies": [resume, fresh],
+                  "last_lines": list(lines)})
+    raise FleetError(f"{name} is down in {pane}; the quit line had no session. {resume}. {fresh}")
+
+
+def _report_stop(io, api: Api, last: str, remaining: list[str], session: str, *, message: str) -> NoReturn:
+    api.emit(io, {"last_step": last, "session": session, "remaining": list(remaining)})
+    raise FleetError(message)

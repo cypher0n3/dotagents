@@ -5,7 +5,10 @@ from __future__ import annotations
 import os
 import signal
 import subprocess
-from collections.abc import Mapping
+import time
+from collections.abc import Callable, Mapping
+
+from . import cli_tolerance
 
 # (exit code, stdout, stderr) of one command.
 Completed = tuple[int, str, str]
@@ -26,6 +29,31 @@ def run_bounded(argv: list[str], env: Mapping[str, str] | None, timeout: float) 
             proc.communicate()
             raise
     return proc.returncode, stdout, stderr
+
+
+class Rejected(cli_tolerance.ToolError):
+    """The caller stopped the child because the pane showed the start was refused."""
+
+
+def run_polled(argv: list[str], env: Mapping[str, str] | None, timeout: float,
+               reject: Callable[[], str]) -> Completed:
+    """Run argv, asking reject on each poll. A rejection or a timeout kills the process group."""
+    with subprocess.Popen(argv, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, env=env,
+                          start_new_session=True) as proc:
+        deadline = time.monotonic() + timeout
+        while proc.poll() is None:
+            reason = reject()
+            if reason:
+                _kill_group(proc)
+                proc.communicate()
+                raise Rejected(reason)
+            if time.monotonic() >= deadline:
+                _kill_group(proc)
+                proc.communicate()
+                raise subprocess.TimeoutExpired(argv, timeout)
+            time.sleep(min(0.2, max(0.0, deadline - time.monotonic())))
+        stdout, stderr = proc.communicate()
+    return proc.returncode or 0, stdout, stderr
 
 
 def _kill_group(proc: subprocess.Popen) -> None:

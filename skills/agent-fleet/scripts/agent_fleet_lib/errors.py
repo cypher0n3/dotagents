@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from . import cli_tolerance
+
 EXIT_ERROR = 1
 EXIT_USAGE = 2
 # A configuration-fatal stop; the systemd unit lists it in RestartPreventExitStatus.
@@ -10,7 +12,7 @@ EXIT_CONFIG_FATAL = 78
 EXIT_INSTANCE_HELD = 3
 
 
-class FleetError(Exception):
+class FleetError(cli_tolerance.ToolError):
     """A failure the user can fix; printed as `Error: <message>`."""
 
     exit_code = EXIT_ERROR

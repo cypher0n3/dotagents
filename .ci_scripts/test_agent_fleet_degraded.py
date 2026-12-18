@@ -87,7 +87,8 @@ class DegradedStatesTests(unittest.TestCase):
 
 class DaemonDegradedTests(DaemonCase):
     def events(self) -> list[str]:
-        return event_texts(self.state / "event_log.yaml")
+        return [text for text in event_texts(self.state / "event_log.yaml")
+                if text.startswith(("DEGRADED ", "RECOVERED "))]
 
     def test_herdr_backoff_is_logged_once_when_it_starts_and_once_when_it_ends(self) -> None:
         self.world.herdr_down = True

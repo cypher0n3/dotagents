@@ -28,7 +28,7 @@ class CliCase(unittest.TestCase):
         self.tmp = tempfile.TemporaryDirectory()
         self.home = Path(self.tmp.name)
         self.env = {"XDG_CONFIG_HOME": str(self.home / "cfg"), "FLEET_MONITOR_FLEET": "alpha"}
-        self.dir = self.home / "cfg" / "fleet-monitor" / "alpha"
+        self.dir = self.home / "cfg" / "agent-fleet" / "fleets" / "alpha"
 
     def tearDown(self) -> None:
         self.tmp.cleanup()
@@ -207,12 +207,12 @@ class PolicyCliTests(CliCase):
         self.assertIn("Example: fleet_monitor_policy.py show --fleet <FLEET>", err)
         self.assertEqual(self.cli("--fleet", "Bad!", "show")[0], 1)
         self.assertEqual(self.cli("--fleet", "beta", "set", "leads.0.work_area", str(self.home))[0], 0)
-        self.assertTrue((self.home / "cfg" / "fleet-monitor" / "beta" / "policy.yaml").is_file())
+        self.assertTrue((self.home / "cfg" / "agent-fleet" / "fleets" / "beta" / "policy.yaml").is_file())
 
     def test_default_xdg_location(self) -> None:
         self.env = {"FLEET_MONITOR_FLEET": "alpha", "HOME": str(self.home)}
         self.seed()
-        self.assertTrue((self.home / ".config" / "fleet-monitor" / "alpha" / "policy.yaml").is_file())
+        self.assertTrue((self.home / ".config" / "agent-fleet" / "fleets" / "alpha" / "policy.yaml").is_file())
 
 
 class WatchCliTests(CliCase):

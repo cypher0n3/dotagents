@@ -85,6 +85,29 @@ def backups(path: Path) -> list[Path]:
     return sorted(path.parent.glob(f"{path.name}.bak-*-rotate"))
 
 
+def read_retained(path: Path) -> list[str]:
+    """Snapshot every retained event oldest first under the writer's lock, so rotation cannot hide an outcome."""
+    with locked(path):
+        paths = [*backups(path), *([path] if path.is_file() else [])]
+        return [line for source in paths for line in _read(source)]
+
+
+def read_since(path: Path, since: float) -> list[str]:
+    """Return the log's lines, after its newest rotated backup's when the log was started after since, so a window
+    reaching back to since sees the lines a rotation moved out (Desktop Notifications, Levels)."""
+    lines = _read(path) if path.is_file() else []
+    kept = backups(path)
+    if kept and _rotated_at(path, kept[-1]) > since:
+        return [*_read(kept[-1]), *lines]
+    return lines
+
+
+def _rotated_at(path: Path, backup: Path) -> float:
+    """Return when a backup was rotated out, from its name: <log>.bak-<YYYYmmddTHHMMSS>-<sequence>-rotate."""
+    second = backup.name.removeprefix(f"{path.name}.bak-")[:15]
+    return datetime.strptime(second, "%Y%m%dT%H%M%S").replace(tzinfo=timezone.utc).timestamp()
+
+
 def _read(path: Path) -> list[str]:
     """Return the lines of one event log file, with a read failure as FleetError."""
     try:

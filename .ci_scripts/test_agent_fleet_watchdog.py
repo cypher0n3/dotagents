@@ -116,7 +116,9 @@ class EpisodeTests(WatchdogCase):
         self.assertIn("RECOVERED fleet-monitor: heartbeat", self.lines())
         self.assertEqual([line for line in self.lines() if line.startswith("NOTIFY")],
                          ["NOTIFY daemon-stale:alpha sent", "NOTIFY daemon-stale:alpha sent"])
-        self.assertEqual(self.notify.runs[-1][-2], "fleet-monitor alpha: recovered")
+        self.assertEqual(self.notify.runs[-1][-2], "alpha: daemon recovered")
+        self.assertEqual(self.notify.runs[0][-2], "alpha: daemon heartbeat stale")
+        self.assertIn(". Inspect and restart the daemon. Card daemon-stale:alpha in ", self.notify.runs[0][-1])
         self.beat(3 * TICK)
         self.check()
         self.assertEqual(len(self.alerts()), 1)
@@ -261,7 +263,8 @@ class ReviewFixTests(WatchdogCase):
         self.units.active = "active"
         self.check()
         self.assertEqual(self.lines()[-1], "NOTIFY daemon-stale:alpha sent")
-        self.assertEqual(self.notify.runs[-1][-2], "fleet-monitor alpha: recovered")
+        self.assertEqual(self.notify.runs[0][-2], "alpha: daemon down")
+        self.assertEqual(self.notify.runs[-1][-2], "alpha: daemon recovered")
 
     def test_herdr_recovery_is_exempt(self) -> None:
         self.quiet()
@@ -273,6 +276,11 @@ class ReviewFixTests(WatchdogCase):
         self.check()
         self.assertEqual(self.lines()[-1], "NOTIFY herdr-unreachable:alpha sent")
         self.assertEqual(len(self.notify.runs), 2)
+        self.assertEqual(self.notify.runs[0][-2], "alpha: herdr unreachable")
+        self.assertIn("the daemon's herdr calls have failed for one outcome window. "
+                      "Check that the herdr server is running. Card herdr-unreachable:alpha in ",
+                      self.notify.runs[0][-1])
+        self.assertEqual(self.notify.runs[1][-2], "alpha: herdr recovered")
 
     def test_corrupt_alert_file_stays_open_notes_once_and_closes(self) -> None:
         self.inbox.mkdir(parents=True)
@@ -335,7 +343,8 @@ class FallbackTests(WatchdogCase):
         self.card_log(["herdr-unreachable:alpha"])
         self.assertEqual(self.check()[1]["actions"], ["closed herdr-unreachable:alpha"])
         self.assertEqual(self.lines()[-1], "NOTIFY herdr-unreachable:alpha sent")
-        self.assertEqual(self.notify.runs[-1][-2], "fleet-monitor alpha: recovered")
+        self.assertEqual(self.notify.runs[-1][-2], "alpha: herdr recovered")
+        self.assertIn("the watchdog saw the herdr recover. No action is needed.", self.notify.runs[-1][-1])
 
     def test_card_recovery_of_daemon_stale_follows_quiet_hours(self) -> None:
         self.policy["notify"] = {"quiet_hours": {"start": "00:00", "end": "23:59"}}

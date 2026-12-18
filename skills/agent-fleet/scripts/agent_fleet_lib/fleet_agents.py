@@ -1,0 +1,472 @@
+"""Create, read, update, and delete agents entries, and run agents from them.
+
+Spec: docs/specs/fleet-config.md, Agent Tool.
+"""
+
+from __future__ import annotations
+
+import json
+from collections.abc import Callable, Mapping
+from dataclasses import dataclass
+from pathlib import Path
+from typing import TextIO
+
+from . import agent_run, backends, cli_tolerance, eventlog, fleet_config, kinds, yaml_lite
+from .errors import EXIT_ERROR, EXIT_USAGE, FleetError
+from .names import FLEET_SYNONYMS, require_fleet
+from .paths import config_dir, state_dir
+from .lockfile import locked
+from .policy import PolicyStore
+
+STRING_KEYS = ("purpose", "kind", "model", "effort", "backend", "lead", "seat_dir")
+SETTINGS = ("model", "effort", "backend")
+LIST_KEY = "args"
+_OPTIONS_WITH_VALUE = {"--fleet", "--fleet-name"}
+
+
+@dataclass
+class Io:
+    """Process edges, injected for tests."""
+
+    env: Mapping[str, str]
+    cwd: Path
+    home: Path
+    now: Callable[[], float]
+    out: TextIO
+    err: TextIO
+    herdr_run: Callable[[list[str]], str] | None = None
+    send_run: Callable[[list[str]], tuple[int, str, str]] | None = None
+    mono: Callable[[], float] | None = None
+    sleep: Callable[[float], None] | None = None
+
+
+INPUT_EXAMPLE = """agent:
+  launch:
+    fleet: "alpha"
+    name: "Coder"
+"""
+
+
+def main(argv: list[str], io: Io) -> int:
+    """Run one entry or agent command."""
+    prepared, rejected = _prepare_argv(list(argv))
+    args = cli_tolerance.parse(_parser(), prepared)
+    _check_arguments(io, args, rejected)
+    cli_tolerance.arguments_checked()
+    try:
+        fleet = require_fleet(args.fleet, io.env)
+        if args.group == "agent":
+            return _agent(io, args, fleet)
+        _COMMANDS[args.entry_command](io, args, fleet)
+    except (FleetError, fleet_config.FleetConfigError) as error:
+        print(f"Error: {error}", file=io.err)
+        return getattr(error, "exit_code", EXIT_ERROR)
+    return 0
+
+
+def _check_arguments(io: Io, args, rejected: list[str]) -> None:
+    """Report the usage errors that need no file, before a batch runs any operation."""
+    if args.group == "agent":
+        agent_run.check_arguments(io, args, _usage)
+        return
+    if rejected:
+        _usage(io, f"a positional value for args is ambiguous; use entry set {args.name} args --arg VALUE")
+    if args.entry_command == "set":
+        _check_set(io, args)
+
+
+def _check_set(io: Io, args) -> None:
+    if args.arg and args.key != LIST_KEY:
+        _usage(io, f"--arg applies only to args; entry set {args.name} {args.key} takes one VALUE")
+    if args.key == LIST_KEY:
+        if args.value is not None:
+            _usage(io, f"a positional value for args is ambiguous; use entry set {args.name} args --arg VALUE")
+        if not args.arg:
+            _usage(io, f"entry set {args.name} args needs --arg VALUE; entry unset {args.name} args removes the list")
+    elif args.key in STRING_KEYS and args.value is None:
+        _usage(io, f"entry set {args.name} {args.key} needs a VALUE")
+
+
+def _agent(io: Io, args, fleet: str) -> int:
+    """Dispatch one agent command. The entry helpers stay the one writer and the one reader."""
+    return agent_run.run(io, args, fleet, agent_run.Api(
+        loaded=_loaded, find=_find, entries=_entries, append=_append, emit=_emit, kind=_kind,
+        problems=_problems, usage=_usage))
+
+
+def _usage(io: Io, message: str) -> None:
+    """Exit with a usage error. The message names the form the operator should use."""
+    print(f"usage: {message}", file=io.err)
+    raise SystemExit(EXIT_USAGE)
+
+
+def _prepare_argv(argv: list[str]) -> tuple[list[str], list[str]]:
+    """Bind every --arg to the next word, and lift a positional args value out of set's argv."""
+    return _reject_positional_args(_bind_arg_values(argv))
+
+
+def _bind_arg_values(argv: list[str]) -> list[str]:
+    """Return argv with each bare --arg glued to the following word, even when that word starts with a dash."""
+    bound = []
+    index = 0
+    while index < len(argv):
+        if argv[index] == "--arg" and index + 1 < len(argv):
+            bound.append("--arg=" + argv[index + 1])
+            index += 2
+            continue
+        bound.append(argv[index])
+        index += 1
+    return bound
+
+
+def _command_index(argv: list[str], command: str) -> int | None:
+    """Return the index of entry's command word, or None when this argv is a different entry command."""
+    if "entry" not in argv:
+        return None
+    index = argv.index("entry") + 1
+    while index < len(argv):
+        word = argv[index]
+        if word in _OPTIONS_WITH_VALUE and index + 1 < len(argv):
+            index += 2
+            continue
+        if word.startswith("--"):
+            index += 1
+            continue
+        return index if word == command else None
+    return None
+
+
+def _reject_positional_args(argv: list[str]) -> tuple[list[str], list[str]]:
+    """Return argv without a positional args value, and that value, so argparse does not treat it as a flag."""
+    set_at = _command_index(argv, "set")
+    if set_at is None:
+        return argv, []
+    kept: list[str] = []
+    positionals: list[str] = []
+    index = set_at + 1
+    while index < len(argv):
+        word = argv[index]
+        if word in _OPTIONS_WITH_VALUE and index + 1 < len(argv):
+            kept.extend((word, argv[index + 1]))
+            index += 2
+            continue
+        if _is_bound_option(word):
+            kept.append(word)
+            index += 1
+            continue
+        if word == "--":
+            kept.extend(argv[index:])
+            break
+        positionals.append(word)
+        index += 1
+    if len(positionals) < 2 or positionals[1] != LIST_KEY or len(positionals) == 2:
+        return argv, []
+    return argv[:set_at + 1] + positionals[:2] + kept, positionals[2:]
+
+
+def _is_bound_option(word: str) -> bool:
+    """Return whether word is an option whose value is already attached with =."""
+    return word.startswith("--arg=") or word.startswith("--fleet=") or word.startswith("--fleet-name=")
+
+
+def _parser():
+    """Return the entry and agent command parser."""
+    parser = cli_tolerance.TolerantParser(
+        input_example=INPUT_EXAMPLE, prog="fleet_agents.py", description="Edit and run the agents map.",
+                                          synonyms=FLEET_SYNONYMS, checks_after_parse=True)
+    groups = parser.add_subparsers(dest="group", required=True)
+    entry = groups.add_parser("entry", help="Edit the agents map")
+    _agent_parser(groups.add_parser("agent", help="Launch, relaunch, stop, or check agents"))
+    commands = entry.add_subparsers(dest="entry_command", required=True)
+    listing = _fleet(commands.add_parser("list", help="List entries"))
+    listing.add_argument("--lead", help="Only entries dispatched by this lead")
+    _fleet(commands.add_parser("show", help="Show one entry")).add_argument("name")
+    add = _fleet(commands.add_parser("add", help="Add an entry"))
+    add.add_argument("name")
+    add.add_argument("--purpose", required=True)
+    add.add_argument("--kind", required=True)
+    add.add_argument("--model")
+    add.add_argument("--effort")
+    add.add_argument("--backend")
+    add.add_argument("--lead")
+    add.add_argument("--seat-dir")
+    add.add_argument("--arg", action="append", default=None,
+                     help="One extra launch argument; repeat to build the list")
+    change = _fleet(commands.add_parser("set", help="Set one string key or replace args"))
+    change.add_argument("name")
+    change.add_argument("key")
+    change.add_argument("value", nargs="?")
+    change.add_argument("--arg", action="append", default=None,
+                        help="Replace args with these values, in order")
+    clear = _fleet(commands.add_parser("unset", help="Remove one key"))
+    clear.add_argument("name")
+    clear.add_argument("key")
+    _fleet(commands.add_parser("remove", help="Delete an entry")).add_argument("name")
+    _fleet(commands.add_parser("validate", help="Check the file"))
+    return parser
+
+
+def _agent_parser(agent) -> None:
+    """Add launch, relaunch, stop, and check."""
+    commands = agent.add_subparsers(dest="agent_command", required=True)
+    launch = _fleet(commands.add_parser("launch", help="Start a listed agent that is not running"))
+    launch.add_argument("name")
+    launch.add_argument("pane", nargs="?")
+    launch.add_argument("--dry-run", action="store_true")
+    relaunch = _fleet(commands.add_parser("relaunch", help="Exit an agent and start it again in the same pane"))
+    relaunch.add_argument("name")
+    relaunch.add_argument("--fresh", action="store_true")
+    relaunch.add_argument("--session")
+    relaunch.add_argument("--wait", type=float, help="Seconds to wait for a working turn to end")
+    relaunch.add_argument("--dry-run", action="store_true")
+    stop = _fleet(commands.add_parser("stop", help="Exit an agent and leave its tab open"))
+    stop.add_argument("name")
+    stop.add_argument("--wait", type=float, help="Seconds to wait for a working turn to end")
+    stop.add_argument("--dry-run", action="store_true")
+    _fleet(commands.add_parser("check", help="Report differences between the map and live agents"))
+
+
+def _fleet(command):
+    """Add the fleet selector every fleet tool already uses."""
+    command.add_argument("--fleet", help="Fleet name (default: $FLEET_MONITOR_FLEET)")
+    return command
+
+
+def _list(io: Io, args, _fleet: str) -> None:
+    config, _path, document = _loaded(io)
+    entries = _entries(document)
+    if args.lead:
+        entries = {name: entry for name, entry in entries.items()
+                   if str(entry.get("lead", "")).casefold() == args.lead.casefold()}
+    _emit(io, {name: _view(config, name, entry) for name, entry in entries.items()})
+
+
+def _show(io: Io, args, _fleet: str) -> None:
+    config, _path, document = _loaded(io)
+    entries = _entries(document)
+    key = _find(entries, args.name)
+    _emit(io, {key: _view(config, key, entries[key])})
+
+
+def _add(io: Io, args, fleet: str) -> None:
+    fields = {"purpose": args.purpose, "kind": args.kind}
+    for key in ("model", "effort", "backend", "lead", "seat_dir"):
+        if getattr(args, key):
+            fields[key] = getattr(args, key)
+    if args.arg:
+        fields[LIST_KEY] = list(args.arg)
+
+    def change(entries: dict) -> tuple[object, object]:
+        if any(name.casefold() == args.name.casefold() for name in entries):
+            raise FleetError(f"agent {args.name!r} already exists; use entry set")
+        entries[args.name] = fields
+        return None, dict(fields)
+
+    _commit(io, fleet, "add", args.name, change)
+
+
+def _set(io: Io, args, fleet: str) -> None:
+    """Set one key; _check_set has already refused a missing or misplaced value."""
+    if args.key == LIST_KEY:
+        _assign(io, fleet, args, list(args.arg))
+        return
+    if args.key not in STRING_KEYS:
+        raise FleetError(f"unknown key {args.key!r}")
+    _assign(io, fleet, args, args.value)
+
+
+def _assign(io: Io, fleet: str, args, value: object) -> None:
+    """Set one key on the named entry to value."""
+
+    def change(entries: dict) -> tuple[object, object]:
+        key = _find(entries, args.name)
+        old = entries[key].get(args.key)
+        entries[key][args.key] = value
+        return old, value
+
+    _commit(io, fleet, "set", args.name, change, key=args.key)
+
+
+def _unset(io: Io, args, fleet: str) -> None:
+    if args.key not in (*STRING_KEYS, LIST_KEY):
+        raise FleetError(f"unknown key {args.key!r}")
+
+    def change(entries: dict) -> tuple[object, object]:
+        key = _find(entries, args.name)
+        if args.key not in entries[key]:
+            raise FleetError(f"{key} has no {args.key}")
+        old = entries[key].pop(args.key)
+        return old, None
+
+    _commit(io, fleet, "unset", args.name, change, key=args.key)
+
+
+def _remove(io: Io, args, fleet: str) -> None:
+    def change(entries: dict) -> tuple[object, object]:
+        key = _find(entries, args.name)
+        return dict(entries.pop(key)), None
+
+    _commit(io, fleet, "remove", args.name, change)
+
+
+def _validate(io: Io, _args, fleet: str) -> None:
+    config, path, document = _loaded(io)
+    problems = _problems(config, _entries(document), io, fleet)
+    if problems:
+        raise FleetError("; ".join(problems))
+    _emit(io, {"valid": True, "path": str(path)})
+
+
+def _loaded(io: Io) -> tuple[object, Path, dict]:
+    """Return the config, the project file, and its document. A missing file is an empty map."""
+    config = fleet_config.load(io.env, io.cwd)
+    path = config.project_path or config.require_work_root() / fleet_config.CONFIG_NAME
+    document = yaml_lite.load(path) if path.is_file() else yaml_lite.CommentedMap()
+    if not isinstance(document, dict):
+        raise FleetError(f"{path} must hold a YAML mapping")
+    return config, path, document
+
+
+def _commit(io: Io, fleet: str, action: str, name: str, change: Callable[[dict], tuple[object, object]],
+            *, key: str = "") -> None:
+    """Validate the edited document, then write it and append the old and new values.
+
+    The lock covers the load, the change, the validation, and the write, the same lock a policy edit holds.
+    """
+    config = fleet_config.load(io.env, io.cwd)
+    path = config.project_path or config.require_work_root() / fleet_config.CONFIG_NAME
+    with locked(path):
+        config, path, document = _loaded(io)
+        entries = _agents(document)
+        old, new = change(entries)
+        fleet_config.check_document(path, document)
+        problems = _problems(config, _plain_entries(entries), io, fleet)
+        if problems:
+            raise FleetError("; ".join(problems))
+        config_dir(io.env, io.home, fleet, adopt=True)
+        yaml_lite.dump_checked(document, path)
+        subject = f"{action} {name}" + (f" {key}" if key else "")
+        _append(io, fleet, f"agents {subject} old={_span(old)} new={_span(new)}")
+        _emit(io, {"action": action, "name": name})
+
+
+def _agents(document: dict) -> dict:
+    entries = document.get("agents")
+    if entries is None:
+        entries = yaml_lite.CommentedMap()
+        document["agents"] = entries
+    if not isinstance(entries, dict):
+        raise FleetError("agents must be a mapping")
+    return entries
+
+
+def _entries(document: dict) -> dict:
+    entries = document.get("agents") or {}
+    if not isinstance(entries, dict):
+        raise FleetError("agents must be a mapping")
+    return entries
+
+
+def _find(entries: dict, name: str) -> str:
+    matches = [key for key in entries if key.casefold() == name.casefold()]
+    if not matches:
+        known = ", ".join(entries) if entries else "(none)"
+        raise FleetError(f"unknown agent {name!r}; known: {known}")
+    return matches[0]
+
+
+def _view(config, name: str, entry: dict) -> dict:
+    shown = dict(entry)
+    shown["home"] = str(config.home(name))
+    shown["inbox"] = str(config.inbox_dir(name))
+    return shown
+
+
+def _problems(config, entries: dict, io: Io, fleet: str) -> list[str]:
+    """Return cross-check failures. The schema and the case rule already ran."""
+    try:
+        merged = kinds.load_kinds(config.kinds)
+    except FleetError as error:
+        return [str(error)]
+    registry, reg_problems = _load_registry_and_problems(entries, io, fleet)
+    problems = _entry_problems(entries, merged, registry)
+    problems.extend(reg_problems)
+    return problems
+
+
+def _entry_problems(entries: dict, merged: dict, registry: list[dict] | None) -> list[str]:
+    folded = {name.casefold() for name in entries}
+    problems = []
+    for name, entry in entries.items():
+        spec = _kind(merged, str(entry.get("kind", "")))
+        if spec is None:
+            problems.append(f"{name}: kind {entry.get('kind')} does not exist")
+            continue
+        lead = entry.get("lead")
+        if lead and str(lead).casefold() not in folded:
+            problems.append(f"{name}: lead {lead} does not exist")
+        templates = spec.get("setting_args") or {}
+        for setting in SETTINGS:
+            if not entry.get(setting) or templates.get(setting):
+                continue
+            if setting == "backend" and backends.local_backend(entry, registry) is None:
+                continue
+            problems.append(f"{name}: kind {entry.get('kind')} has no template for {setting}")
+    return problems
+
+
+def _load_registry_and_problems(entries: dict, io: Io, fleet: str) -> tuple[list[dict] | None, list[str]]:
+    wanted = [backend for entry in entries.values() if (backend := backends.entry_backend(entry)) is not None]
+    if not wanted:
+        return None, []
+    try:
+        registry = _registry(io, fleet)
+    except FleetError as error:
+        return None, [str(error)]
+    names = {item["name"] for item in registry}
+    problems = []
+    for agent, entry in entries.items():
+        backend = backends.entry_backend(entry)
+        if backend is not None and backend not in names:
+            problems.append(f"{agent}: backend {backend} is not in the registry")
+    return registry, problems
+
+
+def _kind(merged: dict, name: str) -> dict | None:
+    for key, spec in merged.items():
+        if key.casefold() == name.casefold():
+            return spec
+    return None
+
+
+def _registry(io: Io, fleet: str) -> list[dict]:
+    directory = config_dir(io.env, io.home, fleet)
+    store = PolicyStore(directory)
+    policy = store.load_valid() if store.exists() else {}
+    path = backends.registry_path(policy, io.env, io.home)
+    if not path.is_file():
+        raise FleetError(f"backend registry {path} is missing")
+    return backends.load_registry(path)
+
+
+def _append(io: Io, fleet: str, text: str) -> None:
+    path = state_dir(io.env, io.home, fleet) / eventlog.EVENT_LOG
+    eventlog.append(path, text, io.now(), eventlog.limits(None))
+
+
+def _emit(io: Io, data: dict) -> None:
+    io.out.write(yaml_lite.dumps(data))
+
+
+def _plain_entries(entries: dict) -> dict:
+    return {str(key): dict(value) for key, value in entries.items()}
+
+
+def _span(value: object) -> str:
+    return "absent" if value is None else json.dumps(value, ensure_ascii=True, sort_keys=True)
+
+
+_COMMANDS = {
+    "list": _list, "show": _show, "add": _add, "set": _set, "unset": _unset, "remove": _remove,
+    "validate": _validate,
+}

@@ -43,10 +43,10 @@ RULES = {
 
 LEAD_PROCEDURE = (
     "1. Mine the board, blocked items and pool tasks included, FIRST.\n"
-    "2. Dispatch ungated work this wake; give the top pool unit to any eligible idle agent.\n"
+    "2. Dispatch ungated work within backend limits this wake; give the top pool unit to an eligible idle agent.\n"
     "3. Ledger each remaining item with a specific existing blocker (a decision-log letter checked with\n"
     "   decision-log check --fleet <letter>, or a named artifact); an unnamable blocker means dispatch now.\n"
-    "4. Too few agents running plus zero dispatch this wake: write ALARM: under-dispatch in the ledger.\n"
+    "4. Below gates.min_other_agents_working plus zero dispatch: write ALARM: under-dispatch unless full.\n"
     "5. Resource caps get explicit GO-pings, never silent holds.\n"
     "6. Every operator answer landing triggers a blocker-staleness scan.\n"
     f"7. {NO_IDLE}\n")
@@ -69,6 +69,11 @@ class Context:
     board: str
     errors: list[str] = field(default_factory=list)
     event_log: Path | None = None
+
+
+INPUT_EXAMPLE = """as: "Coder"
+fleet: "alpha"
+"""
 
 
 def _relative(ctx: Context, path: Path) -> str:
@@ -230,8 +235,9 @@ def build(ctx: Context) -> dict:
 
 def build_parser() -> cli_tolerance.TolerantParser:
     """Return the kickoff.py parser."""
-    parser = cli_tolerance.TolerantParser(prog="kickoff.py", description="Print live fleet state as YAML.", synonyms={
-        **FLEET_SYNONYMS, "--agent": "--as", "--name": "--as", "--fleet-config": "--config"})
+    parser = cli_tolerance.TolerantParser(
+        input_example=INPUT_EXAMPLE, prog="kickoff.py", description="Print live fleet state as YAML.", synonyms={
+            **FLEET_SYNONYMS, "--agent": "--as", "--name": "--as", "--fleet-config": "--config"})
     parser.add_argument("--as", dest="agent",
                         help="Agent name in any case (default: inferred from the agent home holding cwd)")
     parser.add_argument("--config", help="Project fleet-config.yaml (default: $AGENT_FLEET_CONFIG, else discovered)")

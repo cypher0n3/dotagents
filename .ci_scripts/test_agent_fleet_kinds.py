@@ -25,7 +25,7 @@ def valid_kind(**changes: object) -> dict:
     spec = {
         "verified": False, "task_commands": {"new_precise": "/goal {brief}", "new_draft": "/goal",
                                              "redirect_running": "/goal {brief}", "resume_idle": "/goal"},
-        "relaunch_command": "x {session_uuid}", "state_field": "agent_status", "stall_ignore": [],
+        "state_field": "agent_status", "stall_ignore": [],
         "compacting": "", "goal_loop": True, "delivery": {"mode": "prompt"}, "session_source": "s", "notes": "n",
     }
     spec.update(changes)
@@ -68,11 +68,18 @@ class ShippedDataTests(unittest.TestCase):
         self.assertEqual(loaded["xorc"]["task_commands"], {"new_precise": "/goal {brief}", "new_draft": "{brief}",
                                                            "redirect_running": "{guidance}",
                                                            "resume_idle": "/goal resume"})
-        self.assertIn("--resume {session_uuid}", loaded["claude"]["relaunch_command"])
-        self.assertIn("-- resume {session_uuid}", loaded["codex"]["relaunch_command"])
-        self.assertIn("--resume={session_uuid}", loaded["cursor"]["relaunch_command"])
-        self.assertIn("--conversation={session_uuid}", loaded["agy"]["relaunch_command"])
-        self.assertIn("-r {session_uuid}", loaded["xorc"]["relaunch_command"])
+        self.assertTrue(all("relaunch_command" not in spec for spec in loaded.values()))
+        self.assertEqual(loaded["pi"]["session_args"], ["--session", "{session_uuid}"])
+        self.assertEqual(loaded["pi"]["setting_args"]["effort"], ["--thinking", "{effort}"])
+        self.assertEqual(loaded["claude"]["session_args"], ["--resume", "{session_uuid}"])
+        self.assertEqual(loaded["claude"]["setting_args"]["model"], ["--model", "{model}"])
+        self.assertEqual(loaded["codex"]["session_args"], ["resume", "{session_uuid}"])
+        self.assertNotIn("effort", loaded["codex"]["setting_args"])
+        self.assertEqual(loaded["cursor"]["session_args"], ["--resume", "{session_uuid}"])
+        self.assertNotIn("effort", loaded["cursor"]["setting_args"])
+        self.assertEqual(loaded["agy"]["session_args"], ["--conversation={session_uuid}"])
+        for name in ("xorc", "grok"):
+            self.assertNotIn("session_args", loaded[name])
         self.assertEqual({name: spec.get("interrupt_key", "")[:6] for name, spec in loaded.items() if name != "pi"},
                          {"claude": "Esc", "codex": "Esc", "cursor": "Esc", "agy": "Esc", "xorc": "Ctrl+C", "grok": ""})
         self.assertEqual({name: spec["trust"]["step"] for name, spec in loaded.items() if "trust" in spec},
@@ -168,6 +175,15 @@ class ValidationTests(unittest.TestCase):
 
     def test_unknown_key_fails(self) -> None:
         self.assert_invalid(valid_kind(colour="red"), "additional property")
+
+    def test_relaunch_command_is_refused_and_argument_templates_are_optional(self) -> None:
+        self.assert_invalid(valid_kind(relaunch_command="herdr agent start"), "relaunch_command")
+        kinds.validate_kinds({"agent_kinds": {"k": valid_kind(
+            session_args=["--resume", "{session_uuid}"],
+            setting_args={"model": ["--model", "{model}"], "effort": ["--effort", "{effort}"],
+                          "backend": ["--backend", "{backend}"]},
+            launch={"command": ["xorc"], "env": {"XDG_DATA_HOME": "{seat_dir}/data"}, "final_args": ["{home}"]},
+        )}})
 
 
 class OverrideTests(unittest.TestCase):
@@ -267,10 +283,10 @@ class PathAndNameTests(unittest.TestCase):
 
     def test_xdg_dirs(self) -> None:
         home = Path("/h")
-        self.assertEqual(paths.config_dir({}, home, "f"), Path("/h/.config/fleet-monitor/f"))
+        self.assertEqual(paths.config_dir({}, home, "f"), Path("/h/.config/agent-fleet/fleets/f"))
         self.assertEqual(paths.state_dir({}, home, "f"), Path("/h/.local/state/fleet-monitor/f"))
         env = {"XDG_CONFIG_HOME": "/c", "XDG_STATE_HOME": "/s"}
-        self.assertEqual(paths.config_dir(env, home, "f"), Path("/c/fleet-monitor/f"))
+        self.assertEqual(paths.config_dir(env, home, "f"), Path("/c/agent-fleet/fleets/f"))
         self.assertEqual(paths.state_dir(env, home, "f"), Path("/s/fleet-monitor/f"))
 
     def test_safe_names_follow_the_fleet_name_rule(self) -> None:

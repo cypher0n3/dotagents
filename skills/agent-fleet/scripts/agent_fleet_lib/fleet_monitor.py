@@ -42,6 +42,11 @@ class Io:
     units: units.Runner = units.real_runner
 
 
+INPUT_EXAMPLE = """fleet: "alpha"
+command: "status"
+"""
+
+
 def build_daemon(fleet: str, io: Io, root: Path | None = None) -> Daemon:
     """Resolve every tool path once and build the daemon; a missing tool is configuration-fatal (R-FLEET-024)."""
     tools = agents_root(io.env, io.home, root)
@@ -50,7 +55,8 @@ def build_daemon(fleet: str, io: Io, root: Path | None = None) -> Daemon:
     deps = Deps(herdr=Herdr(io.herdr_run), gate=sender.Gate(herdr_send, io.proc),
                 decisions=sender.DecisionLog(decision_log, io.proc, io.env), profiles=load_profiles(herdr_send),
                 now=io.now, sleep=io.sleep, env=io.env, stop=io.stop, notify_host=io.notify_host)
-    return Daemon(fleet, PolicyStore(config_dir(io.env, io.home, fleet)), state_dir(io.env, io.home, fleet), deps)
+    directory = config_dir(io.env, io.home, fleet, adopt=True)
+    return Daemon(fleet, PolicyStore(directory), state_dir(io.env, io.home, fleet), deps)
 
 
 def single_instance(directory: Path) -> contextlib.AbstractContextManager[None]:
@@ -85,8 +91,10 @@ def serve(daemon: Daemon, max_ticks: int | None) -> None:
 
 def build_parser() -> cli_tolerance.TolerantParser:
     """Return the fleet-monitor command-line parser."""
-    parser = cli_tolerance.TolerantParser(prog="fleet_monitor.py", description="Wake the fleet's leads when they "
-                                          "should act.", synonyms={**FLEET_SYNONYMS, "--agents-dir": "--agents-root"})
+    parser = cli_tolerance.TolerantParser(
+        input_example=INPUT_EXAMPLE, prog="fleet_monitor.py", description="Wake the fleet's leads when they "
+                                          "should act.", synonyms={**FLEET_SYNONYMS, "--agents-dir": "--agents-root"},
+                                          checks_after_parse=True)
     parser.add_argument("command", nargs="?", choices=("status",),
                         help="status: print the daemon's heartbeat as YAML and exit 3 when it is stale")
     parser.add_argument("--fleet", help="Fleet name (default: $FLEET_MONITOR_FLEET)")
@@ -104,6 +112,7 @@ def main(argv: list[str], io: Io, max_ticks: int | None = None) -> int:
     args = cli_tolerance.parse(parser, argv)
     fatal_exit = 0 if args.launchd else ConfigFatal.exit_code
     default_fleet(parser, args, io.env, io.err, EXIT_ERROR if args.command == "status" else fatal_exit)
+    cli_tolerance.arguments_checked()
     try:
         fleet = require_fleet(args.fleet, io.env)
     except FleetError as error:
