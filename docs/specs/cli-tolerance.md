@@ -6,7 +6,7 @@ This specification defines the tolerant command-line rules that every Python too
 It was prompted by an agent that needed eight tool calls to update a decision log because it wrote `answer --choice A` for `--option A`, left out the `--evidence-where` and `--evidence-when` values the tool could have derived, and put `--file` where the parser did not accept it.
 The requirements are in [Agent Fleet Coordination Requirements](agent-fleet-requirements.md#tolerant-cli-requirements).
 
-Traces To: R-FLEET-077 through R-FLEET-093, R-FLEET-097, R-FLEET-151 through R-FLEET-156, and R-FLEET-176 through R-FLEET-181
+Traces To: R-FLEET-077 through R-FLEET-093, R-FLEET-097, R-FLEET-151 through R-FLEET-156, and R-FLEET-178 through R-FLEET-183
 
 ## Golden Rule
 
@@ -354,7 +354,7 @@ For a command that declares the standard-input switch:
 
 ## Agent-Friendly Output
 
-Traces To: R-FLEET-176 through R-FLEET-181
+Traces To: R-FLEET-178 through R-FLEET-183
 
 The module `cli_tolerance.output`, exported from the package, shapes what a tool prints so an agent reads all of it.
 A tool that adopts it uses these parts and keeps no output-shaping logic of its own:
@@ -606,9 +606,9 @@ Usage errors keep exit code `2`; a refused name or a missing id exits `1`.
 - [R-FLEET-154: A Batch Runs in Order and Stops at the First Failure](cli-input-requirements.md#r-fleet-154-a-batch-runs-in-order-and-stops-at-the-first-failure)
 - [R-FLEET-155: One Result per Batch](cli-input-requirements.md#r-fleet-155-one-result-per-batch)
 - [R-FLEET-156: Piped Input Is Read Only From a Pipe or a File](cli-input-requirements.md#r-fleet-156-piped-input-is-read-only-from-a-pipe-or-a-file)
-- [R-FLEET-176: Lists Are Short by Default](cli-output-requirements.md#r-fleet-176-lists-are-short-by-default)
-- [R-FLEET-177: Everything on Request](cli-output-requirements.md#r-fleet-177-everything-on-request)
-- [R-FLEET-178: Problems First and Fine Items Counted](cli-output-requirements.md#r-fleet-178-problems-first-and-fine-items-counted)
-- [R-FLEET-179: Summary Line Last](cli-output-requirements.md#r-fleet-179-summary-line-last)
-- [R-FLEET-180: Large Output Is Saved to a File](cli-output-requirements.md#r-fleet-180-large-output-is-saved-to-a-file)
-- [R-FLEET-181: Notes on Standard Error and No Terminal Decoration](cli-output-requirements.md#r-fleet-181-notes-on-standard-error-and-no-terminal-decoration)
+- [R-FLEET-178: Lists Are Short by Default](cli-output-requirements.md#r-fleet-178-lists-are-short-by-default)
+- [R-FLEET-179: Everything on Request](cli-output-requirements.md#r-fleet-179-everything-on-request)
+- [R-FLEET-180: Problems First and Fine Items Counted](cli-output-requirements.md#r-fleet-180-problems-first-and-fine-items-counted)
+- [R-FLEET-181: Summary Line Last](cli-output-requirements.md#r-fleet-181-summary-line-last)
+- [R-FLEET-182: Large Output Is Saved to a File](cli-output-requirements.md#r-fleet-182-large-output-is-saved-to-a-file)
+- [R-FLEET-183: Notes on Standard Error and No Terminal Decoration](cli-output-requirements.md#r-fleet-183-notes-on-standard-error-and-no-terminal-decoration)
