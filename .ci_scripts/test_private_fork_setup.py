@@ -81,11 +81,11 @@ class SetupTest(unittest.TestCase):
         self.assertNotIn("wrote", again.stdout)
 
     def test_credentials_in_the_public_url_never_reach_the_copied_files(self) -> None:
-        git(self.clone, "remote", "set-url", "origin", PUBLIC_URL.replace("https://", "https://user:secret@"))
+        git(self.clone, "remote", "set-url", "origin", PUBLIC_URL.replace("https://", "https://user:Pw-q7Zx3@"))
         self.assertEqual(self.setup().returncode, 0)
         for name in ("PRIVATE.md", ".private-fork/private-ci.yml"):
             text = (self.clone / name).read_text(encoding="utf-8")
-            self.assertNotIn("secret", text)
+            self.assertNotIn("Pw-q7Zx3", text)
             self.assertIn(PUBLIC_URL, text)
 
     def test_the_private_push_url_is_recorded_after_every_rule(self) -> None:
