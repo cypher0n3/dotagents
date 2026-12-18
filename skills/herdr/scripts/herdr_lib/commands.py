@@ -289,7 +289,8 @@ def _resolve(runner: HerdrRunner, args: Namespace) -> Target:
     """Resolve args.target; with --raw-fallback, keep a target whose detection or profile refused for tier 3."""
     raw = bool(getattr(args, "raw_fallback", False))
     try:
-        pane_id, _, agent_kind = resolve_target(runner, args.target, args.expect_kind, _own_pane(args))
+        pane_id, _, agent_kind = resolve_target(
+            runner, args.target, args.expect_kind, _own_pane(args), dry_run=bool(getattr(args, "dry_run", False)))
     except SendError as e:
         # Tier 3 may reach a pane herdr no longer detects as an agent, but only by exact pane ID.
         if raw and e.reason == "target_missing" and PANE_ID.match(args.target or ""):
@@ -519,7 +520,7 @@ def run_prompt(args: Namespace, runner: HerdrRunner) -> tuple[Report, int]:
 def _hold_prompt(args: Namespace, target: Target, store: pending.PaneStore, text: str, *, fitted: str,
                  wait: float) -> dict[str, Any]:
     """Save a new prompt, or reuse one delivered within the repeat window. --again always saves."""
-    fleet_monitor = args.external_caller and args.from_role == FLEET_MONITOR_ROLE
+    fleet_monitor = args.external_caller and (args.from_role or "").casefold() == FLEET_MONITOR_ROLE
     short = len(fitted) < pending.MIN_REPEAT_LENGTH
     again = bool(getattr(args, "again", False))
     existing = None if fleet_monitor or short or again else store.recent(text, args.from_role, time.time())
@@ -638,7 +639,7 @@ def run_pending_list(args: Namespace, runner: HerdrRunner) -> tuple[Report, int]
 
 def _role_matches(record: dict[str, Any], from_role: str | None) -> bool:
     """True when no role filter is set or the record was saved with that role (old records have none)."""
-    return from_role is None or record.get("from_role") == from_role
+    return from_role is None or pending.sender_matches(record.get("from_role"), from_role)
 
 
 def run_pending_drop(args: Namespace, runner: HerdrRunner) -> tuple[Report, int]:
