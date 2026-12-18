@@ -33,10 +33,12 @@ class TolerantParser(argparse.ArgumentParser):
     """An ArgumentParser that folds choices and reports usage errors with a corrected example."""
 
     def __init__(self, *args: Any, synonyms: Mapping[str, str] | None = None, checks_after_parse: bool = False,
-                 input_example: str = "", **kwargs: Any) -> None:
+                 input_example: str = "", stray_switch: str | None = None, **kwargs: Any) -> None:
         super().__init__(*args, **{**kwargs, "allow_abbrev": False})
         self.synonyms = dict(synonyms or {})
         self.input_example = input_example
+        # The switch a usage error's example moves this command's unrecognised positional words behind.
+        self.stray_switch = stray_switch
         # The tool checks its arguments after parse and then calls arguments_checked, which a batch check stops at.
         self.checks_after_parse = checks_after_parse
         # Set by parse: the root parser, and on it the rewritten vector that usage errors quote.

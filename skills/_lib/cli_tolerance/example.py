@@ -30,7 +30,10 @@ def build_example(path: list[TolerantParser], message: str) -> str:
     root = path[0]
     words = list(root.vector)
     if message.startswith(_UNRECOGNISED):
-        words = _drop_unrecognised(words, set(message[len(_UNRECOGNISED):].split()))
+        unrecognised = message[len(_UNRECOGNISED):].split()
+        words = _drop_unrecognised(words, set(unrecognised))
+        if path[-1].stray_switch:
+            words = _move_stray(words, unrecognised, path[-1].stray_switch)
     _replace_rejected(path, message, words)
     if message.startswith(_REQUIRED):
         words.extend(_missing(path, message[len(_REQUIRED):].split(", ")))
@@ -51,6 +54,20 @@ def _drop_unrecognised(words: list[str], unrecognised: set[str]) -> list[str]:
                 index += 1
             continue
         kept.append(word)
+    return kept
+
+
+def _move_stray(words: list[str], unrecognised: list[str], switch: str) -> list[str]:
+    """Return words with the unrecognised positional words, the last occurrence of each, joined behind switch."""
+    strays = [word for word in unrecognised if not is_switch(word)]
+    positions: set[int] = set()
+    for stray in strays:
+        positions.add(max(index for index, word in enumerate(words) if word == stray and index not in positions))
+    if not positions:
+        return words
+    first = min(positions)
+    kept = [word for index, word in enumerate(words) if index not in positions]
+    kept[first:first] = [switch, " ".join(strays)]
     return kept
 
 
