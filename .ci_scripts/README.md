@@ -40,35 +40,21 @@ Only [Python Lint](#python-lint) needs third-party tools, and those check the co
 
 Each script and module has an offline unit test beside it, named `test_<script>.py`, using only `unittest`.
 Run them with `just test-python`, which first runs the Python quality gate and compiles every Python file, then runs every `test_*.py` in this directory except the PowerShell installer tests.
-[`run_tests.py`](run_tests.py) runs the modules in parallel, each in its own `python3 -m unittest` process, with as many workers as `DOTAGENTS_TEST_JOBS` sets, by default the CPU count.
+[`run_tests.py`](run_tests.py) runs the modules in parallel, each in its own `python3 -m unittest` process, with as many workers as `DOTAGENTS_TEST_JOBS` sets, by default the number of CPUs this process may use.
 It prints one line per module as it ends, the whole output of each module that failed or skipped tests, and a summary, and exits non-zero when any module failed.
 Each module keeps its files in its own temporary directories, and each real herdr session has a unique name and socket directory, so modules do not collide when they run at the same time.
 
-The installer tests are split by topic, with shared fixtures in a support module:
-`test_install_hermes.py`, `test_install_hermes_personalities.py`, `test_install_settings.py`, `test_install_links.py`, `test_install_xorc.py`, and `test_install_external.py` use [`install_test_support.py`](install_test_support.py), and the `test_install_powershell_*.py` files use [`powershell_test_support.py`](powershell_test_support.py).
-The generator tests share [`agent_test_support.py`](agent_test_support.py).
-The installer tests run the installers against a disposable copy of the checkout from [`repo_copy.py`](repo_copy.py), so they never touch the checkout's own `skills/` or `.git/info/exclude`, and `test_installer_isolation.py` checks that.
-[`git_test_support.py`](git_test_support.py) gives every test that runs git an environment without inherited `GIT_*` variables or the user's git configuration, which `test_git_isolation.py` checks, and writes the stray files systems drop into folders.
-[`test_external_skills.py`](test_external_skills.py) tests [`scripts/external_skills.py`](../scripts/external_skills.py), the helper both installers run for external skills, and [`scripts/skill_copies.py`](../scripts/skill_copies.py), its renamed copies, which [`test_skill_copies.py`](test_skill_copies.py) tests.
-[`test_external_skills_recovery.py`](test_external_skills_recovery.py) tests which entries the helper treats as its own.
-`test_install_external.py` and `test_install_powershell_external.py` test each installer carrying out its plan in a fake clone.
-`test_exclude_block.py` tests [`scripts/exclude_block.py`](../scripts/exclude_block.py), the one managed block of `.git/info/exclude`, and `test_install_external_skills.py` and `test_install_powershell_external_skills.py` test that each installer skips links other tools manage.
-[`test_private_skills.py`](test_private_skills.py) tests [`scripts/private_skills.py`](../scripts/private_skills.py), the [private skills](../docs/specs/private-forks.md) part of that plan: overrides, addenda and their merged copies, and Xorc links; `test_install_private_skills.py` and `test_install_powershell_private_skills.py` test each installer carrying them out, and `test_private_skill_new.py` tests the `just private-skill-new` scaffold.
-The `test_private_fork_*.py` files test the [private-fork templates](../templates/private-fork/README.md), `scripts/private_fork_setup.sh`, and `scripts/private_fork_sync.sh` against throwaway repositories and local bare remotes, sharing [`private_fork_test_support.py`](private_fork_test_support.py); `test_private_fork_sync.py` runs every sync case under both runners, and `test_private_fork_sync_local.py` covers the local runner's work clone, lock, requests, scheduling, and notifications.
-The `test_herdr_*.py` files test the herdr skill's tools and use [`herdr_test_support.py`](herdr_test_support.py), which some agent-fleet tests use as well.
-The `test_agent_fleet_*.py` and `test_fleet_monitor_*.py` files test the agent-fleet skill and use [`agent_fleet_test_support.py`](agent_fleet_test_support.py).
-The lifecycle tests use [`fleet_agent_real_support.py`](fleet_agent_real_support.py) and [`fleet_herdr_test_support.py`](fleet_herdr_test_support.py) to run a unique real herdr session with [`fleet_agent_stub.py`](fleet_agent_stub.py) as each agent program.
-Each real CLI call goes through a Bash exec launcher, which keeps the decoded argument audit and private session routing without the startup cost of Python.
-Their executable search path contains only the inert agents and explicit test utilities, so a missing alias cannot start a host agent.
-Without a host herdr, the tests use a local image built from [`herdr.Containerfile`](herdr.Containerfile) through Podman or Docker.
-The herdr and agent-fleet tests replay real herdr screens from `fixtures/herdr_screens/`, and `test_fleet_monitor_launchd.py` replays `launchctl` output from `launchctl-fixtures/`.
-The `test_decision_log*.py` files test the decision-log skill and use [`decision_log_test_support.py`](decision_log_test_support.py), the `test_work_log*.py` files test the work-log skill and use [`work_log_test_support.py`](work_log_test_support.py), and the `test_todos*.py` files test the task-management skill.
-[`external_skills_test_support.py`](external_skills_test_support.py) holds the fixtures `test_external_skills.py`, `test_external_skills_recovery.py`, and `test_skill_copies.py` share.
-`test_cursor_statusline.py` renders [`cursor/statusline-command.sh`](../cursor/statusline-command.sh) offline against a cached usage file.
-The tests for the shared `skills/_lib` packages (`test_yaml_lite.py`, `test_yaml_lite_edges.py`, `test_schema_lite.py`, `test_locked_file.py`, `test_fleet_config.py`, `test_cli_tolerance.py`, `test_cli_tolerance_input.py`, `test_config_paths.py`) import them through [`yaml_lite_test_support.py`](yaml_lite_test_support.py).
-Every test support module, and the todos tests, call [`scratch_env.py`](scratch_env.py), which points `XDG_STATE_HOME` and `TMPDIR` at one scratch directory, so no last good copy or repair copy lands in the user's real directories; `test_scratch_env.py` tests it, and `test_file_repair.py` tests the shared `file_repair` package.
-The tolerant command-line tables of each skill tool are tested in `test_cli_tolerance_tools.py`, for `decision_log.py`, `herdr_send.py`, and `todos.py`, and in `test_cli_tolerance_fleet.py`, for the agent-fleet tools.
-[`test_cli_help_examples.py`](test_cli_help_examples.py) discovers every input CLI and replays its printed YAML example with [`cli_help_example_support.py`](cli_help_example_support.py), using actual dry runs or batch preflight without effects.
+Tests for an area share their fixtures through a support module that holds no tests: `test_<area>*.py` imports `<area>_test_support.py` (for example `todos_test_support.py`, `fleet_daemon_test_support.py`, `backends_test_support.py`, `herdr_test_support.py`).
+A test module never imports another test module's fixtures; a test class imported into a second module runs twice.
+Every support module calls [`scratch_env.py`](scratch_env.py), which points `XDG_STATE_HOME` and `TMPDIR` at one scratch directory for the run, and gives each test its own directory through `make_temp_dir`.
+Every git call goes through [`git_test_support.py`](git_test_support.py), which strips inherited `GIT_*` variables and the user's git configuration and sets a fixed identity; `test_git_isolation.py` checks it.
+
+The installer tests run against a disposable copy of the checkout from [`repo_copy.py`](repo_copy.py), so they never touch the checkout's own `skills/` or `.git/info/exclude`; `test_installer_isolation.py` checks that.
+The PowerShell installer tests, `test_install_powershell_*.py`, run only under `just test-powershell`, never `just test-python`.
+The real-herdr lifecycle tests run a unique herdr session through a Bash launcher that records each call in `herdr-calls.jsonl`, with only inert agent programs on the search path, so a missing alias cannot start a host agent.
+Without a host herdr, they use a local image built from [`herdr.Containerfile`](herdr.Containerfile) through Podman or Docker.
+The herdr and agent-fleet tests replay real screens from `fixtures/herdr_screens/`, and the launchd tests replay `launchctl` output from `launchctl-fixtures/`.
+The tests for the shared `skills/_lib` packages import them through [`yaml_lite_test_support.py`](yaml_lite_test_support.py).
 
 [`smoke_todos.sh`](smoke_todos.sh) runs every task-management CLI command and flag end to end against a temporary file, then validates the result against the schema.
 Run it with `just smoke-todos`; `just ci` runs it too.
