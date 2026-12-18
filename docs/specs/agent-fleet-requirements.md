@@ -262,6 +262,7 @@ A direct herdr send SHALL be permitted only as a documented last resort when tha
 A wrapper refusal, including a busy seat, unsubmitted input, a blocked dialog, an unknown state, or a profile mismatch, SHALL NOT count as a broken wrapper or permit that last resort.
 The wrapper's tier 3 remains subject to R-FLEET-016 and SHALL NOT be used by the daemon.
 The daemon SHALL use the wrapper's explicit external-caller mode with the reserved `fleet-monitor` name.
+Because the wrapper refuses that mode inside a herdr pane, the daemon SHALL refuse to start inside one, before any herdr call, with an `Error:` line that says to run it as a service or outside herdr.
 The skill text and scripts SHALL reference skill tools by their installed absolute paths, and the daemon SHALL resolve them once at start and fail fast when a required tool is missing.
 An unattended daemon SHALL report a missing or broken wrapper instead of automatically invoking the direct-herdr last resort.
 
