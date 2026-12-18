@@ -100,7 +100,7 @@ class GrokDeliveryTests(HerdrSendTestCase):
             for state in ("idle", "working"):
                 with self.subTest(tier=tier, state=state):
                     herdr = FakeHerdr(agents=AGENTS, screens=[fixture(f"grok_{state}")], statuses=[state])
-                    result, code = self.run_cmd(herdr, "prompt", "coder", "--from-role", "lead",
+                    result, code = self.run_cmd(herdr, "prompt", "coder", "--from", "lead",
                                                 "--text", f"probe {tier} {state}", *flags)
                     self.assertEqual((code, result["tier"]), (EXIT_SUCCESS, tier))
                     self.assertEqual(len(herdr.sent), 1)
@@ -112,7 +112,7 @@ class GrokDeliveryTests(HerdrSendTestCase):
             for state in ("idle", "working"):
                 with self.subTest(flags=flags, state=state):
                     herdr = FakeHerdr(agents=AGENTS, screens=[fixture("grok_queued")], statuses=[state])
-                    result, code = self.run_cmd(herdr, "prompt", "coder", "--from-role", "lead", "--text", "probe",
+                    result, code = self.run_cmd(herdr, "prompt", "coder", "--from", "lead", "--text", "probe",
                                                 "--wait", "0", "--no-handoff", *flags)
                     self.assertEqual(code, EXIT_BUSY)
                     self.assertEqual(result["last_refusal"]["reason"], "unsafe_submit")
@@ -124,7 +124,7 @@ class GrokDeliveryTests(HerdrSendTestCase):
                                             ("blocked", "dialog", EXIT_BLOCKED)):
                 with self.subTest(flags=flags, state=state, screen=screen):
                     herdr = FakeHerdr(agents=AGENTS, screens=[fixture(f"grok_{screen}")], statuses=[state])
-                    _, code = self.run_cmd(herdr, "prompt", "coder", "--from-role", "lead", "--text", "probe",
+                    _, code = self.run_cmd(herdr, "prompt", "coder", "--from", "lead", "--text", "probe",
                                            "--wait", "0", "--no-handoff", *flags)
                     self.assertEqual(code, expected)
                     self.assertEqual(herdr.sent, [])

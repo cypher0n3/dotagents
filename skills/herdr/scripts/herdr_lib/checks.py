@@ -24,6 +24,7 @@ from .exit_codes import (
     EXIT_WORKING_REFUSED,
 )
 from .runner import HerdrError, HerdrRunner
+from .address import local_fleet, qualify
 
 _PROFILES_PATH = Path(__file__).parent.parent.parent / "assets" / "tui-profiles.json"
 
@@ -91,17 +92,31 @@ def _validate_resolved_target(
         )
 
 
-def _fleet_address(target: str, dry_run: bool = False) -> None:
+def _fleet_address(runner, target: str, own_pane: str | None, dry_run: bool = False) -> None:
     """Refuse lane addresses before native delivery and prepare known peers' inboxes."""
     if ":" in target:
         return
     try:
         config = fleet_config.load(os.environ, Path.cwd())
         if config.work_root is not None and config.entries:
-            name = config.message_agent(target)
+            name, separator, fleet = target.partition("@")
+            configured = local_fleet(runner, config, own_pane) if separator else None
+            if separator and (configured is None or configured.casefold() != fleet.casefold()):
+                return
+            name = config.message_agent(name)
             config.ensure_inbox(name, dry_run=dry_run)
     except fleet_config.FleetConfigError as error:
         raise SendError(EXIT_INVALID_INPUT, str(error)) from error
+
+
+def _target_agents(runner, target: str, own_pane: str | None, dry_run: bool) -> tuple[str, list[dict]]:
+    """Reject bare lane names before Herdr I/O, but qualify remote fleets before local inbox checks."""
+    if "@" not in target:
+        _fleet_address(runner, target, own_pane, dry_run)
+        return target, list_agents(runner)
+    bare, agents = qualify(runner, target, list_agents(runner))
+    _fleet_address(runner, target, own_pane, dry_run)
+    return bare, agents
 
 
 def resolve_target(
@@ -112,13 +127,14 @@ def resolve_target(
     *, dry_run: bool = False,
 ) -> tuple[str, str, str]:
     """Resolve target to pane ID, name, and agent kind."""
-    _fleet_address(target, dry_run)
-    agents = list_agents(runner)
+    bare, agents = _target_agents(runner, target, own_pane, dry_run)
     if not agents:
+        if "@" in target:
+            raise SendError(EXIT_TARGET_ERROR, f"Target '{target}' not found", "target_missing")
         raise SendError(EXIT_TARGET_ERROR, "No agents found")
 
     agent_list = _build_agent_list(agents)
-    candidates = _find_matching_agents(agent_list, target)
+    candidates = _find_matching_agents(agent_list, bare)
 
     if not candidates:
         raise SendError(EXIT_TARGET_ERROR, f"Target '{target}' not found", "target_missing")

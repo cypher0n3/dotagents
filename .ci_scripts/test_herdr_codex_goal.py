@@ -21,7 +21,7 @@ class CodexGoalTest(HerdrSendTestCase):
     def prompt(self, screen: str, *extra: str, status: str = "working") -> tuple:
         """Send once with handoff disabled, exposing refusals without starting any process."""
         herdr = FakeHerdr(agents=AGENTS, screens=[screen], statuses=[status])
-        report, code = self.run_cmd(herdr, "prompt", "coder", "--text", "goal update", "--from-role", "lead",
+        report, code = self.run_cmd(herdr, "prompt", "coder", "--text", "goal update", "--from", "lead",
                                     "--wait", "0", "--no-handoff", *extra)
         return herdr, report, code
 

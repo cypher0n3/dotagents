@@ -21,7 +21,7 @@ import secrets
 import time
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Any
+from typing import Any, TextIO
 
 MIN_TTL = 1800.0
 SENDING_STALE = 60.0
@@ -37,12 +37,14 @@ def sender_matches(saved: str | None, wanted: str | None) -> bool:
     """Compare sender identities without treating an absent sender as an empty name."""
     if saved is None or wanted is None:
         return saved is wanted
+    if "@" not in wanted:
+        return saved.split("@", 1)[0].casefold() == wanted.casefold()
     return saved.casefold() == wanted.casefold()
 
 
 def _same_request(record: dict[str, Any], text: str, sender: str | None) -> bool:
     """Compare request text, ignoring sender spelling only within its generated header."""
-    saved_sender = record.get("from_role")
+    saved_sender = record.get("from_name")
     if not sender_matches(saved_sender, sender):
         return False
     saved_text = record.get("text")
@@ -189,15 +191,16 @@ class PaneStore:
         """Return the delivery record of a message; it stays until the sweep of delivered records."""
         return _read(self._path(message_id, sub="sent"))
 
-    def recent(self, text: str, from_role: str | None, now: float) -> dict[str, Any] | None:
+    def recent(self, text: str, from_name: str | None, now: float, field: str = "text") -> dict[str, Any] | None:
         """Return a waiting record created, or a delivered record delivered, within REPEAT_WINDOW with the same
-        text and from_role; a delivered one has delivered_at set."""
+        field value and from_name; a delivered one has delivered_at set."""
         sent_dir = self.dir / "sent"
         delivered = [r for r in (_read(p) for p in sorted(sent_dir.glob("*.json"))) if r] if sent_dir.is_dir() else []
         candidates = [(r, "created") for r in self.waiting()] + [(r, "delivered_at") for r in delivered]
         for record, stamp in candidates:
             when = record.get(stamp)
-            if (_same_request(record, text, from_role) and when
+            if ((_same_request(record, text, from_name) if field == "text" else
+                 record.get(field) == text and sender_matches(record.get("from_name"), from_name)) and when
                     and now - datetime.fromisoformat(when).timestamp() <= REPEAT_WINDOW):
                 return record
         return None
@@ -265,7 +268,7 @@ def _summaries(directory: Path) -> list[dict[str, Any]]:
 def summarize(record: dict[str, Any]) -> dict[str, Any]:
     """Return the report view of a record, without the full message text."""
     keys = ("message_id", "created", "expires", "attempts", "last_refusal", "dead_reason", "sender_pane",
-            "from_role", "delivered_by", "delivered_at")
+            "from_name", "delivered_by", "delivered_at")
     view = {k: record[k] for k in keys if k in record}
     text = record.get("text", "")
     view["text_preview"] = text[:80] + ("..." if len(text) > 80 else "")
@@ -278,3 +281,22 @@ def all_pane_stores(root: Path | None = None) -> list[PaneStore]:
     if not base.is_dir():
         return []
     return [PaneStore(p.name, root) for p in sorted(p for p in base.iterdir() if p.is_dir())]
+
+
+def drop_role_records(root: Path, notes: TextIO) -> int:
+    """Archive old queued messages in recognized pane stores without deleting their contents."""
+    count = 0
+    for store in all_pane_stores(root):
+        if not _DIR_NAME.fullmatch(store.dir.name):
+            continue
+        for record in store.waiting():
+            if "from_name" in record or "from_role" not in record:
+                continue
+            message_id = record.get("message_id")
+            if not isinstance(message_id, str) or Path(message_id).name != message_id:
+                continue
+            if store.kill(message_id, "sender_name_cutover") is not None:
+                count += 1
+    if count:
+        print(f"Note: dropped {count} saved role-addressed messages after the --from cutover", file=notes)
+    return count

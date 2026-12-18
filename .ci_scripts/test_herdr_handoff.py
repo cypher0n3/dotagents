@@ -22,7 +22,7 @@ class HandoffTest(HerdrSendTestCase):
     def queue(self, text: str = "hi", *extra: str) -> dict:
         """Send to a pane with typed text so the message is queued; return the report."""
         report, code = self.run_cmd(FakeHerdr(screens=[TYPED_SCREEN]), "prompt", "coder", "--text", text,
-                                    "--from-role", "lead", "--wait", "0", *extra)
+                                    "--from", "lead", "--wait", "0", *extra)
         self.assertEqual((code, report["result"]), (EXIT_SUCCESS, "queued"), report)
         return report
 
@@ -42,21 +42,21 @@ class HandoffTest(HerdrSendTestCase):
 
     def test_default_wait_retries_before_hand_off(self) -> None:
         report, _ = self.run_cmd(FakeHerdr(screens=[TYPED_SCREEN]), "prompt", "coder", "--text", "x",
-                                 "--from-role", "lead")
+                                 "--from", "lead")
         self.assertEqual(report["result"], "queued")
         self.assertGreater(report["attempts"], 1)
         self.assertAlmostEqual(sum(self.clock.sleeps), 10.0, places=3)
 
     def test_no_handoff_keeps_the_old_timeout(self) -> None:
         report, code = self.run_cmd(FakeHerdr(screens=[TYPED_SCREEN]), "prompt", "coder", "--text", "x",
-                                    "--from-role", "lead", "--wait", "0", "--no-handoff")
+                                    "--from", "lead", "--wait", "0", "--no-handoff")
         self.assertEqual((code, report["result"]), (EXIT_BUSY, "timeout"))
         self.assertEqual(self.spawned, [])
 
     def test_spawn_failure_is_reported_not_silent(self) -> None:
         with mock.patch.object(handoff, "spawn_detached", side_effect=OSError("no python")):
             report, code = self.run_cmd(FakeHerdr(screens=[TYPED_SCREEN]), "prompt", "coder", "--text", "x",
-                                        "--from-role", "lead", "--wait", "0")
+                                        "--from", "lead", "--wait", "0")
         self.assertEqual((code, report["result"]), (EXIT_BUSY, "timeout"))
         self.assertIn("no python", report["handoff_error"])
         self.assertTrue(report["kept"])
@@ -64,7 +64,7 @@ class HandoffTest(HerdrSendTestCase):
     def test_without_flock_the_message_is_kept_and_the_caller_told(self) -> None:
         with mock.patch.object(handoff, "fcntl", None):
             report, code = self.run_cmd(FakeHerdr(screens=[TYPED_SCREEN]), "prompt", "coder", "--text", "x",
-                                        "--from-role", "lead", "--wait", "0")
+                                        "--from", "lead", "--wait", "0")
         self.assertEqual((code, report["result"], report["kept"]), (EXIT_BUSY, "timeout", True))
         self.assertIn("Unix-like", report["handoff_error"])
         self.assertEqual(self.spawned, [])
@@ -85,7 +85,7 @@ class HandoffTest(HerdrSendTestCase):
         report = self.queue("later")
         herdr = FakeHerdr(screens=[TYPED_SCREEN, TYPED_SCREEN, EMPTY_SCREEN])
         events = self.deliver(herdr)["events"]
-        self.assertEqual(herdr.sent, [["agent", "prompt", "w1:p1", "[agent lead@w1:p9, not operator] later"]])
+        self.assertEqual(herdr.sent, [["agent", "prompt", "w1:p1", "[agent lead@test@w1:p9, not operator] later"]])
         self.assertTrue(events[0].startswith(f"sent {report['message_id']}"))
         self.assertEqual(self.store().waiting(), [])
         listed, _ = self.run_cmd(FakeHerdr(), "pending", "list")
@@ -105,13 +105,13 @@ class HandoffTest(HerdrSendTestCase):
     def test_expiry_is_reported_as_dead_to_the_next_prompt(self) -> None:
         message_id = self.save_old("stale", ttl=1800.0, age=1790.0)
         self.deliver(FakeHerdr(screens=[TYPED_SCREEN]))
-        report, code = self.run_cmd(FakeHerdr(), "prompt", "coder", "--text", "new", "--from-role", "lead")
+        report, code = self.run_cmd(FakeHerdr(), "prompt", "coder", "--text", "new", "--from", "lead")
         self.assertEqual(code, EXIT_SUCCESS)
         dead = report["dead_reported"]
         self.assertEqual([(d["message_id"], d["dead_reason"]) for d in dead], [(message_id, "expired")])
 
     def test_dropped_message_is_never_delivered(self) -> None:
-        report = self.queue("WAKE stale", "--external-caller", "--from-role", "fleet-monitor")
+        report = self.queue("WAKE stale", "--external-caller", "--from", "fleet-monitor")
         dropped, code = self.run_cmd(FakeHerdr(), "pending", "drop", report["message_id"])
         self.assertEqual((code, dropped["dropped"]), (EXIT_SUCCESS, [report["message_id"]]))
         herdr = FakeHerdr()
