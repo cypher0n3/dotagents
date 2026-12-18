@@ -243,7 +243,7 @@ class Session:
             + "    stream.write(json.dumps(args) + '\\n')\n"
             + "sys.exit(subprocess.run(command + args, check=False, env=environment).returncode)\n"
         )
-        if os.environ.get("FLEET_HERDR_FAST_CLI") == "1":
+        if os.environ.get("FLEET_HERDR_FAST_CLI") != "0":
             source = _fast_launcher_source(routing, self.prefix, self.name, bool(self.container),
                                            self.root / "herdr-calls.jsonl")
         launcher.write_text(source, encoding="utf-8")

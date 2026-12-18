@@ -223,6 +223,13 @@ class IsolationTests(unittest.TestCase):
 
 
 class SessionTests(unittest.TestCase):
+    """Sessions with the Python launcher, which FLEET_HERDR_FAST_CLI=0 selects."""
+
+    def setUp(self):
+        patcher = mock.patch.dict(os.environ, {"FLEET_HERDR_FAST_CLI": "0"})
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
     def session(self, root, tree=None):
         test = unittest.TestCase()
         self.addCleanup(test.doCleanups)
@@ -248,6 +255,17 @@ class SessionTests(unittest.TestCase):
                 support.Session(test, Path(folder))
         dependency.assert_not_called()
         popen.assert_not_called()
+
+    def test_the_bash_launcher_is_the_default(self):
+        with tempfile.TemporaryDirectory() as folder:
+            session, _process = self.session(Path(folder))
+            with mock.patch.dict(os.environ):
+                del os.environ["FLEET_HERDR_FAST_CLI"]
+                source = session._launcher().read_text()
+            self.assertTrue(source.startswith("#!/bin/bash\n"))
+            self.assertIn(str(Path(folder) / "herdr-calls.jsonl"), source)
+            with mock.patch.object(session, "raw"):
+                session.close()
 
     def test_launcher_and_cleanup_are_pinned_to_the_unique_session(self):
         with tempfile.TemporaryDirectory() as folder:

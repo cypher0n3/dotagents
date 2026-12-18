@@ -58,7 +58,7 @@ The `test_private_fork_*.py` files test the [private-fork templates](../template
 The `test_herdr_*.py` files test the herdr skill's tools and use [`herdr_test_support.py`](herdr_test_support.py), which some agent-fleet tests use as well.
 The `test_agent_fleet_*.py` and `test_fleet_monitor_*.py` files test the agent-fleet skill and use [`agent_fleet_test_support.py`](agent_fleet_test_support.py).
 The lifecycle tests use [`fleet_agent_real_support.py`](fleet_agent_real_support.py) and [`fleet_herdr_test_support.py`](fleet_herdr_test_support.py) to run a unique real herdr session with [`fleet_agent_stub.py`](fleet_agent_stub.py) as each agent program.
-Set `FLEET_HERDR_FAST_CLI=1` to forward each real CLI call with a Bash exec launcher, preserving its decoded argument audit and private session routing while avoiding Python startup overhead.
+Each real CLI call goes through a Bash exec launcher, which keeps the decoded argument audit and private session routing without the startup cost of Python; set `FLEET_HERDR_FAST_CLI=0` to use the Python launcher instead.
 Their executable search path contains only the inert agents and explicit test utilities, so a missing alias cannot start a host agent.
 Without a host herdr, the tests use a local image built from [`herdr.Containerfile`](herdr.Containerfile) through Podman or Docker.
 The herdr and agent-fleet tests replay real herdr screens from `fixtures/herdr_screens/`, and `test_fleet_monitor_launchd.py` replays `launchctl` output from `launchctl-fixtures/`.
