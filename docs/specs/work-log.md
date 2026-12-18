@@ -57,8 +57,9 @@ The log is one YAML file per day, in a folder per month, under the work log root
   After a zone change, a month can have folders with two suffixes, and a date can then have a file in each; see [Reading Across Zones](#reading-across-zones).
 - The only setting is the work log root.
   It comes from, highest first, the `--root PATH` flag, the environment variable `WORK_LOG_ROOT`, the `work_log.root` key of the fleet configuration, and the default root.
-  The fleet configuration is found with the same `--config` flag, `AGENT_FLEET_CONFIG` variable, and precedence as for the [decision log](decision-log.md#storage), and its schema gains the `work_log` key.
-  Not yet built: the tool does not read `work_log.root`, and the fleet configuration schema does not have the key, so the root comes from `--root`, `WORK_LOG_ROOT`, or the default root.
+  The fleet configuration is found with the same `--config` flag, `AGENT_FLEET_CONFIG` variable, and precedence as for the [decision log](decision-log.md#storage), and its schema holds the `work_log` key.
+  `work_log.root` is an absolute path; a relative path is an error that names the key and the file, with exit `1`.
+  A root set by the flag, the variable, or the key is a root override for strict fleet mode.
 - The default root, inside a fleet work root, is `{root}/_data/worklog/`, beside the decision log in the shared `_data/` folder, where `root` comes from the fleet configuration and defaults to `agents`.
   Outside a fleet work root it is the per-user folder `work-log/` under `$XDG_DATA_HOME`, with the usual fallback to `~/.local/share`.
 - `--fleet`, or `WORK_LOG_FLEET` set to a non-empty value, is strict fleet mode: a command that finds no work root and no root override fails with exit `1` instead of using the per-user folder.

@@ -31,6 +31,7 @@ class FleetConfig:
     setup: dict = field(default_factory=dict)
     meta: MetaSettings | None = None
     mail: dict = field(default_factory=dict)
+    work_log: dict = field(default_factory=dict)
 
     def validate_layout(self, source: Path) -> None:
         """Apply the shared loader's root and template checks before using these paths."""
