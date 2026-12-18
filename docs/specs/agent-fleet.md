@@ -69,6 +69,41 @@ Hang watch tracks each herdr name separately: a stalled peer does not mark its l
 Wake reasons from peers are batched per dispatching captain as before, rather than creating extra wakes.
 Idle and no-work checks count todos by lane; ready lane work with an idle peer is a missed dispatch for that peer, within existing backend limits.
 
+### Turning an Agent Into a Lane
+
+Traces To: R-PEER-015, R-PEER-016, R-PEER-017, R-PEER-018
+
+`fleet_agents.py entry lane --from <agent> --lane <lane> [--peer <name>] [--add N] [--dry-run] [--fleet <name>]` turns one agent into a peer.
+The peer name defaults to the agent's map key.
+
+The command first builds the whole plan and runs every check, writing nothing:
+
+1. Load the agents map and resolve `--from`.
+   When `--from` is not in the map but the peer already sits in the lane folder with a matching `lane` key, the move is already done.
+2. Refuse a lane or peer name that fails the name rule, a reserved peer name, a lane equal to any agent name, a peer name another entry already holds, and an existing peer folder while the old home still exists.
+3. Ask herdr for live seats by the agent's name; refuse a seat that is not at its shell, and refuse when herdr cannot be read.
+4. With a rename, refuse an open task whose status is `in_progress` and whose `claimed_by` is the agent; its captain releases the claim first, as [Lane Assignment and Claims](task-management.md#lane-assignment-and-claims) defines.
+5. Apply the map change to a copy of the document and run the same validation `entry set` runs, including lane role and captain sharing.
+
+The plan has these steps, in order; a step already in its end state is left out:
+
+1. Rename `agents/<agent>/` to `agents/+<lane>/<peer>/`, creating the lane folder.
+   One rename carries the agent's `AGENTS.md` and its default `_inbox/`, with unread files, `read/`, and `.gitignore`, so no file is copied or delivered again.
+2. Write the map under its lock: rename the key, set `lane`, rename `captain` values that named the agent, and add each new peer as a copy of the converted entry.
+   When this write fails, the folder is renamed back.
+3. Move a configured inbox outside the home to the peer's resolved inbox, then complete each peer's home, inbox, `read/`, and `.gitignore`.
+4. With a rename, rewrite the assignee and `claimed_by` of each open task and subtask on the board, under the board lock and through the checked writer of [Board and State Writes](#board-and-state-writes).
+5. With a rename, move the agent's hang watch entry under each captain to the peer name through the policy tool's watch edit, which backs the list up first.
+6. Append one event-log line per step.
+
+New peers under `--add N` are named from the peer name without its trailing digits, followed by the lowest unused number from 1, so `builder` adds `builder1` and `builder2`.
+The lane counts every entry whose `lane` names it, so a repeat with the same `--add` adds no one.
+
+Output is a YAML mapping of `agent`, `lane`, `peer`, `dry_run`, and `steps`, the plan as one line per step; an empty `steps` list means there was nothing to do.
+When `agents/+<lane>/AGENTS.md` is missing, a `Note:` on stderr names it as the place for shared lane instructions.
+A failure after the map write leaves the steps before it done and names the failed step; running the command again finishes the rest.
+Turning a lane back into one agent is not supported.
+
 ## Skill Structure
 
 Traces To: R-FLEET-022, R-FLEET-023, R-FLEET-024
