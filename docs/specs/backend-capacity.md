@@ -9,7 +9,7 @@ Every requirement traced here lives in [Agent Fleet Coordination Requirements](a
 
 ## Backend Registry
 
-Traces To: R-FLEET-052, R-FLEET-053, R-FLEET-140, R-FLEET-141
+Traces To: R-FLEET-052, R-FLEET-053, R-FLEET-140, R-FLEET-141, R-FLEET-176
 
 The backend registry is a plain YAML file shared by all fleets on one host, located at `$XDG_CONFIG_HOME/agent-fleet/backends.yaml` (or `~/.config/agent-fleet/backends.yaml` when `XDG_CONFIG_HOME` is unset), in the folder of [Fleet Configuration Folder](config-paths.md), by default, unless overridden by `backends.registry` in a fleet's policy.
 When a mutating `fleet_backends.py` command (`add`, `set`, `unset`, `limit`, `remove`) runs without `--fleet` and without `--registry`, it resolves every configured fleet on the host through `backends.registry_path`, with an omitted `backends.registry` resolving to the host default.
@@ -77,7 +77,8 @@ The file has one top-level key, `backends`, a list with one entry per backend an
 - `lane_limits`: list, optional; each entry a mapping with:
   - `holder`: string, required; a fleet name or host name that shares the backend.
   - `lanes`: integer, required, minimum 0; the holder's limit.
-  - `ruling`: string, required; the operator ruling behind the limit, as `<log-id>:<number>`; quartermaster moves cite a standing ruling recorded with `--evidence` in the quartermaster's private decision log.
+  - `ruling`: string, required; the ruling behind the limit, as `<log-id>:<number>` in the quartermaster's or admiral's decision log, or in the fleet's own log when its captain acts as quartermaster.
+    The registry is the quartermaster's operating record, not a fleet work product, so it may name the ruling (R-FLEET-176).
 
 The schema and validator enforce that `lane_limits` holders are unique within a backend, that `type` governs the required and refused keys, and that `notes` is at most 500 characters.
 The sum of `lane_limits` is not required to equal `lanes`, since limits are visibility only.
@@ -205,7 +206,7 @@ The daemon leaves `work-pending` and `backlog-review` out of a tick's reasons wh
 
 ## Backend Registry Tool
 
-Traces To: R-FLEET-142, R-FLEET-143
+Traces To: R-FLEET-142, R-FLEET-143, R-FLEET-176
 
 `skills/agent-fleet/scripts/fleet_backends.py` is the one command-line tool for the backend registry, in the style of `fleet_agents.py`.
 It replaces the `fleet_monitor_policy.py backends` subcommands, which are removed with no alias.
@@ -233,7 +234,7 @@ The tool supports these subcommands:
 
 Every command other than `add`, `list`, `validate`, and `usage` refuses an unknown backend name and lists the known names.
 Each mutating command validates the resulting document before an atomic write under the shared lock, so an invalid change leaves the file untouched, and preserves comments and untouched keys.
-Each mutation appends an event to the event log with the old and new values, omitting endpoints so private addresses never enter the log.
+Each mutation appends an event to the event log with the old and new values and any `--ruling` it applied, omitting endpoints so private addresses never enter the log (R-FLEET-176).
 
 ### Caller Guard and Rulings
 

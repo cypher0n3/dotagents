@@ -49,8 +49,10 @@ class SetupRoleTests(unittest.TestCase):
         report = report_mod.Report()
         setup_agents.check_names(settings, report)
         options = next(item["step"]["options"] for item in report.items if item["id"] == "role-Ada")
-        self.assertEqual(len(options), 28)
-        self.assertIn("custom14", options["AB"])
+        self.assertGreater(len(options), 26)
+        self.assertEqual(len(options), len(roles.load_roles(None)) + len(project))
+        self.assertIn("custom14", list(options.values())[-1])
+        self.assertEqual(len(list(options)[-1]), 2)
 
     def test_per_user_project_role_uses_the_work_roots_agent_definition(self) -> None:
         with tempfile.TemporaryDirectory() as temporary:

@@ -52,3 +52,7 @@ roles:
     purpose: Collects evidence without making changes.
     subagent: researcher
     dispatched: true
+  architect:
+    purpose: Answers design, spec, and rules questions and records interim rulings when no operator decision exists.
+    subagent: architect
+    dispatched: true

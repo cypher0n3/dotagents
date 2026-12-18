@@ -95,3 +95,9 @@ An agent's full identity SHALL be `<name>@<fleet>`, a bare name SHALL work for a
 ### R-ROLE-021: Watchers Are Not Hung When Idle
 
 The hang watch SHALL NOT flag a watcher's idleness as a hang, and SHALL still flag its missing pane and its stopping mid-task.
+
+### R-ROLE-022: Architect Interim Rulings
+
+The architect role SHALL record a ruling made without an operator decision as a decision card's recommendation and silent default, and SHALL NOT answer that card.
+Work SHALL be allowed to proceed on that silent default while the fleet is within its budget pace.
+A draft specification written from an interim ruling SHALL carry an interim note with the ruling's date and no reference to the decision log.

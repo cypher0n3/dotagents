@@ -17,7 +17,9 @@ class RoleCatalogTests(unittest.TestCase):
         catalog = roles.load_roles(None)
         self.assertEqual(set(catalog), {"captain", "envoy", "quartermaster", "admiral", "watcher", "builder",
                                         "reviewer", "tester", "writer", "spec-author", "feature-author",
-                                        "planner", "researcher"})
+                                        "planner", "researcher", "architect"})
+        self.assertEqual(catalog["architect"]["subagent"], "architect")
+        self.assertTrue(catalog["architect"]["dispatched"])
         self.assertEqual(catalog["builder"]["subagent"], "coder")
         self.assertEqual(catalog["reviewer"]["subagent"], "reviewer")
         self.assertTrue(catalog["reviewer"]["read_only"])
