@@ -89,6 +89,19 @@ class GitRunnerTests(unittest.TestCase):
                 hygiene.git_runner(["status"], Path("/repo"))
 
 
+class SkillUsesTheToolTest(unittest.TestCase):
+    """R-FLEET-139: launch, relaunch, and stop go through the agent tool, and kickoff runs agent check."""
+
+    def test_the_skill_directs_the_agent_tool_and_checks_at_kickoff(self) -> None:
+        text = (SKILL / "SKILL.md").read_text(encoding="utf-8")
+        self.assertIn("Launch, relaunch, and stop go through "
+                      "`python3 ~/.agents/skills/agent-fleet/scripts/fleet_agents.py agent`.", text)
+        self.assertIn("Do not hand-edit a relaunch command.", text)
+        kickoff = text.split("## Kickoff", 1)[1].split("## ", 1)[0]
+        self.assertIn("fleet_agents.py agent check", kickoff)
+        self.assertIn("`agents` in `fleet-config.yaml` holds intended setup only, not a live roster.", text)
+
+
 class NoIdleSingleHomeTest(unittest.TestCase):
     """R-FLEET-047: the full "No idleness" wording lives once, in the skill; everything else carries the short form."""
 

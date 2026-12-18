@@ -2,10 +2,17 @@
 
 from __future__ import annotations
 
+import sys
 from collections.abc import Mapping
 from pathlib import Path
 
+from . import cli_tolerance, config_paths, unit_move
 from .errors import ConfigFatal
+
+# The fleet-monitor configuration folder under ~/.config before One Configuration Folder; read and moved from until a
+# later change removes it (docs/specs/config-paths.md, R-FLEET-161).
+OLD_CONFIG_FOLDER = "fleet-monitor"
+FLEETS_FOLDER = "fleets"
 
 SKILL_ROOT = Path(__file__).resolve().parents[2]
 REFERENCES = SKILL_ROOT / "references"
@@ -51,10 +58,52 @@ def resolve_tool(root: Path, skill: str, tool: str) -> Path:
     return path.resolve()
 
 
-def config_dir(env: Mapping[str, str], home: Path, fleet: str) -> Path:
-    """Return the per-fleet policy directory, ~/.config/fleet-monitor/<fleet>/ by default."""
-    base = Path(env["XDG_CONFIG_HOME"]) if env.get("XDG_CONFIG_HOME") else home / ".config"
-    return base / "fleet-monitor" / fleet
+def old_config_root(env: Mapping[str, str], home: Path | None = None) -> Path:
+    """Return the old fleet-monitor configuration root, ~/.config/fleet-monitor/, which files move out of."""
+    return config_paths.config_home(env, home) / OLD_CONFIG_FOLDER
+
+
+def note_moved(text: str) -> bool:
+    """Write a move's Note: line to standard error; return whether it was written."""
+    return cli_tolerance.note_fix(sys.stderr, text)
+
+
+def config_root(env: Mapping[str, str], home: Path | None = None) -> Path:
+    """Return the fleets folder, ~/.config/agent-fleet/fleets/ (docs/specs/config-paths.md, Layout)."""
+    return config_paths.folder(env, home) / FLEETS_FOLDER
+
+
+def config_dir(env: Mapping[str, str], home: Path | None, fleet: str, *, adopt: bool = False) -> Path:
+    """Resolve the fleet folder without changing files or recovering pending moves.
+
+    Explicit operational adoption moves the old folder and preserves macOS launchd job state. A failed move
+    leaves the old folder available.
+    """
+    if not adopt:
+        return find_config_dir(env, home, fleet)
+    unit_move.recover_default(config_root(env, home), fleet, note_moved)
+    return config_paths.adopt(old_config_root(env, home) / fleet, config_root(env, home) / fleet, note_moved,
+                              unit_move.default_mover(note_moved))
+
+
+def new_place(path: Path, env: Mapping[str, str], home: Path | None = None) -> Path | None:
+    """Return where a path inside an old fleet folder belongs in the new layout, or None for any other path; nothing is
+    moved or looked at."""
+    old_root = old_config_root(env, home)
+    if not path.is_relative_to(old_root) or len(path.relative_to(old_root).parts) < 2:
+        return None
+    fleet, *rest = path.relative_to(old_root).parts
+    return config_root(env, home).joinpath(fleet, *rest)
+
+
+def find_config_dir(env: Mapping[str, str], home: Path | None, fleet: str) -> Path:
+    """Return the fleet's folder where it is now, without moving anything, as a running daemon looks it up."""
+    return config_paths.locate(old_config_root(env, home) / fleet, config_root(env, home) / fleet)
+
+
+def state_root(env: Mapping[str, str], home: Path) -> Path:
+    """Return the fleet-monitor state root, ~/.local/state/fleet-monitor/ by default."""
+    return state_home(env, home) / "fleet-monitor"
 
 
 def state_home(env: Mapping[str, str], home: Path) -> Path:
@@ -64,4 +113,13 @@ def state_home(env: Mapping[str, str], home: Path) -> Path:
 
 def state_dir(env: Mapping[str, str], home: Path, fleet: str) -> Path:
     """Return the per-fleet state directory, ~/.local/state/fleet-monitor/<fleet>/ by default."""
-    return state_home(env, home) / "fleet-monitor" / fleet
+    return state_root(env, home) / fleet
+
+
+def configured_fleets(env: Mapping[str, str], home: Path, *, adopt: bool = False) -> list[tuple[str, Path]]:
+    """Return sorted (fleet_name, fleet_dir) for every configured fleet policy on this host, at either path; a fleet
+    found only at the old path is moved when adopt is true."""
+    names = {child.name for root in (config_root(env, home), old_config_root(env, home)) if root.is_dir()
+             for child in root.iterdir() if child.is_dir() and (child / "policy.yaml").is_file()}
+    fleets = [(name, config_dir(env, home, name, adopt=adopt)) for name in sorted(names)]
+    return [(name, directory) for name, directory in fleets if (directory / "policy.yaml").is_file()]

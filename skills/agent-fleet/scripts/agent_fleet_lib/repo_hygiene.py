@@ -22,6 +22,11 @@ DEFAULT_WORKTREE_CAP = 20
 OVER_CAP_EXIT = 3
 
 
+INPUT_EXAMPLE = """branch-cap: 20
+worktree-cap: 20
+"""
+
+
 def _cap(text: str) -> int:
     """Parse a --branch-cap or --worktree-cap value, which must be zero or more."""
     value = int(text)
@@ -34,7 +39,8 @@ def parse_args(argv: list[str]) -> argparse.Namespace:
     """Parse the repo-hygiene command line."""
     synonyms = {**FLEET_SYNONYMS, "--max-branches": "--branch-cap", "--max-worktrees": "--worktree-cap",
                 "--output": "--result"}
-    parser = cli_tolerance.TolerantParser(prog="repo_hygiene.py", synonyms=synonyms,
+    parser = cli_tolerance.TolerantParser(
+        input_example=INPUT_EXAMPLE, prog="repo_hygiene.py", synonyms=synonyms,
                                           description="Count branches and worktrees per declared repository.",
                                           epilog=f"Exit status: 0 when every repository is within its caps, 1 "
                                                  f"when a repository could not be counted or on any other error, and "

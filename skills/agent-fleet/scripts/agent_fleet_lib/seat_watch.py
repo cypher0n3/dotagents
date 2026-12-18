@@ -66,7 +66,7 @@ class Watcher:
 
     def __init__(self, fleet: str, io: Io) -> None:
         self.io = io
-        self.store = PolicyStore(config_dir(io.env, io.home, fleet))
+        self.store = PolicyStore(config_dir(io.env, io.home, fleet, adopt=True))
         self.policy = self.store.load_valid()
         self.log_path = state_dir(io.env, io.home, fleet) / eventlog.EVENT_LOG
         self.herdr = Herdr(io.herdr_run)
@@ -244,6 +244,12 @@ class Watcher:
                 stream.close()
 
 
+INPUT_EXAMPLE = """fleet: "alpha"
+lease-minutes: 30
+poll-seconds: 5
+"""
+
+
 def _positive(text: str) -> int:
     """Parse an interval or lease value, which must be 1 or more."""
     value = int(text)
@@ -264,8 +270,9 @@ def main(argv: list[str], io: Io) -> int:
     A bad policy is exit 1 and a running watcher is exit 3; a herdr outage is ridden out.
     """
     defaults = Timing()
-    parser = cli_tolerance.TolerantParser(prog="seat_watch.py", description="Follow herdr seat changes for a lease.",
-                                          synonyms=FLEET_SYNONYMS)
+    parser = cli_tolerance.TolerantParser(
+        input_example=INPUT_EXAMPLE, prog="seat_watch.py", description="Follow herdr seat changes for a lease.",
+                                          synonyms=FLEET_SYNONYMS, checks_after_parse=True)
     parser.add_argument("--fleet", help="Fleet name (default: $FLEET_MONITOR_FLEET)")
     parser.add_argument("--lease-minutes", type=_positive, default=defaults.lease_minutes,
                         help=f"How long this run watches (default: {defaults.lease_minutes})")
@@ -277,6 +284,7 @@ def main(argv: list[str], io: Io) -> int:
                         help=f"Longest wait between subscription retries (default: {defaults.retry_max_seconds})")
     args = cli_tolerance.parse(parser, argv)
     default_fleet(parser, args, io.env, io.err, EXIT_ERROR)
+    cli_tolerance.arguments_checked()
     timing = Timing(args.lease_minutes, args.poll_seconds, args.reconcile_seconds, args.retry_max_seconds)
     try:
         fleet = require_fleet(args.fleet, io.env)

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import re
 import shutil
 import subprocess
 from collections.abc import Callable
@@ -16,6 +17,7 @@ Runner = Callable[[list[str]], str]
 DEFAULT_STATE_FIELD = "agent_status"
 # A herdr CLI call that runs this long is killed and read as herdr unreachable.
 HERDR_TIMEOUT_SECONDS = 30.0
+_START_KINDS = re.compile(r"\[possible values: ([^\]]+)\]")
 
 
 class HerdrUnavailable(FleetError):
@@ -104,6 +106,21 @@ class Herdr:
         server = status.get("server") if isinstance(status, dict) else None
         return instances.instance(str(server.get("socket") or "") if isinstance(server, dict) else "")
 
+    def process_info(self, pane: str) -> dict:
+        """Return the inner process_info object from `herdr pane process-info` for one pane."""
+        info = self._json(["pane", "process-info", "--pane", pane]).get("process_info")
+        if not isinstance(info, dict):
+            raise HerdrUnavailable("herdr pane process-info printed no process_info object")
+        return info
+
+    def start_kinds(self) -> set[str]:
+        """Return the kind names `herdr agent start --help` lists."""
+        text = self._run(["agent", "start", "--help"])
+        match = _START_KINDS.search(text)
+        if not match:
+            raise HerdrUnavailable("herdr agent start --help listed no kinds")
+        return {part.strip() for part in match.group(1).split(",") if part.strip()}
+
     def rename_available(self) -> bool:
         """Return whether the installed herdr has `herdr agent rename`, by its --help exiting 0."""
         try:
@@ -112,14 +129,26 @@ class Herdr:
             return False
         return True
 
+    def command(self, argv: list[str]) -> str:
+        """Run one herdr argv and return its stdout."""
+        return self._run(argv)
+
     def panes(self) -> set[str]:
         """Return the pane IDs in `herdr pane list`."""
-        return {str(pane["pane_id"]) for pane in self._json(["pane", "list"]).get("panes") or []
-                if pane.get("pane_id")}
+        return {str(row["pane_id"]) for row in self.pane_rows()}
+
+    def pane_rows(self) -> list[dict]:
+        """Return `herdr pane list` entries that carry a pane ID."""
+        return [row for row in self._json(["pane", "list"]).get("panes") or [] if row.get("pane_id")]
 
     def tail(self, pane: str, lines: int) -> list[str]:
         """Return the last lines of a pane's recent output."""
         text = self._run(["pane", "read", pane, "--source", "recent", "--lines", str(lines)])
+        return text.splitlines()[-lines:]
+
+    def history(self, pane: str, lines: int) -> list[str]:
+        """Return the last lines of a pane's unwrapped scrollback."""
+        text = self._run(["pane", "read", pane, "--source", "recent-unwrapped", "--lines", str(lines)])
         return text.splitlines()[-lines:]
 
     def visible(self, pane: str) -> list[str]:

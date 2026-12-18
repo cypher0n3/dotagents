@@ -46,7 +46,7 @@ class GrantCliTests(unittest.TestCase):
         data = base_policy(pool_entry(), {**pool_entry(), "name": "cash", "money": True})
         data["leads"][0]["coordinator"] = "boss"
         data["leads"][0]["coordinator_inbox"] = "/w/coord"
-        self.policy_path = self.home / "cfg" / "fleet-monitor" / "alpha" / "policy.yaml"
+        self.policy_path = self.home / "cfg" / "agent-fleet" / "fleets" / "alpha" / "policy.yaml"
         self.policy_path.parent.mkdir(parents=True)
         self.policy_path.write_text(yamlio.dump_yaml(file_repair.schema_order(data, policy.policy_schema())),
                                     encoding="utf-8")
@@ -109,6 +109,10 @@ class GrantCliTests(unittest.TestCase):
         data = yamlio.load_yaml(self.policy_path)
         del data["leads"][0]["coordinator"], data["leads"][0]["coordinator_inbox"]
         self.policy_path.write_text(yamlio.dump_yaml(data), encoding="utf-8")
+        # Add a second configured fleet so the single-fleet coordinator rule (R-FLEET-146) does not apply.
+        beta_policy = self.home / "cfg" / "agent-fleet" / "fleets" / "beta" / "policy.yaml"
+        beta_policy.parent.mkdir(parents=True)
+        beta_policy.write_text(yamlio.dump_yaml(data), encoding="utf-8")
         self.assertEqual(self.run_cli("add", "pro", "5", "--until", "1h", pane="w9:p1"),
                          (1, "", "Error: budget decisions belong to the coordinator (the operator)\n"))
 

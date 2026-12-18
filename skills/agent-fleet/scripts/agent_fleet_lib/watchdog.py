@@ -28,6 +28,10 @@ RECOVERED_HEARTBEAT = "RECOVERED fleet-monitor: heartbeat"
 COMPONENT = "fleet-monitor-watchdog"
 UNPARSEABLE = "alert file unparseable"
 EXEMPT_EPISODES = ("daemon-down", "herdr-unreachable")
+# Each episode's notification title and what the operator can do (Desktop Notifications, Notifications Carry Detail).
+EPISODE_NOTICES = {"daemon-down": ("daemon down", "Inspect and restart the daemon"),
+                   "stale-heartbeat": ("daemon heartbeat stale", "Inspect and restart the daemon"),
+                   "herdr-unreachable": ("herdr unreachable", "Check that the herdr server is running")}
 
 
 @dataclass
@@ -54,6 +58,22 @@ class Finding:
     reason: str
     urgent: bool
     episode: str = ""
+
+
+INPUT_EXAMPLE = """fleet: "alpha"
+"""
+
+
+def alert_notice(finding: Finding) -> notify.Notice:
+    """Return the notice for an alert just raised: its episode's title and action, and the finding's reason."""
+    summary, action = EPISODE_NOTICES[finding.episode]
+    return notify.Notice(summary, finding.reason, action)
+
+
+def recovery_notice(finding: Finding) -> notify.Notice:
+    """Return the notice for an alert's end."""
+    what = "herdr" if finding.key.startswith(f"{HERDR_SKIP}:") else "daemon"
+    return notify.Notice(f"{what} recovered", f"the watchdog saw the {what} recover", "No action is needed")
 
 
 def herdr_down_since(entries: list[dict]) -> float | None:
@@ -122,16 +142,16 @@ class Watchdog:
         tool = resolve_tool(agents_root(self.io.env, self.io.home), *DECISION_LOG)
         return CardTarget(sender.DecisionLog(tool, self.io.proc, self.io.env), self.policy["leads"][0]["work_area"])
 
-    def notify(self, key: str, reason: str, where: str, *, urgent: bool, recovered: bool = False) -> None:
-        """Send the desktop notification for an opened or recovered alert; where names the alert file or log."""
-        title, body = notify.message(self.fleet, "(fleet)", reason, where, key, recovered=recovered)
+    def notify(self, key: str, notice: notify.Notice, where: str, *, urgent: bool) -> None:
+        """Send the desktop notification after the alert is written."""
+        title, body = notify.message(self.fleet, notice, where, key)
         self.notifier.notify(key, title, body, self.io.now(), urgent=urgent)
 
     def recovered(self, finding: Finding, where: str, *, exempt: bool) -> str:
         """Note recovery; the recovered notification bypasses quiet hours only for an exempt episode type."""
         if finding.key.startswith("daemon-stale:"):
             self._event(RECOVERED_HEARTBEAT)
-        self.notify(finding.key, "recovered", where, urgent=exempt, recovered=True)
+        self.notify(finding.key, recovery_notice(finding), where, urgent=exempt)
         return f"closed {finding.key}"
 
     def degraded(self, enter: bool, detail: str = "") -> None:
@@ -160,7 +180,7 @@ class InboxTarget:
                     f"From: fleet-monitor-watchdog of fleet {dog.fleet}. "
                     "Recommendation: inspect and restart the daemon; the watchdog keeps checking.\n")
             path = alerts.write_alert(self.inbox, finding.key, dog.io.now(), text)
-            dog.notify(finding.key, finding.reason, str(path), urgent=finding.urgent)
+            dog.notify(finding.key, alert_notice(finding), str(path), urgent=finding.urgent)
             return f"opened {finding.key}"
         if current is None:
             return ""
@@ -195,7 +215,7 @@ class CardTarget:
             code, _, err = self.decisions.open_watchdog_card(self.work_area, finding.key, dog.fleet, finding.reason)
             if code:
                 return f"error {finding.key}: decision-log exited {code}: {err.strip()}"
-            dog.notify(finding.key, finding.reason, where, urgent=finding.urgent)
+            dog.notify(finding.key, alert_notice(finding), where, urgent=finding.urgent)
             return f"opened {finding.key}"
         if not finding.active and current:
             code, _, err = self.decisions.close_card(self.work_area, finding.key, "The watchdog saw recovery.")
@@ -207,14 +227,17 @@ class CardTarget:
 
 def main(argv: list[str], io: Io) -> int:
     """Run one check; exit 0 when healthy, 3 when any alert is open, and 1 on a bad fleet name or policy."""
-    parser = cli_tolerance.TolerantParser(prog="fleet_monitor_watchdog.py", synonyms=FLEET_SYNONYMS,
+    parser = cli_tolerance.TolerantParser(
+        input_example=INPUT_EXAMPLE, prog="fleet_monitor_watchdog.py", synonyms=FLEET_SYNONYMS,
+                                          checks_after_parse=True,
                                           description="Check that the fleet's fleet-monitor daemon is alive.")
     parser.add_argument("--fleet", help="Fleet name (default: $FLEET_MONITOR_FLEET)")
     args = cli_tolerance.parse(parser, argv)
     default_fleet(parser, args, io.env, io.err, EXIT_ERROR)
+    cli_tolerance.arguments_checked()
     try:
         fleet = require_fleet(args.fleet, io.env)
-        policy = PolicyStore(config_dir(io.env, io.home, fleet)).load_valid()
+        policy = PolicyStore(config_dir(io.env, io.home, fleet, adopt=True)).load_valid()
         report, code = Watchdog(fleet, policy, io).run()
     except (FleetError, OSError) as error:
         print(f"Error: {error}", file=io.err)

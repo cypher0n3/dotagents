@@ -67,9 +67,8 @@ class GateCountTests(unittest.TestCase):
                 self.assertIn("no NOTIONAL-START", FakeGate(base_policy(), tasks=[unassigned]).decide().reason)
 
     def test_malformed_task_on_a_local_seat_or_not_running_does_not_count(self) -> None:
-        data = base_policy()
-        data["seats"] = {"local": [{"backend": "b", "name_pattern": "w2"}]}
-        self.assertTrue(FakeGate(data, tasks=[{**task(), "tags": "notional"}]).decide().allowed)
+        self.assertTrue(FakeGate(base_policy(), local_names={"w2"},
+                                 tasks=[{**task(), "tags": "notional"}]).decide().allowed)
         idle = {**task(status="pending"), "tags": "notional,budget:pro"}
         self.assertTrue(FakeGate(base_policy(), tasks=[idle]).decide().allowed)
 

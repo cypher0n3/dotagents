@@ -1,7 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "title": "Agent Kinds",
-  "description": "Schema for references/agent-kinds.yaml merged with the optional kinds map of fleet-config.yaml (or the legacy agent-kinds.yaml override). The rules a JSON Schema subset cannot state (a verified kind needs stall_ignore or stall_ignore_reason, run delivery needs tui, goal_loop false commands start with TASK:, regexes compile) are checked by agent_fleet_lib.kinds.",
+  "description": "Schema for references/agent-kinds.yaml merged with the optional kinds map of fleet-config.yaml (or the legacy agent-kinds.yaml override). Optional session_args, setting_args, and launch are the argument templates a generated command uses. relaunch_command is not a property. The rules a JSON Schema subset cannot state (a verified kind needs stall_ignore or stall_ignore_reason, run delivery needs tui, goal_loop false commands start with TASK:, regexes compile) are checked by agent_fleet_lib.kinds.",
   "type": "object",
   "additionalProperties": false,
   "required": [
@@ -16,7 +16,6 @@
         "required": [
           "verified",
           "task_commands",
-          "relaunch_command",
           "state_field",
           "stall_ignore",
           "compacting",
@@ -58,13 +57,82 @@
               }
             }
           },
-          "relaunch_command": {
-            "type": "string",
-            "minLength": 1
+          "session_args": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "minLength": 1
+            }
+          },
+          "setting_args": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "model": {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "minLength": 1
+                }
+              },
+              "effort": {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "minLength": 1
+                }
+              },
+              "backend": {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "minLength": 1
+                }
+              }
+            }
+          },
+          "launch": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "command"
+            ],
+            "properties": {
+              "env": {
+                "type": "object",
+                "additionalProperties": {
+                  "type": "string"
+                }
+              },
+              "command": {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "minLength": 1
+                }
+              },
+              "final_args": {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "minLength": 1
+                }
+              }
+            }
           },
           "session_naming": {
             "type": "string",
             "description": "Command that names the session, with {name}."
+          },
+          "title": {
+            "type": "string",
+            "description": "Title rule after naming. {name} is the agent name. A * matches the rest of a codex title such as '{name} | *'."
+          },
+          "ready": {
+            "enum": [
+              "unverified"
+            ],
+            "description": "When unverified, the ready wait fails at once instead of waiting out the bound."
           },
           "exit_command": {
             "type": "string",
@@ -152,6 +220,23 @@
           },
           "session_source": {
             "type": "string"
+          },
+          "quit_line": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "pattern"
+            ],
+            "description": "The resume line printed by the exit command. pattern is the sample with <uuid> or <id>, and ... for anything between. A missing line stops and does not start. herdr false means herdr's agent_session is not a resume id, including after --wait.",
+            "properties": {
+              "pattern": {
+                "type": "string",
+                "minLength": 1
+              },
+              "herdr": {
+                "type": "boolean"
+              }
+            }
           },
           "notes": {
             "type": "string"

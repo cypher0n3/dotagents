@@ -240,6 +240,16 @@ class DecisionLog:
             default="The watchdog keeps checking and closes this card once the daemon recovers.",
             requester="fleet-monitor-watchdog")
 
+    def open_note_card(self, work_area: str, key: str, title: str, context: str, requester: str) -> Completed:
+        """Open the question card of an agent note: owner operator, the title as its question, the body as context.
+
+        The context goes as --context=VALUE and the title after --, so a body or title that starts with a dash is
+        still read as text.
+        """
+        argv = [*self.base, "add", "--fleet", "--type", "question", "--owner", "operator", f"--context={context}",
+                "--requester", requester, "--key", key, "--", title]
+        return self.run(argv, self._env(work_area))
+
     def close_card(self, work_area: str, key: str, reason: str) -> Completed:
         """Withdraw the stuck-input card with reason: the box is empty again, or the draft changed."""
         argv = [*self.base, "close", "--fleet", "--key", key, "--reason", reason]

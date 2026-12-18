@@ -14,7 +14,7 @@ class FleetMonitorContractTests(unittest.TestCase):
     def test_new_paths_and_role(self):
         paths = lib("paths")
         self.assertEqual(paths.config_dir({}, Path('/scratch'), 'example'),
-                         Path('/scratch/.config/fleet-monitor/example'))
+                         Path('/scratch/.config/agent-fleet/fleets/example'))
         self.assertEqual(paths.state_dir({}, Path('/scratch'), 'example'),
                          Path('/scratch/.local/state/fleet-monitor/example'))
         self.assertEqual(lib('sender').ROLE, 'fleet-monitor')

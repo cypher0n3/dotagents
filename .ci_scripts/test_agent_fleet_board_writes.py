@@ -54,7 +54,10 @@ class UnparsableBoardTests(BoardEpisodeCase):
         self.run_ticks(2)
         self.assertEqual(len(self.card_calls("close")), 1)
         self.assertEqual(notify_lines(self), [f"NOTIFY {KEY} sent", f"NOTIFY {KEY} sent"])
-        self.assertIn("parses again", self.notify.runs[-1][-1])
+        self.assertEqual(self.notify.runs[0][-2], "alpha: task board does not parse")
+        self.assertIn("Repair the board, or restore its last good copy.", self.notify.runs[0][-1])
+        self.assertEqual(self.notify.runs[-1][-2], "alpha: task board parses again")
+        self.assertIn("lead's task board parses again. No action is needed.", self.notify.runs[-1][-1])
 
     def test_without_a_good_copy_the_tick_is_a_skip_and_the_card_is_still_raised(self) -> None:
         self.corrupt()

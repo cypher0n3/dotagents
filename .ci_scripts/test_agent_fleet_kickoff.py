@@ -133,7 +133,7 @@ class KickoffTests(KickoffCase):
         policy["leads"][0]["name"] = "boss"
         policy["leads"][1].update(name="lead", workspace_id="w2", worker_workspace_id="w2")
         policy["work"].update(work)
-        config = base / "cfg" / "fleet-monitor" / "alpha"
+        config = base / "cfg" / "agent-fleet" / "fleets" / "alpha"
         config.mkdir(parents=True, exist_ok=True)
         (config / "policy.yaml").write_text(yamlio.dump_yaml(policy), encoding="utf-8")
         self.env.update(HOME=str(base), XDG_CONFIG_HOME=str(base / "cfg"), FLEET_MONITOR_FLEET="alpha")
@@ -159,7 +159,7 @@ class KickoffTests(KickoffCase):
         self.assertEqual(code, 0)
         self.assertEqual(self.parsed(out)["todos"]["source"], "agent_files/_todos/todos.yaml")
         self.assertIn("evergreen", self.parsed(out))
-        config = Path(self.env["XDG_CONFIG_HOME"]) / "fleet-monitor" / "alpha" / "policy.yaml"
+        config = Path(self.env["XDG_CONFIG_HOME"]) / "agent-fleet" / "fleets" / "alpha" / "policy.yaml"
         config.write_text("tick_seconds: 1\n", encoding="utf-8")
         code, out, err = self.kick(["--as", "lead"], cwd=self.root)
         self.assertEqual(code, 1)
@@ -454,7 +454,7 @@ class RepoHygieneTests(unittest.TestCase):
                 "name": "coord", "inbox": str(base / "c"), "operator_inbox": str(base / "c"), "urgent_push": [],
                 "budget": {"over_pace_percent": 1, "behind_pace_percent": 1, "small_adjustment_max_percent": 1},
                 "hygiene": hygiene_caps}
-        config = base / "cfg" / "fleet-monitor" / "alpha"
+        config = base / "cfg" / "agent-fleet" / "fleets" / "alpha"
         config.mkdir(parents=True)
         (config / "policy.yaml").write_text(yamlio.dump_yaml(policy), encoding="utf-8")
         return {"HOME": str(base), "XDG_CONFIG_HOME": str(base / "cfg"), "XDG_STATE_HOME": str(base / "state")}
