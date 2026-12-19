@@ -30,6 +30,8 @@ def export(chosen: list[tuple[DayFile, dict[str, Any]]], full: set[str]) -> str:
 
 def _entry_lines(day: DayFile, entry: dict[str, Any]) -> list[str]:
     lines = [f"- Kind: {entry['kind']}", f"- Created: {entry['created']} ({day.data['meta']['timezone']})"]
+    if entry.get("historical"):
+        lines.append(f"- Historical: recorded {entry['recorded_at']}")
     lines += [f"- {label}: {entry[name]}" for name, label in (("agent", "Agent"), ("task", "Task")) if name in entry]
     lines += [f"- {label}: {', '.join(entry[name])}" for name, label in (("repos", "Repos"), ("refs", "Refs"))
               if name in entry]

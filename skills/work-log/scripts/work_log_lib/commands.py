@@ -105,16 +105,31 @@ def _shared_dates(days: list[DayFile]) -> set[str]:
 
 
 def _add(run: Run) -> int:
-    args = run.args
     zone = run.write_zone()
-    date = run.today(zone)
+    return _add_entry(run, zone, run.today(zone), None, None)
+
+
+def _add_history(run: Run) -> int:
+    date = entries.parse_history_date(run.args.date)
+    today = run.today(run.read_zone())
+    if date > today:
+        raise WorkLogError(f"{date} is in the future, after today, {today}; add-history only backfills past days, "
+                           "and nothing was written")
+    clock = "00:00" if run.args.time is None else entries.parse_history_time(run.args.time)
+    zone = run.write_zone()
+    return _add_entry(run, zone, date, zones.utc_timestamp(run.now), zones.at_time(date, clock, zone))
+
+
+def _add_entry(run: Run, zone: str, date: str, recorded_at: str | None, created: str | None) -> int:
+    """Add the entry the arguments describe to the file of date; a recorded_at marks it historical."""
+    args = run.args
     path = store.day_path(run.root_path, date, run.codes.code(zone))
     new = entries.NewEntry(kind=args.kind, title=args.title, body=args.body, agent=args.agent or run.context.agent(),
-                           task=args.task, repos=args.repo, refs=args.ref, key=args.key)
+                           task=args.task, repos=args.repo, refs=args.ref, key=args.key, recorded_at=recorded_at)
     with store.locked(path):
         stamp = zones.timestamp(run.now, zone)
         day = run.load(path, write=True) if path.is_file() else DayFile(path, store.new_day(date, zone, stamp))
-        entry, created = entries.add(day, new, stamp)
+        entry, created = entries.add(day, new, created or stamp)
         if created:
             store.write(day.data, path, run.codes)
     full = len(store.files_on(run.root_path, date)) > 1
@@ -261,5 +276,5 @@ def _timezone(run: Run) -> int:
     return 0
 
 
-HANDLERS = {"add": _add, "append": _append, "list": _list, "show": _show, "export": _export,
-            "delete": _delete, "timezone": _timezone}
+HANDLERS = {"add": _add, "add-history": _add_history, "append": _append, "list": _list, "show": _show,
+            "export": _export, "delete": _delete, "timezone": _timezone}

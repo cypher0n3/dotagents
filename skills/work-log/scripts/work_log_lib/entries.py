@@ -15,7 +15,9 @@ KINDS = ("done", "progress", "finding", "handoff", "note")
 APPEND_KINDS = ("result", "landed", "note")
 _CITATION = re.compile(r"(?:(?P<date>\d{4}-\d{2}-\d{2})(?:@(?P<code>[a-z0-9]+))?:)?(?P<number>\d+)")
 _DAY = re.compile(r"(?P<date>\d{4}-\d{2}-\d{2}|today|yesterday)(?:@(?P<code>[a-z0-9]+))?")
-_CONTENT = ("kind", "title", "body", "agent", "task", "repos", "refs")
+_CONTENT = ("kind", "title", "body", "agent", "task", "repos", "refs", "historical")
+_HISTORY_DATE = re.compile(r"\d{4}-\d{2}-\d{2}")
+_HISTORY_TIME = re.compile(r"([01]\d|2[0-3]):[0-5]\d")
 
 
 @dataclass(frozen=True)
@@ -77,6 +79,26 @@ def _real_date(value: str, text: str) -> None:
         raise ArgumentError(f"invalid date {text!r}: {error}") from error
 
 
+def parse_history_date(text: str) -> str:
+    """Return the YYYY-MM-DD date add-history names; raise ArgumentError for any other text."""
+    value = text.strip()
+    try:
+        if _HISTORY_DATE.fullmatch(value) is None:
+            raise ValueError("not in the form YYYY-MM-DD")
+        Date.fromisoformat(value)
+    except ValueError as error:
+        raise ArgumentError(f"invalid date {text!r}: {error}; use YYYY-MM-DD") from error
+    return value
+
+
+def parse_history_time(text: str) -> str:
+    """Return the HH:MM time add-history --time names; raise ArgumentError for any other text."""
+    value = text.strip()
+    if _HISTORY_TIME.fullmatch(value) is None:
+        raise ArgumentError(f"argument --time: invalid time {text!r}; use HH:MM, 24-hour")
+    return value
+
+
 def parse_citation(text: str, default: Day) -> Citation:
     """Return the entry text cites: <date>:<n>, <date>@<code>:<n>, or a bare number on the default day."""
     match = _CITATION.fullmatch(text.strip().lower())
@@ -119,12 +141,14 @@ class NewEntry:
     repos: list[str] = field(default_factory=list)
     refs: list[str] = field(default_factory=list)
     key: str | None = None
+    recorded_at: str | None = None
 
     def content(self) -> dict[str, Any]:
         """Return the entry's keys that are set, in schema order, without id and created."""
         values = {"key": self.key, "kind": self.kind, "title": self.title, "body": self.body, "agent": self.agent,
                   "task": self.task, "repos": self.repos or None, "refs": self.refs or None}
-        return {name: value for name, value in values.items() if value is not None}
+        found = {name: value for name, value in values.items() if value is not None}
+        return {**found, "historical": True} if self.recorded_at is not None else found
 
 
 def add(day: DayFile, new: NewEntry, created: str) -> tuple[dict[str, Any], bool]:
@@ -138,6 +162,8 @@ def add(day: DayFile, new: NewEntry, created: str) -> tuple[dict[str, Any], bool
     meta = day.data["meta"]
     meta["last_entry"] += 1
     entry = {"id": meta["last_entry"], **content, "created": created}
+    if new.recorded_at is not None:
+        entry["recorded_at"] = new.recorded_at
     day.data["entries"].append(entry)
     return entry, True
 
@@ -202,4 +228,5 @@ def summary(day: DayFile, entry: dict[str, Any], full: bool) -> dict[str, Any]:
     result.update({name: entry[name] for name in ("agent", "task") if name in entry})
     result.update({"created": entry["created"], "changed_at": appends[-1]["at"] if appends else entry["created"],
                    "timezone": day.data["meta"]["timezone"], "appends": len(appends)})
+    result.update({name: entry[name] for name in ("historical", "recorded_at") if name in entry})
     return result

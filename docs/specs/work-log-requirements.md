@@ -46,3 +46,15 @@ A user SHALL be able to set the root by command-line flag, environment variable,
 Each work log root SHALL have one time zone, which sets every day boundary under it, taken from the host's default time zone when the first work log under the root is created.
 Each month folder name SHALL end with a code for that zone that does not change with daylight saving.
 The zone SHALL change only by an explicit, forced command, and a change SHALL NOT rename or move any existing file.
+
+## History Requirements
+
+These requirements define how records from older sources are added to the log.
+
+### R-WORKLOG-008: Marked Historical Backfill
+
+The tool SHALL let a user add a record to the file of a past or current day, append-only, and every record added this way SHALL carry a mark, shown wherever the record is read, that it is history added after the fact and when it was added.
+The tool SHALL refuse a future day.
+The tool SHALL let the user give the time of day the record happened, and without one SHALL date the record at the start of the day.
+
+Rationale: moving history from older records into the log must not make it read as if it were written on the day it describes.
