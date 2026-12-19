@@ -23,7 +23,6 @@ from .wakefile import NO_IDLE
 from .workroot import resolve_config
 from .yamlio import dump_yaml
 
-MAX_ITEMS = 20
 MAX_STATUS_LINES = 10
 TODOS_CLI = "python3 ~/.agents/skills/task-management/scripts/todos.py"
 MAIL_CLI = "python3 ~/.agents/skills/agent-fleet/scripts/agent_mail.py"
@@ -75,6 +74,8 @@ class Context:
     event_log: Path | None = None
     notes: TextIO | None = None
     skills_checkout: Path | None = None
+    show_all: bool = False
+    unread: int = 0
 
 
 INPUT_EXAMPLE = """fleet: "alpha"
@@ -84,13 +85,6 @@ INPUT_EXAMPLE = """fleet: "alpha"
 def _relative(ctx: Context, path: Path) -> str:
     """Return path relative to the work root, as the kickoff output shows paths."""
     return path.relative_to(ctx.work_root).as_posix()
-
-
-def _truncate(items: list, pointer: str) -> list:
-    """Return at most MAX_ITEMS items, plus a read-the-file pointer when some were cut."""
-    if len(items) <= MAX_ITEMS:
-        return items
-    return [*items[:MAX_ITEMS], f"... {len(items) - MAX_ITEMS} more; read {pointer}"]
 
 
 def identity_section(ctx: Context) -> dict:
@@ -139,7 +133,7 @@ def todos_section(ctx: Context, tasks: list[dict] | None) -> dict:
     mine = [task for task in tasks if board.assignee_name(task).casefold() in names]
     open_mine = [task for task in mine if board.is_open(task)]
     section.update(open=len(open_mine), mine=len(mine),
-                   items=_truncate([_task_item(t) for t in open_mine], ctx.board))
+                   items=cli_tolerance.output.cap([_task_item(t) for t in open_mine], ctx.show_all, ctx.board))
     return section
 
 
@@ -156,7 +150,8 @@ def inbox_section(ctx: Context) -> dict:
         ctx.errors.append(f"inbox unreadable: {inbox}: {error}")
         section["error"] = f"unreadable: {error}"
         return section
-    section["unread"] = _truncate(unread, relative)
+    section["unread"] = cli_tolerance.output.cap(unread, ctx.show_all, relative)
+    ctx.unread = len(unread)
     return section
 
 
@@ -277,6 +272,7 @@ def build_parser() -> cli_tolerance.TolerantParser:
                         help="Captain name (default: fleet policy for this work root, else captain)")
     parser.add_argument("--fleet", help="Fleet whose policy names the captain and the board (default: "
                                         "$FLEET_MONITOR_FLEET; without either, the defaults apply)")
+    cli_tolerance.output.add_output_switches(parser)
     return parser
 
 
@@ -336,6 +332,13 @@ def _identify(args: argparse.Namespace, io: Io) -> tuple[fleet_config.FleetConfi
     return config, config.message_agent(agent)
 
 
+def _write(document: dict, ctx: Context, io: Io) -> None:
+    """Write the kickoff YAML and its summary line, or the saved-output pointer when it is long."""
+    open_tasks = document["todos"].get("open", 0)
+    line = cli_tolerance.output.summary(f"{open_tasks} open tasks; {ctx.unread} unread; {len(ctx.errors)} errors")
+    cli_tolerance.output.emit(f"{dump_yaml(document)}{line}\n", io.out, io.err, "kickoff.py", io.env)
+
+
 def main(argv: list[str], io: Io) -> int:
     """Print the kickoff YAML; return 1 when any section could not be read."""
     parser = build_parser()
@@ -358,13 +361,14 @@ def main(argv: list[str], io: Io) -> int:
     ctx = Context(config=config, work_root=work_root, agent=agent, identity_from="cwd",
                   captain_name=args.captain_name or settings.captain_name, herdr=io.herdr, git=io.git, env=io.env,
                   now=io.now, kinds=kinds, board=settings.board or f"{config.root}/_data/todos.yaml", errors=errors,
-                  event_log=event_log, notes=io.err, skills_checkout=io.skills_checkout)
+                  event_log=event_log, notes=io.err, skills_checkout=io.skills_checkout,
+                  show_all=args.all)
     try:
         document = build(ctx)
     except fleet_config.FleetConfigError as error:
         print(f"Error: {error}", file=io.err)
         return 1
-    io.out.write(dump_yaml(document))
+    _write(document, ctx, io)
     for message in ctx.errors:
         print(f"Error: {message}", file=io.err)
     return 1 if ctx.errors else 0

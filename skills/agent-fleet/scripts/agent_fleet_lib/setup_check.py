@@ -50,6 +50,7 @@ def build_parser() -> cli_tolerance.TolerantParser:
     parser.add_argument("--config", help="Fleet configuration file (default: $AGENT_FLEET_CONFIG, else found)")
     parser.add_argument("--fleet", help="Fleet name (default: $FLEET_MONITOR_FLEET)")
     parser.add_argument("--dry-run", action="store_true", help="Create nothing; report each safe fix as would-create")
+    cli_tolerance.output.add_output_switches(parser)
     return parser
 
 
@@ -89,7 +90,8 @@ def run(args: object, io: Io) -> int:
     check_meta(layout, settings, report, Git(io.git_run))
     check_envoy(settings, report)
     report.items.sort(key=lambda entry: AREAS.index(entry["area"]))
-    report.write(io.out, {"fleet": settings.fleet, "work_root": str(work_root)})
+    text = report.write({"fleet": settings.fleet, "work_root": str(work_root)}, args.all)
+    cli_tolerance.output.emit(text, io.out, io.err, "fleet_setup_check.py", io.env)
     return EXIT_STEPS if report.has_findings() else 0
 
 

@@ -20,7 +20,7 @@ class SetupMetaAreaTests(MetaCase):
         system_io = setup_check.Io(env=self.world.env, cwd=self.world.root, herdr_run=self.world.herdr,
                                    which=lambda name: f"/bin/{name}", unit_run=lambda argv: (0, "", ""),
                                    system="Linux", out=out, err=err, git_run=git_run)
-        code = setup_check.main(["--fleet", "demo"], system_io)
+        code = setup_check.main(["--fleet", "demo", "--all"], system_io)
         lines = [line for line in out.getvalue().splitlines() if not line.startswith(("error: ", "Summary: "))]
         document = yaml_lite.loads("\n".join(lines) + "\n")
         return code, [dict(entry) for entry in document["items"] if entry["area"] == "meta"], err.getvalue()

@@ -70,7 +70,9 @@ class World:
     def unit_run(self, argv: list[str]) -> tuple[int, str, str]:
         return 0, self.units.get(argv[2], "") + "\n", ""
 
-    def run(self, *argv: str, cwd: Path | None = None) -> tuple[int, dict, list[str], str]:
+    def run(self, *argv: str, cwd: Path | None = None, all_items: bool = True) -> tuple[int, dict, list[str], str]:
+        """Run the check; all_items adds --all, so the fine items most tests look up are listed."""
+        argv = (*argv, "--all") if all_items else argv
         out, err = io.StringIO(), io.StringIO()
         system_io = setup_check.Io(env=self.env, cwd=cwd or self.root, herdr_run=self.herdr,
                                    which=lambda name: f"/bin/{name}" if name in self.on_path else None,
@@ -81,6 +83,8 @@ class World:
         except SystemExit as stop:
             code = int(stop.code or 0)
         lines = out.getvalue().splitlines()
+        if lines and lines[0].startswith("Output: ") and " saved to " in lines[0]:
+            lines = Path(lines[0].split(" saved to ", 1)[1]).read_text(encoding="utf-8").splitlines()
         yaml_lines = [line for line in lines if not line.startswith(("error: ", "Summary: "))]
         document = yaml_lite.loads("\n".join(yaml_lines) + "\n") if yaml_lines else {}
         return code, document or {}, lines, err.getvalue()
