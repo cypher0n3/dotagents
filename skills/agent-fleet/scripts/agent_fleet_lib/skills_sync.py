@@ -27,10 +27,14 @@ def default_checkout() -> Path:
 
 @dataclass(frozen=True)
 class Target:
-    """The remote branch the checkout follows."""
+    """The remote branch the checkout follows, the local branch that must be checked out, and any Note or Warning."""
 
     remote: str
     branch: str
+    note: str = ""
+    warning: str = ""
+    fallback: bool = False
+    local: str = ""
 
     @property
     def ref(self) -> str:
@@ -46,12 +50,43 @@ def _config(git: GitRunner, checkout: Path, key: str) -> str:
         return ""
 
 
+def _upstream(git: GitRunner, checkout: Path, branch: str) -> Target | None:
+    """Return the branch's upstream on a remote with a Note naming how to make it explicit, or None."""
+    remote = _config(git, checkout, f"branch.{branch}.remote")
+    merge = _config(git, checkout, f"branch.{branch}.merge")
+    if not remote or remote == "." or not merge.startswith("refs/heads/"):
+        return None
+    name = merge.removeprefix("refs/heads/")
+    note = (f"Note: following {remote}/{name}, the upstream of branch {branch}, because "
+            "dotagents.privateFork.remote is unset; to make it explicit, run "
+            f"git config dotagents.privateFork.remote {remote} and "
+            f"git config dotagents.privateFork.branch {name}, or just private-fork-setup <private-remote-url>")
+    return Target(remote, name, note=note, local=branch)
+
+
+def _branch(git: GitRunner, checkout: Path) -> str:
+    """Return the checked-out branch, or '' when HEAD is detached."""
+    try:
+        return git(["symbolic-ref", "--quiet", "--short", "HEAD"], checkout).strip()
+    except FleetError:
+        return ""
+
+
 def target(git: GitRunner, checkout: Path) -> Target:
-    """Return the private fork's branch when dotagents.privateFork.remote is set, else origin/main."""
+    """Return the target: the private fork setting, else a non-main branch's upstream, else origin/main."""
     remote = _config(git, checkout, "dotagents.privateFork.remote")
     if remote:
         return Target(remote, _config(git, checkout, "dotagents.privateFork.branch") or "priv")
-    return Target("origin", "main")
+    branch = _branch(git, checkout)
+    if branch == "main":
+        return Target("origin", "main")
+    upstream = _upstream(git, checkout, branch) if branch else None
+    if upstream:
+        return upstream
+    where = f"branch {branch} is" if branch else "a detached HEAD is"
+    return Target("origin", "main", fallback=True,
+                  warning=f"Warning: {where} checked out, but the count compares with origin/main, the fallback "
+                          "target, so it may not say how far behind this checkout is")
 
 
 def is_clone(checkout: Path) -> bool:
@@ -73,22 +108,19 @@ def behind(git: GitRunner, checkout: Path, goal: Target) -> int:
     return _count(git, checkout, f"HEAD..refs/remotes/{goal.ref}")
 
 
-def _branch(git: GitRunner, checkout: Path) -> str:
-    """Return the checked-out branch, or '' when HEAD is detached."""
-    try:
-        return git(["symbolic-ref", "--quiet", "--short", "HEAD"], checkout).strip()
-    except FleetError:
-        return ""
-
-
 def pull(git: GitRunner, checkout: Path) -> str:
     """Fetch the target and fast-forward to it; raise FleetError naming the remedy when that cannot happen."""
     goal = target(git, checkout)
     branch = _branch(git, checkout)
-    if branch != goal.branch:
+    local = goal.local or goal.branch
+    if branch != local:
         where = f"on branch {branch}" if branch else "on a detached HEAD"
-        raise FleetError(f"the skills checkout {checkout} is {where}, not {goal.branch}; "
-                         f"run git switch {goal.branch} there, then pull again")
+        remedy = f"run git switch {local} there"
+        if goal.fallback:
+            remedy += (", or, if this clone is a private fork, run git config dotagents.privateFork.remote "
+                       "<remote> and git config dotagents.privateFork.branch <branch> (or just private-fork-setup "
+                       "<private-remote-url>), or give the branch an upstream with git branch --set-upstream-to")
+        raise FleetError(f"the skills checkout {checkout} is {where}, not {local}; {remedy}, then pull again")
     git(["fetch", "--quiet", goal.remote, goal.branch], checkout)
     ahead = _count(git, checkout, f"refs/remotes/{goal.ref}..HEAD")
     if ahead:
