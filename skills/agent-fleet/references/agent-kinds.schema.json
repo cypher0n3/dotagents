@@ -238,6 +238,33 @@
               }
             }
           },
+          "session_scope": {
+            "type": "string",
+            "enum": [
+              "start_folder",
+              "global"
+            ],
+            "description": "start_folder when the kind files each session under the folder it started in; global when one store serves every folder."
+          },
+          "session_files": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "transcripts",
+              "running"
+            ],
+            "description": "Where a start_folder kind keeps session files the relaunch can move. transcripts holds <id>.jsonl and an optional <id>/ folder; running holds one JSON record per running process with sessionId and cwd. A leading ~ is the user's home; {folder} is the resolved start folder with each character other than an ASCII letter or digit replaced by -.",
+            "properties": {
+              "transcripts": {
+                "type": "string",
+                "minLength": 1
+              },
+              "running": {
+                "type": "string",
+                "minLength": 1
+              }
+            }
+          },
           "notes": {
             "type": "string"
           },
