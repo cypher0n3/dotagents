@@ -11,7 +11,7 @@ from typing import TextIO
 
 from fleet_config import unique_named
 
-from . import board, cli_tolerance, eventlog, fleet_config, hygiene
+from . import board, cli_tolerance, eventlog, fleet_config, hygiene, skills_sync
 from .audit import raw_herdr_hits
 from .errors import FleetError
 from .herdr import Herdr, seats
@@ -74,6 +74,7 @@ class Context:
     errors: list[str] = field(default_factory=list)
     event_log: Path | None = None
     notes: TextIO | None = None
+    skills_checkout: Path | None = None
 
 
 INPUT_EXAMPLE = """fleet: "alpha"
@@ -217,6 +218,29 @@ def decision_log_section(ctx: Context) -> dict | None:
     return {"missing": fleet_log, "fix": f"run from the work root: {FLEET_LOG_INIT}"}
 
 
+def skills_checkout_section(ctx: Context, checkout: Path) -> dict:
+    """Return the skills checkout's target, recorded answer, and behind count; the captain pulls for `kickoff`."""
+    answer, _, problem = skills_sync.recorded(ctx.config.setup)
+    section: dict = {"path": str(checkout), "sync": problem or answer or "not recorded; run fleet_setup_check.py"}
+    if not skills_sync.is_clone(checkout):
+        section["behind"] = "not a git clone; nothing to sync"
+        return section
+    goal = skills_sync.target(ctx.git, checkout)
+    section["target"] = goal.ref
+    if answer == "kickoff" and ctx.agent.casefold() == ctx.captain_name.casefold():
+        try:
+            section["pull"] = skills_sync.pull(ctx.git, checkout)
+        except FleetError as error:
+            section["pull"] = f"not pulled: {error}"
+            if ctx.notes:
+                print(f"Note: skills checkout not pulled: {error}", file=ctx.notes)
+    try:
+        section["behind"] = skills_sync.behind(ctx.git, checkout, goal)
+    except FleetError as error:
+        section["behind"] = f"unknown: {error}"
+    return section
+
+
 def _load_tasks(ctx: Context) -> list[dict] | None:
     """Return the board's tasks, or None after recording why they could not be read."""
     try:
@@ -237,6 +261,8 @@ def build(ctx: Context) -> dict:
     missing_log = decision_log_section(ctx)
     if missing_log:
         document["decision_log"] = missing_log
+    if ctx.skills_checkout is not None:
+        document["skills_checkout"] = skills_checkout_section(ctx, ctx.skills_checkout)
     document["done"] = "work the highest-priority open item; update the board at pickup."
     return document
 
@@ -288,6 +314,7 @@ class Io:
     now: Callable[[], datetime]
     out: TextIO
     err: TextIO
+    skills_checkout: Path | None = None
 
 
 def _default_from_env(args: argparse.Namespace, io: Io) -> None:
@@ -331,7 +358,7 @@ def main(argv: list[str], io: Io) -> int:
     ctx = Context(config=config, work_root=work_root, agent=agent, identity_from="cwd",
                   captain_name=args.captain_name or settings.captain_name, herdr=io.herdr, git=io.git, env=io.env,
                   now=io.now, kinds=kinds, board=settings.board or f"{config.root}/_data/todos.yaml", errors=errors,
-                  event_log=event_log, notes=io.err)
+                  event_log=event_log, notes=io.err, skills_checkout=io.skills_checkout)
     try:
         document = build(ctx)
     except fleet_config.FleetConfigError as error:

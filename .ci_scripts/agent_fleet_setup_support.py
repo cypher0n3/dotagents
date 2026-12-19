@@ -48,6 +48,8 @@ class World:
         self.on_path = {"herdr", "claude", "codex"}
         self.herdr = FakeHerdrRun({("agent", "list"): agent_list_json(agent("w:1", "captain", "claude"))})
         self.units = {"is-enabled": "enabled", "is-active": "active"}
+        # Not a git clone unless a test makes it one, so the skills-sync item is information only.
+        self.skills_checkout = base / "skills-checkout"
         for folder in ("captain", "envoy", "+builders/builder1", "+builders/builder2"):
             (self.agents / folder / "_inbox" / "read").mkdir(parents=True)
         for inbox in self.agents.rglob("_inbox"):
@@ -72,7 +74,8 @@ class World:
         out, err = io.StringIO(), io.StringIO()
         system_io = setup_check.Io(env=self.env, cwd=cwd or self.root, herdr_run=self.herdr,
                                    which=lambda name: f"/bin/{name}" if name in self.on_path else None,
-                                   unit_run=self.unit_run, system="Linux", out=out, err=err)
+                                   unit_run=self.unit_run, system="Linux", out=out, err=err,
+                                   skills_checkout=self.skills_checkout)
         try:
             code = setup_check.main(list(argv), system_io)
         except SystemExit as stop:

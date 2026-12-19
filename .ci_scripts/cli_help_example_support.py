@@ -114,6 +114,17 @@ def _dry_run_fixture(name, run):
             stack.enter_context(mock.patch.object(frontend, "_append", _forbidden))
         elif name == "fleet_meta.py":
             stack.enter_context(_meta_fixture(stack))
+        elif name == "skills_sync.py":
+            cli = importlib.import_module("agent_fleet_lib.skills_sync_cli")
+            base = Path(stack.enter_context(tempfile.TemporaryDirectory()))
+            io_type = cli.Io
+
+            def sync_io(**edges):
+                return io_type(env={"HOME": str(base), "XDG_CONFIG_HOME": str(base / "cfg"), "PATH": ""},
+                               checkout=base / "checkout", git=_forbidden, scheduler_run=_forbidden,
+                               system="Linux", python=sys.executable, uid=0, out=edges["out"], err=edges["err"])
+
+            stack.enter_context(mock.patch.object(cli, "Io", sync_io))
         else:
             raise AssertionError(f"new dry-run tool needs a safe dependency fixture: {name}")
         yield

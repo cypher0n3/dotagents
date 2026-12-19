@@ -1,0 +1,10 @@
+# Written by `skills_sync.py install`; see docs/specs/fleet-setup-check.md#skills-sync.
+[Unit]
+Description=Fast-forward the dotagents skills checkout daily
+
+[Timer]
+OnCalendar=*-*-* {{HOUR}}:{{MINUTE}}:00
+Persistent=true
+
+[Install]
+WantedBy=timers.target

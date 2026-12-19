@@ -78,7 +78,7 @@ notes:
 
 ## Areas
 
-Traces To: R-SETUP-002
+Traces To: R-SETUP-002, R-SETUP-008
 
 Each area uses the tools' own validators; only the documented automatic registration and path repairs write to disk.
 The areas are checked in this order:
@@ -111,9 +111,10 @@ The areas are checked in this order:
    A root with day files and no root file is `wrong`, with a step that points to the repair of [Root File Repair](fleet-setup-check.md#work-log-root-repair).
 11. `daemon`: the fleet monitor unit for this fleet, `fleet-monitor@<fleet>.service` under systemd or the matching launchd job from the skill's templates, is installed, enabled, and running, found with read-only `systemctl --user` or `launchctl` calls.
     A missing unit is a step that names the template and the setup guide, because no tool installs or enables a job.
-12. `meta`: only when the configuration has a `meta` block or the work root holds a meta repository (a `.gitmodules` file), the script runs `fleet_meta.py check` and lists each of its findings as an item of this area, with the same ids; it does not repeat any of that check's logic, and a missing inbox the meta check creates is reported once.
+12. `skills-sync`: the operator's recorded answer for keeping the skills checkout current, as [Skills Sync](#skills-sync) defines.
+13. `meta`: only when the configuration has a `meta` block or the work root holds a meta repository (a `.gitmodules` file), the script runs `fleet_meta.py check` and lists each of its findings as an item of this area, with the same ids; it does not repeat any of that check's logic, and a missing inbox the meta check creates is reported once.
     The call is in process and skips the meta check's inbox step, because the `inboxes` area already creates the inboxes, as [Meta Repository Needs](meta-repos.md#meta-repository-needs) says.
-13. `envoy`: the agents map has an entry with `role: envoy`, or, in a map with no `role` keys, an agent named `Envoy`.
+14. `envoy`: the agents map has an entry with `role: envoy`, or, in a map with no `role` keys, an agent named `Envoy`.
     A fleet with none gets a step that asks whether the user wants one, with the reasons of [Why an Envoy](fleet-setup-check.md#the-report), unless the configuration holds `setup.envoy: declined`.
 
 The `herdr` area first registers detected persistent agents through [Detected Agents](fleet-config.md#detected-agents), preserving workspace scope and the ephemeral exclusion.
@@ -130,6 +131,59 @@ When applying the user's repair answer, preserve a copy first under [Tool-Mainta
 Recover a missing or unparsable root from the newest day file by name that supplies a valid `meta.timezone`, write the root with that zone and the current time as `created`, and print `Note: recreated <root>/work-log.yaml with timezone <zone> from <day file>`.
 When no day file supplies a valid zone, ask for the time zone; an installed work-log tool reports its `timezone` command and changes nothing.
 An existing root with an unknown IANA zone is an error and is never repaired by guessing.
+
+## Skills Sync
+
+Traces To: R-SETUP-008
+
+The skills checkout is the dotagents clone that holds the running `agent-fleet` skill, such as `~/.agents`: the folder four levels above `agent_fleet_lib/skills_sync.py`, found from the script's own resolved path.
+Its target is the private fork's branch when one is in use, else upstream `main`:
+
+- When the local git config key `dotagents.privateFork.remote` is set, as [Private Forks](private-forks.md#configuration) defines, the target is that remote's `dotagents.privateFork.branch`, default `priv`.
+- Otherwise the target is `origin/main`.
+
+The setup step asks how to keep the checkout current and offers three answers:
+
+- A, `scheduled` (recommended): a daily fast-forward pull at a time the operator chooses, run by a launchd agent on macOS or a systemd user timer on Linux.
+- B, `kickoff`: a pull at each captain kickoff.
+- C, `manual`: the operator pulls by hand.
+
+The answer is recorded in the selected fleet configuration as `setup.skills_sync: scheduled | kickoff | manual`, and a scheduled answer also records `setup.skills_sync_at: "HH:MM"`, a 24-hour local time.
+The `skills-sync` item is `missing`, with that step, when no answer is recorded; it is `wrong` when the value is not one of the three or a scheduled answer has no valid time.
+For a scheduled answer on macOS or Linux, the item is `missing` until the scheduler file exists, with a step that names the install command; the check only looks for the file and starts nothing.
+On any other system a scheduled answer is an `info` item that says to schedule `skills_sync.py pull` by hand.
+A checkout that is not a git clone is an `info` item, since there is nothing to pull.
+
+### The Command
+
+`skills/agent-fleet/scripts/skills_sync.py` does the work, with the Python standard library only:
+
+```text
+skills_sync.py pull
+skills_sync.py behind
+skills_sync.py install --at HH:MM [--dry-run]
+skills_sync.py uninstall [--dry-run]
+```
+
+- `pull` fetches the target branch and fast-forwards the checkout to it with `git merge --ff-only`.
+  It never commits, resets, stashes, or discards anything, and git keeps uncommitted changes to files the pull does not update.
+  When it cannot fast-forward it changes nothing, prints one `Error:` line that names the cause and the remedy, and exits 1: the checkout is on another branch or detached (switch to the target branch), it has local commits the target lacks (push or move them to a branch, then reset to the target), or git refused for local changes to files the pull updates (commit or discard them).
+- `behind` prints how many commits the checkout is behind the last fetched target, without fetching.
+- `install` follows the [Local Runner](private-forks.md#scheduling) scheduling of the private fork sync: it renders the scheduler files from the skill's `references/skills-sync/` templates (`plist.tmpl`, or `service.tmpl` and `timer.tmpl`), and starts them, and it runs only when the operator runs it.
+  macOS gets `~/Library/LaunchAgents/com.dotagents.skills-sync.<id>.plist`, loaded with `launchctl bootstrap gui/<uid>`, logging to `~/Library/Logs/dotagents-skills-sync.<id>.log`.
+  Linux gets `dotagents-skills-sync-<id>.service` and `.timer` under `${XDG_CONFIG_HOME:-~/.config}/systemd/user/`, with `Persistent=true`, enabled with `systemctl --user enable --now`.
+  `<id>` is the first 12 hex digits of the SHA-1 of the checkout's absolute path.
+  The job runs `skills_sync.py pull` with the Python interpreter and the `PATH` of the shell that installed it, daily at `--at`; a time that is not a 24-hour `HH:MM` fails before anything is written.
+  `install` replaces its own files, and any other system fails with a message to schedule `skills_sync.py pull` by hand.
+- `uninstall` stops the job and removes only the files `install` writes.
+- `--dry-run` prints what `install` or `uninstall` would write or remove and changes nothing.
+
+### At Kickoff
+
+Under every answer, kickoff prints a `skills_checkout` section with the checkout path, the target, the recorded answer, and how many commits the checkout is behind the target as last fetched; kickoff fetches only for the `kickoff` answer.
+For the `kickoff` answer, the captain's kickoff runs `pull` first; another agent's kickoff does not pull.
+A pull that cannot fast-forward prints a `Note:` line with the remedy and kickoff goes on; it does not change kickoff's exit status.
+A behind count that cannot be read, such as a target never fetched, shows the reason in place of the count.
 
 ## The Setup Flow
 
