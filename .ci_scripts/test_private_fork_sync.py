@@ -10,6 +10,7 @@ push and a fake `just` logs any call, so nothing leaves the temporary directory.
 from __future__ import annotations
 
 import os
+import secrets
 import shutil
 import subprocess
 import unittest
@@ -20,6 +21,8 @@ from private_fork_test_support import GUARD, SCHEDULE, SYNC, commit
 from scratch_env import make_temp_dir
 
 MERGE_MESSAGE = "Merge upstream main into priv"
+# The github runner's settings with the SYNC_TOKEN secret empty, as when it is not set.
+NO_TOKEN = dict.fromkeys(("SYNC_TOKEN",), "")
 
 
 def make_checkout(root: Path, origin: Path, upstream: Path, name: str = "checkout", **config: str) -> Path:
@@ -265,6 +268,100 @@ class GitlabRunnerTest(SyncCases, unittest.TestCase):
         result = subprocess.run(["bash", str(SYNC), "--runner", "gitlab", "install"], env=self.base_env(()),
                                 capture_output=True, text=True, check=False)
         self.assertNotEqual(result.returncode, 0)
+
+
+@unittest.skipUnless(shutil.which("git") and shutil.which("bash"), "needs git and bash")
+class GithubRunnerTest(SyncCases, unittest.TestCase):
+    """The github runner syncs in the workflow's clone with a token secret and opens pull requests with gh."""
+
+    committer = "Sync <sync@example.com>"
+
+    def setUp(self) -> None:
+        super().setUp()
+        self.token = f"github_pat_{secrets.token_hex(8)}"
+        # A stub gh stands in for GitHub; it logs its arguments and whether it got the token.
+        self.gh_bin = self.tmp / "ghbin"
+        self.gh_bin.mkdir()
+        self.gh_log = self.tmp / "gh.log"
+        (self.gh_bin / "gh").write_text(
+            '#!/bin/sh\necho "$* token=${GH_TOKEN:+set} repo=${GH_REPO:-}" >> "$GH_LOG"\nexit "${GH_EXIT:-0}"\n',
+            encoding="utf-8")
+        (self.gh_bin / "gh").chmod(0o755)
+
+    def run_sync(self, path_dirs: tuple[Path, ...] = (), **extra: str) -> subprocess.CompletedProcess[str]:
+        job = self.tmp / "job"
+        if job.exists():
+            shutil.rmtree(job)
+        job = self.clone("job")
+        env = {
+            **self.base_env((*path_dirs, self.gh_bin)),
+            "GH_LOG": str(self.gh_log),
+            "GITHUB_REF_NAME": "priv",
+            "GITHUB_SERVER_URL": f"file://{self.origin.parent}",
+            "GITHUB_REPOSITORY": "origin",
+            "GITHUB_RUN_ID": "42",
+            "UPSTREAM_URL": str(self.upstream),
+            "SYNC_GIT_NAME": "Sync",
+            "SYNC_GIT_EMAIL": "sync@example.com",
+            "SYNC_TOKEN": self.token,
+            **extra,
+        }
+        return subprocess.run(["bash", str(SYNC), "--runner", "github"], cwd=job, env=env,
+                              capture_output=True, text=True, check=False)
+
+    def fail_before_any_push(self) -> list[dict[str, str]]:
+        return [{"GITHUB_REF_NAME": "main"}, {"UPSTREAM_URL": ""}, {"SYNC_GIT_EMAIL": ""}, NO_TOKEN]
+
+    def conflict(self) -> subprocess.CompletedProcess[str]:
+        self.private_commit("shared.txt", "private edit\n")
+        commit(self.upstream, "shared.txt", "upstream edit\n")
+        return self.run_sync()
+
+    def test_a_missing_token_names_the_secret(self) -> None:
+        commit(self.upstream, "upstream.txt", "new\n")
+        result = self.run_sync(**NO_TOKEN)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("SYNC_TOKEN", result.stderr)
+        self.assertFalse(self.push_log.exists())
+
+    def test_a_conflict_opens_a_pull_request_with_the_token_and_never_prints_it(self) -> None:
+        result = self.conflict()
+        self.assertEqual(result.returncode, 1)
+        calls = self.gh_log.read_text(encoding="utf-8")
+        self.assertRegex(calls, r"pr create --base priv --head upstream-sync/\S+ .*token=set repo=origin")
+        self.assertIn("actions/runs/42", calls)
+        self.assertIn("opened a pull request into priv", result.stdout)
+        pushes = self.push_log.read_text(encoding="utf-8")
+        self.assertNotIn("ci.skip", pushes)
+        for text in (result.stdout, result.stderr, pushes, calls):
+            self.assertNotIn(self.token, text)
+        self.assertNotIn(self.token, (self.tmp / "job" / ".git" / "config").read_text(encoding="utf-8"))
+
+    def test_a_failing_gh_still_pushes_the_branch_and_says_so(self) -> None:
+        self.private_commit("shared.txt", "private edit\n")
+        commit(self.upstream, "shared.txt", "upstream edit\n")
+        result = self.run_sync(GH_EXIT="1")
+        self.assertEqual(result.returncode, 1)
+        self.assertIn("gh could not open the pull request", result.stdout)
+        self.assertEqual(len(self.sync_branches()), 1)
+
+    def test_pushes_ask_the_credential_helper_for_the_token(self) -> None:
+        # Before the private-branch push, ask git for a credential with the push's own options, as an HTTPS push does.
+        probe = self.tmp / "probe"
+        probe.mkdir()
+        (probe / "git").write_text(
+            '#!/usr/bin/env bash\nopts=()\nfor arg in "$@"; do [ "$arg" = push ] && break; opts+=("$arg"); done\n'
+            'case "$*" in *HEAD:refs/heads/priv*)\n'
+            f'  printf "protocol=https\\nhost=example\\n\\n" | GIT_TERMINAL_PROMPT=0 "{self.bin / "git"}" '
+            f'"${{opts[@]}}" credential fill > "{self.tmp / "credential.log"}" ;;\nesac\n'
+            f'exec "{self.bin / "git"}" "$@"\n', encoding="utf-8")
+        (probe / "git").chmod(0o755)
+        commit(self.upstream, "upstream.txt", "new\n")
+        result = self.run_sync((probe,))
+        self.assertEqual(result.returncode, 0, result.stderr)
+        credential = (self.tmp / "credential.log").read_text(encoding="utf-8").splitlines()
+        self.assertIn("username=x-access-token", credential)
+        self.assertIn(f"password={self.token}", credential)
 
 
 @unittest.skipUnless(shutil.which("git") and shutil.which("bash"), "needs git and bash")

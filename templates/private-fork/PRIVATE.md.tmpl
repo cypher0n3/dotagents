@@ -35,10 +35,12 @@ The sync needs both branches to exist on `{{PRIVATE_REMOTE}}`, so push them once
 It runs no checks of its own; this branch's pipeline checks a synced commit after it lands.
 When the merge conflicts, it pushes the public commit to an `upstream-sync/<date>-<sha>` branch, opens a request into `{{PRIVATE_BRANCH}}`, and fails.
 
-One of two runners runs it on a schedule:
+One runner runs it on a schedule:
 
 - GitLab CI: a scheduled pipeline's `sync-upstream` job runs it with the job token.
   GitLab starts no pipeline for a job-token push, so the job then starts one for `{{PRIVATE_BRANCH}}` to check the synced commit.
+- GitHub Actions: the scheduled `.github/workflows/private-fork-sync.yml` runs it with the personal access token in the `SYNC_TOKEN` secret, because the workflow's own token cannot push a change to `.github/workflows/`.
+  A push made with that token starts this branch's workflows, which check the synced commit.
 - This machine: `just private-fork-sync install` runs it daily with your own git credentials, in a separate clone under `~/.cache/dotagents/private-fork-sync/`, so it never touches this checkout.
   `just private-fork-sync status` shows the schedule and the latest log, `just private-fork-sync run` syncs once, and `just private-fork-sync uninstall` removes the schedule.
   The time is `--at HH:MM`, else `DOTAGENTS_PRIVATE_FORK_SYNC_AT`, else 07:30, read when you install.

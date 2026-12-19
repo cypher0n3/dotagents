@@ -314,7 +314,8 @@ provider_for() {
         *) echo none ;;
     esac
 }
-if [ -z "$(git config --get dotagents.privateFork.provider || true)" ]; then
+provider=$(git config --get dotagents.privateFork.provider || true)
+if [ -z "$provider" ]; then
     provider=$(provider_for "${private_url:-$url}")
     set_config dotagents.privateFork.provider "$provider"
     if [ "$provider" = none ]; then
@@ -382,6 +383,9 @@ copy_template() {
 copy_template PRIVATE.md.tmpl PRIVATE.md
 copy_template gitlab/private-ci.yml.tmpl .private-fork/private-ci.yml
 copy_template guard-public-push.sh .private-fork/guard-public-push.sh
+if [ "$provider" = github ]; then
+    copy_template github/private-fork-sync.yml.tmpl .github/workflows/private-fork-sync.yml
+fi
 
 cat <<NEXT
 Next steps, not done by setup:
@@ -396,6 +400,10 @@ Next steps, not done by setup:
   - on GitLab CI: point the pipeline-file setting at .private-fork/private-ci.yml,
     add a schedule on $private_branch, set SYNC_GIT_NAME and SYNC_GIT_EMAIL, and
     allow the job token to push to the private project;
+  - on GitHub Actions: make $private_branch the default branch, add the SYNC_TOKEN
+    secret (a fine-grained token for this repository with Contents, Pull requests,
+    and Workflows write) and the SYNC_GIT_NAME and SYNC_GIT_EMAIL variables, and
+    commit .github/workflows/private-fork-sync.yml, or delete it to sync locally;
   - on this machine, with your own git credentials: just private-fork-sync install
 - Protect $mirror (maintainers push, no merges, force push for the sync identity
   only: the CI job, or you for the local runner) and $private_branch (maintainers

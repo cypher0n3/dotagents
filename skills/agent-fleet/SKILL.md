@@ -109,7 +109,8 @@ Stay within your fleet's lane limit on each backend, shown in the `Backends:` se
 ## Operator Decisions
 
 Keep the operator's decision queue with the `decision-log` skill, one card per decision with a recommendation and a silent default, plus open questions and unfixed review findings; fleet specifics are in [Decision Log Rulings](references/fleet-rules.md#decision-log-rulings).
-The decision log is the sole record of operator provenance; never cite its cards or rulings in a work product.
+A fleet's decision log is the sole record of where that fleet's owner decisions came from; never cite its cards or rulings in a work product.
+Budget and resource allocation is recorded by the quartermaster or admiral, or in the fleet's own log when its captain acts as quartermaster.
 Recheck open cards against landed work before sending the operator the list of open cards, and never let silence strand work.
 When the operator must know now, send `fleet_notify.py note --level urgent|fyi --title TEXT --body TEXT [--link PATH-OR-URL]`.
 Only a captain, the quartermaster, or the admiral sends notes, and a coder only while its captain is missing or hung; exit 4 means the card was written but the note was not shown.

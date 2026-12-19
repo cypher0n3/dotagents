@@ -81,11 +81,11 @@ class SetupTest(unittest.TestCase):
         self.assertNotIn("wrote", again.stdout)
 
     def test_credentials_in_the_public_url_never_reach_the_copied_files(self) -> None:
-        git(self.clone, "remote", "set-url", "origin", PUBLIC_URL.replace("https://", "https://user:secret@"))
+        git(self.clone, "remote", "set-url", "origin", PUBLIC_URL.replace("https://", "https://user:Pw-q7Zx3@"))
         self.assertEqual(self.setup().returncode, 0)
         for name in ("PRIVATE.md", ".private-fork/private-ci.yml"):
             text = (self.clone / name).read_text(encoding="utf-8")
-            self.assertNotIn("secret", text)
+            self.assertNotIn("Pw-q7Zx3", text)
             self.assertIn(PUBLIC_URL, text)
 
     def test_the_private_push_url_is_recorded_after_every_rule(self) -> None:
@@ -111,6 +111,16 @@ class SetupTest(unittest.TestCase):
         git(self.clone, "config", "dotagents.privateFork.provider", "gitlab")
         self.assertEqual(self.setup().returncode, 0)
         self.assertEqual(git(self.clone, "config", "dotagents.privateFork.provider"), "gitlab")
+
+    def test_the_github_workflow_is_copied_only_for_a_github_provider(self) -> None:
+        workflow = self.clone / ".github" / "workflows" / "private-fork-sync.yml"
+        self.assertEqual(self.setup().returncode, 0)
+        self.assertFalse(workflow.exists())
+        git(self.clone, "config", "dotagents.privateFork.provider", "github")
+        result = self.setup()
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn(f'UPSTREAM_URL: "{PUBLIC_URL}"', workflow.read_text(encoding="utf-8"))
+        self.assertIn("SYNC_TOKEN", result.stdout)
 
     def test_a_private_remote_that_pushes_to_the_public_repository_is_refused(self) -> None:
         before = self.state()

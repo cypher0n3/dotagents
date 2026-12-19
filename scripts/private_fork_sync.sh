@@ -4,6 +4,7 @@
 #
 # Usage:
 #   private_fork_sync.sh --runner gitlab
+#   private_fork_sync.sh --runner github
 #   private_fork_sync.sh --runner local [run|install|uninstall|status] [--at HH:MM] [--dry-run]
 #
 # Two branches take part:
@@ -20,7 +21,9 @@
 #
 # The gitlab runner works in the job's clone and pushes with CI_JOB_TOKEN
 # through a credential helper that reads the variable when git asks, so the
-# token never appears in a URL, the git config, or the log. The local runner
+# token never appears in a URL, the git config, or the log. The github runner
+# does the same with a user's personal access token from the SYNC_TOKEN secret,
+# because GITHUB_TOKEN cannot push a change to .github/workflows/. The local runner
 # works in its own clone under the cache folder and pushes with the git
 # credentials the user already has. Do not add `set -x` to this script.
 
@@ -34,7 +37,7 @@ templates="$repo_root/templates/private-fork/schedule"
 default_at=07:30
 
 usage() {
-    sed -n '5,7p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//' >&2
+    sed -n '5,8p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//' >&2
     exit 2
 }
 
@@ -74,9 +77,9 @@ while [ $# -gt 0 ]; do
     esac
 done
 case $runner in
-    gitlab)
+    gitlab | github)
         [ -z "$command" ] && [ -z "$at" ] && [ "$dry_run" = false ] ||
-            die "--runner gitlab takes no command or options"
+            die "--runner $runner takes no command or options"
         ;;
     local) command=${command:-run} ;;
     *) usage ;;
@@ -85,7 +88,8 @@ esac
 # ------------------------------------------------------- shared sync steps
 #
 # Each runner sets: target, mirror, upstream_url, origin_url, provider, and
-# request_note, and defines git_private (git with the runner's credentials).
+# request_note, and defines git_private and gh_private (git and gh with the
+# runner's credentials).
 
 # Fail unless every push URL in this clone is the private one. The gitlab
 # runner passes no URL, so the guard derives it from the CI variables.
@@ -128,7 +132,7 @@ report_conflict() {
         github)
             git_private push "$origin_url" "${upstream_sha}:refs/heads/${branch}"
             if command -v gh >/dev/null &&
-                gh pr create --base "$target" --head "$branch" --title "$title" --body "$description"; then
+                gh_private pr create --base "$target" --head "$branch" --title "$title" --body "$description"; then
                 echo "Pushed ${branch} and opened a pull request into ${target}."
             else
                 echo "Pushed ${branch}; gh could not open the pull request, so open one into ${target} by hand."
@@ -240,6 +244,38 @@ if [ "$runner" = gitlab ]; then
     exit
 fi
 
+# ------------------------------------------------------------ github runner
+
+if [ "$runner" = github ]; then
+    target=${GITHUB_REF_NAME:?GITHUB_REF_NAME is not set; run this from a workflow on a branch}
+    mirror=${SYNC_MIRROR_BRANCH:-main}
+    upstream_url=${UPSTREAM_URL:?UPSTREAM_URL must name the public repository}
+    origin_url="${GITHUB_SERVER_URL:?}/${GITHUB_REPOSITORY:?}.git"
+    sync_name=${SYNC_GIT_NAME:?SYNC_GIT_NAME must name the sync committer}
+    sync_email=${SYNC_GIT_EMAIL:?SYNC_GIT_EMAIL must give the sync committer email}
+    [ -n "${SYNC_TOKEN:-}" ] ||
+        die "the SYNC_TOKEN repository secret is empty; set it to a fine-grained personal access token with Contents, Pull requests, and Workflows write access to this repository"
+    provider=github
+    request_note="Workflow run: ${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID:-unknown}."
+
+    # As for gitlab, git expands SYNC_TOKEN only when it runs the helper.
+    git_private() {
+        git -c credential.helper= \
+            -c "credential.helper=!f() { echo username=x-access-token; echo \"password=\${SYNC_TOKEN}\"; }; f" \
+            "$@"
+    }
+    gh_private() {
+        GH_TOKEN=$SYNC_TOKEN GH_REPO=$GITHUB_REPOSITORY gh "$@"
+    }
+
+    export GIT_AUTHOR_NAME=$sync_name GIT_COMMITTER_NAME=$sync_name
+    export GIT_AUTHOR_EMAIL=$sync_email GIT_COMMITTER_EMAIL=$sync_email
+    git config user.name "$sync_name"
+    git config user.email "$sync_email"
+    sync_steps
+    exit
+fi
+
 # ------------------------------------------------------------- local runner
 
 system=$(uname -s)
@@ -324,6 +360,9 @@ request_note="Run by the local runner on $(host_name); log: ${log_hint}."
 # The local runner pushes with whatever credentials git already has.
 git_private() {
     git "$@"
+}
+gh_private() {
+    gh "$@"
 }
 
 # launchd appends to the log and never rotates it, so each run keeps its tail.

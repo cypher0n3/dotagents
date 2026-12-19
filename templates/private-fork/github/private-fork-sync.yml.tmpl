@@ -1,0 +1,46 @@
+# Sync workflow for a dotagents private fork on GitHub. Setup copies it to
+# .github/workflows/private-fork-sync.yml, a path public main never has.
+#
+# sync-upstream runs scripts/private_fork_sync.sh, which brings public main
+# into the mirror and the private branch; see PRIVATE.md. GitHub runs a
+# scheduled workflow only on the default branch, so make the private branch the
+# default branch.
+#
+# GITHUB_TOKEN cannot push a commit that changes .github/workflows/, so the
+# sync pushes with a user's fine-grained personal access token, limited to this
+# repository with Contents, Pull requests, and Workflows read and write, in the
+# SYNC_TOKEN repository secret. Set SYNC_GIT_NAME and SYNC_GIT_EMAIL as
+# repository variables. A push made with that token starts this repository's
+# other workflows, so the synced commit is checked with no extra step.
+
+name: private-fork-sync
+
+on:
+  schedule:
+    - cron: "30 7 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# One sync at a time, so two runs never race on the push.
+concurrency:
+  group: private-fork-sync
+  cancel-in-progress: false
+
+jobs:
+  sync-upstream:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Sync from upstream
+        env:
+          UPSTREAM_URL: "{{UPSTREAM_URL}}"
+          SYNC_MIRROR_BRANCH: "{{MIRROR_BRANCH}}"
+          SYNC_GIT_NAME: ${{ vars.SYNC_GIT_NAME }}
+          SYNC_GIT_EMAIL: ${{ vars.SYNC_GIT_EMAIL }}
+          SYNC_TOKEN: ${{ secrets.SYNC_TOKEN }}
+        run: bash scripts/private_fork_sync.sh --runner github
