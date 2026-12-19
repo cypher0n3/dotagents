@@ -2,11 +2,12 @@
 
 import contextlib
 import io
+import json
 import os
 from datetime import datetime
 from unittest import mock
 
-from agent_fleet_test_support import FakeHerdrRun, lib
+from agent_fleet_test_support import FakeHerdrRun, agent_list_json, lib
 from fleet_config_test_support import ReaderCase
 from yaml_lite_test_support import import_lib
 
@@ -70,19 +71,35 @@ class InboxCallerTests(ReaderCase):
             lib("alerts").write_alert(inbox, "key", 1, "text", self.env)
         self.assertFalse(inbox.parent.exists())
 
-    def test_audit_completes_known_home_before_scanning(self):
-        result = lib("audit").raw_herdr_hits(self.load())
-        self.assertEqual(result["unexplained"], [])
-        self.assert_complete()
+    def assert_untouched(self, err: str):
+        self.assertFalse(self.home.exists())
+        for path in (self.home, self.inbox, self.inbox / "read", self.inbox / ".gitignore"):
+            self.assertIn(f"Note: would create {path}", err)
+        self.assertNotIn("Note: created", err)
 
-    def test_fleet_agents_validation_completes_known_home(self):
+    def test_audit_reports_missing_known_home_without_creating_it(self):
+        notes = io.StringIO()
+        result = lib("audit").raw_herdr_hits(self.load(), notes=notes)
+        self.assertEqual(result["unexplained"], [])
+        self.assert_untouched(notes.getvalue())
+
+    def test_fleet_agents_validation_reports_missing_known_home_without_creating_it(self):
         module = lib("fleet_agents")
         out, err = io.StringIO(), io.StringIO()
         edges = module.Io(self.env, self.work, self.base / "home", lambda: 0, out, err)
         code = module.main(["entry", "validate", "--fleet", "demo"], edges)
         self.assertEqual(code, 0, err.getvalue())
-        self.assert_complete()
-        self.assertIn("Note: created", err.getvalue())
+        self.assert_untouched(err.getvalue())
+
+    def test_agent_check_reports_missing_known_home_without_creating_it(self):
+        module = lib("fleet_agents")
+        out, err = io.StringIO(), io.StringIO()
+        spaces = json.dumps({"result": {"workspaces": [{"workspace_id": "w1", "label": "demo"}]}})
+        run = FakeHerdrRun({("agent", "list"): agent_list_json(), ("workspace", "list"): spaces})
+        edges = module.Io(self.env, self.work, self.base / "home", lambda: 0, out, err, herdr_run=run)
+        with mock.patch.object(lib("agent_live"), "seats", return_value=[]):
+            module.main(["agent", "check", "--fleet", "demo"], edges)
+        self.assert_untouched(err.getvalue())
 
     def test_kickoff_completes_known_home_and_hides_ignore_file(self):
         module = lib("kickoff")

@@ -141,9 +141,11 @@ class FleetConfig:
                                  lambda item: item[0])
         return self._contained(row[2]) if row is not None and row[2] is not None else None
 
-    def lane_problems(self, entries: dict | None = None, check_folders: bool = True) -> list[str]:
+    def lane_problems(self, entries: dict | None = None, check_folders: bool = True,
+                      missing_ok: bool = False) -> list[str]:
         """Return mismatches between configured agents and the folders on disk."""
-        return lanes.problems(self, self.entries if entries is None else entries, check_folders)
+        return lanes.problems(self, self.entries if entries is None else entries, check_folders,
+                              missing_ok=missing_ok)
 
     def message_agent(self, name: str) -> str:
         """Return the canonical agent address; a lane is never an address."""

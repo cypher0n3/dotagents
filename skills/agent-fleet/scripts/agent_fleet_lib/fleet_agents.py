@@ -217,7 +217,7 @@ def _parser():
     clear.add_argument("name")
     clear.add_argument("key")
     _fleet(commands.add_parser("remove", help="Delete an entry")).add_argument("name")
-    _fleet(commands.add_parser("validate", help="Check the file"))
+    _fleet(commands.add_parser("validate", help="Check the file; changes nothing"))
     lane = _fleet(commands.add_parser("lane", help="Turn an agent into a peer of a lane"))
     lane.add_argument("--from", dest="source", required=True, help="The agent to move into the lane")
     lane.add_argument("--lane", required=True, help="The lane name")
@@ -344,9 +344,9 @@ def _remove(io: Io, args, fleet: str) -> None:
 def _validate(io: Io, _args, fleet: str) -> None:
     fleet_config.load(io.env, io.cwd, notes=io.err)
     config, path, document = _loaded(io)
-    config.ensure_agents(io.err)
+    config.ensure_agents(io.err, dry_run=True)
     problems = _problems(config, _entries(document), io, fleet)
-    problems.extend(config.lane_problems())
+    problems.extend(config.lane_problems(missing_ok=True))
     if problems:
         raise FleetError("; ".join(problems))
     _emit(io, {"valid": True, "path": str(path)})

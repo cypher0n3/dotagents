@@ -78,10 +78,9 @@ class NamedPollingTests(RealRunCase):
         code, _out, err = self.command('agent', 'check')
         self.assertEqual(code, 0, err)
         inbox = self.work / 'agents' / 'observer' / '_inbox'
-        created = (inbox, inbox / 'read', inbox / '.gitignore')
-        self.assertEqual(err.splitlines(), [f"Note: created {path}" for path in created])
-        self.assertTrue((inbox / 'read').is_dir())
-        self.assertEqual((inbox / '.gitignore').read_text(encoding='utf-8'), '*\n')
+        missing = (inbox, inbox / 'read', inbox / '.gitignore')
+        self.assertEqual(err.splitlines(), [f"Note: would create {path}" for path in missing])
+        self.assertFalse(inbox.exists())
         calls = self.calls()[began:]
         physical = [call[-1] for call in calls if call[:2] == ['pane', 'process-info']]
         self.assertCountEqual(physical, panes)
