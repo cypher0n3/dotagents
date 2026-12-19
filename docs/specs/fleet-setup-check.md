@@ -25,6 +25,7 @@ fleet_setup_check.py [--config PATH] [--fleet NAME] [--dry-run]
   A `fleets.yaml` holds one configuration per fleet under its `fleets` map, and `--fleet`, else `FLEET_MONITOR_FLEET`, picks the entry; a file with one entry needs no name.
 - The shared reader `fleet_config` resolves layout and configuration discovery; the check adds the setup-specific checks defined here.
 - `--dry-run` creates nothing and reports each safe fix as a would-create Note.
+- `--all`, or `--full`, lists every item, not only the problems.
 - It runs every check and keeps going after a failure, collecting findings with the `check_report` library.
 
 Exit status:
@@ -44,10 +45,6 @@ The output is YAML on standard output, then the error block of `check_report`:
 fleet: example
 work_root: /work/example
 items:
-  - area: herdr
-    id: herdr-running
-    status: present
-    detail: herdr agent list answered
   - area: envoy
     id: envoy-agent
     status: missing
@@ -59,13 +56,17 @@ items:
       options:
         A: Yes, add an envoy (recommended)
         B: No, not now
+fine:
+  present: 24
+  info: 2
 notes:
   - "Note: created agents/+builders/builder2/_inbox/"
   - "Note: created agents/+builders/builder2/_inbox/read/"
   - "Note: created agents/+builders/builder2/_inbox/.gitignore"
 ```
 
-- `items` lists every check, in a fixed order by area, each with `area`, `id`, `status` (`present`, `missing`, `wrong`, or `info`), and `detail`.
+- `items` lists every `missing` or `wrong` check first, then, only with `--all` (or `--full`), every other check, each group in a fixed order by area, each item with `area`, `id`, `status` (`present`, `missing`, `wrong`, or `info`), and `detail`.
+  `fine` counts the `present` and `info` items by status, as [Agent-Friendly Output](cli-tolerance.md#agent-friendly-output) describes.
   An `info` item reports something that is not an error, such as an ephemeral seat or a check that was skipped with its reason.
 - An item that is `missing` or `wrong` and needs the user carries a `step` with `why`, a `question`, lettered `options`, and the recommended option marked.
   The script suggests the question, and the agent still asks it and never assumes the answer.
