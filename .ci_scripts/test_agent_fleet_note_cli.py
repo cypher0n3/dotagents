@@ -238,7 +238,6 @@ class SenderTests(NoteCase):
     def test_the_quartermaster_writes_to_the_first_captain_s_log(self) -> None:
         self.policy["quartermaster"] = {
             "name": "coord", "inbox": str(self.root / "ci"), "operator_inbox": str(self.root / "oi"), "urgent_push": [],
-            "budget": {"over_pace_percent": 1, "behind_pace_percent": 1, "small_adjustment_max_percent": 1},
             "hygiene": {"branch_cap": 20, "worktree_cap": 20}}
         self.env["HERDR_PANE_ID"] = "w1:p3"
         self.assertEqual(self.send()[0], 0)

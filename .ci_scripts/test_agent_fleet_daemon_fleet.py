@@ -258,9 +258,7 @@ class QuartermasterTests(DaemonCase):
         self.result = Path(self.world.env["XDG_STATE_HOME"]) / "quartermaster" / "hygiene.yaml"
         self.policy["quartermaster"] = {
             "name": "coord", "inbox": str(self.coord_inbox), "operator_inbox": str(self.coord_inbox),
-            "urgent_push": [], "budget": {"over_pace_percent": 10, "behind_pace_percent": 10,
-                                          "small_adjustment_max_percent": 5},
-            "hygiene": {"branch_cap": 20, "worktree_cap": 20}}
+            "urgent_push": [], "hygiene": {"branch_cap": 20, "worktree_cap": 20}}
         self.policy["schedule"] = {"duties": [{"name": "hygiene-count", "every_minutes": 60,
                                                "result_file": "quartermaster/hygiene.yaml", "max_age_minutes": 90}]}
         self.write_policy()

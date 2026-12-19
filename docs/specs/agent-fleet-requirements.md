@@ -635,6 +635,7 @@ Each pool's allowance MAY set:
 - a burn check, in which one notional seat runs for 15 minutes and its measured burn decides whether more notional seats open on that pool.
 
 The pace gate and the budget pace check SHALL use one straight-line mark.
+They SHALL read their over-pace percentage from one fleet-level budget setting, and the behind-pace percentage and the quartermaster's small-adjustment limit SHALL also be set once per fleet budget and not per role.
 
 Rationale: Closing seats at a hard cap overshoots it, and a leftover allocation that expires at reset is free to spend.
 

@@ -239,25 +239,6 @@ properties:
         description: Required when captains is empty; workspace of the acting captain's workers.
       workspace_label:
         type: string
-      budget:
-        type: object
-        description: Budget pace percentages; the whole object and each key are optional, and a missing key takes its default.
-        properties:
-          over_pace_percent:
-            type: integer
-            minimum: 0
-            default: 5
-            description: Usage above the straight-line mark by more than this percent flags a pool over-pace and escalates the same hour.
-          behind_pace_percent:
-            type: integer
-            minimum: 0
-            default: 15
-            description: Usage below the straight-line mark by more than this percent flags a pool behind-pace.
-          small_adjustment_max_percent:
-            type: integer
-            minimum: 0
-            default: 2
-            description: A change to a pool's target up to this percent is the quartermaster's call; larger changes, money, and hard caps go to the operator.
       hygiene:
         type: object
         required:
@@ -304,25 +285,6 @@ properties:
         items:
           type: string
         description: Command and arguments, run without a shell, for an urgent push to the operator; used only for a real emergency; an empty list disables it.
-      budget:
-        type: object
-        description: Budget pace percentages; the whole object and each key are optional, and a missing key takes its default.
-        properties:
-          over_pace_percent:
-            type: integer
-            minimum: 0
-            default: 5
-            description: Usage above the straight-line mark by more than this percent flags a pool over-pace and escalates the same hour.
-          behind_pace_percent:
-            type: integer
-            minimum: 0
-            default: 15
-            description: Usage below the straight-line mark by more than this percent flags a pool behind-pace.
-          small_adjustment_max_percent:
-            type: integer
-            minimum: 0
-            default: 2
-            description: A change to a pool's target up to this percent is the quartermaster's call; larger changes, money, and hard caps go to the operator.
       hygiene:
         type: object
         required:
@@ -410,13 +372,23 @@ properties:
   budget:
     type: object
     additionalProperties: false
-    description: Optional budget allowance settings for notional work; the gate and the meter reader read them.
+    description: The fleet budget, the one home of every budget setting; admiral and quartermaster hold no budget mapping. The gate, the pace check, and the meter reader read it.
     properties:
       over_pace_percent:
         type: integer
         minimum: 0
         default: 5
-        description: Points above the mark at which a pool counts as flagged over pace for the gate.
+        description: Points above the mark at which a pool counts as flagged over pace; the notional-work gate and the hourly pace check both read it.
+      behind_pace_percent:
+        type: integer
+        minimum: 0
+        default: 15
+        description: Points below the mark at which the hourly pace check flags a pool behind pace.
+      small_adjustment_max_percent:
+        type: integer
+        minimum: 0
+        default: 2
+        description: A change to a pool's target up to this many points is the quartermaster's call; larger changes, money, and hard caps go to the operator.
       quiet_hours:
         type: object
         additionalProperties: false
