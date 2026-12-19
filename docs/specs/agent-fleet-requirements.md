@@ -193,6 +193,7 @@ Silence does not prove receipt.
 ## State Management Requirements
 
 These requirements define how state is managed and validated.
+[Fleet Policy Requirements](fleet-policy-requirements.md) owns removing keys from the fleet policy.
 
 ### R-FLEET-019: No Status Mirror Files
 
