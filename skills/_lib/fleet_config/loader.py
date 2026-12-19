@@ -131,6 +131,20 @@ def _check_roles(path: Path | None, data: dict, entries: dict, project: Path | N
             raise FleetConfigError(f"{path}: agents.{name}.role: unknown role {entry['role']!r}")
 
 
+def _work_log(path: Path, value: object) -> dict:
+    """Return the work_log block with a `~/` root expanded, refusing any other non-absolute root."""
+    section = _mapping(path, "work_log", value)
+    if "root" not in section:
+        return section
+    root = section["root"]
+    if root.startswith("~/"):
+        root = str(Path(root).expanduser())
+    if not Path(root).is_absolute():
+        raise FleetConfigError(
+            f"{path}: work_log.root must be an absolute path or start with '~/', not {section['root']!r}")
+    return {**section, "root": root}
+
+
 def _select_fleet(path: Path, data: dict, fleet: str | None) -> tuple[dict, str | None]:
     """Select one fleets.yaml entry by name, defaulting only when exactly one exists."""
     if path.name != "fleets.yaml":
@@ -163,6 +177,7 @@ def _layer(path: Path, project: bool = False, fleet: str | None = None, notes: T
     return {**settings, "fleet_name": fleet, "fleet": data.get("fleet"),
             "roles": _mapping(path, "roles", data.get("roles")),
             "meta": meta.parse(path, data.get("meta")), "mail": _mapping(path, "mail", data.get("mail")),
+            "work_log": _work_log(path, data.get("work_log")),
             "setup": _mapping(path, "setup", data.get("setup")), "kinds": _mapping(path, "kinds", data.get("kinds")),
             "entries": entries, "project": project}
 
@@ -330,7 +345,8 @@ def load(env: Mapping[str, str], cwd: Path, flag: str | None = None,
     config = FleetConfig(work_root, settings["root"], settings["agents_file"], settings["inbox"], kinds,
                          entries, project_path, settings.get("fleet_name"), settings.get("fleet"),
                          settings.get("roles", {}), settings.get("setup", {}),
-                         meta=settings.get("meta"), mail=settings.get("mail") or {})
+                         meta=settings.get("meta"), mail=settings.get("mail") or {},
+                         work_log=settings.get("work_log") or {})
     _check_roles(project_path, {"roles": config.roles}, entries, work_root)
     return replace(config, entries=lanes.derived_entries(config)) if work_root is not None and entries else config
 
