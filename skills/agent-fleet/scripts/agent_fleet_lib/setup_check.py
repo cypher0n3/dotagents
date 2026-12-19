@@ -12,7 +12,8 @@ from .errors import EXIT_ERROR, FleetError
 from .herdr import Runner
 from .meta_repo import Git, Run, default_run
 from .names import FLEET_SYNONYMS
-from .setup_agents import Which, check_agent_clis, check_daemon, check_envoy, check_herdr, check_names
+from .setup_agents import (Which, captain_workers, check_agent_clis, check_daemon, check_envoy, check_herdr,
+                           check_names)
 from .setup_config import check_config
 from .setup_files import check_homes, check_inboxes, check_meta, check_work_root
 from .setup_layout import find_work_root, layout_for
@@ -73,7 +74,8 @@ def run(args: object, io: Io) -> int:
     report = Report()
     settings = check_config(io.env, work_root, named=_named_config(args.config, io), fleet=args.fleet,
                             report=report, err=io.err, dry_run=args.dry_run)
-    check_herdr(io.herdr_run, io.which, settings, report, env=io.env, dry_run=args.dry_run)
+    check_herdr(io.herdr_run, io.which, settings, report, env=io.env, dry_run=args.dry_run,
+                workers=captain_workers(io.env, settings.fleet, work_root))
     check_agent_clis(io.which, settings, report)
     check_names(settings, report)
     layout = layout_for(work_root, settings.paths)
