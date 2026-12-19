@@ -417,8 +417,6 @@ class PolicyFunctionTests(unittest.TestCase):
 
     def test_quartermaster_and_schedule_rules(self) -> None:
         quartermaster = {"name": "coord", "inbox": "/i", "operator_inbox": "/o", "urgent_push": [],
-                         "budget": {"over_pace_percent": 10, "behind_pace_percent": 20,
-                                    "small_adjustment_max_percent": 5},
                          "hygiene": {"branch_cap": 20, "worktree_cap": 20}}
         schedule = {"quiet_hours": {"start": "22:00", "end": "07:00"},
                     "duties": [{"name": "hygiene-count", "every_minutes": 60, "result_file": "h.yaml",
@@ -426,19 +424,28 @@ class PolicyFunctionTests(unittest.TestCase):
                                {"name": "status-note", "at": ["09:00", "13:00", "18:00"], "result_file": "s.yaml",
                                 "max_age_minutes": 600}]}
         self.assertEqual(policy.policy_errors(self.valid(quartermaster=quartermaster, schedule=schedule)), [])
-        no_budget = {**quartermaster}
-        del no_budget["budget"]
-        self.assertEqual(policy.policy_errors(self.valid(quartermaster=no_budget)), [])
-        partial = {**quartermaster, "budget": {"behind_pace_percent": 30}}
-        self.assertEqual(policy.policy_errors(self.valid(quartermaster=partial)), [])
-        negative = {**quartermaster, "budget": {"over_pace_percent": -1}}
-        self.assertTrue(policy.policy_errors(self.valid(quartermaster=negative)))
+        fleet_budget = {"over_pace_percent": 10, "behind_pace_percent": 20, "small_adjustment_max_percent": 5}
+        self.assertEqual(policy.policy_errors(self.valid(quartermaster=quartermaster, budget=fleet_budget)), [])
+        self.assertTrue(policy.policy_errors(self.valid(budget={"behind_pace_percent": -1})))
         bad = {**quartermaster, "name": "bad coord", "inbox": "rel"}
         self.assertEqual(len(policy.policy_errors(self.valid(quartermaster=bad))), 2)
         bad_schedule = {"quiet_hours": {"start": "25:00", "end": "07:00"},
                         "duties": [{"name": "x", "result_file": "r", "max_age_minutes": 1, "at": ["9am"]},
                                    {"name": "y", "result_file": "r", "max_age_minutes": 1}]}
         self.assertEqual(len(policy.policy_errors(self.valid(schedule=bad_schedule))), 3)
+
+    def test_role_level_budget_is_refused_and_names_the_fleet_budget(self) -> None:
+        quartermaster = {"name": "coord", "inbox": "/i", "operator_inbox": "/o", "urgent_push": [],
+                         "hygiene": {"branch_cap": 20, "worktree_cap": 20}}
+        admiral = {"name": "adm", "inbox": "/a", "operator_inbox": "/o", "urgent_push": [],
+                   "hygiene": {"branch_cap": 20, "worktree_cap": 20}}
+        for role, block in (("quartermaster", quartermaster), ("admiral", admiral)):
+            with self.subTest(role=role):
+                old = {**block, "budget": {"behind_pace_percent": 30}}
+                self.assertEqual(policy.policy_errors(self.valid(**{role: old})),
+                                 [f"$.{role}.budget: budget settings moved to the top-level budget; set "
+                                  "budget.over_pace_percent, budget.behind_pace_percent, and "
+                                  "budget.small_adjustment_max_percent there and remove this key"])
 
     def test_prompt_section_is_optional_and_accepts_empty_strings(self) -> None:
         self.assertEqual(policy.policy_errors(self.valid(prompt={"header": "", "verify_line": ""})), [])
@@ -457,7 +464,8 @@ class PolicyFunctionTests(unittest.TestCase):
         self.assertEqual(filled["hang_watch"]["miss_ticks"], 3)
         self.assertEqual(filled["no_idle"], {"outcome_window_minutes": 10, "missing_captain_refire_hours": 4})
         self.assertEqual(filled["notify"]["notes"]["urgent"], {"per_sender_seconds": 900, "quiet_hours": "send"})
-        self.assertEqual(filled["budget"], {"over_pace_percent": 5})
+        self.assertEqual(filled["budget"], {"over_pace_percent": 5, "behind_pace_percent": 15,
+                                            "small_adjustment_max_percent": 2})
         self.assertNotIn("quartermaster", filled)
         self.assertNotIn("schedule", filled)
         kept = policy.require_valid(self.valid(backups={"keep": 4}), "test")

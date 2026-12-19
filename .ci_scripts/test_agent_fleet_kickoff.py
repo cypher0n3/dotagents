@@ -508,7 +508,6 @@ class RepoHygieneTests(unittest.TestCase):
         if hygiene_caps is not None:
             policy["quartermaster"] = {
                 "name": "coord", "inbox": str(base / "c"), "operator_inbox": str(base / "c"), "urgent_push": [],
-                "budget": {"over_pace_percent": 1, "behind_pace_percent": 1, "small_adjustment_max_percent": 1},
                 "hygiene": hygiene_caps}
         config = base / "cfg" / "agent-fleet" / "fleets" / "alpha"
         config.mkdir(parents=True)

@@ -95,10 +95,16 @@ def _pool_errors(index: int, pool: dict) -> list[str]:
     return errors
 
 
+ROLE_BUDGET_MOVED = ("budget settings moved to the top-level budget; set budget.over_pace_percent, "
+                     "budget.behind_pace_percent, and budget.small_adjustment_max_percent there and remove this key")
+
+
 def budget_errors(policy: dict) -> list[str]:
-    """Return the budget rules the JSON Schema subset cannot state."""
+    """Return the budget rules the JSON Schema subset cannot state, refusing a removed role-level budget mapping."""
     budget = policy.get("budget") or {}
-    errors = quiet_hours_errors("$.budget.quiet_hours", budget.get("quiet_hours"))
+    errors = [f"$.{role}.budget: {ROLE_BUDGET_MOVED}" for role in ("admiral", "quartermaster")
+              if "budget" in (policy.get(role) or {})]
+    errors.extend(quiet_hours_errors("$.budget.quiet_hours", budget.get("quiet_hours")))
     names = [pool["name"] for pool in pools(policy)]
     if len(set(names)) != len(names):
         errors.append("$.budget.pools: pool names must be unique")

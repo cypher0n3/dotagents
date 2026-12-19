@@ -147,7 +147,6 @@ class SeatWatchTests(unittest.TestCase):
     def test_quartermaster_seat_is_never_watched(self) -> None:
         self.fleet.policy["quartermaster"] = {
             "name": "coord", "inbox": "/c", "operator_inbox": "/c", "urgent_push": [],
-            "budget": {"over_pace_percent": 1, "behind_pace_percent": 1, "small_adjustment_max_percent": 1},
             "hygiene": {"branch_cap": 20, "worktree_cap": 20}}
         self.fleet.write_policy()
         self.fleet.listings = [[agent("w1:p1", "coord")]]

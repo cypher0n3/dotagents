@@ -314,10 +314,7 @@ class FallbackTests(WatchdogCase):
 
     def test_quartermaster_operator_inbox_serves(self) -> None:
         self.policy["quartermaster"] = {"name": "coord", "inbox": str(self.inbox), "operator_inbox": str(self.inbox),
-                                        "urgent_push": [], "budget": {"over_pace_percent": 10,
-                                                                      "behind_pace_percent": 10,
-                                                                      "small_adjustment_max_percent": 5},
-                                        "hygiene": {"branch_cap": 20, "worktree_cap": 20}}
+                                        "urgent_push": [], "hygiene": {"branch_cap": 20, "worktree_cap": 20}}
         self.write_policy()
         self.beat(5 * TICK)
         self.check()

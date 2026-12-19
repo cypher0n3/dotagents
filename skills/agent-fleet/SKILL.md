@@ -121,6 +121,7 @@ Follow the fleet specification's Quartermaster Role section and `references/quar
 Manage shared resources and infrastructure across fleets as the quartermaster; leave priorities and operator-facing status and refusals to the admiral.
 With no quartermaster, the admiral covers its duties and records resource moves separately from priority decisions; money, hard caps, and allowances remain operator settings.
 Run `fleet_backends.py usage` before moving thread limits, local lanes, or budget shares between fleets; when one fleet holds unused allocation that another needs, move it in that wake, tell both captains, and log it.
+Set pacing (`over_pace_percent`, `behind_pace_percent`, `small_adjustment_max_percent`) only in the policy's top-level `budget`; a role-level budget fails validation.
 Run `repo_hygiene.py` for branch and worktree counts; the captain deletes what it flags.
 Run `seat_watch.py --fleet <fleet>` to keep the hang watch current, and re-arm it when its lease ends.
 Record each decision with `event_log.py append "text"`; never edit the event log any other way.
