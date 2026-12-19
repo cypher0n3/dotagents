@@ -209,7 +209,7 @@ def input_box(ctx: Context, seat: Seat) -> InputBox:
     """Read the captain's visible screen and classify its input box with the kind's TUI profile."""
     delivery = (ctx.kinds.get(seat.kind) or {}).get("delivery") or {}
     profile = ctx.profiles.get(delivery.get("tui") or seat.kind)
-    return read_input_box(ctx.herdr.visible(seat.pane), profile)
+    return read_input_box(ctx.herdr.visible(seat.pane, ansi=True), profile)
 
 
 def precondition_skip(ctx: Context, seat: Seat, box: InputBox, found: Found, *, record: dict,
