@@ -27,6 +27,22 @@ class AddHistoryTests(WorkLogTestCase):
                          "task": "T1", "refs": ["abc"], "created": "2026-11-03T00:00:00-05:00",
                          "historical": True, "recorded_at": RECORDED}]})
 
+    def test_time_sets_created_on_that_day_in_the_roots_zone(self) -> None:
+        self.history("Timed", "--time", " 14:05 ")
+        entry = self.day_file(PAST, "2026-11-usnyc")["entries"][0]
+        self.assertEqual((entry["created"], entry["recorded_at"]), ("2026-11-03T14:05:00-05:00", RECORDED))
+
+    def test_without_time_created_is_midnight(self) -> None:
+        self.history()
+        self.assertEqual(self.day_file(PAST, "2026-11-usnyc")["entries"][0]["created"], "2026-11-03T00:00:00-05:00")
+
+    def test_an_invalid_time_is_a_usage_error_naming_the_form(self) -> None:
+        for value in ("24:00", "9:5", "2pm", "14:05:00"):
+            with self.subTest(value=value):
+                err = self.fails("add-history", PAST, "Old", "--kind", "done", "--agent", "coder",
+                                 "--time", value, message="HH:MM")
+                self.assertIn("Example: work_log.py", err)
+
     def test_it_appends_to_an_existing_day_and_changes_no_entry(self) -> None:
         self.add("Today's work")
         before = self.day_file()["entries"][0]

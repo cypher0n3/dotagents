@@ -17,6 +17,7 @@ _CITATION = re.compile(r"(?:(?P<date>\d{4}-\d{2}-\d{2})(?:@(?P<code>[a-z0-9]+))?
 _DAY = re.compile(r"(?P<date>\d{4}-\d{2}-\d{2}|today|yesterday)(?:@(?P<code>[a-z0-9]+))?")
 _CONTENT = ("kind", "title", "body", "agent", "task", "repos", "refs", "historical")
 _HISTORY_DATE = re.compile(r"\d{4}-\d{2}-\d{2}")
+_HISTORY_TIME = re.compile(r"([01]\d|2[0-3]):[0-5]\d")
 
 
 @dataclass(frozen=True)
@@ -87,6 +88,14 @@ def parse_history_date(text: str) -> str:
         Date.fromisoformat(value)
     except ValueError as error:
         raise ArgumentError(f"invalid date {text!r}: {error}; use YYYY-MM-DD") from error
+    return value
+
+
+def parse_history_time(text: str) -> str:
+    """Return the HH:MM time add-history --time names; raise ArgumentError for any other text."""
+    value = text.strip()
+    if _HISTORY_TIME.fullmatch(value) is None:
+        raise ArgumentError(f"argument --time: invalid time {text!r}; use HH:MM, 24-hour")
     return value
 
 

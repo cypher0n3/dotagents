@@ -182,7 +182,7 @@ There is no `init`: `add` creates today's folder and file.
 - `add TITLE --kind KIND [--body TEXT] [--task ID] [--repo NAME ...] [--ref TEXT ...] [--key KEY] [--agent NAME]` adds an entry to today's file and prints its citation, and `created: true` or, for a repeated key or request, `created: false` with the existing citation.
   A repeated request is an entry in today's file without a key whose `kind`, `title`, `body`, `agent`, `task`, `repos`, and `refs` all equal the new entry's.
   `--agent`, when given, is the entry's `agent` in place of the inferred one.
-- `add-history DATE TITLE --kind KIND [...]` takes every switch of `add` and adds a historical entry to the file of `DATE`, as [Historical Entries](#historical-entries) defines.
+- `add-history DATE TITLE --kind KIND [--time HH:MM] [...]` takes every switch of `add`, plus `--time`, and adds a historical entry to the file of `DATE`, as [Historical Entries](#historical-entries) defines.
 - `append ID --text TEXT [--kind KIND] [--agent NAME]` adds one item to the entry's `appends` with the current timestamp.
   `ID` is a citation, or a bare number for today's file.
   The append goes into that entry's own day file, wherever it lives, never into today's file, and the entry stays where it is.
@@ -227,7 +227,8 @@ It is for backfill only; a record of something happening now uses `add`, and the
 - The entry goes into the file of `DATE` in the month folder of the root's current zone, created when absent with `meta.created` set to the current time, as `add` creates today's file.
   It is appended after the file's existing entries with the next number, and no existing entry changes.
 - The entry holds `historical: true` and `recorded_at`, the current UTC instant.
-  Its `created` is midnight of `DATE` in the root's zone, because the source gives the day and not the time; `recorded_at` holds when it was really written.
+  Its `created` is `DATE` at `--time HH:MM`, 24-hour, in the root's zone, or midnight of `DATE` without `--time`, since a source may give the day and not the time; `recorded_at` holds when it was really written.
+- `--time` is read after stripping surrounding whitespace; any other text is a usage error that names the form, with exit `1`.
 - `--key` and the repeated-request check work as for `add`, within the file of `DATE`; a repeated request matches only another historical entry.
 - `append`, `show`, `list`, `export`, and `delete` treat a historical entry like any other; `show` prints its `historical` and `recorded_at` as stored.
 

@@ -106,7 +106,7 @@ def _shared_dates(days: list[DayFile]) -> set[str]:
 
 def _add(run: Run) -> int:
     zone = run.write_zone()
-    return _add_entry(run, zone, run.today(zone), None)
+    return _add_entry(run, zone, run.today(zone), None, None)
 
 
 def _add_history(run: Run) -> int:
@@ -115,11 +115,12 @@ def _add_history(run: Run) -> int:
     if date > today:
         raise WorkLogError(f"{date} is in the future, after today, {today}; add-history only backfills past days, "
                            "and nothing was written")
+    clock = "00:00" if run.args.time is None else entries.parse_history_time(run.args.time)
     zone = run.write_zone()
-    return _add_entry(run, zone, date, zones.utc_timestamp(run.now))
+    return _add_entry(run, zone, date, zones.utc_timestamp(run.now), zones.at_time(date, clock, zone))
 
 
-def _add_entry(run: Run, zone: str, date: str, recorded_at: str | None) -> int:
+def _add_entry(run: Run, zone: str, date: str, recorded_at: str | None, created: str | None) -> int:
     """Add the entry the arguments describe to the file of date; a recorded_at marks it historical."""
     args = run.args
     path = store.day_path(run.root_path, date, run.codes.code(zone))
@@ -128,7 +129,7 @@ def _add_entry(run: Run, zone: str, date: str, recorded_at: str | None) -> int:
     with store.locked(path):
         stamp = zones.timestamp(run.now, zone)
         day = run.load(path, write=True) if path.is_file() else DayFile(path, store.new_day(date, zone, stamp))
-        entry, created = entries.add(day, new, zones.midnight(date, zone) if recorded_at else stamp)
+        entry, created = entries.add(day, new, created or stamp)
         if created:
             store.write(day.data, path, run.codes)
     full = len(store.files_on(run.root_path, date)) > 1

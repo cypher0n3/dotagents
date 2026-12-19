@@ -62,6 +62,8 @@ def build_parser() -> TolerantParser:
     history = sub.add_parser("add-history", parents=[common], help="Backfill a marked historical entry to a past day",
                              description=HISTORY_HELP, synonyms=_KIND_SYNONYMS)
     history.add_argument("date", help="The day it happened, YYYY-MM-DD; not after today")
+    history.add_argument("--time", metavar="HH:MM", help="When on that day it happened, 24-hour in the root's zone "
+                         "(default: 00:00)")
     _add_entry_switches(history, "that day's file")
 
     adding = sub.add_parser("append", parents=[common], help="Add a timestamped item to an entry",

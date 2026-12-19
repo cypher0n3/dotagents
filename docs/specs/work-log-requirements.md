@@ -54,5 +54,6 @@ These requirements define how records from older sources are added to the log.
 
 The tool SHALL let a user add a record to the file of a past or current day, append-only, and every record added this way SHALL carry a mark, shown wherever the record is read, that it is history added after the fact and when it was added.
 The tool SHALL refuse a future day.
+The tool SHALL let the user give the time of day the record happened, and without one SHALL date the record at the start of the day.
 
 Rationale: moving history from older records into the log must not make it read as if it were written on the day it describes.
