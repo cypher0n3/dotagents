@@ -66,8 +66,9 @@ class RootTests(WorkLogTestCase):
         self.assertEqual(root, Path("/home/tester/team-log"))
 
     def test_a_bad_config_root_is_an_error_naming_the_key(self) -> None:
-        for text, fragment in (("work_log:\n  root: rel/log\n", "work_log.root must be an absolute path or start with '~/'"),
-                               ("work_log:\n  root: ~other/log\n", "work_log.root must be an absolute path"),
+        either = "work_log.root must be an absolute path or start with '~/'"
+        for text, fragment in (("work_log:\n  root: rel/log\n", either),
+                               ("work_log:\n  root: ~other/log\n", either),
                                ("work_log:\n  root: \"\"\n", "root must be a non-empty string"),
                                ("work_log:\n  dir: /x\n", "work_log"),
                                ("work_log: [1]\n", "work_log")):
