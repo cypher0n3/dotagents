@@ -185,6 +185,80 @@ class PolicyCliTests(CliCase):
         self.assertEqual(path.read_text(encoding="utf-8"), before)
         self.assertEqual(self.cli("get", "tick_seconds")[1], "600\n")
 
+    def test_unset_removes_a_setting_back_to_its_default(self) -> None:
+        """R-FLEET-177: unset removes a key in a validated write and the schema default applies again."""
+        self.seed()
+        self.cli("set", "hang_watch.miss_ticks", "5")
+        code, out, err = self.cli("unset", "hang_watch.miss_ticks")
+        self.assertEqual((code, err), (0, ""))
+        self.assertEqual(out, f"unset hang_watch.miss_ticks in {self.dir / 'policy.yaml'}\n")
+        self.assertEqual(self.cli("get", "hang_watch.miss_ticks")[0], 1)
+        self.assertNotIn("miss_ticks", (self.dir / "policy.yaml").read_text(encoding="utf-8"))
+        self.assertEqual(self.cli("check")[0], 0)
+
+    def test_unset_removes_a_section_and_a_list_item(self) -> None:
+        self.seed()
+        self.cli("set", "captains.1.work_area", str(self.home / "second"))
+        self.cli("set", "prompt.header", "hello")
+        self.assertEqual(self.cli("unset", "prompt", "captains.0")[0], 0)
+        text = (self.dir / "policy.yaml").read_text(encoding="utf-8")
+        self.assertNotIn("hello", text)
+        self.assertEqual(self.cli("get", "captains.0.work_area")[1], f"{self.home / 'second'}\n")
+        self.assertEqual(self.cli("get", "captains.1")[0], 1)
+
+    def test_unset_removes_a_quartermaster_pair_named_together(self) -> None:
+        self.seed()
+        self.cli("set", "captains.0.quartermaster", "coord", "captains.0.quartermaster_inbox", "/srv/coord")
+        path = self.dir / "policy.yaml"
+        before = path.read_text(encoding="utf-8")
+        code, _, err = self.cli("unset", "captains.0.quartermaster")
+        self.assertEqual(code, 1)
+        self.assertTrue(err.startswith("Error: "), err)
+        self.assertIn("must be set together", err)
+        self.assertEqual(path.read_text(encoding="utf-8"), before)
+        self.assertEqual(self.cli("unset", "captains.0.quartermaster", "captains.0.quartermaster_inbox")[0], 0)
+        self.assertNotIn("quartermaster", path.read_text(encoding="utf-8"))
+
+    def test_unset_refuses_required_unknown_and_invalid_keys_without_writing(self) -> None:
+        self.seed()
+        path = self.dir / "policy.yaml"
+        before = path.read_text(encoding="utf-8")
+        for key, message in (("tick_seconds", "tick_seconds is required"),
+                             ("captains.0.inbox", "captains.0.inbox is required"),
+                             ("captains", "captains is required"),
+                             ("captains.0", "at least one captain is required"),
+                             ("no_such_key", "unknown policy key"),
+                             ("budget.grants", "written only by")):
+            code, out, err = self.cli("unset", key)
+            self.assertEqual((code, out), (1, ""), key)
+            self.assertTrue(err.startswith("Error: ") and message in err, (key, err))
+            self.assertEqual(path.read_text(encoding="utf-8"), before, key)
+
+    def test_unset_refuses_an_operator_only_key_from_a_pane(self) -> None:
+        self.seed()
+        self.env["HERDR_PANE_ID"] = "p1"
+        code, _, err = self.cli("unset", "budget.quiet_hours")
+        self.assertEqual(code, 1)
+        self.assertIn("operator-only", err)
+
+    def test_unset_of_an_absent_key_changes_nothing(self) -> None:
+        self.assertEqual(self.cli("unset", "notify.urgency"),
+                         (0, f"notify.urgency is not set in {self.dir / 'policy.yaml'}\n", ""))
+        self.assertFalse((self.dir / "policy.yaml").exists())
+        self.seed()
+        path = self.dir / "policy.yaml"
+        before = path.read_text(encoding="utf-8")
+        for key in ("notify.urgency", "captains.5", "quartermaster", "captains.3.name"):
+            self.assertEqual(self.cli("unset", key)[0], 0, key)
+        self.assertEqual(path.read_text(encoding="utf-8"), before)
+
+    def test_unset_command_name_is_folded(self) -> None:
+        self.seed()
+        self.cli("set", "prompt.header", "hello")
+        code, _, err = self.cli("--fleet", "alpha", "UNSET", "prompt.header")
+        self.assertEqual((code, err), (0, "Note: read UNSET as command unset\n"))
+        self.assertNotIn("hello", (self.dir / "policy.yaml").read_text(encoding="utf-8"))
+
     def test_show_prompt_and_missing_policy(self) -> None:
         code, _, err = self.cli("show")
         self.assertEqual(code, 1)

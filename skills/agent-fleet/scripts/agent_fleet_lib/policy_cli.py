@@ -17,7 +17,7 @@ from .herdr import Herdr, Runner, caller_pane, subprocess_runner
 from .names import FLEET_SYNONYMS, default_fleet, require_fleet, require_name
 from .paths import config_dir, state_dir
 from .policy import (PolicyStore, get_key, ignored_settings, parse_value, render_wake_sample, with_defaults,
-                     require_valid, set_key)
+                     require_valid, set_key, unset_key)
 from .watchlist import WatchEdit, edit_watch, load_watch, require_watch_entry
 from .yamlio import dump_yaml, plain
 
@@ -59,6 +59,9 @@ def build_parser() -> cli_tolerance.TolerantParser:
                             help="Set one or more dotted KEY VALUE pairs; arrays take comma-separated values")
     setter.add_argument("assignments", nargs="+", metavar="KEY")
     setter.add_argument("--file", type=Path, help="Read a multi-line string value for the one key")
+    unsetter = sub.add_parser("unset", help="Remove one or more dotted keys, sections, or list items, such as "
+                                            "captains.1, in one validated write")
+    unsetter.add_argument("keys", nargs="+", metavar="KEY")
     sub.add_parser("prompt", help="Print a sample wake file built from the prompt templates")
     sub.add_parser("check", help="Validate the policy and the hang watch list")
     watch = sub.add_parser("watch", help="Show or edit the hang watch list")
@@ -133,6 +136,19 @@ def _apply_pairs(policy: dict, pairs: list[tuple[str, object]], env: Mapping[str
         set_key(policy, key, value, env)
 
 
+def _unset(store: PolicyStore, keys: list[str], env: Mapping[str, str]) -> str:
+    """Remove every key, in the order given, in one validated write; keys the policy does not hold change nothing."""
+    for key in keys:
+        _refuse_grant_key(key)
+        _refuse_operator_key(key, env)
+    probe = store.load() if store.exists() else {}
+    held = [key for key in keys if unset_key(probe, key)]
+    if held:
+        store.edit(lambda policy: [unset_key(policy, key) for key in held])
+    return "".join(f"unset {key} in {store.policy_path}\n" if key in held else
+                   f"{key} is not set in {store.policy_path}\n" for key in keys)
+
+
 def _check(store: PolicyStore, env: Mapping[str, str], home: Path) -> str:
     """Validate the policy and hang watch list and report quartermaster-role notes."""
     loaded = require_valid(store.load(), str(store.policy_path))
@@ -179,7 +195,7 @@ def _check_arguments(parser: cli_tolerance.TolerantParser, args: argparse.Namesp
 
 def _writes_policy(args: argparse.Namespace) -> bool:
     """Return whether the command explicitly changes policy.yaml."""
-    return args.command == "set" or (args.command == "grant" and args.grant_command != "list")
+    return args.command in ("set", "unset") or (args.command == "grant" and args.grant_command != "list")
 
 
 def _writes_watch(args: argparse.Namespace) -> bool:
@@ -228,6 +244,8 @@ def run(args: argparse.Namespace, store: PolicyStore, now: datetime, env: Mappin
         return dump_yaml(value) if isinstance(value, (dict, list)) else f"{value}\n"
     if args.command == "set":
         return _set(store, args, env)
+    if args.command == "unset":
+        return _unset(store, args.keys, env)
     if args.command == "prompt":
         return render_wake_sample(store.load_valid())
     if args.command == "check":
