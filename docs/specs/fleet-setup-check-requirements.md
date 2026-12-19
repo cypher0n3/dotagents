@@ -39,3 +39,7 @@ First-time setup of a fleet, including the meta repository questions and the env
 
 First-time setup SHALL ask the user what to name their agents and what role each has, including the captain and the envoy, one question at a time with a suggested default, and SHALL say in plain friendly words why unique names help.
 Peers of a worker lane SHALL keep the lane folders of the peer agents proposal.
+
+### R-SETUP-008: Skills Checkout Sync
+
+Fleet setup SHALL ask the operator whether and how to keep the skills checkout current with its upstream or private fork, and SHALL record the answer.

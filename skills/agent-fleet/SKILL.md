@@ -34,6 +34,7 @@ The work root is `$AGENT_WORK_ROOT`, else the first directory upward holding `ag
 Configuration comes from `--config`, `$AGENT_FLEET_CONFIG`, the per-user `${XDG_CONFIG_HOME:-~/.config}/agent-fleet/fleet-config.yaml` (or `fleets.yaml`), then a tracked `agents/fleet-config.yaml` (or `agents/fleets.yaml`); the first found wins whole.
 Prefer the per-user file, and never create one file when the other exists.
 Kind commands come from `references/agent-kinds.yaml`, merged with the `kinds` map; treat a command marked `verified: false` as unconfirmed.
+Keep the skills checkout current with upstream, or with the private fork's branch when one is in use, the way the operator chose at setup.
 
 Read `references/fleet-lifetimes.md` before assigning roles, dispatching ephemeral work, or starting an on-call agent.
 
