@@ -122,7 +122,7 @@ A failed delivery never consumes the cooldown; the codes' meanings are in the he
 - A fleet is stale when the heartbeat is older than the threshold, absent, or unreadable, or when the daemon is enabled but not running.
   Where the platform cannot be queried, the watchdog checks the heartbeat only and notes that the check is skipped.
 - It raises an alert file keyed `daemon-stale:<fleet>`, or `herdr-unreachable:<fleet>` when the daemon runs but herdr stays unreachable for one outcome window, one per episode.
-  The file goes in the policy's `operator_inbox`, else the quartermaster's `operator_inbox` or the covering admiral's `operator_inbox`, else a card in the first captain's decision log.
+  The file goes in the policy's `operator_inbox`, else the `operator_inbox` of a configured quartermaster or, by default, of the admiral, else a card in the first captain's decision log.
   An open alert file is one whose name starts with the key and does not end in `.closed`.
 - On recovery it appends `RECOVERED <stamp>`, renames the file to end in `.closed`, writes `RECOVERED fleet-monitor: heartbeat` to the event log, and sends one notification.
 - It exits 0 when healthy, 3 when any alert is open, and 1 on a bad fleet name or policy.

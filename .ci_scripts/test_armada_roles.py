@@ -15,7 +15,7 @@ role = lib("quartermaster_role")
 
 
 class ArmadaRoleTests(unittest.TestCase):
-    """An admiral covers an absent quartermaster, while an explicit quartermaster governs resources."""
+    """The admiral holds the resource duties unless a quartermaster is configured, which then governs resources."""
 
     def test_admiral_covers_an_absent_quartermaster(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
@@ -103,7 +103,7 @@ class ArmadaPolicyTests(QuartermasterCase):
 
     def test_one_agent_cannot_be_configured_as_both_roles(self) -> None:
         self.policy["admiral"] = {**self.admiral(), "name": "COORD"}
-        self.assertIn("$.admiral.name: admiral and quartermaster must be different agents",
+        self.assertIn("$.admiral.name: omit quartermaster; the admiral covers its duties",
                       lib("policy").policy_errors(self.policy))
 
     def test_status_note_and_resource_wakes_go_to_separate_agents_and_records(self) -> None:

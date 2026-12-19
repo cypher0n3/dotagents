@@ -19,7 +19,7 @@ Fleets SHALL be able to message each other directly without needing the quarterm
 
 ### R-ARMADA-003: Shared Resource Authority
 
-The quartermaster SHALL be the sole role allocating, reserving, reclaiming, and redistributing resources shared across fleets by configured policy and the admiral's priorities, except for the absent-role coverage in R-ARMADA-007.
+The quartermaster SHALL be the sole role allocating, reserving, reclaiming, and redistributing resources shared across fleets by configured policy and the admiral's priorities when a separate quartermaster is configured; otherwise the admiral holds that authority under R-ARMADA-007.
 
 ### R-ARMADA-004: Separate Strategy and Resources
 
@@ -33,9 +33,9 @@ An armada SHALL be able to run without an admiral and a fleet without a captain.
 
 The admiral SHALL act as captain for a fleet with no captain.
 
-### R-ARMADA-007: Absent Quartermaster
+### R-ARMADA-007: Admiral Holds Quartermaster Duties
 
-The admiral SHALL cover an absent quartermaster while keeping priority decisions and resource moves in separate records.
+The admiral SHALL perform the quartermaster duties itself unless a separate quartermaster is configured, keeping priority decisions and resource moves in separate records.
 
 ### R-ARMADA-008: Admiral Identity
 

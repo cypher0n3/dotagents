@@ -108,7 +108,7 @@ No value is clamped to 100.
 
 ## Writing Records
 
-`add` and `end` follow the guard of [Budget Allowance Policy](agent-fleet.md#budget-allowance-policy) for `grant add`, in the same four steps and with the same refusal text, `budget decisions belong to the quartermaster (<name>)`.
+`add` and `end` follow the guard of [Budget Allowance Policy](agent-fleet.md#budget-allowance-policy) for `grant add`, in the same four steps and with the same refusal text, `budget decisions belong to the admiral or configured quartermaster (<name>)`.
 Step 3 is skipped, so every pane caller is refused, for a `cap`, and for a `target`, `ceiling`, or `grant` on a pool with `money: true`.
 Other kinds on a money pool, a `hold` and a `cost-hint`, follow step 3, since neither raises spending.
 The guard is a protection against mistakes and not a security boundary, as it is there.
@@ -371,7 +371,7 @@ A pool's `meter.command` is run as the user on every tick, so who may set it is 
   Each entry names an executable by its base name, resolved on the installed path and never from the argument's own path, and the switches the executable accepts, each with its value form (none, a pool name, a number, or one of a closed set of words).
   It holds the skill's own meter readers and the supported vendor command-line tools, and nothing else.
 - `fleet-monitor-policy set` on a `meter.command` key, which also covers a new pool, applies the guard of [Writing Records](#writing-records), split by caller:
-  a caller outside herdr, the operator, may set any command; the quartermaster's pane may set a command only when its first word is on the allowlist and every later word is a switch the entry names or a value of the form that switch names; every other caller is refused with the message `budget decisions belong to the quartermaster (<name>)`.
+  a caller outside herdr, the operator, may set any command; the quartermaster's pane may set a command only when its first word is on the allowlist and every later word is a switch the entry names or a value of the form that switch names; every other caller is refused with the message `budget decisions belong to the admiral or configured quartermaster (<name>)`.
 - A command the quartermaster is refused only for its content gets the message `the meter command <word> is not on the allowlist; the operator sets it`, naming the first word or switch that failed, and the file is unchanged.
   A switch is matched exactly, never by prefix or similarity.
 - Every change of a meter command, including one the operator makes, appends `METER-COMMAND <pool> by <name> <old argv> -> <new argv>` to the quartermaster's event log through the event log writer, with each argument shown as a single-line word.

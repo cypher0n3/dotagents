@@ -8,11 +8,11 @@ roles:
     subagent: null
     dispatched: false
   quartermaster:
-    purpose: Manages resources shared across fleets.
+    purpose: Optional seat that takes the shared-resource duties from the admiral.
     subagent: null
     dispatched: false
   admiral:
-    purpose: Sets strategy across fleets.
+    purpose: Sets strategy across fleets, and manages shared resources unless a separate quartermaster is configured.
     subagent: null
     dispatched: false
   watcher:

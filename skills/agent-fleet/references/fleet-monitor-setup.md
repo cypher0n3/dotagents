@@ -76,7 +76,7 @@ cp ~/.agents/skills/agent-fleet/references/systemd/fleet-monitor-watchdog@.servi
 cp ~/.agents/skills/agent-fleet/references/systemd/fleet-monitor-watchdog@.timer ~/.config/systemd/user/
 ```
 
-For a quartermaster wake instance, a policy with a `quartermaster` object and a `schedule` of duties, also copy the hygiene and seat-watch services and timers:
+For a duty wake instance, a policy with a `schedule` of duties whose `admiral` object carries `hygiene` and `event_log` (the normal setup) or that has the optional `quartermaster` object instead, also copy the hygiene and seat-watch services and timers:
 
 ```bash
 cp ~/.agents/skills/agent-fleet/references/systemd/quartermaster-* ~/.config/systemd/user/
@@ -100,7 +100,7 @@ systemctl --user start fleet-monitor@<fleet>.service
 systemctl --user enable --now fleet-monitor-watchdog@<fleet>.timer
 ```
 
-For a quartermaster wake instance, start its timers too:
+For a duty wake instance, start its timers too:
 
 ```bash
 systemctl --user start quartermaster-hygiene@<fleet>.timer
@@ -153,7 +153,7 @@ Bootstrap only the jobs you want, after every plist passes lint, then check the 
 ```bash
 launchctl bootstrap "gui/$(id -u)" "$jobs/fleet-monitor.$fleet.plist"
 launchctl bootstrap "gui/$(id -u)" "$jobs/fleet-monitor-watchdog.$fleet.plist"
-# Quartermaster fleets only:
+# Fleets with an admiral or quartermaster only:
 launchctl bootstrap "gui/$(id -u)" "$jobs/quartermaster-hygiene.$fleet.plist"
 launchctl bootstrap "gui/$(id -u)" "$jobs/quartermaster-seat-watch.$fleet.plist"
 launchctl print "gui/$(id -u)/fleet-monitor.$fleet"
@@ -323,7 +323,7 @@ tail -50 "${XDG_STATE_HOME:-$HOME/.local/state}/fleet-monitor/<fleet>/wake_log.y
 ```
 
 The event log, `$XDG_STATE_HOME/fleet-monitor/<fleet>/event_log.yaml`, holds degraded states and notification results; [Quartermaster Interfaces](./quartermaster-interfaces.md#event-log) gives its format.
-Watchdog alerts are files in the policy's `operator_inbox`, else the quartermaster's `operator_inbox` or the covering admiral's `operator_inbox`, else cards in the first captain's decision log, as [Outside Watchdog](fleet-daemon-rules.md#outside-watchdog) describes.
+Watchdog alerts are files in the policy's `operator_inbox`, else the `operator_inbox` of a configured quartermaster or, by default, of the admiral, else cards in the first captain's decision log, as [Outside Watchdog](fleet-daemon-rules.md#outside-watchdog) describes.
 Read a long wake file named in a wake with `agent_mail.py drain` or `read`, which moves it to the inbox's `read/` directory.
 
 ## Change the Policy

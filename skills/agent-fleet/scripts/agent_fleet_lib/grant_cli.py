@@ -65,8 +65,8 @@ def guard(policy: dict, pool: str, env: Mapping[str, str], herdr: Herdr, home: P
     """
     name = quartermaster_role.resolve_role_holder(policy, env, home)
     holder = None if budget.find_pool(policy, pool).get("money") else name
-    caller = quartermaster_role.check_pane_caller(
-        env, herdr, holder, f"budget decisions belong to the quartermaster ({name or 'the operator'})")
+    refusal = f"budget decisions belong to the admiral or configured quartermaster ({name or 'the operator'})"
+    caller = quartermaster_role.check_pane_caller(env, herdr, holder, refusal)
     if caller.role == "operator":
         return {"role": "operator", "name": "operator", "pane": caller.pane}
     return {"role": admiral_role.resource_role(policy, caller.name), "name": caller.name, "pane": caller.pane}

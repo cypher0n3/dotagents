@@ -57,7 +57,7 @@ def single_fleet_captain(policy: dict, env: Mapping[str, str], home: Path) -> st
 
 
 def resolve_role_holder(policy: dict, env: Mapping[str, str], home: Path) -> str | None:
-    """Return the resource holder: quartermaster, covering admiral, or explicit legacy designation."""
+    """Return the resource holder: configured quartermaster, else the admiral, else an explicit legacy designation."""
     return policy_quartermaster_name(policy) or admiral_role.name(policy) or single_fleet_captain(policy, env, home)
 
 
