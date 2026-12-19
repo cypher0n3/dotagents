@@ -423,14 +423,14 @@ Tool-wide synonyms:
 
 Command synonyms:
 
-- `add` and `append`: `--type` resolves to `--kind`.
+- `add`, `add-history`, and `append`: `--type` resolves to `--kind`.
 - `append`: `--message` and `--note` resolve to `--text`.
 - `list` and `export`: `--query` resolves to `--search`, `--since` to `--from`, `--until` to `--to`, and `--day` to `--date`.
 - `show` and `delete`: `--day` resolves to `--date`.
 
-Free-text switches: the `TITLE` of `add`, `--body`, and `--text`.
+Free-text switches: the `TITLE` of `add` and `add-history`, `--body`, and `--text`.
 
-Derived defaults: `--to` of `list` and `export` is today in the root's zone when `--from` is given without it, and the `agent` of `add` and the `by` of `append` are the agent whose home holds the working directory.
+Derived defaults: `--to` of `list` and `export` is today in the root's zone when `--from` is given without it, and the `agent` of `add` and `add-history` and the `by` of `append` are the agent whose home holds the working directory.
 
 `--force` of `delete` and `timezone` is never derived; [Work Log](work-log.md#commands) says why.
 

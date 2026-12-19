@@ -28,6 +28,10 @@ INPUT_EXAMPLE = """add:
   task: "T12"
 """
 
+HISTORY_HELP = ("Add an entry to the file of a past day, marked historical: true with recorded_at, the UTC time "
+                "it was written. Use add-history only to backfill history from older records, never in place "
+                "of add.")
+
 
 def _free_text(switch: str) -> Callable[[str], str]:
     """Return the type of a free-text switch, which reads an escaped line break as a line break."""
@@ -53,14 +57,14 @@ def build_parser() -> TolerantParser:
     sub = parser.add_subparsers(dest="command", required=True)
 
     add = sub.add_parser("add", parents=[common], help="Add an entry to today's file", synonyms=_KIND_SYNONYMS)
-    add.add_argument("title", type=_free_text("TITLE"), help="One line saying what happened")
-    add.add_argument("--kind", required=True, choices=KINDS)
-    add.add_argument("--body", type=_free_text("--body"), help="The detail and the evidence for it")
-    add.add_argument("--task", help="A task-management task ID")
-    add.add_argument("--repo", action="append", default=[], help="A repository name; repeat for each")
-    add.add_argument("--ref", action="append", default=[], help="A commit, task, or card it cites; repeat for each")
-    add.add_argument("--key", help="Idempotency key: an entry in today's file with this key is reported, not added")
-    add.add_argument("--agent", help="Who writes it (default: the agent whose home holds the working directory)")
+    _add_entry_switches(add, "today's file")
+
+    history = sub.add_parser("add-history", parents=[common], help="Backfill a marked historical entry to a past day",
+                             description=HISTORY_HELP, synonyms=_KIND_SYNONYMS)
+    history.add_argument("date", help="The day it happened, YYYY-MM-DD; not after today")
+    history.add_argument("--time", metavar="HH:MM", help="When on that day it happened, 24-hour in the root's zone "
+                         "(default: 00:00)")
+    _add_entry_switches(history, "that day's file")
 
     adding = sub.add_parser("append", parents=[common], help="Add a timestamped item to an entry",
                             synonyms={**_KIND_SYNONYMS, "--message": "--text", "--note": "--text"})
@@ -93,6 +97,18 @@ def build_parser() -> TolerantParser:
     zone.add_argument("name", nargs="?", help="An IANA time zone name such as America/New_York")
     zone.add_argument("--force", action="store_true", help="Required to change an existing root's zone")
     return parser
+
+
+def _add_entry_switches(parser: TolerantParser, file: str) -> None:
+    """Add the entry switches add and add-history share; file names the day file --key looks in."""
+    parser.add_argument("title", type=_free_text("TITLE"), help="One line saying what happened")
+    parser.add_argument("--kind", required=True, choices=KINDS)
+    parser.add_argument("--body", type=_free_text("--body"), help="The detail and the evidence for it")
+    parser.add_argument("--task", help="A task-management task ID")
+    parser.add_argument("--repo", action="append", default=[], help="A repository name; repeat for each")
+    parser.add_argument("--ref", action="append", default=[], help="A commit, task, or card it cites; repeat for each")
+    parser.add_argument("--key", help=f"Idempotency key: an entry in {file} with this key is reported, not added")
+    parser.add_argument("--agent", help="Who writes it (default: the agent whose home holds the working directory)")
 
 
 def _add_filters(parser: TolerantParser) -> None:
