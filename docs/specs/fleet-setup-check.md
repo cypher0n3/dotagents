@@ -121,6 +121,18 @@ The areas are checked in this order:
 The `herdr` area first registers detected persistent agents through [Detected Agents](fleet-config.md#detected-agents), preserving workspace scope and the ephemeral exclusion.
 The `herdr` and `agent-homes` areas then list remaining unregistered live seats as informational items with pane, workspace, and fleet; identify an excluded ephemeral seat as ephemeral and a persistent seat awaiting configuration as unconfigured persistent.
 These informational items write no seat record and are not errors.
+
+### Seat Scope
+
+Traces To: R-SETUP-003, R-SETUP-010
+
+The fleet's workspaces are the workspace that registration resolves, plus the `worker_workspace_id` of each [policy](armada.md) captain whose `work_area` is the work root.
+With no configuration file there is no registration and so no resolved workspace; an unreadable or absent policy adds no captain workspace.
+
+- With at least one fleet workspace, list only the seats in those workspaces, each naming the fleet.
+  Add one `info` item, `other-workspaces` in the `herdr` area, when unregistered seats live elsewhere: `N seats in other workspaces (w3, w4) are not this fleet's`.
+- With none, list every seat with `fleet unresolved` instead of the fleet name, sorted by workspace, and add a `missing` item, `fleet-workspace` in the `herdr` area, whose step asks which workspace is this fleet's, with one option per workspace naming its seats and a last option for none of them.
+  The answer is acted on by labelling that workspace with the fleet name, which the next run resolves.
 Decision 10 of [Fleet Roles](fleet-roles.md#decisions) is superseded by the owner's auto-add rule; absence from the map alone does not make an agent ephemeral.
 
 ## Work Log Root Repair
