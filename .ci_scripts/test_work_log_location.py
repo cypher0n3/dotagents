@@ -59,7 +59,8 @@ class RootTests(WorkLogTestCase):
         self.assertEqual(self.context(self.fleet / "agents" / "coder" / "work").root(None), Path("/team-log"))
 
     def test_a_home_relative_config_root_is_expanded(self) -> None:
-        (self.fleet / "agents" / "fleet-config.yaml").write_text("work_log:\n  root: ~/team-log\n", encoding="utf-8")
+        config = self.fleet / "agents" / "fleet-config.yaml"
+        config.write_text("work_log:\n  root: ~/team-log\n", encoding="utf-8")
         with mock.patch.dict(os.environ, {"HOME": "/home/tester"}):
             root = self.context(self.fleet).root(None)
         self.assertEqual(root, Path("/home/tester/team-log"))
