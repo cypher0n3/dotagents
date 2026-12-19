@@ -86,6 +86,26 @@ class PolicyCliTests(CliCase):
         self.assertIn("no value", self.cli("get", "captains.7.name")[2])
         self.assertIn("unknown policy key", self.cli("get", "captains.0.colour")[2])
 
+    def test_a_new_index_on_any_list_adds_an_item_of_that_list(self) -> None:
+        self.seed()
+        duty = ("schedule.duties.0.name", "hygiene-count", "schedule.duties.0.every_minutes", "60",
+                "schedule.duties.0.result_file", "hygiene.yaml", "schedule.duties.0.max_age_minutes", "90")
+        self.assertEqual(self.cli("set", *duty)[0], 0)
+        self.assertEqual(self.cli("get", "schedule.duties.0.every_minutes")[1], "60\n")
+        self.assertEqual(self.cli("set", "schedule.duties.1.name", "status-note", "schedule.duties.1.at",
+                                  "09:00,17:00", "schedule.duties.1.result_file", "status.yaml",
+                                  "schedule.duties.1.max_age_minutes", "600")[0], 0)
+        self.assertEqual(self.cli("get", "schedule.duties.1.at")[1], "- '09:00'\n- '17:00'\n")
+        self.assertIn("name: status-note", self.cli("get", "schedule.duties.1")[1])
+
+    def test_a_new_list_item_missing_a_required_field_is_refused(self) -> None:
+        self.seed()
+        code, _, err = self.cli("set", "schedule.duties.0.name", "hygiene-count")
+        self.assertEqual(code, 1)
+        self.assertIn("result_file", err)
+        self.assertIn("no value", self.cli("get", "schedule.duties.0.name")[2])
+        self.assertIn("past the end", self.cli("set", "schedule.duties.3.name", "x")[2])
+
     def test_a_new_captain_is_seeded_with_an_unused_name_and_workspace(self) -> None:
         self.seed()
         self.cli("set", "captains.0.worker_workspace_id", "w2")
