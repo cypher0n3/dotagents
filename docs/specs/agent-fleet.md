@@ -190,6 +190,7 @@ The herdr skill provides two things the daemon needs:
 The `HERDR_ENV` guard confirms that the caller runs inside a herdr pane, where the environment is controlled; it does not check that the herdr server is reachable, which a `herdr` CLI failure (exit 20) reports.
 The daemon is a legitimate external caller that invokes the `herdr` CLI, which finds its server on its own, so the explicit flag documents the exception and keeps the guard for normal agent-to-agent sends.
 The daemon does not run inside a dedicated herdr pane, because a pane is fragile for a background service that should restart automatically, and the service unit does not set `HERDR_ENV=1`, because that would sidestep the guard's intent.
+Since the first guard below would refuse every send, the daemon checks the same condition at start (R-FLEET-024): with `HERDR_ENV=1` or a pane ID set, it prints `Error:` with the remedy, to run it as a service or outside herdr, and exits config-fatal before taking its lock or calling herdr; `status` stays allowed.
 
 Three guards tighten the external-caller mode:
 

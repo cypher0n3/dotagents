@@ -32,6 +32,18 @@ class StartupTests(DaemonCase):
         repo_tool = Path(__file__).resolve().parent.parent / "skills" / "herdr" / "scripts" / "herdr_send.py"
         self.assertEqual(Path(self.world.prompts()[0][1]), repo_tool)
 
+    def test_inside_a_herdr_pane_stops_at_startup_before_any_herdr_call(self) -> None:
+        """R-FLEET-024: a daemon started in a pane exits at once instead of at its first send."""
+        for key, value in (("HERDR_PANE_ID", "w1:p9"), ("HERDR_ENV", "1")):
+            with self.subTest(key=key), mock.patch.dict(self.world.env, {key: value}):
+                code, err = self.run_ticks()
+                self.assertEqual(code, 78)
+                self.assertTrue(err.startswith("Error: "), err)
+                self.assertIn("run it as a service or outside herdr", err)
+                self.assertEqual(self.world.calls, [])
+                self.assertEqual(self.world.herdr_calls, [])
+                self.assertFalse((self.state / "daemon.lock").exists())
+
     def test_second_instance_stops_with_78(self) -> None:
         self.state.mkdir(parents=True)
         with lockfile.locked_file.locked(self.state / "daemon", timeout=0):

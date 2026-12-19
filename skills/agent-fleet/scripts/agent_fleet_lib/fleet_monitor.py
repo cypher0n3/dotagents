@@ -14,7 +14,7 @@ from typing import TextIO
 from . import cli_tolerance, lockfile, notify, sender, status, units
 from .daemon import Daemon, Deps, StopFlag, load_profiles
 from .errors import EXIT_ERROR, ConfigFatal, FleetError
-from .herdr import Herdr, Runner
+from .herdr import Herdr, Runner, inside
 from .names import FLEET_SYNONYMS, default_fleet, require_fleet
 from .paths import DECISION_LOG, HERDR_SEND, agents_root, config_dir, resolve_tool, state_dir
 from .policy import PolicyStore
@@ -121,6 +121,10 @@ def main(argv: list[str], io: Io, max_ticks: int | None = None) -> int:
         return EXIT_ERROR if args.command == "status" else fatal_exit
     if args.command == "status":
         return print_status(fleet, io)
+    if inside(io.env):
+        print("Error: fleet-monitor cannot send from inside a herdr pane, which refuses --external-caller; "
+              "run it as a service or outside herdr", file=io.err)
+        return fatal_exit
     try:
         serve(build_daemon(fleet, io, args.agents_root), max_ticks)
     except FleetError as error:
