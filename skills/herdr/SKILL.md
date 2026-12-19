@@ -34,6 +34,7 @@ Run `herdr_send.py prompt TARGET --text "MESSAGE" --from NAME@FLEET` to send, ad
 Omit `--from` only when the caller pane names exactly one configured agent; use the map key's spelling and derive its role from configuration.
 Record an open question or review finding you send in the decision log first, as the `decision-log` skill's "When to Record" section requires.
 It never types over unsubmitted text: it saves the message, retries until the input box reads empty, then sends, delivering older saved messages to that target first.
+Faint (dimmed) text in an input box may be the agent's suggestion text, not typed input; `herdr_send` treats it as empty for kinds whose profile marks it so.
 Run `herdr_send.py check TARGET` to test readiness without sending, and `herdr_send.py run PANE --text "COMMAND"` for a shell pane.
 Every command prints one JSON line (`--yaml` for YAML); act on its `next_step`.
 Never clear or submit someone's typed text, and never answer another agent's blocked dialog without the user's approval.
