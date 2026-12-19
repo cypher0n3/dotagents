@@ -31,24 +31,20 @@ def derived_entries(config) -> dict:
     return entries
 
 
-def problems(config, entries: dict, check_folders: bool = True, *, allow_missing_root: bool = False) -> list[str]:
-    """Report folder/map mismatches, name clashes, and inconsistent lane membership."""
+def problems(config, entries: dict, check_folders: bool = True, *, allow_missing_root: bool = False,
+             missing_ok: bool = False) -> list[str]:
+    """Report folder/map mismatches, name clashes, and inconsistent lane membership.
+
+    missing_ok skips a known agent's missing home, which a dry run of Missing Inboxes has already noted.
+    """
+    homes_required = check_folders and not missing_ok
     found = {name.casefold(): home for name, home in config.agents()}
     known = {name.casefold(): name for name in entries}
     errors = []
     members: dict[str, list[dict]] = {}
     for name, entry in entries.items():
-        names.require_name(name)
-        home = found.get(name.casefold())
-        actual = lane_for(config, name) if home else None
-        declared = entry.get("lane")
-        if declared:
-            names.require_name(declared)
-        if declared and declared.casefold() != actual and (home is not None or check_folders):
-            errors.append(f"agent {name!r}: lane {declared!r} does not match folder {home}")
-        if home is None and check_folders:
-            errors.append(f"agent {name!r}: folder is missing")
-        effective = actual or (declared.casefold() if declared and home is None and not check_folders else None)
+        effective, entry_errors = _entry_problems(config, name, entry, found.get(name.casefold()), homes_required)
+        errors.extend(entry_errors)
         if effective:
             members.setdefault(effective, []).append(entry)
     errors.extend(_group_problems(config, members, known, allow_missing_root=allow_missing_root))
@@ -56,6 +52,21 @@ def problems(config, entries: dict, check_folders: bool = True, *, allow_missing
         if name not in known and check_folders:
             errors.append(f"folder {home}: agent {name!r} has no map entry")
     return errors
+
+
+def _entry_problems(config, name: str, entry: dict, home, homes_required: bool) -> tuple[str | None, list[str]]:
+    """Return the lane one entry belongs to, if any, and its folder problems."""
+    errors = []
+    names.require_name(name)
+    actual = lane_for(config, name) if home else None
+    declared = entry.get("lane")
+    if declared:
+        names.require_name(declared)
+    if declared and declared.casefold() != actual and (home is not None or homes_required):
+        errors.append(f"agent {name!r}: lane {declared!r} does not match folder {home}")
+    if home is None and homes_required:
+        errors.append(f"agent {name!r}: folder is missing")
+    return actual or (declared.casefold() if declared and home is None and not homes_required else None), errors
 
 
 def _group_problems(config, members: dict, known: dict, *, allow_missing_root: bool = False) -> list[str]:
