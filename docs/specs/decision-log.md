@@ -317,6 +317,7 @@ The citation is a letter, `<log-id>:<letter>`, or a ruling citation `<log-id>:<n
 `answer LETTER --evidence QUOTE [--evidence-where TEXT] [--evidence-when TIMESTAMP] [--option OPTION] [--option-text TEXT] [--note TEXT] [--by NAME] [--record REF] [--operator] [--revise]` records the answer with its evidence and recorder, assigns a ruling number to an operator ruling, and sets the status to `answered`.
 `--operator` states that the evidence quotes the operator; it makes a question's answer a ruling, and a decision's answer is a ruling with or without it.
 `--revise` replaces the answer of an answered card; see [Answer Revisions](#answer-revisions).
+`answer` declares `--option` as its `stray_switch`, so the example of `answer A B` is `answer A --option B`, as [Usage Errors](cli-tolerance.md#usage-errors) orders.
 The output names the letter, the status, the ruling number when one was assigned, and, after a revision, the number of `revisions`.
 It needs `--option` or `--note`, resolves `--option` as an [option reference](#option-references) and adds the option when none matches, adds an option with the next letter, with a `Note:` line, when `--option-text` comes without `--option`, refuses an answered card without `--revise`, and refuses a withdrawn or superseded card.
 

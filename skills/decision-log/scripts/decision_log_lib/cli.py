@@ -97,7 +97,7 @@ def build_parser() -> TolerantParser:
     target.add_argument("--ruling", help="A ruling number or <log-id>:<number>")
 
     answer = sub.add_parser("answer", parents=[common], help="Record the operator's answer",
-                            synonyms=_ANSWER_SYNONYMS)
+                            synonyms=_ANSWER_SYNONYMS, stray_switch="--option")
     answer.add_argument("letter", type=fold_letter)
     answer.add_argument("--evidence", required=True, type=_free_text("--evidence"),
                         help="The operator's words, quoted verbatim")

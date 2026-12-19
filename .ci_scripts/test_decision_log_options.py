@@ -86,6 +86,12 @@ class AnswerOptionTests(LogTestCase):
         self.assertEqual(code, 0, err)
         return self.data()["open"][0], err
 
+    def test_stray_option_positional_shows_option_in_example(self) -> None:
+        err = self.usage_fails("answer", "A", "B", code=2, message="unrecognized arguments: B")
+        self.assertIn("Example: decision_log.py answer A --option B --evidence", err)
+        err = self.usage_fails("answer", "A", "Use", "node", code=2, message="unrecognized arguments: Use node")
+        self.assertIn("Example: decision_log.py answer A --option 'Use node' --evidence", err)
+
     def test_text_resolves_with_a_note(self) -> None:
         card, err = self.answer("--option", "B) use sqlite")
         self.assertEqual(card["answer"]["option"], "B")

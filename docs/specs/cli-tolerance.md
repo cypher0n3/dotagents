@@ -37,7 +37,7 @@ It provides these parts, and a tool uses nothing else for tolerance.
 
 - `TolerantParser`, a subclass of `argparse.ArgumentParser` used for the root parser and, through `parser_class`, for every subparser.
   It sets `allow_abbrev=False` on every instance, so a prefix of a switch is never expanded, as [Argument Rewrite](#argument-rewrite) states.
-  It takes an optional `synonyms` mapping of synonym switch to canonical switch for its own command, and overrides `error` as [Usage Errors](#usage-errors) describes.
+  It takes an optional `synonyms` mapping of synonym switch to canonical switch for its own command, an optional `stray_switch` that its usage examples move unrecognised positional words behind, and overrides `error` as [Usage Errors](#usage-errors) describes.
 - `parse(parser, argv)`, which rewrites `argv` as [Argument Rewrite](#argument-rewrite) orders, keeps the rewritten vector on the root parser, points every parser in the tree at that root, and calls the parser's own `parse_args` on the vector.
 - `fold_choice(choices)` and `fold_letter`, the `type` callables of [Case Folding](#case-folding).
 - `parse_timestamp(text)`, of [Timestamps](#timestamps).
@@ -168,6 +168,7 @@ The example is built from the rewritten vector, so a synonym, a relocated switch
 It follows these steps, in order:
 
 1. Drop each unrecognised switch with the one value token that follows it when that token is not a switch.
+   When the located command declares a `stray_switch`, replace its unrecognised positional words, the last occurrence of each, with that switch followed by the words joined by spaces as one value, at the place of the first.
 2. Replace a value rejected as an invalid choice with `<a|b|c>`, listing the valid choices, and any other rejected value with `<NAME>`, the upper-cased metavar or destination of its switch; a timestamp switch declares the metavar `TIMESTAMP`.
 3. Append `--switch <NAME>` for each required switch that is still missing, with `NAME` the upper-cased metavar or destination, and `<NAME>` for each missing positional.
    A switch the tool can derive counts as present, unless its derivation yielded nothing.
