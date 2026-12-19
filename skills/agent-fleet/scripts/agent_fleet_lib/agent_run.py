@@ -9,9 +9,11 @@ from __future__ import annotations
 
 import re
 from dataclasses import replace
+from pathlib import Path
 from typing import NoReturn
 
-from . import agent_check, agent_live, agent_permit, backends, cli_tolerance, command_gen, eventlog, kinds, trust
+from . import (agent_check, agent_live, agent_permit, backends, cli_tolerance, command_gen, eventlog, kinds,
+               session_move, trust)
 from .agent_target import Api, Plan, Target
 from .errors import FleetError
 from .herdr import Seat, unique_named_seat
@@ -116,6 +118,7 @@ def _relaunch_up(io, args, fleet: str, api: Api, target: Target, *, caller: str,
                                       need_session=not pending, waited=waited)
     if problem:
         raise FleetError(problem)
+    move = None if args.fresh else session_move.planned(spec, live.cwd, target.home, name=target.name)
     agent_live.prepare_home(target, create=not _previewing(args, target))
     prelude = (command_gen.cd_line(live.pane, str(target.home)),)
     logged = _PENDING if pending else session
@@ -124,6 +127,8 @@ def _relaunch_up(io, args, fleet: str, api: Api, target: Target, *, caller: str,
     agent_live.require_rename(io, target.spec)
     checks = {"caller": caller, "running": True, "state": live.state, "pane": live.pane, "session": logged,
               "input": "empty", "dialog": False}
+    if move:
+        checks["session_move"] = {"from": str(move.old), "to": str(move.new)}
     if _previewing(args, target):
         _show(io, api, checks, plan, target.spec)
         return 0
@@ -134,6 +139,9 @@ def _relaunch_up(io, args, fleet: str, api: Api, target: Target, *, caller: str,
         _record(io, api, fleet, "relaunch", target.name, pane=live.pane, session="", pending=True)
     _confirm_exit(io, api, target, live, plan.exiting, rest=[*plan.prelude, *plan.start, *plan.naming])
     plan, session = _gap_or_down(io, api, fleet, target, live=live, plan=plan, session=logged, before=before)
+    if move:
+        folders = _move_session(io, api, fleet, target, live=live, move=move, session=session)
+        return _finish_moved(io, api, fleet, target, plan, session=session, move=move, folders=folders)
     return _finish_relaunch(io, api, fleet, target, plan, session=session, fresh=args.fresh, opened="exit sent")
 
 
@@ -293,6 +301,44 @@ def _finish_relaunch(io, api: Api, fleet: str, target: Target, plan: Plan, *, se
     _record(io, api, fleet, "relaunch", target.name, pane=final, session=logged)
     body = {"action": "relaunch", "name": target.name, "pane": final, "session": _reported(io, target, session, fresh)}
     api.emit(io, body)
+    return 0
+
+
+def _move_session(io, api: Api, fleet: str, target: Target, *, live: Seat, move: session_move.Move,
+                  session: str) -> tuple[Path, Path]:
+    """Move the session once the agent is offline. A refusal first records the session, as a stop does."""
+    try:
+        if not _offline(io, target, live):
+            raise FleetError(f"{target.name} is not offline in {live.pane}; nothing was moved. "
+                             f"Run agent stop {target.name}, then agent relaunch {target.name}")
+        return session_move.move(move, io.home, session, name=target.name)
+    except FleetError:
+        _record(io, api, fleet, "stop", target.name, pane=live.pane, session=session or "unknown")
+        raise
+
+
+def _offline(io, target: Target, live: Seat) -> bool:
+    """Return whether the pane's shell is the foreground and herdr no longer lists the agent."""
+    gone = unique_named_seat(agent_live.seats(io, target.kinds), live.name) is None
+    return gone and agent_live.shell_foreground(io, live.pane)
+
+
+def _finish_moved(io, api: Api, fleet: str, target: Target, plan: Plan, *, session: str, move: session_move.Move,
+                  folders: tuple[Path, Path]) -> int:
+    """Start in the home, then confirm the moved session runs there. An unconfirmed start is not a resume."""
+    final = _start_or_fail(io, api, fleet, target, plan, session=session, fresh=False, opened="exit sent")
+
+    def running() -> bool:
+        return session_move.running_here(move.files, io.home, target.home, session)
+
+    if not agent_live.poll(io, running, EXIT_SEE_SECONDS):
+        _record(io, api, fleet, "relaunch", target.name, pane=final, session="unknown")
+        api.emit(io, {"action": "relaunch", "name": target.name, "pane": final, "session": None, "resumed": False})
+        raise FleetError(f"{target.name} started in {target.home}, but session {session} was not seen running there, "
+                         f"so this is not a resume. Run agent relaunch {target.name} --session {session}")
+    _record(io, api, fleet, "relaunch", target.name, pane=final, session=session)
+    api.emit(io, {"action": "relaunch", "name": target.name, "pane": final, "session": session,
+                  "moved": {"from": str(folders[0]), "to": str(folders[1])}})
     return 0
 
 
