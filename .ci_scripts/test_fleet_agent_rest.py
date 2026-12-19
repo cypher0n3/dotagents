@@ -393,6 +393,12 @@ class CheckTests(RealRunCase):
         self.write_config()
         code, out, err = self.command("agent", "check")
         self.assertEqual((code, err), (0, ""))
+        self.assertEqual(self.shown(out)["differences"], [])
+        self.assertEqual(self.shown(out)["fine"]["not_running"], 2)
+        self.assertEqual(out.splitlines()[-1],
+                         "Summary: 0 differences need a fix; 2 fine items not listed; rerun with --all")
+        code, out, err = self.command("agent", "check", "--all")
+        self.assertEqual((code, err), (0, ""))
         result = next(row for row in self.shown(out)["differences"] if row["name"] == "Implementer")
         self.assertEqual(result["result"], "not_running")
         self.assertEqual(result["command"], "agent launch Implementer")
