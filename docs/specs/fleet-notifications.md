@@ -121,7 +121,7 @@ Any other caller is refused with a usage error, and no card is written.
 The sender is identified the same way as the agent tool's caller check: it is the live herdr seat whose pane is `HERDR_PANE_ID`.
 A caller with no pane, or whose pane is no live seat, is refused, and so is any caller when herdr cannot list its seats.
 A seat whose name is a captain's in the policy is that captain; a seat named by `quartermaster.name` or `admiral.name` is that role, all compared without regard to case.
-An admiral covering an absent quartermaster keeps its admiral role in the note's record.
+An admiral holding the quartermaster duties keeps its admiral role in the note's record.
 Any other seat is a coder seat; its captain is the captain whose `worker_workspace_id` is the seat's workspace, or else the fleet's only captain.
 An open card keyed `captain-missing:<captain>`, with or without a re-fire count, in the captain's fleet log counts as the daemon reporting the captain missing, and an open `no-idle:<captain>` card counts as it reporting the captain hung.
 

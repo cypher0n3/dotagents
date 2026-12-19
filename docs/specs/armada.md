@@ -12,28 +12,28 @@ The existing [fleet specification](agent-fleet.md) defines individual fleet tool
 - Fleet: agents working toward shared objectives.
 - Captain: an optional coordinator for one fleet.
 - Armada: cooperating fleets.
-- Quartermaster: the role managing shared finite resources across fleets: compute, API rate limits and quotas, tokens, coding subscription budgets, model availability, and concurrent execution capacity.
-- Admiral: the role giving strategic direction: cross-fleet priorities, objectives, competing-priority resolution, resource policy, progress monitoring, and task-force formation and dissolution.
+- Quartermaster: an optional seat that takes from the admiral the duty of managing shared finite resources across fleets: compute, API rate limits and quotas, tokens, coding subscription budgets, model availability, and concurrent execution capacity.
+- Admiral: the standing role giving strategic direction: cross-fleet priorities, objectives, competing-priority resolution, resource policy, progress monitoring, and task-force formation and dissolution; it also performs the quartermaster duties unless a separate quartermaster is configured.
 - Task force: a temporary group of agents from several fleets for one objective.
 
 The envoy stays an agent role, not a hierarchy level, and works with the owner inside one fleet.
-One role per agent still holds; covering an absent role follows the procedures below rather than assigning a second role.
+One role per agent still holds; the quartermaster duties are part of the admiral role unless a separate quartermaster is configured, and acting as captain for a fleet with none follows the procedures below.
 
 ## Operation
 
 Traces To: R-ARMADA-001, R-ARMADA-003, R-ARMADA-004, R-ARMADA-005, R-ARMADA-006, R-ARMADA-007, R-ARMADA-012
 
 A fleet independently plans, dispatches, lands, and reviews its work.
-For shared capacity it asks the quartermaster and returns unused capacity.
-The admiral decides what matters most and sets policy; the quartermaster divides finite resources to serve those priorities.
-The admiral does not hold or move shared resources while a quartermaster is present, and the quartermaster does not set priorities.
+For shared capacity it asks the admiral (or a configured quartermaster) and returns unused capacity.
+The admiral decides what matters most and sets policy, and divides finite resources to serve those priorities unless a separate quartermaster is configured.
+When one is configured, the quartermaster takes the resource duties, the admiral does not hold or move shared resources, and the quartermaster does not set priorities.
 
 An armada with no admiral uses configured policy alone.
 A fleet with no captain is directed by the admiral acting as its captain.
-When there is no quartermaster, the admiral covers its duties, keeping priority decisions and resource moves in separate records.
-With neither quartermaster nor an admiral covering it, fleets keep configured shares and no redistribution occurs.
+With no quartermaster configured, the common case, the admiral performs the quartermaster duties itself, keeping priority decisions and resource moves in separate records.
+With neither an admiral nor a quartermaster, fleets keep configured shares and no redistribution occurs.
 
-Repository hygiene counts, seat watching, cross-host messaging support, and the shared repository update relay belong to the quartermaster as shared infrastructure, or to the admiral when there is no quartermaster.
+Repository hygiene counts, seat watching, cross-host messaging support, and the shared repository update relay belong to the admiral as shared infrastructure, or to a configured quartermaster.
 This assigns operational responsibility without adding a cross-host transport.
 
 ## Messaging
@@ -63,7 +63,7 @@ Traces To: R-ARMADA-001, R-ARMADA-002, R-ARMADA-003, R-ARMADA-004, R-ARMADA-005
 
 Three fleets, `atlas`, `beacon`, and `cobalt`, each in its own herdr workspace by default, share one coding subscription.
 The admiral gives them priorities splitting the subscription window 60, 30, and 10 percent.
-The quartermaster holds the policy turning those shares into caps and enforces them.
+The admiral (or a configured quartermaster) holds the policy turning those shares into caps and enforces them; this example shows a configured quartermaster.
 
 1. The admiral sets priorities of 60 for atlas, 30 for beacon, and 10 for cobalt; the quartermaster applies the window caps.
 2. The fleets work.
@@ -75,7 +75,7 @@ The quartermaster holds the policy turning those shares into caps and enforces t
 5. At the next phase, the admiral sets new priorities and the quartermaster resets caps from them.
 
 With no admiral, the quartermaster applies the last configured shares and redistributes by their ratio.
-With no quartermaster or covering admiral, fleets retain configured shares, nothing is redistributed, and they still talk.
+With neither admiral nor quartermaster, fleets retain configured shares, nothing is redistributed, and they still talk.
 
 ## Task Forces
 

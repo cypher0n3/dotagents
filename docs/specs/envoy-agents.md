@@ -66,7 +66,7 @@ The rule holds on every channel, native agent-to-agent messages and `herdr_send`
 
 Traces To: R-ENVOY-005
 
-The admiral sets strategy across fleets, and the quartermaster manages the resources fleets share; their ownership and fallback duties follow [Armada](armada.md).
+The admiral sets strategy across fleets and manages the resources fleets share unless a separate quartermaster is configured; their ownership follows [Armada](armada.md).
 The envoy works inside one fleet, with the owner, and owns no shared resource and no cross-fleet priority.
 Neither does the other's job.
 The admiral and the quartermaster may message the envoy for the same reasons any agent may: an item for the owner's review, an escalation, a decision card, or an answer to the envoy's request, such as a shared-resource decision that needs the owner.

@@ -9,7 +9,7 @@ import unittest
 from agent_fleet_test_support import call_main
 from fleet_budget_test_support import NOW, FakeHerdr, GrantCase, policy_cli, yamlio
 
-REFUSED = "Error: budget decisions belong to the quartermaster (boss)\n"
+REFUSED = "Error: budget decisions belong to the admiral or configured quartermaster (boss)\n"
 
 
 class GrantCliTests(GrantCase):
@@ -61,7 +61,8 @@ class GrantCliTests(GrantCase):
         beta_policy.parent.mkdir(parents=True)
         beta_policy.write_text(yamlio.dump_yaml(data), encoding="utf-8")
         self.assertEqual(self.run_cli("add", "pro", "5", "--until", "1h", pane="w9:p1"),
-                         (1, "", "Error: budget decisions belong to the quartermaster (the operator)\n"))
+                         (1, "", "Error: budget decisions belong to the admiral or configured quartermaster"
+                          " (the operator)\n"))
 
     def test_remove_is_guarded_and_names_an_unknown_id(self) -> None:
         self.run_cli("add", "cash", "5", "--until", "1h")

@@ -44,8 +44,8 @@ The shipped roles are:
 
 - `captain`: no subagent; it dispatches and is not dispatched to.
 - `envoy`: no subagent; not dispatched to; it gives the operator one thread for fleet direction, under [Envoy Agents](envoy-agents.md).
-- `quartermaster`: no subagent; not dispatched to; it manages the resources shared across fleets, as [Armada](armada.md) defines.
-- `admiral`: no subagent; not dispatched to; it sets strategy across fleets, as [Armada](armada.md) defines.
+- `quartermaster`: no subagent; not dispatched to; an optional seat that takes the shared-resource duties from the admiral, as [Armada](armada.md) defines.
+- `admiral`: no subagent; not dispatched to; it sets strategy across fleets, and manages shared resources unless a separate quartermaster is configured, as [Armada](armada.md) defines.
 - `watcher`: no subagent; not dispatched to; it watches seats, notifications, or events and relays what matters, and it is normally `persistent`: always running, in memory, waiting.
 - `builder`: `coder`.
 - `reviewer`: `reviewer`.

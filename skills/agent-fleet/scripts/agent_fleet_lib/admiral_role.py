@@ -1,4 +1,4 @@
-"""Strategic role resolution and the admiral's coverage of absent armada roles."""
+"""Strategic role resolution; the admiral holds the quartermaster duties unless a quartermaster is configured."""
 
 from __future__ import annotations
 
@@ -20,7 +20,7 @@ def resource_role(policy: dict, holder: str | None) -> str:
 
 
 def infrastructure(policy: dict) -> dict:
-    """Return quartermaster duty settings, falling back to the admiral when no quartermaster is present."""
+    """Return the quartermaster duty settings: a configured quartermaster, else the admiral by default."""
     return policy.get("quartermaster") or identity(policy)
 
 

@@ -2,12 +2,14 @@
 
 ## Overview
 
-Formats and interfaces for the quartermaster's tools.
+Formats and interfaces for the quartermaster duties' tools.
+In the normal setup the policy's `admiral` block carries `hygiene` and `event_log`, and the admiral holds these duties; a `quartermaster` block with the same keys is the optional split.
+A key path written `quartermaster.<key>` here means whichever of the two blocks holds the duties.
 The rules and duties are in [Quartermaster Role](fleet-rules.md#quartermaster-role), including how shares move between fleets.
 
 ## Durable State Formats
 
-The quartermaster keeps these durable files, and reads everything else live.
+The holder of these duties keeps these durable files, and reads everything else live.
 
 ### Event Log
 
@@ -73,7 +75,7 @@ After the change, the quartermaster validates the changed file, by parsing it or
 The hygiene count and seat watch run from systemd user timers, using the templates in `skills/agent-fleet/references/systemd/` that the operator copies to `$XDG_CONFIG_HOME/systemd/user/`; the quartermaster only reads their results.
 Each tool logs its start and finish and writes its result file under `$XDG_STATE_HOME` (for example `fleet-monitor/<fleet>/hygiene.yaml` for the hygiene count).
 A duty wake instance of the fleet-monitor daemon holds the duty schedule in policy (`schedule.duties`, with `every_minutes` or fixed `at` times, a `result_file`, and a `max_age_minutes`), with resource and infrastructure duties for the quartermaster and status-note duties for the admiral, including the three daily status-note times and the overnight `schedule.quiet_hours`.
-The `status-note` duty wakes the admiral; the other duties wake the quartermaster or its covering admiral, and their cadence state is stored separately.
+The `status-note` duty wakes the admiral; the other duties also wake the admiral, or a configured quartermaster, and their cadence state is stored separately.
 A result older than `max_age_minutes` is a missed run, logged as missed and named in the next wake body.
 
 ## Built Tool Interfaces
