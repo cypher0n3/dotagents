@@ -6,14 +6,18 @@ Spec: docs/specs/fleet-setup-check.md (Areas items 1 to 3, 11, and 13).
 from __future__ import annotations
 
 import io
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Collection, Mapping
+from pathlib import Path
 
 from fleet_config import unique_named
+from fleet_config.registration import register
 
 from . import detected_agents, fleet_config, lifetimes, units
 from .errors import FleetError
 from .herdr import Herdr, Runner, workspace_of
 from .kinds import load_kinds
+from .paths import find_config_dir, user_home
+from .policy import PolicyStore
 from .setup_config import Settings
 from .setup_report import INFO, MISSING, PRESENT, WRONG, Report, step
 
@@ -21,8 +25,11 @@ Which = Callable[[str], "str | None"]
 
 
 def check_herdr(run: Runner, which: Which, settings: Settings, report: Report,
-                *, env: Mapping[str, str] | None = None, dry_run: bool = False) -> None:
-    """Report herdr on the path, `herdr agent list` answering, and each live seat not in the agents map."""
+                *, env: Mapping[str, str] | None = None, dry_run: bool = False, workers: Collection[str] = ()) -> None:
+    """Report herdr on the path, `herdr agent list` answering, and each live seat not in the agents map.
+
+    workers holds the captains' worker workspaces, which join the resolved fleet workspace in the seat scope.
+    """
     if which("herdr") is None:
         report.add("herdr", "herdr-installed", MISSING, "herdr is not on the path",
                    step("Every fleet agent runs in a herdr pane.", "Install herdr now?", "Yes, follow the herdr "
@@ -36,24 +43,68 @@ def check_herdr(run: Runner, which: Which, settings: Settings, report: Report,
                    step("The fleet tools read liveness from herdr.", "Start the herdr server now?", "Yes", "No"))
         return
     report.add("herdr", "herdr-running", PRESENT, "herdr agent list answered")
+    scope = set(workers) - {""}
     if settings.paths is not None:
+        herdr = Herdr(run)
+        workspace = detected_agents.fleet_workspace(settings.paths, env=env or {}, fleet=settings.fleet, herdr=herdr)
         notes = io.StringIO()
-        settings.paths = detected_agents.sync(
-            settings.paths, seats, env=env or {}, fleet=settings.fleet,
-            herdr=Herdr(run), notes=notes, dry_run=dry_run)
+        settings.paths = register(settings.paths, seats, {workspace} - {""}, notes, dry_run=dry_run)
         settings.agents = dict(settings.paths.entries)
         report.notes.extend(notes.getvalue().splitlines())
+        scope |= {workspace} - {""}
+    _report_seats(seats, settings, scope, report)
+
+
+def captain_workers(env: Mapping[str, str], fleet: str | None, work_root: Path) -> set[str]:
+    """Return the worker_workspace_id of each policy captain whose work_area is the work root; none when unreadable."""
+    if not fleet:
+        return set()
+    try:
+        captains = PolicyStore(find_config_dir(env, user_home(env), fleet)).load_valid()["captains"]
+    except FleetError:
+        return set()
+    return {str(captain.get("worker_workspace_id") or "") for captain in captains
+            if Path(captain["work_area"]).resolve() == work_root.resolve()} - {""}
+
+
+def _report_seats(seats: list[dict], settings: Settings, scope: set[str], report: Report) -> None:
+    """List unregistered seats in the fleet's workspaces and count the rest; unscoped, ask which is the fleet's."""
     known = {name.casefold() for name in settings.agents}
+    unknown = sorted((seat for seat in seats if seat.get("name") and str(seat["name"]).casefold() not in known),
+                     key=lambda seat: (workspace_of(seat), str(seat["name"])))
+    listed = [seat for seat in unknown if not scope or workspace_of(seat) in scope]
+    fleet = (settings.fleet or "unknown") if scope else "unresolved"
+    for seat in listed:
+        _report_seat(seat, settings, fleet, report)
+    others = [seat for seat in unknown if seat not in listed]
+    if others:
+        spaces = ", ".join(sorted({workspace_of(seat) for seat in others}))
+        report.add("herdr", "other-workspaces", INFO,
+                   f"{len(others)} seats in other workspaces ({spaces}) are not this fleet's")
+    if unknown and not scope:
+        report.add("herdr", "fleet-workspace", MISSING, "no herdr workspace is resolved as this fleet's",
+                   step("Several fleets can share one herdr server; the fleet's workspace is found by its label, "
+                        "so the check cannot tell which seats are this fleet's.",
+                        "Which workspace is this fleet's? Setup labels it with the fleet name.",
+                        *_workspace_options(unknown)))
+
+
+def _report_seat(seat: dict, settings: Settings, fleet: str, report: Report) -> None:
+    """Add the info item of one unregistered seat to the herdr and agent-homes areas."""
+    name = str(seat["name"])
+    kind = str(seat.get("agent") or (seat.get("agent_session") or {}).get("agent") or "")
+    lifetime = "ephemeral" if lifetimes.ephemeral_seat(settings.agents, name, kind) else "unconfigured persistent"
+    detail = f"{lifetime} seat {name}: pane {seat.get('pane_id', '?')}, workspace {workspace_of(seat)}, fleet {fleet}"
+    for area in ("herdr", "agent-homes"):
+        report.add(area, f"seat-{name}", INFO, detail)
+
+
+def _workspace_options(seats: list[dict]) -> list[str]:
+    """Return one option per workspace naming its seats, then none of them."""
+    names: dict[str, list[str]] = {}
     for seat in seats:
-        name = str(seat.get("name") or "")
-        if name and name.casefold() not in known:
-            kind = str(seat.get("agent") or (seat.get("agent_session") or {}).get("agent") or "")
-            ephemeral = lifetimes.ephemeral_seat(settings.agents, name, kind)
-            lifetime = "ephemeral" if ephemeral else "unconfigured persistent"
-            detail = (f"{lifetime} seat {name}: pane {seat.get('pane_id', '?')}, "
-                      f"workspace {workspace_of(seat)}, fleet {settings.fleet or 'unknown'}")
-            for area in ("herdr", "agent-homes"):
-                report.add(area, f"seat-{name}", INFO, detail)
+        names.setdefault(workspace_of(seat), []).append(str(seat["name"]))
+    return [f"{space}: {', '.join(found)}" for space, found in names.items()] + ["None of these"]
 
 
 def check_agent_clis(which: Which, settings: Settings, report: Report) -> None:
