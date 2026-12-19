@@ -40,6 +40,7 @@ kinds: {}
   It is read from the selected file.
 - `meta`: the optional block that makes the fleet a meta fleet, defined in [Meta and Fleet Keys](#meta-and-fleet-keys).
 - `mail`: the optional block of [Agent Mail](agent-mail.md) settings; its one key, `drain_limit`, an integer of at least 1, is how many messages `agent_mail.py drain` prints at most, 10 when unset.
+- `work_log`: the optional block of [Work Log](work-log.md#storage) settings; its one key, `root`, an absolute path or a path starting with `~/`, is the work log root, the default root when unset.
 
 An unknown top-level key, an unknown `layout` key, or an unknown key inside an agent entry is a configuration error.
 The schema `skills/agent-fleet/references/agent-kinds.schema.json` keeps validating the merged `kinds` map.

@@ -41,6 +41,42 @@ class RootTests(WorkLogTestCase):
         self.assertEqual(self.context(self.outside, XDG_DATA_HOME=" ", HOME="/home/me").root(None),
                          Path("/home/me/.local/share/work-log"))
 
+    def test_the_config_key_sits_between_the_variable_and_the_defaults(self) -> None:
+        config = self.base / "named.yaml"
+        config.write_text("work_log:\n  root: /configured\n", encoding="utf-8")
+        for cwd in (self.fleet / "agents" / "coder" / "work", self.outside):
+            with self.subTest(cwd=cwd):
+                self.assertEqual(self.context(cwd, AGENT_FLEET_CONFIG=str(config)).root(None), Path("/configured"))
+                self.assertEqual(self.context(cwd, AGENT_FLEET_CONFIG=str(config), WORK_LOG_ROOT="/env").root(None),
+                                 Path("/env"))
+                self.assertEqual(self.context(cwd, AGENT_FLEET_CONFIG=str(config)).root(Path("/flag")),
+                                 Path("/flag"))
+        self.assertEqual(self.context(self.outside, strict=True, AGENT_FLEET_CONFIG=str(config)).root(None),
+                         Path("/configured"))
+
+    def test_the_project_file_sets_the_root_for_the_fleet(self) -> None:
+        (self.fleet / "agents" / "fleet-config.yaml").write_text("work_log:\n  root: /team-log\n", encoding="utf-8")
+        self.assertEqual(self.context(self.fleet / "agents" / "coder" / "work").root(None), Path("/team-log"))
+
+    def test_a_home_relative_config_root_is_expanded(self) -> None:
+        config = self.fleet / "agents" / "fleet-config.yaml"
+        config.write_text("work_log:\n  root: ~/team-log\n", encoding="utf-8")
+        with mock.patch.dict(os.environ, {"HOME": "/home/tester"}):
+            root = self.context(self.fleet).root(None)
+        self.assertEqual(root, Path("/home/tester/team-log"))
+
+    def test_a_bad_config_root_is_an_error_naming_the_key(self) -> None:
+        either = "work_log.root must be an absolute path or start with '~/'"
+        for text, fragment in (("work_log:\n  root: rel/log\n", either),
+                               ("work_log:\n  root: ~other/log\n", either),
+                               ("work_log:\n  root: \"\"\n", "root must be a non-empty string"),
+                               ("work_log:\n  dir: /x\n", "work_log"),
+                               ("work_log: [1]\n", "work_log")):
+            with self.subTest(text=text):
+                (self.fleet / "agents" / "fleet-config.yaml").write_text(text, encoding="utf-8")
+                with self.assertRaisesRegex(errors.WorkLogError, fragment):
+                    self.context(self.fleet).root(None)
+
     def test_legacy_fleet_configuration_stays_refused(self) -> None:
         legacy = self.fleet / "agents" / "agent-kinds.yaml"
         legacy.write_text("agent_kinds: {}\n", encoding="utf-8")

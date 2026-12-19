@@ -39,6 +39,7 @@ The tool SHALL list, show, and export records, filtered by agent, task, time, an
 
 The log SHALL keep one file per day, in a folder per month under one work log root, chosen and created by the tool from the date in the root's time zone.
 The only location a user SHALL be able to set is that root.
+A user SHALL be able to set the root by command-line flag, environment variable, or configuration file, taken in that order before the defaults.
 
 ### R-WORKLOG-007: One Time Zone per Root
 
