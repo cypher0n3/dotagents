@@ -7,10 +7,11 @@ from collections.abc import Mapping
 from pathlib import Path
 from typing import TextIO
 
-from . import admiral_role, cli_tolerance
+from . import admiral_role, cli_tolerance, fleet_config
 from .errors import FleetError
-from .hygiene import GitRunner, hygiene_report
+from .hygiene import GitRunner, hygiene_entry, hygiene_report
 from .lockfile import locked
+from .meta_repo import Git, inventory
 from .names import FLEET_SYNONYMS, require_name
 from .paths import config_dir, state_home, user_home
 from .policy import PolicyStore
@@ -61,8 +62,32 @@ def fleet_report(args: argparse.Namespace, env: Mapping[str, str], home: Path, g
     worktree_cap = caps.get("worktree_cap", DEFAULT_WORKTREE_CAP) if args.worktree_cap is None else args.worktree_cap
     repos = []
     for captain in policy["captains"]:
-        for entry in hygiene_report(Path(captain["work_area"]), git, branch_cap, worktree_cap)["repos"]:
-            repos.append({"captain": captain["name"], **entry})
+        report = work_root_report(Path(captain["work_area"]), env, args.fleet, git, caps=(branch_cap, worktree_cap))
+        repos.extend({"captain": captain["name"], **entry} for entry in report["repos"])
+    return {"repos": repos}
+
+
+def work_root_report(work_root: Path, env: Mapping[str, str], fleet: str | None, git: GitRunner, *,
+                     caps: tuple[int, int]) -> dict:
+    """Count a work root's repositories: a meta fleet's children, else the checkouts under repos/.
+
+    Spec: docs/specs/agent-fleet.md (Tooling Placement), docs/specs/meta-repos.md (Inventory).
+    """
+    config_env = {**env, **({"FLEET_MONITOR_FLEET": fleet} if fleet else {})}
+    try:
+        meta = fleet_config.load(config_env, work_root, work_root=work_root).meta
+    except cli_tolerance.ToolError as error:
+        raise FleetError(f"cannot read the fleet configuration of {work_root}: {error}") from error
+    branch_cap, worktree_cap = caps
+    if meta is None:
+        return hygiene_report(work_root, git, branch_cap, worktree_cap)
+    repos = []
+    for child in inventory(Git(), meta.checkout(work_root)):
+        if child.initialized:
+            repos.append({**hygiene_entry(git, child.checkout, branch_cap, worktree_cap), "name": child.name})
+        else:
+            repos.append({"name": child.name, "error": f"child {child.name} is not initialized at {child.checkout}; "
+                                                       "run `just sync` in the meta checkout"})
     return {"repos": repos}
 
 
@@ -72,7 +97,7 @@ def build_report(args: argparse.Namespace, env: Mapping[str, str], cwd: Path, gi
         return fleet_report(args, env, user_home(env), git)
     branch_cap = DEFAULT_BRANCH_CAP if args.branch_cap is None else args.branch_cap
     worktree_cap = DEFAULT_WORKTREE_CAP if args.worktree_cap is None else args.worktree_cap
-    return hygiene_report(resolve_work_root(env, cwd), git, branch_cap, worktree_cap)
+    return work_root_report(resolve_work_root(env, cwd), env, None, git, caps=(branch_cap, worktree_cap))
 
 
 def write_result(text: str, result: str, env: Mapping[str, str]) -> None:
