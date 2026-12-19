@@ -237,14 +237,60 @@ def load_tui_profile(agent_kind: str, tui_override: str | None) -> dict[str, Any
     return profile
 
 
-def read_visible_screen(runner: HerdrRunner, pane_id: str) -> list[str]:
-    """Read visible screen content."""
+def read_visible_screen(runner: HerdrRunner, pane_id: str, profile: dict[str, Any] | None = None) -> list[str]:
+    """Read the visible screen as plain lines; a profile with faint_is_suggestion reads styles to drop it."""
+    argv = ["pane", "read", pane_id, "--source", "visible"]
+    if profile and profile.get("faint_is_suggestion"):
+        argv.append("--ansi")
     try:
-        output = runner.read_text(["pane", "read", pane_id, "--source", "visible"])
+        output = runner.read_text(argv)
     except HerdrError as e:
         raise SendError(EXIT_HERDR_ERROR, f"Failed to read pane: {e.message}") from e
 
-    return output.splitlines()
+    return screen_lines(output, profile)
+
+
+_ESCAPE = re.compile(r"\x1b(?:\[([0-9;:?]*)([@-~])|\][^\x07\x1b]*(?:\x07|\x1b\\)|[@-Z\\-_])")
+
+
+def _faint_after(params: str, faint: bool) -> bool:
+    """Return the faint state after one SGR sequence, skipping the arguments of extended colors."""
+    codes = params.replace(":", ";").split(";")
+    i = 0
+    while i < len(codes):
+        code = codes[i] or "0"
+        if code in ("38", "48", "58"):
+            i += 5 if codes[i + 1:i + 2] == ["2"] else 3
+            continue
+        if code in ("0", "22"):
+            faint = False
+        elif code == "2":
+            faint = True
+        i += 1
+    return faint
+
+
+def screen_lines(text: str, profile: dict[str, Any] | None) -> list[str]:
+    """Return a screen read as plain lines: escapes removed, and faint text too when the profile marks it.
+
+    Claude Code draws a suggested prompt in faint text (SGR 2) inside an empty input box; it is not input.
+    Plain text passes through unchanged.
+    """
+    drop_faint = bool(profile and profile.get("faint_is_suggestion"))
+    faint = False
+    lines = []
+    for line in text.splitlines():
+        kept, pos = [], 0
+        for match in _ESCAPE.finditer(line):
+            if not (drop_faint and faint):
+                kept.append(line[pos:match.start()])
+            if match.group(2) == "m":
+                faint = _faint_after(match.group(1), faint)
+            pos = match.end()
+        if not (drop_faint and faint):
+            kept.append(line[pos:])
+        lines.append("".join(kept))
+    return lines
 
 
 def find_input_frame(lines: list[str], frame_rule_regex: str) -> list[str]:

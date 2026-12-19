@@ -25,6 +25,7 @@ from .checks import (
     check_state_allowed,
     get_agent_snapshot,
     list_agents,
+    load_profiles,
     load_tui_profile,
     read_visible_screen,
     resolve_target,
@@ -197,7 +198,7 @@ class Target:
             check_not_blocked(agent, self.runner, self.pane_id)
             check_raw_state(agent)
         try:
-            self.screen_before = read_visible_screen(self.runner, self.pane_id)
+            self.screen_before = read_visible_screen(self.runner, self.pane_id, load_profiles().get(self.tui))
             check_raw_screen(self.screen_before, self.tui)
         except SendError as e:
             self.observed["input"] = e.reason
@@ -212,8 +213,9 @@ class Target:
         check_not_blocked(agent, self.runner, self.pane_id)
         check_state_allowed(agent, self.disable_working)
         try:
-            self.screen_before = read_visible_screen(self.runner, self.pane_id)
-            check_lines_empty(self.screen_before, load_tui_profile(self.agent_kind, self.tui_override))
+            profile = load_tui_profile(self.agent_kind, self.tui_override)
+            self.screen_before = read_visible_screen(self.runner, self.pane_id, profile)
+            check_lines_empty(self.screen_before, profile)
         except SendError as e:
             self.observed["input"] = e.reason
             raise

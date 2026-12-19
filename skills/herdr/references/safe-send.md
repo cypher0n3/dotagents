@@ -9,6 +9,7 @@ A `working` target passes these checks by default; each agent queues or steers a
 `--disable-working` refuses a working target with exit 12; it is a rare opt-in for a caller that must not reach a busy agent at all, not for routine use, and forcing it on every send duplicates the agent's own queuing.
 It then reads the screen through the TUI's profile in [`tui-profiles.json`](../assets/tui-profiles.json) and accepts only known empty shapes; anything else is typed text.
 Idle prompts, placeholders, and status bars are matched by exact text, so typed text identical to one of them reads as empty.
+A profile with `faint_is_suggestion` reads the screen with `--ansi` and drops faint text (SGR 2) before matching, because Claude Code draws a suggested prompt in faint text inside an empty input box; text not drawn faint still counts as typed.
 If `check` refuses an idle agent, report it; do not bypass the gate.
 An empty prompt row whose unknown lines sit below a blank line or known chrome, such as a new status bar, is refused as `unrecognized_chrome` rather than `typed_text`.
 An unknown line directly below an empty prompt row, before any blank line or known chrome, is a typed continuation line and is refused as `typed_text`.
