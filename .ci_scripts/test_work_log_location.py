@@ -58,8 +58,15 @@ class RootTests(WorkLogTestCase):
         (self.fleet / "agents" / "fleet-config.yaml").write_text("work_log:\n  root: /team-log\n", encoding="utf-8")
         self.assertEqual(self.context(self.fleet / "agents" / "coder" / "work").root(None), Path("/team-log"))
 
+    def test_a_home_relative_config_root_is_expanded(self) -> None:
+        (self.fleet / "agents" / "fleet-config.yaml").write_text("work_log:\n  root: ~/team-log\n", encoding="utf-8")
+        with mock.patch.dict(os.environ, {"HOME": "/home/tester"}):
+            root = self.context(self.fleet).root(None)
+        self.assertEqual(root, Path("/home/tester/team-log"))
+
     def test_a_bad_config_root_is_an_error_naming_the_key(self) -> None:
-        for text, fragment in (("work_log:\n  root: rel/log\n", "work_log.root must be an absolute path"),
+        for text, fragment in (("work_log:\n  root: rel/log\n", "work_log.root must be an absolute path or start with '~/'"),
+                               ("work_log:\n  root: ~other/log\n", "work_log.root must be an absolute path"),
                                ("work_log:\n  root: \"\"\n", "root must be a non-empty string"),
                                ("work_log:\n  dir: /x\n", "work_log"),
                                ("work_log: [1]\n", "work_log")):

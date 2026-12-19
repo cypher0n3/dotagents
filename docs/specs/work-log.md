@@ -58,7 +58,7 @@ The log is one YAML file per day, in a folder per month, under the work log root
 - The only setting is the work log root.
   It comes from, highest first, the `--root PATH` flag, the environment variable `WORK_LOG_ROOT`, the `work_log.root` key of the fleet configuration, and the default root.
   The fleet configuration is found with the same `--config` flag, `AGENT_FLEET_CONFIG` variable, and precedence as for the [decision log](decision-log.md#storage), and its schema holds the `work_log` key.
-  `work_log.root` is an absolute path; a relative path is an error that names the key and the file, with exit `1`.
+  `work_log.root` is an absolute path or a path starting with `~/`, which expands to the user's home folder; any other value, such as a relative path or `~user/...`, is an error that names the key and the file, with exit `1`.
   A root set by the flag, the variable, or the key is a root override for strict fleet mode.
 - The default root, inside a fleet work root, is `{root}/_data/worklog/`, beside the decision log in the shared `_data/` folder, where `root` comes from the fleet configuration and defaults to `agents`.
   Outside a fleet work root it is the per-user folder `work-log/` under `$XDG_DATA_HOME`, with the usual fallback to `~/.local/share`.
