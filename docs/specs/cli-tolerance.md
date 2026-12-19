@@ -6,7 +6,7 @@ This specification defines the tolerant command-line rules that every Python too
 It was prompted by an agent that needed eight tool calls to update a decision log because it wrote `answer --choice A` for `--option A`, left out the `--evidence-where` and `--evidence-when` values the tool could have derived, and put `--file` where the parser did not accept it.
 The requirements are in [Agent Fleet Coordination Requirements](agent-fleet-requirements.md#tolerant-cli-requirements).
 
-Traces To: R-FLEET-077 through R-FLEET-093, R-FLEET-097, and R-FLEET-151 through R-FLEET-156
+Traces To: R-FLEET-077 through R-FLEET-093, R-FLEET-097, R-FLEET-151 through R-FLEET-156, and R-FLEET-178 through R-FLEET-183
 
 ## Golden Rule
 
@@ -51,6 +51,7 @@ It provides these parts, and a tool uses nothing else for tolerance.
 - `report_tool_error(parser, error)`, which each tool's `main` calls once for any `ToolError`: a `UsageError` goes to the parser's `error` with exit code 1, and any other prints `<label>: <message>` on standard error and returns 1.
 
 A tool's table is data passed to these parts, and its code adds no tolerance logic of its own.
+The same package holds the output parts of [Agent-Friendly Output](#agent-friendly-output).
 
 ## Argument Rewrite
 
@@ -352,6 +353,40 @@ For a command that declares the standard-input switch:
 - Continuing after a failure; a later `continue_on_error` key can add it.
 - Tools outside the scope of this specification.
 
+## Agent-Friendly Output
+
+Traces To: R-FLEET-178 through R-FLEET-183
+
+The module `cli_tolerance.output`, exported from the package, shapes what a tool prints so an agent reads all of it.
+A tool that adopts it uses these parts and keeps no output-shaping logic of its own:
+
+- `add_output_switches(parser)` adds `--all`, with `--full` as an alias, a flag stored as `all`.
+- `cap(items, show_all, pointer="")` returns the list unchanged when `show_all` is set or it holds at most `MAX_ITEMS`, 20, items.
+  Otherwise it returns the first 20 items and one more item, `... N more; rerun with --all`, where `N` is the number cut.
+  A `pointer`, such as the file the list came from, adds `or read POINTER` to that item.
+- `triage(items, is_problem, status, show_all)` returns the items to show and a mapping of status to count for the fine items, an item being fine when `is_problem` is false for it.
+  The items to show are every problem, in the order given, then, only when `show_all` is set, every fine item in the order given.
+  The counts keep the order in which each status first appears, and are returned whether or not `show_all` is set.
+  Problems are never passed to `cap`.
+- `summary(text, hidden=0)` returns the summary line, `Summary: TEXT`, with `; N fine items not listed; rerun with --all` added when `hidden` is above zero.
+- `emit(text, out, err, tool, env)` writes `text`, whose last line is the summary line, to `out`.
+  When `text` has more than `MAX_LINES`, 200, lines, it instead saves `text` to a new file `<tool>-<random>.txt` under `$XDG_STATE_HOME/agent-tool-output/`, default `~/.local/state/agent-tool-output/`, and writes `Output: N lines saved to PATH` and then the summary line.
+  If the file cannot be written, it writes `text` to `out` unchanged and reports the failure with `note_fix` on `err`, so no output is lost.
+  The saved files are not cleaned up by the tool.
+- `on_terminal(stream)` is true only when `stream` is a terminal.
+  A tool writes a banner, colour codes, or progress output only to a stream for which it is true; the adopting tools below write none.
+
+Notes, such as `note_default` and `note_fix` lines, go to standard error, as [Golden Rule](#golden-rule) already orders.
+
+The adopting tools are `kickoff.py`, `fleet_setup_check.py`, and the `agent check` command of `fleet_agents.py`; adopting the other tools in [Scope](#scope) is later work.
+
+- `kickoff.py` passes the `items` of `todos` and the `unread` of `inbox` through `cap`, with the board or inbox path as the pointer.
+  Its summary gives the open task count, the unread count, and the number of `Error:` lines; its YAML parses the summary line as one more top-level key, `Summary`.
+- `fleet_setup_check.py` passes its items through `triage`, a `missing` or `wrong` item being a problem, and prints the counts as `fine`, a mapping of status to count, after `items`.
+  Its summary is the `check_report` summary line, which already ends its output, with the `hidden` addition of `summary` when fine items were not listed.
+- `fleet_agents.py agent check` passes its `differences` through `triage`, an `unlisted`, `wrong_kind`, or `wrong_home` row being a problem, and prints the counts as `fine` after `differences`.
+  Its summary gives the number of rows that need a fix, with the `hidden` addition of `summary` when fine rows were not listed.
+
 ## Tool Sections
 
 Each section lists only what the tool adds to the shared rules.
@@ -572,3 +607,9 @@ Usage errors keep exit code `2`; a refused name or a missing id exits `1`.
 - [R-FLEET-154: A Batch Runs in Order and Stops at the First Failure](cli-input-requirements.md#r-fleet-154-a-batch-runs-in-order-and-stops-at-the-first-failure)
 - [R-FLEET-155: One Result per Batch](cli-input-requirements.md#r-fleet-155-one-result-per-batch)
 - [R-FLEET-156: Piped Input Is Read Only From a Pipe or a File](cli-input-requirements.md#r-fleet-156-piped-input-is-read-only-from-a-pipe-or-a-file)
+- [R-FLEET-178: Lists Are Short by Default](cli-output-requirements.md#r-fleet-178-lists-are-short-by-default)
+- [R-FLEET-179: Everything on Request](cli-output-requirements.md#r-fleet-179-everything-on-request)
+- [R-FLEET-180: Problems First and Fine Items Counted](cli-output-requirements.md#r-fleet-180-problems-first-and-fine-items-counted)
+- [R-FLEET-181: Summary Line Last](cli-output-requirements.md#r-fleet-181-summary-line-last)
+- [R-FLEET-182: Large Output Is Saved to a File](cli-output-requirements.md#r-fleet-182-large-output-is-saved-to-a-file)
+- [R-FLEET-183: Notes on Standard Error and No Terminal Decoration](cli-output-requirements.md#r-fleet-183-notes-on-standard-error-and-no-terminal-decoration)
