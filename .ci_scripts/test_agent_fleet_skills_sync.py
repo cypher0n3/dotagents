@@ -129,7 +129,9 @@ class PullTest(SyncCase):
 
     def test_pull_refuses_another_branch_and_a_detached_head(self) -> None:
         git(self.up.checkout, "switch", "-q", "-c", "work")
-        with self.assertRaisesRegex(sync.FleetError, "on branch work, not main; run git switch main"):
+        with self.assertRaisesRegex(sync.FleetError, "on branch work, not main; run git switch main there, "
+                                    "or.*git config dotagents.privateFork.remote.*just private-fork-setup.*"
+                                    "upstream.*then pull again"):
             sync.pull(self.git, self.up.checkout)
         git(self.up.checkout, "switch", "-q", "--detach", "main")
         with self.assertRaisesRegex(sync.FleetError, "detached HEAD"):
@@ -153,6 +155,56 @@ class PullTest(SyncCase):
         self.up.push_commits(1)
         self.assertIn("to fork/priv", sync.pull(self.git, self.up.checkout))
         self.assertEqual(self.up.head(), git(self.up.bare, "rev-parse", "priv"))
+
+
+class UpstreamTargetTest(SyncCase):
+    """A clone on a non-main branch with an upstream and no private-fork keys follows that upstream."""
+
+    def setUp(self) -> None:
+        super().setUp()
+        self.up.push_commits(1, branch="priv")
+        git(self.up.checkout, "fetch", "-q", "origin")
+        git(self.up.checkout, "switch", "-q", "-c", "local-priv", "--track", "origin/priv")
+
+    def test_the_target_is_the_branchs_upstream_with_a_note(self) -> None:
+        goal = sync.target(self.git, self.up.checkout)
+        self.assertEqual(goal.ref, "origin/priv")
+        self.assertIn("Note: following origin/priv, the upstream of branch local-priv", goal.note)
+        self.assertIn("git config dotagents.privateFork.remote origin", goal.note)
+        self.assertIn("git config dotagents.privateFork.branch priv", goal.note)
+        self.assertIn("just private-fork-setup", goal.note)
+        self.assertEqual(goal.warning, "")
+
+    def test_behind_and_pull_use_the_upstream_and_pull_fast_forwards(self) -> None:
+        self.up.push_commits(2, branch="priv")
+        self.up.push_commits(1)
+        goal = sync.target(self.git, self.up.checkout)
+        git(self.up.checkout, "fetch", "-q", "origin")
+        self.assertEqual(sync.behind(self.git, self.up.checkout, goal), 2)
+        self.assertIn("by 2 commit(s) to origin/priv", sync.pull(self.git, self.up.checkout))
+        self.assertEqual(self.up.head(), git(self.up.bare, "rev-parse", "priv"))
+
+    def test_the_private_fork_setting_wins_over_the_upstream(self) -> None:
+        git(self.up.checkout, "config", "dotagents.privateFork.remote", "fork")
+        goal = sync.target(self.git, self.up.checkout)
+        self.assertEqual((goal.ref, goal.note, goal.warning), ("fork/priv", "", ""))
+
+    def test_main_with_an_upstream_targets_origin_main_without_a_note(self) -> None:
+        git(self.up.checkout, "switch", "-q", "main")
+        goal = sync.target(self.git, self.up.checkout)
+        self.assertEqual((goal.ref, goal.note, goal.warning), ("origin/main", "", ""))
+
+    def test_a_branch_without_an_upstream_falls_back_with_a_warning(self) -> None:
+        git(self.up.checkout, "switch", "-q", "-c", "loose")
+        goal = sync.target(self.git, self.up.checkout)
+        self.assertEqual((goal.ref, goal.note), ("origin/main", ""))
+        self.assertRegex(goal.warning, r"^Warning: branch loose is checked out.*origin/main.*may not")
+        git(self.up.checkout, "switch", "-q", "--detach", "main")
+        self.assertIn("a detached HEAD is checked out", sync.target(self.git, self.up.checkout).warning)
+
+    def test_a_local_upstream_is_not_a_target(self) -> None:
+        git(self.up.checkout, "switch", "-q", "-c", "child", "--track", "main")
+        self.assertEqual(sync.target(self.git, self.up.checkout).ref, "origin/main")
 
 
 class RecordedTest(unittest.TestCase):
@@ -203,6 +255,28 @@ class CommandTest(SyncCase):
         code, out, _ = self.run_cli("pull")
         self.assertEqual(code, 0)
         self.assertIn("by 2 commit(s)", out)
+
+    def test_pull_and_behind_on_a_tracking_branch_print_the_note(self) -> None:
+        self.up.push_commits(2, branch="priv")
+        git(self.up.checkout, "fetch", "-q", "origin")
+        git(self.up.checkout, "switch", "-q", "-c", "priv", "--track", "origin/priv")
+        self.up.push_commits(1, branch="priv")
+        code, out, err = self.run_cli("behind")
+        self.assertEqual((code, out), (0, "0 commit(s) behind origin/priv as last fetched\n"))
+        self.assertRegex(err, r"^Note: following origin/priv, the upstream of branch priv.*\n$")
+        code, out, err = self.run_cli("pull")
+        self.assertEqual(code, 0)
+        self.assertIn("by 1 commit(s) to origin/priv", out)
+        self.assertRegex(err, r"^Note: following origin/priv")
+
+    def test_behind_on_the_fallback_from_another_branch_warns(self) -> None:
+        git(self.up.checkout, "switch", "-q", "-c", "loose")
+        code, out, err = self.run_cli("behind")
+        self.assertEqual((code, out), (0, "0 commit(s) behind origin/main as last fetched\n"))
+        self.assertRegex(err, r"^Warning: branch loose is checked out.*origin/main.*\n$")
+        code, _, err = self.run_cli("pull")
+        self.assertEqual(code, 1)
+        self.assertRegex(err, r"^Error: .*run git switch main there, or.*privateFork.*\n$")
 
     def test_a_refused_pull_is_one_error_line_and_exit_1(self) -> None:
         self.up.commit("local.txt", "local\n", self.up.checkout)
@@ -366,6 +440,14 @@ class KickoffTest(SyncCase):
                 self.assertEqual(section["target"], "origin/main")
                 self.assertNotIn("pull", section)
                 self.assertFalse(self.recording.fetched())
+
+    def test_the_target_note_is_printed_with_kickoffs_notes(self) -> None:
+        self.up.push_commits(1, branch="priv")
+        git(self.up.checkout, "fetch", "-q", "origin")
+        git(self.up.checkout, "switch", "-q", "-c", "priv", "--track", "origin/priv")
+        _, section, err = self.kick("manual", "captain")
+        self.assertEqual(section["target"], "origin/priv")
+        self.assertIn("Note: following origin/priv", err)
 
     def test_an_unrecorded_answer_points_to_the_setup_check(self) -> None:
         self.assertIn("fleet_setup_check.py", self.kick(None, "coder")[1]["sync"])

@@ -222,6 +222,9 @@ def skills_checkout_section(ctx: Context, checkout: Path) -> dict:
         return section
     goal = skills_sync.target(ctx.git, checkout)
     section["target"] = goal.ref
+    for line in (goal.note, goal.warning):
+        if line and ctx.notes:
+            print(line, file=ctx.notes)
     if answer == "kickoff" and ctx.agent.casefold() == ctx.captain_name.casefold():
         try:
             section["pull"] = skills_sync.pull(ctx.git, checkout)
