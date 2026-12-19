@@ -135,13 +135,16 @@ An existing root with an unknown IANA zone is an error and is never repaired by 
 
 ## Skills Sync
 
-Traces To: R-SETUP-008
+Traces To: R-SETUP-008, R-SETUP-009
 
 The skills checkout is the dotagents clone that holds the running `agent-fleet` skill, such as `~/.agents`: the folder four levels above `agent_fleet_lib/skills_sync.py`, found from the script's own resolved path.
-Its target is the private fork's branch when one is in use, else upstream `main`:
+Its target is the first of these that applies:
 
-- When the local git config key `dotagents.privateFork.remote` is set, as [Private Forks](private-forks.md#configuration) defines, the target is that remote's `dotagents.privateFork.branch`, default `priv`.
-- Otherwise the target is `origin/main`.
+1. When the local git config key `dotagents.privateFork.remote` is set, as [Private Forks](private-forks.md#configuration) defines, the target is that remote's `dotagents.privateFork.branch`, default `priv`.
+2. When the checked-out branch is not `main` and has an upstream on a remote, from its `branch.<name>.remote` and `branch.<name>.merge` config, the target is that upstream.
+   `pull` and `behind` print a `Note:` line on standard error that names the upstream and the commands that make it explicit: `git config dotagents.privateFork.remote <remote>` and `git config dotagents.privateFork.branch <branch>`, or `just private-fork-setup <private-remote-url>`.
+3. Otherwise the target is `origin/main`.
+   When another branch or a detached HEAD is checked out, `behind` prints a `Warning:` line on standard error that the count compares with `origin/main`, not with what the checkout follows.
 
 The setup step asks how to keep the checkout current and offers three answers:
 
@@ -168,8 +171,8 @@ skills_sync.py uninstall [--dry-run]
 
 - `pull` fetches the target branch and fast-forwards the checkout to it with `git merge --ff-only`.
   It never commits, resets, stashes, or discards anything, and git keeps uncommitted changes to files the pull does not update.
-  When it cannot fast-forward it changes nothing, prints one `Error:` line that names the cause and the remedy, and exits 1: the checkout is on another branch or detached (switch to the target branch), it has local commits the target lacks (push or move them to a branch, then reset to the target), or git refused for local changes to files the pull updates (commit or discard them).
-- `behind` prints how many commits the checkout is behind the last fetched target, without fetching.
+  When it cannot fast-forward it changes nothing, prints one `Error:` line that names the cause and the remedy, and exits 1: the checkout is on another branch or detached (switch to the target branch; under the `origin/main` fallback the remedy also names the private fork setting and giving the branch an upstream), it has local commits the target lacks (push or move them to a branch, then reset to the target), or git refused for local changes to files the pull updates (commit or discard them).
+- `behind` prints how many commits the checkout is behind the last fetched target, naming the target ref, without fetching.
 - `install` follows the [Local Runner](private-forks.md#scheduling) scheduling of the private fork sync: it renders the scheduler files from the skill's `references/skills-sync/` templates (`plist.tmpl`, or `service.tmpl` and `timer.tmpl`), and starts them, and it runs only when the operator runs it.
   macOS gets `~/Library/LaunchAgents/com.dotagents.skills-sync.<id>.plist`, loaded with `launchctl bootstrap gui/<uid>`, logging to `~/Library/Logs/dotagents-skills-sync.<id>.log`.
   Linux gets `dotagents-skills-sync-<id>.service` and `.timer` under `${XDG_CONFIG_HOME:-~/.config}/systemd/user/`, with `Persistent=true`, enabled with `systemctl --user enable --now`.
@@ -184,6 +187,7 @@ skills_sync.py uninstall [--dry-run]
 Under every answer, kickoff prints a `skills_checkout` section with the checkout path, the target, the recorded answer, and how many commits the checkout is behind the target as last fetched; kickoff fetches only for the `kickoff` answer.
 For the `kickoff` answer, the captain's kickoff runs `pull` first; another agent's kickoff does not pull.
 A pull that cannot fast-forward prints a `Note:` line with the remedy and kickoff goes on; it does not change kickoff's exit status.
+The target's `Note:` or `Warning:` line, when there is one, is printed with kickoff's other notes.
 A behind count that cannot be read, such as a target never fetched, shows the reason in place of the count.
 
 ## The Setup Flow
