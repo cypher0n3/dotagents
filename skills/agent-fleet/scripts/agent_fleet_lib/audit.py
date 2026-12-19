@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import re
 from pathlib import Path
+from typing import TextIO
 
 from . import eventlog, fleet_config, yaml_lite
 from .errors import FleetError
@@ -54,9 +55,10 @@ def _records(log: Path | None) -> dict[str, str]:
     return records
 
 
-def raw_herdr_hits(config: fleet_config.FleetConfig, log: Path | None = None) -> dict[str, list[dict]]:
+def raw_herdr_hits(config: fleet_config.FleetConfig, log: Path | None = None,
+                   notes: TextIO | None = None) -> dict[str, list[dict]]:
     """Keep every exceptional call visible, classifying only matching final records as documented."""
-    config.ensure_agents()
+    config.ensure_agents(notes, dry_run=True)
     work_root = config.require_work_root()
     records = _records(log)
     result: dict[str, list[dict]] = {'unexplained': [], 'documented_exceptions': []}

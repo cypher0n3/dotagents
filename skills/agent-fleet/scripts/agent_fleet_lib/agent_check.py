@@ -24,9 +24,9 @@ def run(io, fleet: str, api: Api, show_all: bool = False) -> int:
     found = agent_live.seats(io, merged, reported=raw)
     if config.entries != entries:
         entries = config.entries
-    config.ensure_agents(io.err)
+    config.ensure_agents(io.err, dry_run=True)
     problems = api.problems(config, entries, io, fleet)
-    problems.extend(config.lane_problems())
+    problems.extend(config.lane_problems(missing_ok=True))
     if problems:
         raise FleetError("; ".join(problems))
     rows = _differences(config, entries, found)
