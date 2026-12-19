@@ -395,7 +395,7 @@ Any other placeholder in a template is a configuration error that names the temp
 - `entry set NAME KEY VALUE` sets one value, `entry set NAME args --arg VALUE [--arg VALUE ...]` replaces the args list, and `entry unset NAME KEY` removes a key.
 - `entry remove NAME` deletes the entry only.
   The agent, its home, and its inbox stay.
-- `entry validate` runs the checks in [Schema File](#schema-file).
+- `entry validate` runs the checks in [Schema File](#schema-file) and changes nothing.
 
 `entry add` refuses a name that exists and names `entry set`.
 The other entry commands that name one agent refuse an unknown name and list the known ones.
@@ -676,6 +676,7 @@ When set on an agent outside a lane, or different from the containing lane, repo
 Changing the key does not move the peer: move its folder too, and the check fails until they match.
 Report a peer folder with no map entry.
 Before checking a known map agent's home, complete its paths through [Missing Inboxes](#missing-inboxes) and print creation notes instead of reporting a repaired home missing.
+A command that only reports runs that step as a dry run, so it notes the missing home and does not also report it as an error.
 Refuse a lane name that equals any agent name case-insensitively, naming both, because both todo assignment and message addressing would be ambiguous.
 
 ## Missing Inboxes
@@ -692,7 +693,9 @@ A file where one of the folders belongs is left in place for the caller to repor
 A path another sender creates first, between the check and the creation, is already there: it is neither an error nor noted.
 With a custom `layout.inbox`, a missing peer's inbox is worked out from the same lane folder as its new home.
 An unknown agent is refused without creating a folder; a lane is not an agent and has no inbox.
-Kickoff, fleet entry validation, audit, `herdr_send.py`, [Agent Mail](agent-mail.md), daemon wake and alert writes, setup, and the meta-repository check use this one helper; peer inboxes are created in the lane subfolder.
+Kickoff, `herdr_send.py`, [Agent Mail](agent-mail.md), daemon wake and alert writes, setup, and the meta-repository check use this one helper; peer inboxes are created in the lane subfolder.
+`fleet_agents.py entry validate`, `fleet_agents.py agent check`, and kickoff's raw-herdr audit only report: they run the helper as a dry run for every known agent, so they create nothing and print `Note: would create <path>` for each missing path.
+The agent check's registration of a detected agent still completes that agent's paths, as [Detected Agents](#detected-agents) says.
 
 ## Promotion Scope
 
