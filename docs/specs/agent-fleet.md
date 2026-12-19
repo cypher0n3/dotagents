@@ -337,7 +337,7 @@ Briefs in spec or ground-truth-bound lanes carry a definition-of-done citation.
 
 ## Kickoff Ritual
 
-Traces To: R-FLEET-004, R-FLEET-015, R-FLEET-027, R-FLEET-028, R-FLEET-067, R-FLEET-069, R-FLEET-070, R-FLEET-071, R-SETUP-008
+Traces To: R-FLEET-004, R-FLEET-015, R-FLEET-027, R-FLEET-028, R-FLEET-067, R-FLEET-069, R-FLEET-070, R-FLEET-071, R-SETUP-008, R-SETUP-009
 
 A task-start script is run at the START of every task and after any compaction instead of trusting memory.
 The kickoff rules point to [Safe-Send Integration](#safe-send-integration) instead of copying send rules or offering a raw-send alternative.
