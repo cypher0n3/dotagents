@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import contextlib
 import io
+import json
 import shutil
 import unittest
 from pathlib import Path
@@ -309,9 +310,11 @@ class SetupCheckTest(unittest.TestCase):
         self.assertEqual(item(document, "herdr", "herdr-running")["status"], "wrong")
 
     def test_ephemeral_seat_is_information(self) -> None:
-        self.world.herdr.answers[("agent", "list")] = agent_list_json(agent("w:2", "scratch", "pi"))
+        self.world.herdr.answers[("agent", "list")] = agent_list_json(agent("w:2", "pi-scratch", "pi"))
+        self.world.herdr.answers[("workspace", "list")] = json.dumps(
+            {"result": {"workspaces": [{"workspace_id": "w", "label": "demo"}]}})
         code, document, _, _ = self.world.run("--fleet", "demo")
-        entry = item(document, "herdr", "seat-scratch")
+        entry = item(document, "herdr", "seat-pi-scratch")
         self.assertEqual((code, entry["status"]), (0, "info"))
         self.assertIn("pane w:2", entry["detail"])
 

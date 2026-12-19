@@ -76,7 +76,7 @@ class SetupRoleTests(unittest.TestCase):
         settings = settings_mod.Settings("demo")
         report = report_mod.Report()
         setup_agents.check_herdr(lambda _argv: agent_list_json(agent("w1:p2", "pi-unit1")),
-                                 lambda _command: "/bin/herdr", settings, report)
+                                 lambda _command: "/bin/herdr", settings, report, workers={"w1"})
         detail = next(item["detail"] for item in report.items if item["id"] == "seat-pi-unit1")
         self.assertIn("fleet demo", detail)
         self.assertIn("ephemeral", detail)
