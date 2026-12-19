@@ -79,6 +79,21 @@ def audit_exit(root: Path, settings: dict) -> None:
     (root / 'exit-audit.json').write_text(json.dumps(data), encoding='utf-8')
 
 
+def record_running(settings: dict) -> Path | None:
+    """Write the running-process record Claude Code keeps while a session runs.
+
+    A fake, because the real program cannot run in a test: the relaunch reads this record to confirm a resume.
+    """
+    folder = settings.get('running_dir')
+    if not folder or '--resume' not in sys.argv:
+        return None
+    session = sys.argv[sys.argv.index('--resume') + 1]
+    path = Path(folder) / f'{os.getpid()}.json'
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps({'pid': os.getpid(), 'sessionId': session, 'cwd': os.getcwd()}), encoding='utf-8')
+    return path
+
+
 def main() -> None:
     """Display a ready prompt and respond only to lifecycle commands."""
     root = Path(os.environ['DOTAGENTS_STUB_ROOT'])
@@ -95,6 +110,7 @@ def main() -> None:
         return
     time.sleep(settings.get('startup_delay', 0))
     print('\033[2J\033[H', end='', flush=True)
+    running = record_running(settings)
     report(kind, settings.get('session', 'sess-1'), settings.get('state', 'idle'), announce=True)
     print(shlex.join([kind, *sys.argv[1:]]), flush=True)
     print(settings.get('startup_output', ''), flush=True)
@@ -127,6 +143,8 @@ def main() -> None:
                 print(screen, flush=True)
                 continue
             time.sleep(settings.get('quit_delay', 0))
+            if running:
+                running.unlink(missing_ok=True)
             print(settings.get('quit_output', ''), flush=True)
             time.sleep(settings.get('exit_delay', 0))
             if kind == 'xorc':
