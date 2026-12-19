@@ -31,6 +31,7 @@ REAL_HERDR_MODULES = frozenset({
     "test_fleet_agent_claude",
     "test_fleet_agent_codex_quit",
     "test_fleet_agent_exited",
+    "test_fleet_agent_home_move",
     "test_fleet_agent_launch_session",
     "test_fleet_agent_matrix",
     "test_fleet_agent_polling",

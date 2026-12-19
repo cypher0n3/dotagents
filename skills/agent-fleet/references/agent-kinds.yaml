@@ -103,7 +103,11 @@ agent_kinds:
       step: prompt_per_folder
       detail: "The first start in a new folder shows a folder-trust dialog, which herdr reports as blocked. The tool does not answer. Accept the dialog, then run the remaining command the tool printed."
       record: "~/.claude.json, projects.\"<path>\".hasTrustDialogAccepted, where <path> is the agent home or any ancestor up to and including the git root. When the home has no git root, only the home is checked."
-    notes: "Verified live 2026-12-11. A brief saying 'show me the plan, do not edit' only drafts. A new /goal replaces the active one and restarts the goal timer. After Esc the goal stays active, so /goal resume continues it."
+    session_scope: start_folder
+    session_files:
+      transcripts: "~/.claude/projects/{folder}"
+      running: "~/.claude/sessions"
+    notes: "Verified live 2026-12-11. Session scope checked live 2026-12-19 on Claude Code 2.1.345 with throwaway sessions in scratch folders: a session is filed as ~/.claude/projects/<slug>/<uuid>.jsonl, where <slug> is the resolved start folder with each character other than an ASCII letter or digit replaced by one hyphen; --resume <uuid> from another folder, headless or interactive, still found it and kept writing it under the old folder; after the file was moved to the new folder's slug, --resume <uuid> from the new folder resumed it there; an interactive resume does not write the transcript until the first turn, and ~/.claude/sessions/<pid>.json holds sessionId and cwd while the process runs and is removed at exit. A brief saying 'show me the plan, do not edit' only drafts. A new /goal replaces the active one and restarts the goal timer. After Esc the goal stays active, so /goal resume continues it."
 
   codex:
     verified: true
@@ -157,9 +161,10 @@ agent_kinds:
       detail: "The first start in a new folder asks to trust it. The tool does not answer. Accept the dialog, then run the remaining command the tool printed."
       record: "~/.codex/config.toml, [projects.\"<path>\"] trust_level = \"trusted\", where <path> is the agent home or any ancestor up to and including the git root. When the home has no git root, only the home is checked."
     blocked_pattern: '^\s*1\.\s+Trust and continue\b'
+    session_scope: global
     detection_gaps:
       - "The first-start trust dialog can be reported as idle; blocked_pattern keys on the choice row '1. Trust and continue'."
-    notes: "Verified live 2026-12-11 with plain {brief} and continue; the fleet keeps the TASK: prefix so plain-prompt dispatches stay greppable. A mid-turn message is applied at the next tool boundary."
+    notes: "Verified live 2026-12-11 with plain {brief} and continue; the fleet keeps the TASK: prefix so plain-prompt dispatches stay greppable. A mid-turn message is applied at the next tool boundary. session_scope global is unverified: on 2026-12-19 codex was not installed for a live check; its rollout files sit under ~/.codex/sessions by date, not by folder, per session_source."
 
   cursor:
     verified: true
@@ -303,7 +308,8 @@ agent_kinds:
     delivery:
       mode: prompt
     session_source: "Unverified; confirm the session UUID before resuming."
-    notes: "Safe-send delivery tested; lifecycle remains unverified. See skills/herdr/references/safe-send.md#grok for supported frames and delivery limits."
+    session_scope: start_folder
+    notes: "Safe-send delivery tested; lifecycle remains unverified. session_scope start_folder is from Grok's own user guide (sessions, 2026-12-19), not a live resume: sessions are stored under ~/.grok/sessions/<url-encoded cwd>/<id>/, and a session that cannot be resumed from this directory opens the picker. It has no session_files, so a relaunch that would move a grok session refuses. See skills/herdr/references/safe-send.md#grok for supported frames and delivery limits."
 
 # Field descriptions:
 #
@@ -371,5 +377,12 @@ agent_kinds:
 # session_source: string - Source of {session_uuid}: a herdr agent get field or a regex on the pane's resume line.
 # quit_line: object - pattern is the exit's resume sample. A missing line stops and does not start.
 #   herdr false means the tool does not resume herdr's agent_session.
+#
+# session_scope: start_folder or global - Whether the kind files each session under the folder it started in.
+#   Record the date and source of the finding in notes, and say when it was not checked live.
+# session_files: object - For a start_folder kind whose sessions a relaunch can move to the agent's home.
+#   transcripts: folder of <id>.jsonl and an optional <id>/ folder; running: folder of one JSON record per running
+#   process with sessionId and cwd. ~ is the user's home; {folder} is the resolved start folder with each character
+#   other than an ASCII letter or digit replaced by -.
 #
 # notes: string - Implementation notes and verification status.
