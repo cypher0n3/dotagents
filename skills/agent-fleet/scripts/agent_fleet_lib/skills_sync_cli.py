@@ -46,11 +46,15 @@ def _run(args, io: Io) -> None:
     """Run one command; a failure raises FleetError."""
     if args.command in ("pull", "behind") and not is_clone(io.checkout):
         raise FleetError(f"the skills checkout {io.checkout} is not a git clone; nothing to sync")
-    if args.command == "pull":
-        print(pull(io.git, io.checkout), file=io.out)
-        return
-    if args.command == "behind":
+    if args.command in ("pull", "behind"):
         goal = target(io.git, io.checkout)
+        if goal.note:
+            print(goal.note, file=io.err)
+        if args.command == "pull":
+            print(pull(io.git, io.checkout), file=io.out)
+            return
+        if goal.warning:
+            print(goal.warning, file=io.err)
         print(f"{behind(io.git, io.checkout, goal)} commit(s) behind {goal.ref} as last fetched", file=io.out)
         return
     if args.command == "install" and not args.at:
