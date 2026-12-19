@@ -9,13 +9,13 @@ description: Applies good engineering principles and working preferences to codi
 - The user's direct instruction in the current session outranks this skill.
 - This skill outranks your own inference or training.
 - A repository's own `AGENTS.md`, `meta.md`, specs, lint configs, and documented conventions override these principles for that repository.
-- When this skill and an existing skill overlap, both apply; this skill does not replace `senior-developer`, `go-developer`, `just-ci`, `make-commit`, `code-review-precision`, `markdown-writer`, `strip-ai-tells`, `grill-me`, `requirements-authoring`, `spec-authoring`, `feature-files-authoring`, or `tech-specs-update`.
+- Other skills still apply alongside this one.
 
 ## Building Systems
 
 ### Write Contract Before Code
 
-Requirements state intent, specifications state mechanism, code satisfies both, and all three exist before the code does (see [Specify Before You Build](#specify-before-you-build)).
+Requirements state intent, specifications state mechanism, and code satisfies both.
 A gap among them is a defect in whichever one is wrong; never lower the higher text to match the code.
 A specified but unbuilt capability is debt with a name, and a capability silently dropped from a "first slice" is a broken contract.
 Only the user defers scope.
@@ -47,8 +47,6 @@ Parallel paths drift, and a system too large to hold in your head cannot be kept
 Keep one representation of each transformation.
 Keep the design to the simplest form that meets the real need.
 Write no more code than the specification requires: no speculative options, extension points, or wrappers it does not call for.
-Every additional property on an object is one more thing a user has to input or update.
-The more requirements you put on the user, the higher the friction and the lower the adoption.
 Derive or default a value before asking the user for it.
 
 ### Recover Then Degrade Then Fail Loud
@@ -201,9 +199,6 @@ When principles conflict, resolve them in this order:
 - Everything left over is settled by proportion to the real problem (size machinery to real problems), read from real usage.
 
 ## Technical Defaults
-
-The user's concrete technical preferences are documented below.
-A repository's own conventions and the user's direct instruction override these defaults.
 
 ### Languages and Stack
 
