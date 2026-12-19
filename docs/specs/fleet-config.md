@@ -6,7 +6,7 @@ This specification defines the fleet configuration file `fleet-config.yaml` and 
 It moved out of [Agent Fleet Coordination](agent-fleet.md#fleet-configuration-and-agent-file-layout) to keep that document within the line limit.
 The fleet requirements stay in [Agent Fleet Coordination Requirements](agent-fleet-requirements.md); lane outcomes are in [Peer Agents in Lanes Requirements](peer-agents-requirements.md).
 
-Traces To: R-FLEET-003, R-FLEET-004, R-FLEET-006, R-FLEET-013, R-FLEET-019, R-FLEET-020, R-FLEET-052, R-FLEET-067 through R-FLEET-076, R-FLEET-124, R-FLEET-126 through R-FLEET-139, R-META-006, R-META-010, R-META-015
+Traces To: R-FLEET-003, R-FLEET-004, R-FLEET-006, R-FLEET-013, R-FLEET-019, R-FLEET-020, R-FLEET-052, R-FLEET-067 through R-FLEET-076, R-FLEET-124, R-FLEET-126 through R-FLEET-139, R-FLEET-184 through R-FLEET-187, R-META-006, R-META-010, R-META-015
 
 ## Purpose
 
@@ -557,6 +557,49 @@ The same way the budget grant check does, this guards against mistakes and is no
 
 Herdr does not report a model or an effort, so the check lists both as `unverified` and never claims they match.
 It exits 3 when it finds `unlisted`, `wrong_kind`, or `wrong_home`, and 0 otherwise.
+
+## Relaunch Into the Configured Home
+
+Traces To: R-FLEET-184, R-FLEET-185, R-FLEET-186, R-FLEET-187
+
+The requirements are in [Relaunch Into the Configured Home Requirements](relaunch-home-requirements.md).
+
+### Kind Fields
+
+Each kind in `skills/agent-fleet/references/agent-kinds.yaml` may set these keys, and its `notes` give the date and source of the finding (R-FLEET-187):
+
+- `session_scope`: `start_folder` when the kind files each session under the folder it started in, or `global` when one store serves every folder.
+- `session_files`: where a `start_folder` kind keeps its files, for a kind whose sessions the tool can move.
+  `transcripts` is the folder that holds `<id>.jsonl` and an optional `<id>/` folder for one start folder.
+  `running` is the folder that holds one JSON record per running process, with `sessionId` and `cwd` fields.
+  A leading `~` is the user's home.
+  `{folder}` is the resolved start folder with each character other than an ASCII letter or digit replaced by one `-`, so `/.` becomes `--`.
+
+### Order
+
+This applies to an up relaunch that resumes, so not to `--fresh` or to a down relaunch.
+
+1. Before the exit, read the seat's `cwd` from `herdr agent list`.
+   A move is planned when the kind's `session_scope` is `start_folder`, the `cwd` is set, and it resolves to a folder other than the resolved home.
+2. A planned move for a kind with no `session_files` stops before the exit, with an `Error:` line that says nothing was closed and names `agent relaunch NAME --fresh`.
+3. `--dry-run` and the pre-exit checks show `session_move` with the `from` folder and the `to` home.
+4. After the exit and the existing wait for the shell and the released name, and once the session id is known, the tool checks again that the pane's shell is the foreground and herdr no longer lists the name.
+   When either fails, it stops: `NAME is not offline in PANE; nothing was moved`, naming `agent stop NAME` and then `agent relaunch NAME`.
+5. The id must have the UUID form 8-4-4-4-12 of hex digits, so it cannot name another path.
+6. The source is `<id>.jsonl` in the old folder's `transcripts`, with the `<id>/` folder beside it when one exists.
+   The target is the same names in the home's `transcripts`.
+   A missing source file, or a target file or folder that already exists, stops the relaunch.
+7. The tool creates the target folder, renames the file, and then renames the folder.
+   When the folder rename fails, the file is renamed back before the stop.
+8. The start runs in the home as before.
+   After it reaches ready and the naming send took, the tool polls, within the exit-seen bound, the `running` folder for a record whose `sessionId` is the id and whose `cwd` resolves to the home.
+   The record is written by the process and removed when it exits, so a match is the started agent.
+
+A stop at steps 4 through 7 comes after the exit, so the tool appends `agents stop NAME pane=PANE session=ID` first; a later `agent relaunch NAME` then resumes that id as a down relaunch, which does not move files.
+The `Error:` line names the path at fault and the remedy, and no session file is overwritten or deleted.
+
+A confirmed resume reports the session, as before, and adds `moved` with the `from` and `to` transcript folders.
+An unconfirmed start logs `session=unknown`, reports `session: null` and `resumed: false`, and exits 1 with an `Error:` line that names `agent relaunch NAME --session ID`.
 
 ## Backend Source
 
