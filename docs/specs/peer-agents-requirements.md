@@ -65,3 +65,28 @@ Configuration validation SHALL reject a lane whose peers name different dispatch
 ### R-PEER-014: Shared Work Role
 
 Configuration validation SHALL reject a lane whose peers have different optional `role` values, including a supplied role beside an omitted role.
+
+### R-PEER-015: Turn an Agent Into a Lane
+
+`fleet_agents.py entry lane --from <agent> --lane <lane>` SHALL move the agent's home, with its own `AGENTS.md` and its whole inbox, to the lane's peer folder, named by `--peer` or by default the agent's own name.
+Unread messages, the `read/` history, and the inbox `.gitignore` SHALL arrive unchanged, so no message is lost or delivered again.
+The agent's entry SHALL gain `lane: <lane>` and keep its role and captain.
+`--add N` SHALL make sure the lane holds at least N peers besides the converted agent, each new peer with its own entry copied from the converted one, its own home, and its own inbox.
+
+### R-PEER-016: Lane Conversion References
+
+When the peer name differs from the agent name, the conversion SHALL rename the agent in the agents map, in every other entry's `captain`, in the assignee and `claimed_by` of every open task on the board, and in the hang watch list.
+Closed tasks SHALL keep the name they were recorded with.
+
+### R-PEER-017: Lane Conversion Refusals
+
+The conversion SHALL refuse with an error naming the cause, and change nothing, when the agent is running or its state cannot be read, when the lane name equals an agent name, when the peer name is invalid, reserved, or taken, when the peer folder already exists, or when a rename would move an `in_progress` claim the agent holds.
+
+Rationale: a running agent writes into the folder being moved, and an in-progress claim is held by a live session under its old name; its captain releases it first.
+
+### R-PEER-018: Lane Conversion Plan and Repeat
+
+The conversion SHALL run every check before it changes anything.
+`--dry-run` SHALL print the full plan and change nothing.
+A repeated conversion that finds the work already done SHALL report that there is nothing to do and change nothing.
+The conversion SHALL NOT write a lane's shared `AGENTS.md`; when none exists it SHALL print a note naming where shared instructions go.

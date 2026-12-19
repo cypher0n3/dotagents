@@ -13,7 +13,7 @@ from typing import TextIO
 
 from fleet_config import unique_named
 
-from . import agent_run, backends, cli_tolerance, eventlog, fleet_config, kinds, yaml_lite
+from . import agent_run, backends, cli_tolerance, eventlog, fleet_config, kinds, lane_entry, yaml_lite
 from .errors import EXIT_ERROR, EXIT_USAGE, FleetError
 from .names import FLEET_SYNONYMS, require_fleet
 from .paths import config_dir, state_dir
@@ -218,6 +218,12 @@ def _parser():
     clear.add_argument("key")
     _fleet(commands.add_parser("remove", help="Delete an entry")).add_argument("name")
     _fleet(commands.add_parser("validate", help="Check the file"))
+    lane = _fleet(commands.add_parser("lane", help="Turn an agent into a peer of a lane"))
+    lane.add_argument("--from", dest="source", required=True, help="The agent to move into the lane")
+    lane.add_argument("--lane", required=True, help="The lane name")
+    lane.add_argument("--peer", help="The peer's name (default: the agent's name)")
+    lane.add_argument("--add", type=int, default=0, help="Make sure the lane has N more peers")
+    lane.add_argument("--dry-run", action="store_true", help="Print the plan and change nothing")
     return parser
 
 
@@ -345,6 +351,11 @@ def _validate(io: Io, _args, fleet: str) -> None:
     _emit(io, {"valid": True, "path": str(path)})
 
 
+def _lane(io: Io, args, fleet: str) -> None:
+    lane_entry.run(io, args, fleet, lane_entry.Api(loaded=_loaded, find=_find, write=_write, append=_append,
+                                                   emit=_emit))
+
+
 def _loaded(io: Io) -> tuple[object, Path, dict]:
     """Return the config, the project file, and its document. A missing file is an empty map."""
     config = fleet_config.load(io.env, io.cwd)
@@ -360,9 +371,21 @@ def _loaded(io: Io) -> tuple[object, Path, dict]:
 
 def _commit(io: Io, fleet: str, action: str, name: str, change: Callable[[dict], tuple[object, object]],
             *, key: str = "") -> None:
-    """Validate the edited document, then write it and append the old and new values.
+    """Validate and write the edited document, then append the old and new values while still holding the lock."""
 
-    The lock covers the load, the change, the validation, and the write, the same lock a policy edit holds.
+    def written(old: object, new: object) -> None:
+        subject = f"{action} {name}" + (f" {key}" if key else "")
+        _append(io, fleet, f"agents {subject} old={_span(old)} new={_span(new)}")
+        _emit(io, {"action": action, "name": name})
+
+    _write(io, fleet, change, written=written)
+
+
+def _write(io: Io, fleet: str, change: Callable[[dict], tuple[object, object]], *, dry_run: bool = False,
+           written: Callable[[object, object], None] | None = None) -> tuple[object, object]:
+    """Apply change to the agents map and validate the result; unless dry_run, write it and call written.
+
+    The lock covers the load, the change, the validation, the write, and written, the same lock a policy edit holds.
     """
     config = fleet_config.load(io.env, io.cwd)
     path = fleet_config.writable_path(config)
@@ -374,6 +397,8 @@ def _commit(io: Io, fleet: str, action: str, name: str, change: Callable[[dict],
         problems = _problems(config, _plain_entries(entries), io, fleet)
         if problems:
             raise FleetError("; ".join(problems))
+        if dry_run:
+            return old, new
         config_dir(io.env, io.home, fleet, adopt=True)
         if config.fleet_name is not None:
             container = yaml_lite.load(path)
@@ -382,9 +407,9 @@ def _commit(io: Io, fleet: str, action: str, name: str, change: Callable[[dict],
             container = document
         fleet_terms.config(container)
         yaml_lite.dump_checked(container, path)
-        subject = f"{action} {name}" + (f" {key}" if key else "")
-        _append(io, fleet, f"agents {subject} old={_span(old)} new={_span(new)}")
-        _emit(io, {"action": action, "name": name})
+        if written is not None:
+            written(old, new)
+    return old, new
 
 
 def _agents(document: dict) -> dict:
@@ -507,5 +532,5 @@ def _span(value: object) -> str:
 
 _COMMANDS = {
     "list": _list, "show": _show, "add": _add, "set": _set, "unset": _unset, "remove": _remove,
-    "validate": _validate,
+    "validate": _validate, "lane": _lane,
 }

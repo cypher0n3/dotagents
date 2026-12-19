@@ -58,6 +58,10 @@ A lane groups peers doing the same kind of work, such as `builders`; a peer is o
   A `lane` key must match the containing folder's lane.
   Report a peer folder with no entry.
   Setup and the fleet tools create a known agent's missing home, inbox, `read/`, and `.gitignore` with a `Note:`; they refuse symlink escapes and give an unknown name no paths.
+- To turn a stopped agent into a peer, run `fleet_agents.py entry lane --from <agent> --lane <lane> [--peer <name>] [--add N]`, with `--dry-run` first.
+  It moves the folder and inbox whole, sets `lane`, and with `--peer` renames the agent on the board's open tasks and the hang watch list.
+  It refuses a running agent, a lane named like an agent, and a rename that would move an `in_progress` claim; release that claim first.
+  Put shared lane instructions in `+<lane>/AGENTS.md` by hand.
 
 ## Instruction Order
 
