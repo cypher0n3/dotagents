@@ -6,9 +6,31 @@
   "required": ["todos"],
   "properties": {
     "meta": {"type": "object", "properties": {"title": {"type": "string"}, "created": {"type": "string", "format": "date-time"}, "updated": {"type": "string", "format": "date-time"}}},
+    "config": {"$ref": "#/$defs/config"},
     "todos": {"type": "array", "items": {"$ref": "#/$defs/task"}}
   },
   "$defs": {
+    "name": {"type": "string", "pattern": "^[a-z][a-z0-9_-]{0,31}$"},
+    "config": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "ref_kinds": {"type": "array", "items": {"$ref": "#/$defs/name"}, "uniqueItems": true},
+        "trackers": {"type": "object", "additionalProperties": {"$ref": "#/$defs/tracker"}}
+      }
+    },
+    "tracker": {
+      "type": "object",
+      "required": ["type"],
+      "additionalProperties": false,
+      "properties": {"type": {"type": "string", "enum": ["github", "gitlab", "jira", "other"]}, "url": {"type": "string", "minLength": 1}}
+    },
+    "ref": {
+      "type": "object",
+      "required": ["kind", "id"],
+      "additionalProperties": false,
+      "properties": {"kind": {"$ref": "#/$defs/name"}, "tracker": {"$ref": "#/$defs/name"}, "id": {"type": "string", "minLength": 1}, "url": {"type": "string", "minLength": 1}}
+    },
     "task": {
       "type": "object",
       "required": ["title"],
@@ -32,6 +54,7 @@
         "tags": {"type": "array", "items": {"type": "string"}, "uniqueItems": true},
         "repos": {"type": "array", "items": {"type": "string", "minLength": 1}, "uniqueItems": true},
         "lands_together": {"type": "boolean"},
+        "refs": {"type": "array", "items": {"$ref": "#/$defs/ref"}},
         "due": {"type": "string", "format": "date"},
         "created": {"type": "string", "format": "date-time"},
         "completed": {"type": "string", "format": "date-time"},

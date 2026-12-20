@@ -2,25 +2,35 @@
 
 from __future__ import annotations
 
+import sys
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
+from . import ref_config, refs
 from .display import print_task_line, print_task_tree
+from .errors import TodosError
 from .loading import load_view
-from .models import OPEN_STATUSES, TaskFilters, Todo, parse_todo, priority_sort_key, require_task
+from .models import OPEN_STATUSES, TaskFilters, Todo, ancestors, parse_todo, priority_sort_key, require_task
 
 
 def list_todos(
     file_path: Path, kind_filter: str, *, status_filter: str | None = None,
     priority_filter: str | None = None, tag_filter: str | None = None, repo_filter: str | None = None,
+    ref_filter: list[refs.Spec] | None = None, any_ref: bool = False, search: str | None = None,
 ) -> int:
     """List tasks matching the filters; only open tasks unless a status is given."""
     data = load_view(file_path)
+    if ref_filter:
+        settings = ref_config.load(data)
+        try:
+            ref_filter = [refs.resolve_spec(spec, settings, sys.stderr) for spec in ref_filter]
+        except ValueError as error:
+            raise TodosError(str(error)) from error
     filters = TaskFilters(kind=kind_filter, status=status_filter, priority=priority_filter, tag=tag_filter,
-                          repo=repo_filter)
+                          repo=repo_filter, refs=ref_filter, any_ref=any_ref, search=search)
     todos: list[Todo] = []
-    _collect_tasks(data["todos"], filters, todos)
+    _collect_tasks(data["todos"], filters, todos, [])
     todos.sort(key=lambda t: (
         priority_sort_key(t.priority),
         t.created if t.created else datetime.max.replace(tzinfo=timezone.utc),
@@ -31,7 +41,8 @@ def list_todos(
         f"{name}={value}" for name, value in
         (("status", status_filter), ("priority", priority_filter), ("tag", tag_filter), ("repo", repo_filter))
         if value
-    ]
+    ] + [f"ref={spec.text()}" for spec in ref_filter or []] + (["any"] if any_ref and ref_filter else []) + (
+        [f"search={search}"] if search else [])
     label = "Todos" if status_filter else "Open todos"
     if not todos:
         print(f"No {label.lower()} found ({', '.join(filter_parts)})")
@@ -46,8 +57,9 @@ def list_todos(
     return 0
 
 
-def _collect_tasks(tasks: list[dict[str, Any]], filters: TaskFilters, todos: list[Todo]) -> None:
-    """Append matching tasks to todos.
+def _collect_tasks(tasks: list[dict[str, Any]], filters: TaskFilters, todos: list[Todo],
+                   inherited: list[tuple[dict, str]]) -> None:
+    """Append matching tasks to todos, each seeing the refs it inherits.
 
     Without a status filter, subtasks of closed tasks are skipped along with their parent.
     """
@@ -60,15 +72,40 @@ def _collect_tasks(tasks: list[dict[str, Any]], filters: TaskFilters, todos: lis
             and (not filters.priority or todo.priority == filters.priority)
             and (not filters.tag or filters.tag in raw.get("tags", []))
             and (not filters.repo or filters.repo in raw.get("repos", []))
+            and _ref_filters_hold(raw, filters, inherited)
         )
         if matches:
             todos.append(todo)
         if "subtasks" in raw and (filters.status or in_scope):
-            _collect_tasks(raw["subtasks"], filters, todos)
+            _collect_tasks(raw["subtasks"], filters, todos, refs.passed_down(raw, inherited))
+
+
+def _ref_filters_hold(raw: dict[str, Any], filters: TaskFilters, inherited: list[tuple[dict, str]]) -> bool:
+    """Return whether the --ref and --search filters hold for a task with its effective refs."""
+    if not filters.refs and not filters.search:
+        return True
+    held = [ref for ref, _ in refs.effective(raw, inherited)]
+    if filters.refs:
+        hits = [any(refs.matches(spec, ref) for ref in held) for spec in filters.refs]
+        if not (any(hits) if filters.any_ref else all(hits)):
+            return False
+    if filters.search:
+        needle = filters.search.casefold()
+        texts = [str(raw.get("title", "")), str(raw.get("description", "")), *(str(ref["id"]) for ref in held)]
+        return any(needle in text.casefold() for text in texts)
+    return True
 
 
 def show_todo(file_path: Path, task_id: str) -> int:
     """Print one task with every field that is set, and its subtasks."""
-    task, _ = require_task(load_view(file_path), task_id)
-    print_task_tree(task, show_subtasks=True)
+    data = load_view(file_path)
+    task, _ = require_task(data, task_id)
+    inherited = refs.inherited_from(ancestors(data["todos"], task) or [])
+    settings = ref_config.load(data) if inherited or _has_refs([task]) else None
+    print_task_tree(task, show_subtasks=True, refs_shown=(inherited, settings))
     return 0
+
+
+def _has_refs(tasks: list[dict[str, Any]]) -> bool:
+    """Return whether any task at any depth holds refs."""
+    return any(task.get("refs") or _has_refs(task.get("subtasks") or []) for task in tasks)

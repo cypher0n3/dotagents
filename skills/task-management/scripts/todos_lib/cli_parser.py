@@ -5,8 +5,10 @@ import sys
 from collections.abc import Callable
 from pathlib import Path
 
-from . import cli_tolerance
+from . import cli_tolerance, ref_help
 from .models import ASSIGNEE_KINDS, FILE_OPS, PRIORITIES, STATUSES
+from .ref_config import TRACKER_TYPES
+from .refs import parse_ref, parse_spec
 
 # (flag, help label, singular alias or None) for each list field.
 _LIST_FIELDS = (
@@ -15,6 +17,7 @@ _LIST_FIELDS = (
     ("repos", "repository names", "repo"),
     ("acceptance-criteria", "acceptance criteria", None),
 )
+_REF = "KIND:ID or KIND@TRACKER:ID"
 _FILE_SPEC = f"'PATH:OP', OP one of {'/'.join(FILE_OPS)}"
 # The command synonym table of docs/specs/cli-tolerance.md, todos.py section.
 _STATE = {"--state": "--status"}
@@ -48,23 +51,27 @@ def setup_arg_parser() -> cli_tolerance.TolerantParser:
     init.add_argument("--title", help="Meta title")
 
     lst = _command(sub, "list", "List tasks (open tasks unless --status is given)", dry_run=False,
-                   synonyms=_STATE)
+                   synonyms=_STATE, epilog=ref_help.LIST)
     lst.add_argument("kind", nargs="?", default="all", choices=["all", "human", "agent", "unassigned"],
                      help="Filter by assignee kind")
     lst.add_argument("--status", choices=STATUSES, help="Filter by status, including done or cancelled")
     lst.add_argument("--priority", choices=PRIORITIES, help="Filter by priority")
     lst.add_argument("--tag", help="Filter by tag, e.g. pool for evergreen pool tasks")
     lst.add_argument("--repo", help="Filter by a repository the task touches")
+    lst.add_argument("--ref", action="append", type=parse_spec, metavar="SPEC",
+                     help="Filter by a ref, own or inherited: KIND, KIND:ID, or KIND:PREFIX*; repeat to AND")
+    lst.add_argument("--any", action="store_true", help="Match tasks with any --ref given instead of all")
+    lst.add_argument("--search", help="Filter by text in the title, description, or ref IDs, ignoring case")
 
     _command(sub, "show", "Show a task with all fields and subtasks", task_id=True, dry_run=False)
 
-    add = _command(sub, "add", "Add a new task", synonyms=_STATE)
+    add = _command(sub, "add", "Add a new task", synonyms=_STATE, epilog=ref_help.ADD)
     add.add_argument("title", type=_free_text("TITLE"), help="Task title")
     add.add_argument("--id", help="Custom task ID (generated from the title if omitted)")
     add.add_argument("--parent", help="Parent task ID (creates a subtask)")
     _add_field_args(add, update=False)
 
-    upd = _command(sub, "update", "Update a task's fields", task_id=True, synonyms=_STATE)
+    upd = _command(sub, "update", "Update a task's fields", task_id=True, synonyms=_STATE, epilog=ref_help.UPDATE)
     upd.add_argument("--new-id", help="Rename the task ID (rewrites depends_on references)")
     upd.add_argument("--title", type=_free_text("--title"), help="New task title")
     upd.add_argument("--created", help="Created timestamp, ISO 8601 with time zone (empty string to clear)")
@@ -86,15 +93,36 @@ def setup_arg_parser() -> cli_tolerance.TolerantParser:
     meta.add_argument("--show", action="store_true", help="Show the meta section")
     meta.add_argument("--title", type=_free_text("--title"), help="Set meta title (empty string to clear)")
     meta.add_argument("--created", help="Set meta created timestamp (empty string to clear)")
+    _add_ref_commands(sub)
     return parser
+
+
+def _add_ref_commands(sub: argparse._SubParsersAction) -> None:  # type: ignore
+    """Add the refs and config commands."""
+    refs = _command(sub, "refs", "List the refs in use, or every task carrying one ref", dry_run=False,
+                    epilog=ref_help.REFS)
+    refs.add_argument("spec", nargs="?", type=parse_spec, metavar="SPEC",
+                      help="A ref to roll up: KIND, KIND:ID, or KIND:PREFIX*")
+    cli_tolerance.output.add_output_switches(refs)
+
+    config = _command(sub, "config", "Show or change the ref kinds and trackers", dry_run=False,
+                      epilog=ref_help.CONFIG)
+    config.add_argument("--user", action="store_true", help="Change the user file instead of the board")
+    config.add_argument("--ref-kind", nargs="+", metavar="NAME", help="Add ref kinds")
+    config.add_argument("--remove-ref-kind", nargs="+", metavar="NAME", help="Remove ref kinds")
+    config.add_argument("--tracker", metavar="NAME", help="Set a tracker; needs --type")
+    config.add_argument("--type", choices=TRACKER_TYPES, help="The tracker's type")
+    config.add_argument("--url", help="The tracker's link template, with {id}, or {repo} and {number}")
+    config.add_argument("--remove-tracker", nargs="+", metavar="NAME", help="Remove trackers")
 
 
 def _command(
     sub: argparse._SubParsersAction, name: str, help_text: str,  # type: ignore
-    task_id: bool = False, dry_run: bool = True, *, synonyms: dict[str, str] | None = None,
+    task_id: bool = False, dry_run: bool = True, *, synonyms: dict[str, str] | None = None, epilog: str | None = None,
 ) -> argparse.ArgumentParser:
     """Add a subcommand with the options every command shares."""
-    cmd = sub.add_parser(name, help=help_text, description=help_text, synonyms=synonyms)
+    extra = {"epilog": epilog, "formatter_class": argparse.RawDescriptionHelpFormatter} if epilog else {}
+    cmd = sub.add_parser(name, help=help_text, description=help_text, synonyms=synonyms, **extra)
     if task_id:
         cmd.add_argument("task_id", help="Task ID")
     cmd.add_argument("--file", type=Path, help="Path to the todos YAML file (default: $TODOS_FILE or todos.yaml)")
@@ -135,6 +163,16 @@ def _add_field_args(cmd: argparse.ArgumentParser, update: bool) -> None:
         else:
             cmd.add_argument(*_names("", flag, alias), dest=dest, nargs="+", help=f"List of {label}")
 
+    ref = cli_tolerance.takes_mapping(parse_ref)
+    if update:
+        cmd.add_argument("--add-ref", "--add-refs", dest="add_refs", nargs="+", type=ref, metavar="REF",
+                         help=f"Add refs, each {_REF}")
+        cmd.add_argument("--remove-ref", "--remove-refs", dest="remove_refs", nargs="+", type=ref, metavar="REF",
+                         help=f"Remove refs, each {_REF}")
+        cmd.add_argument("--clear-refs", action="store_true", help="Remove every ref of the task")
+    else:
+        cmd.add_argument("--ref", "--refs", dest="add_refs", nargs="+", type=ref, metavar="REF",
+                         help=f"Refs to issues, epics, chapters, and other units, each {_REF}")
     if update:
         cmd.add_argument("--clear-priority", action="store_true", help="Remove the priority")
         cmd.add_argument("--clear-assignee", action="store_true", help="Remove the assignee")

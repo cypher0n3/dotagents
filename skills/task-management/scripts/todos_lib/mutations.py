@@ -4,15 +4,19 @@ from __future__ import annotations
 
 import argparse
 import re
+import sys
 from datetime import date, datetime, timezone
 from typing import Any
 
-from .models import FILE_OPS, check_dependency_graph, collect_all_ids
+from . import ref_config, refs
+from .models import FILE_OPS, ancestors, check_dependency_graph, collect_all_ids, find_task_by_id
 
 _DATE_RE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
 LIST_FIELDS = ("depends_on", "tags", "repos", "acceptance_criteria")
 # Optional scalar fields: an empty string clears them.
 CLEARABLE_FIELDS = ("description", "blocked_reason", "due", "created")
+# The flags that edit refs.
+REF_FLAGS = ("add_refs", "remove_refs", "clear_refs")
 # File-entry modifier flags (PATH=VALUE) and the entry key each one sets.
 FILE_MODIFIERS = {"file_op": "op", "file_reason": "reason", "file_renamed_to": "renamed_to"}
 
@@ -299,10 +303,23 @@ def apply_field_updates(
     updates.extend(_update_lands_together(task, _arg(args, "lands_together")))
     for field in LIST_FIELDS:
         updates.extend(_apply_list_update(task, field, args))
+    if any(_arg(args, flag) for flag in REF_FLAGS):
+        updates.extend(_update_refs(task, data, args))
     updates.extend(_update_file_entries(task, args))
     if add_deps:
         check_dependency_graph(data["todos"])
     return task_id, updates
+
+
+def _update_refs(task: dict[str, Any], data: dict[str, Any], args: argparse.Namespace) -> list[str]:
+    """Apply the ref flags, with the refs the task inherits where it is, or under --parent for a new task."""
+    chain = ancestors(data["todos"], task)
+    if chain is None:
+        parent = _arg(args, "parent")
+        found = find_task_by_id(data["todos"], parent) if parent else None
+        chain = [] if found is None else [*(ancestors(data["todos"], found[0]) or []), found[0]]
+    settings = ref_config.load(data)
+    return refs.apply_updates(task, refs.inherited_from(chain), args, settings, sys.stderr)
 
 
 def _rename_task_id(data: dict[str, Any], old_id: str, new_id: str) -> None:
