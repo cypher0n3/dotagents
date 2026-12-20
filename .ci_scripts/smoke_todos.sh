@@ -18,6 +18,8 @@ SCRIPTS=$(dirname "$SMOKE_CLI")
 export TODOS_FILE=$WORK/todos.yaml
 # Keep the last good copy and any repair copy out of the user's real state and temporary directories.
 export XDG_STATE_HOME=$WORK/state TMPDIR=$WORK/tmp
+# Keep the user's todos-config.yaml out of the run.
+export XDG_CONFIG_HOME=$WORK/config
 mkdir -p "$TMPDIR"
 
 no_empty_lists() {
@@ -155,6 +157,29 @@ step 1 'not found' remove ghost
 step 0 'design-v2' clean --dry-run
 step 0 'Pruning .* dependency|build-cli: removed design-v2' clean
 step 0 'No completed todos' clean
+
+# Refs and config
+step 0 'Updated board config' config --ref-kind faction --tracker jira-acme --type jira \
+  --url 'https://acme.atlassian.net/browse/{id}'
+step 0 'Updated user config' config --user --ref-kind beat
+step 0 'from: board' config
+step 0 'id: epic-task' add "Epic task" --id epic-task --ref 'epci:budget' 'faction:red'
+step 0 'inferred tracker jira-acme' update epic-task --add-ref 'issue:CORE-7'
+step 0 'id: ref-child' add "Ref child" --id ref-child --parent epic-task --ref 'beat:b1'
+step 0 'epic:budget \(from epic-task\)' show ref-child
+step 0 'browse/CORE-7' show epic-task
+step 0 'ref-child' list --ref epic:budget
+step 0 'ref-child' list --ref 'issue@jira-acme:CORE-*' --ref beat --any
+step 0 'epic-task' list --search core-7
+step 0 'epic:budget' refs
+step 0 'tasks: 2' refs epic:budget
+step 1 'Unknown ref kind' update epic-task --add-ref 'zebra:1'
+step 1 'inherited from' update ref-child --remove-ref 'epic:budget'
+step 0 'refs removed' update epic-task --remove-ref 'faction:red'
+step 0 'refs cleared' update ref-child --clear-refs
+step 0 "Removed task 'epic-task' and 1 subtask" remove epic-task --recursive
+step 0 'Updated user config' config --user --remove-ref-kind beat
+step 0 'Updated board config' config --remove-ref-kind faction --remove-tracker jira-acme
 
 # Final state
 step 0 'Smoke test' meta --show

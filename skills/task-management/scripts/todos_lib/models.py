@@ -41,6 +41,9 @@ class TaskFilters:
     priority: str | None
     tag: str | None
     repo: str | None = None
+    refs: list[Any] | None = None
+    any_ref: bool = False
+    search: str | None = None
 
 
 def parse_datetime(value: Any) -> datetime | None:
@@ -126,6 +129,17 @@ def find_task_by_id(tasks: list[dict[str, Any]], task_id: str) -> tuple[dict[str
             result = find_task_by_id(task["subtasks"], task_id)
             if result:
                 return result
+    return None
+
+
+def ancestors(tasks: list[dict[str, Any]], target: dict[str, Any]) -> list[dict[str, Any]] | None:
+    """Return the tasks above target, the root first, found by identity; [] at the top level, None if absent."""
+    for task in tasks:
+        if task is target:
+            return []
+        below = ancestors(task.get("subtasks") or [], target)
+        if below is not None:
+            return [task, *below]
     return None
 
 

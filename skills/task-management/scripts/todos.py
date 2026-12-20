@@ -18,6 +18,8 @@ from todos_lib.cli_parser import setup_arg_parser
 from todos_lib.io_ops import get_default_path
 from todos_lib.list_show import list_todos, show_todo
 from todos_lib.mutations import check_date
+from todos_lib.ref_commands import config_command, refs_command
+from todos_lib.ref_config import check_flags
 from todos_lib.update_command import update_todo
 
 # Commands that only set a status, mapped to the status they set.
@@ -39,6 +41,8 @@ def check_arguments(parser: argparse.ArgumentParser, args: argparse.Namespace) -
             parser.error(str(e), 1)
     if args.command in ("update", "meta") and args.created:
         cli_tolerance.normalise_timestamp(parser, args, "--created")
+    if args.command == "config":
+        check_flags(parser, args)
 
 
 def run_command(args: argparse.Namespace) -> int:
@@ -50,7 +54,8 @@ def run_command(args: argparse.Namespace) -> int:
     handlers = {
         "init": lambda: init_file(path, args.title),
         "list": lambda: list_todos(path, args.kind, status_filter=args.status, priority_filter=args.priority,
-                                   tag_filter=args.tag, repo_filter=args.repo),
+                                   tag_filter=args.tag, repo_filter=args.repo, ref_filter=args.ref,
+                                   any_ref=args.any, search=args.search),
         "show": lambda: show_todo(path, args.task_id),
         "add": lambda: add_todo(path, args, args.dry_run),
         "update": lambda: update_todo(path, args.task_id, args, args.dry_run),
@@ -58,6 +63,8 @@ def run_command(args: argparse.Namespace) -> int:
         "move": lambda: move_todo(path, args.task_id, args.parent, args.root, args.dry_run),
         "clean": lambda: clean_todos(path, args.dry_run),
         "meta": lambda: meta_command(path, args),
+        "refs": lambda: refs_command(path, args.spec, args.all),
+        "config": lambda: config_command(path, args),
     }
     return handlers[args.command]()
 

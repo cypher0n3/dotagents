@@ -2,6 +2,7 @@
 
 from typing import Any
 
+from . import refs
 from .models import Todo, parse_datetime, parse_todo
 
 
@@ -12,22 +13,26 @@ def print_task_line(todo: Todo, prefix: str) -> None:
     print(f"{prefix}  {todo.title}")
 
 
-def print_task_tree(task: dict[str, Any], indent: int = 0, show_subtasks: bool = True) -> None:
-    """Print a task's fields, then its subtasks indented one level deeper."""
+def print_task_tree(task: dict[str, Any], indent: int = 0, show_subtasks: bool = True,
+                    refs_shown: tuple[list, Any] = ([], None)) -> None:
+    """Print a task's fields, then its subtasks indented one level deeper.
+
+    refs_shown holds the refs the task inherits, printed for it alone, and the settings that give links.
+    """
     todo = parse_todo(task)
     prefix = "  " * indent
     print_task_line(todo, prefix)
 
-    _print_task_metadata(task, todo, prefix)
+    _print_task_metadata(task, todo, prefix, refs_shown)
     _print_task_files(task, prefix)
 
     if show_subtasks and "subtasks" in task:
         for subtask in task["subtasks"]:
             print()
-            print_task_tree(subtask, indent + 1)
+            print_task_tree(subtask, indent + 1, refs_shown=([], refs_shown[1]))
 
 
-def _print_task_metadata(task: dict[str, Any], todo: Todo, prefix: str) -> None:
+def _print_task_metadata(task: dict[str, Any], todo: Todo, prefix: str, refs_shown: tuple[list, Any]) -> None:
     """Print each optional field that is set."""
     if "description" in task:
         print(f"{prefix}  Description: {task['description']}")
@@ -43,6 +48,7 @@ def _print_task_metadata(task: dict[str, Any], todo: Todo, prefix: str) -> None:
         print(f"{prefix}  Tags: {', '.join(task['tags'])}")
     if task.get("repos"):
         print(f"{prefix}  Repos: {', '.join(task['repos'])}")
+    _print_refs(refs.effective(task, refs_shown[0]), refs_shown[1], prefix)
     if task.get("lands_together"):
         print(f"{prefix}  Lands together: Yes")
     if task.get("claimed_by"):
@@ -58,6 +64,17 @@ def _print_task_metadata(task: dict[str, Any], todo: Todo, prefix: str) -> None:
         completed = parse_datetime(task["completed"])
         if completed:
             print(f"{prefix}  Completed: {completed.isoformat()}")
+
+
+def _print_refs(held: list[tuple[dict, str | None]], settings: Any, prefix: str) -> None:
+    """Print each ref as KIND[@TRACKER]:ID, then its link, then (from PARENT) when inherited."""
+    if not held:
+        return
+    print(f"{prefix}  Refs:")
+    for ref, holder in held:
+        found = refs.link(ref, settings) if settings is not None else None
+        parts = [refs.label(ref), found, f"(from {holder})" if holder else None]
+        print(f"{prefix}    - {' '.join(part for part in parts if part)}")
 
 
 def _print_task_files(task: dict[str, Any], prefix: str) -> None:

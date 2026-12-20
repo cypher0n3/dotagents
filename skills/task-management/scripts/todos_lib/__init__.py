@@ -16,5 +16,6 @@ schema_lite = importlib.import_module("schema_lite")
 locked_file = importlib.import_module("locked_file")
 cli_tolerance = importlib.import_module("cli_tolerance")
 file_repair = importlib.import_module("file_repair")
+config_paths = importlib.import_module("config_paths")
 
 fleet_config = importlib.import_module("fleet_config")
