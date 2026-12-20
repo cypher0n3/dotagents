@@ -45,6 +45,7 @@ It provides these parts, and a tool uses nothing else for tolerance.
 - `note_default(stream, switch, value)`, which writes the line of [Derived Defaults](#derived-defaults).
 - `read_escaped_breaks(switch, value, stream)` and `fold_breaks(value)`, of [Escaped Line Breaks](#escaped-line-breaks) and [Single-Line Text](#single-line-text).
 - `note_fix(stream, text)`, which writes `Note: <text>` for any other fix, as [Golden Rule](#golden-rule) requires.
+- `correct_choice(value, choices, stream, what)` and `takes_mapping(parse)`, of [Choice Slips](#choice-slips) and [Document Shape](#document-shape).
 - `run_with_input(run, argv)`, which reads a document of operations and runs them, as [Command Input](#command-input) describes.
 - `ToolError`, the base class of every tool's own errors, so a batch records a tool's failure as a failed operation; its `label`, `Error` unless a tool's spec pins another lead-in, starts the line the error prints.
 - `UsageError`, the `ToolError` for an argument the command line reports as a usage error, with an optional switch and value that the corrected example puts in place of the one given.
@@ -101,6 +102,18 @@ A letter argument is one a tool lists in its section as holding a card letter or
 Each listed argument takes `fold_letter` as its `type`.
 `fold_letter` upper-cases a value made only of ASCII letters, and upper-cases the part after the last `:` of a value shaped `<prefix>:<letters>`, so `alpha:c` becomes `alpha:C` and `alpha:12` is unchanged.
 Every other value is returned unchanged.
+
+## Choice Slips
+
+A value from an open-ended list that a tool checks itself, such as a configurable kind name, goes through `correct_choice(value, choices, stream, what)`, which returns the choice the value names or `None` for no choice.
+
+1. A value in `choices` is returned as it is.
+2. A value equal to one choice ignoring case is that choice.
+3. Otherwise the choice whose `difflib.SequenceMatcher` ratio with the folded value is highest, and at least 0.75, is the choice; two choices tied at that ratio raise `ValueError` with `ambiguous WHAT 'VALUE': could be A or B`.
+4. Otherwise it returns `None`, and the tool reports the unknown value.
+
+A fix in step 2 or 3 is reported with `note_fix` as `read VALUE as CHOICE`.
+A fixed `choices` list uses `fold_choice` and the parser instead, as [Case Folding](#case-folding) describes.
 
 ## Escaped Line Breaks
 
@@ -260,7 +273,7 @@ The helper builds each operation's vector from the parser the tool already has, 
 - A subcommand key is matched ignoring case, as [Argument Rewrite](#argument-rewrite) matches a command name.
 - A switch that takes no value accepts `true`, which gives the switch, and `false`, which gives a two-way switch's `--no-` form, such as `--no-requires-human-review`, and leaves any other switch out.
 - An option that takes several values at once, such as `nargs="+"`, takes a list as those values; any other option given a list is repeated once per item.
-- `null`, a mapping, or a list holding a mapping, as the value of an option, is a value of the wrong type.
+- `null`, a mapping, or a list holding a mapping, as the value of an option, is a value of the wrong type, except for an option whose `type` is wrapped with `takes_mapping`, which receives each mapping as its JSON text for its `type` to parse.
 - A key whose switch, or a synonym of it, is on the command line is left out of the operation, and the command-line switch is added to every operation.
 
 ### Running a Batch
@@ -378,7 +391,7 @@ A tool that adopts it uses these parts and keeps no output-shaping logic of its 
 
 Notes, such as `note_default` and `note_fix` lines, go to standard error, as [Golden Rule](#golden-rule) already orders.
 
-The adopting tools are `kickoff.py`, `fleet_setup_check.py`, and the `agent check` command of `fleet_agents.py`; adopting the other tools in [Scope](#scope) is later work.
+The adopting tools are `kickoff.py`, `fleet_setup_check.py`, the `agent check` command of `fleet_agents.py`, and the `refs` command of `todos.py`; adopting the other tools in [Scope](#scope) is later work.
 
 - `kickoff.py` passes the `items` of `todos` and the `unread` of `inbox` through `cap`, with the board or inbox path as the pointer.
   Its summary gives the open task count, the unread count, and the number of `Error:` lines; its YAML parses the summary line as one more top-level key, `Summary`.
@@ -508,6 +521,8 @@ Timestamps: the `--created` of `update` and `meta` goes through `parse_timestamp
 `--due` stays a calendar date, `YYYY-MM-DD`, since a due date has no time of day.
 Argument errors, each a usage error that keeps exit code `1`: `move` without exactly one of `--parent` and `--root`, a `--created` outside the accepted forms, a `--due` that is not a calendar date, and `--blocked-reason` with a `--status` other than `blocked`.
 The existing singular list-field aliases, such as `--add-tag` for `--add-tags`, stay as `argparse` aliases and are not repeated in a table.
+The ref switches of `add` and `update` take a mapping through `takes_mapping`, and ref kinds and tracker names go through `correct_choice`, as [Task Management](task-management.md#refs) describes.
+`refs` adopts [Agent-Friendly Output](#agent-friendly-output) as that specification's [Refs Command](task-management.md#refs-command) describes.
 
 ### `kickoff.py`
 

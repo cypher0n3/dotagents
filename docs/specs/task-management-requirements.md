@@ -13,7 +13,7 @@ These requirements define the commands, where the tool finds its file, and how i
 
 ### R-TODOS-001: Task File Commands
 
-`todos.py` SHALL provide the commands `init`, `list`, `show`, `add`, `update`, `done`, `start`, `remove`, `move`, `clean`, and `meta`.
+`todos.py` SHALL provide the commands `init`, `list`, `show`, `add`, `update`, `done`, `start`, `remove`, `move`, `clean`, `meta`, `refs`, and `config`.
 
 ### R-TODOS-002: File Path Resolution
 
@@ -53,7 +53,7 @@ These requirements define what a valid task file is and when the tool checks it.
 
 ### R-TODOS-009: File Structure
 
-A task file SHALL be a YAML mapping with a `todos` list of task mappings and an optional `meta` mapping, as [`todos-schema.json`](../../skills/task-management/assets/todos-schema.json) defines.
+A task file SHALL be a YAML mapping with a `todos` list of task mappings, an optional `meta` mapping, and an optional `config` mapping of board settings, as [`todos-schema.json`](../../skills/task-management/assets/todos-schema.json) defines.
 
 ### R-TODOS-010: Malformed Structure Refused on Load
 
@@ -404,6 +404,107 @@ These requirements define what a command prints on success.
 ### R-TODOS-079: Change Confirmation
 
 A command that changes the file SHALL print a line saying what it did.
+
+## Ref Requirements
+
+These requirements define `refs`, the typed links from a task to the issues, stories, epics, chapters, and other units of work it belongs to, the settings that define their kinds and trackers, and the queries over them.
+The `tags` field keeps its meaning, and `refs` does not replace it.
+
+### R-TODOS-088: Refs Field
+
+A task MAY carry `refs`, a list of entries that each hold a `kind` and an `id`, and optionally a `tracker` and a `url`, and every command SHALL exit with code 1 and change nothing when an entry lacks `kind` or `id` or holds any other key.
+
+### R-TODOS-089: Ref Kinds Come From a Closed List
+
+A ref's kind SHALL be one of the built-in kinds the [Task Management](task-management.md#ref-kinds) specification lists, which include `other`, or a kind added by the board's settings or the user's settings file.
+
+### R-TODOS-090: Kind Slips Are Corrected
+
+A kind given to `add`, `update`, `list`, or `refs` that differs only in case from a known kind, or is a clear misspelling of exactly one known kind, SHALL be read as that kind, with a `Note:` line on standard error that names both.
+A misspelling equally close to two known kinds SHALL be an error that names both.
+
+### R-TODOS-091: Unknown Kind
+
+A kind that is neither known nor a clear misspelling of a known kind SHALL make the command exit with code 1 and change nothing, with an error that names the board's settings, the user's settings file, and the kind `other`.
+
+### R-TODOS-092: Ref Input Forms
+
+`add` and `update` SHALL take a ref as the short form `KIND:ID` or `KIND@TRACKER:ID` and store it as a mapping, and SHALL also take it as a mapping, with an optional `url`, through [command input](cli-input-requirements.md#r-fleet-151-input-from-a-document).
+
+### R-TODOS-093: Ref Editing
+
+`add --ref` SHALL set a task's refs, and `update` SHALL add refs with `--add-ref`, remove them with `--remove-ref`, and clear them with `--clear-refs`, without storing a ref twice or leaving an empty list.
+
+### R-TODOS-094: Removing a Ref the Task Does Not Hold
+
+`update --remove-ref` SHALL exit with code 1 and change nothing when no ref of the task matches, and when the ref is inherited the error SHALL name the ancestor that holds it.
+
+### R-TODOS-095: Trackers
+
+A ref's `tracker` SHALL name a tracker defined in the board's settings, the user's settings file, or the built-in trackers `github`, `gitlab`, and `jira`.
+A tracker name SHALL have its slips corrected as R-TODOS-090 does for kinds, and an unknown tracker SHALL make the command exit with code 1 and change nothing.
+
+### R-TODOS-096: Tracker Links
+
+`show` SHALL print a link for each ref whose own `url` is set, or whose tracker defines a URL template, and SHALL NOT store a derived link in the file.
+
+### R-TODOS-097: Tracker Inference
+
+When a ref given to `add` or `update` has no tracker, the tool SHALL store the one tracker that the board's settings and the user's settings file define for the ID's form, `OWNER/REPO#N` for a GitHub or GitLab tracker and `KEY-N` for a Jira tracker, with a `Note:` line, and SHALL store no tracker when they define none.
+
+### R-TODOS-098: Ambiguous Tracker
+
+When two or more defined trackers fit a ref's ID form, `add` and `update` SHALL exit with code 1 and change nothing, with an error that names the candidates and the `KIND@TRACKER:ID` form.
+
+Rationale: The operator decides which tracker an ID belongs to; the tool asks rather than guesses.
+
+### R-TODOS-099: Board Settings
+
+A task file's optional top-level `config` mapping, separate from `meta`, SHALL hold the board's `ref_kinds`, a list of kind names, and its `trackers`, a mapping of tracker name to its `type` and optional `url` template.
+
+Rationale: Settings stored with the board travel with it, so every teammate's tool accepts the board's kinds.
+
+### R-TODOS-100: User Settings File
+
+The tool SHALL read the user's defaults from `${XDG_CONFIG_HOME:-~/.config}/dotagents/todos-config.yaml`, with the same `ref_kinds` and `trackers` keys, and SHALL ignore a missing file and, with a `Note:` line, a file it cannot read or that does not match those keys.
+
+### R-TODOS-101: Settings Precedence
+
+The known kinds SHALL be the built-in kinds together with those of the user's settings file and of the board, and a tracker named in more than one place SHALL take the board's definition, else the user file's, else the built-in one.
+
+### R-TODOS-102: Config Command
+
+`config` SHALL print the effective kinds and trackers with where each comes from, and SHALL add and remove kinds and trackers in the board's settings, or in the user's settings file with `--user`, so that no one edits either file by hand.
+`config` SHALL exit with code 1 and change nothing for an invalid name or tracker type, or for a removal of a kind or tracker that the targeted settings do not hold.
+
+### R-TODOS-103: Refs Are Inherited
+
+A subtask SHALL carry every ref of its ancestors, in addition to its own, wherever the tool reads refs, and the tool SHALL NOT copy an inherited ref into the file, so moving a task changes what it inherits with no other edit.
+
+### R-TODOS-104: Refs Shown
+
+`show` SHALL print the task's own refs and its inherited refs, each inherited ref marked `(from PARENT)` with the ID of the ancestor that holds it.
+
+### R-TODOS-105: Ref Filter
+
+`list --ref` SHALL match a task when one of its own or inherited refs matches: `KIND` any ref of that kind, `KIND:ID` that exact ID, and `KIND:PREFIX*` an ID that starts with `PREFIX`.
+`KIND@TRACKER` before the colon SHALL match only refs of that tracker, and a kind with no tracker SHALL match refs of any tracker.
+
+### R-TODOS-106: Ref Filters Combine
+
+`list` given `--ref` more than once SHALL print only tasks that match every one, or with `--any` only tasks that match at least one.
+
+### R-TODOS-107: Search
+
+`list --search TEXT` SHALL print only tasks whose title, description, or the ID of one of their own or inherited refs contains `TEXT`, ignoring case.
+
+### R-TODOS-108: Refs Listing
+
+`refs` with no argument SHALL print, as YAML, every ref in use on the board, counting inherited refs, with the number of open tasks and of done tasks that carry it, following [Agent-Friendly Output](cli-output-requirements.md).
+
+### R-TODOS-109: Refs Rollup
+
+`refs SPEC`, with `SPEC` in any form `list --ref` takes, SHALL print, as YAML, every task at any depth that carries a matching ref, own or inherited, and the number of those tasks, of those done, and of those open.
 
 ## Fleet Lane Requirements
 

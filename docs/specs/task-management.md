@@ -20,11 +20,12 @@ Traces To: R-TODOS-001
 
 `todos.py` parses the command line, repairs the file, and dispatches to a handler in `todos_lib`.
 
-- `cli_parser.py` builds the parser, one subcommand each for `init`, `list`, `show`, `add`, `update`, `done`, `start`, `remove`, `move`, `clean`, and `meta`.
+- `cli_parser.py` builds the parser, one subcommand each for `init`, `list`, `show`, `add`, `update`, `done`, `start`, `remove`, `move`, `clean`, `meta`, `refs`, and `config`, and `ref_help.py` holds the block YAML examples of their `--help`.
 - `loading.py` loads the file for a command, and `io_ops.py` holds the checks and writes the file.
 - `models.py` holds the allowed values, ID generation, task lookup, the dependency check, and dependency pruning.
 - `mutations.py` applies the field flags that `add` and `update` share.
 - `basic_commands.py` holds `init`, `add`, and `remove`; `advanced_commands.py` holds `move`, `clean`, and `meta`; `update_command.py` holds `update`, which `done` and `start` also use; `list_show.py` and `display.py` hold `list`, `show`, and their printing.
+- `refs.py` parses, checks, inherits, and matches refs; `ref_config.py` reads the settings layers and runs `config`; `ref_commands.py` runs `refs`.
 - `repair.py` holds the file's kind for the shared repair helper.
 - `__init__.py` adds `skills/_lib` to the import path and imports `yaml_lite`, `schema_lite`, `locked_file`, `cli_tolerance`, and `file_repair`.
 
@@ -56,6 +57,7 @@ Traces To: R-TODOS-009
 The file is a YAML mapping read and written through `yaml_lite`.
 [`todos-schema.json`](../../skills/task-management/assets/todos-schema.json) is the one definition of the fields, their types, and their allowed values, and it is checked with `schema_lite`; this specification does not list them again.
 `claimed_by` is an optional string naming the agent holding a fleet task claim.
+`refs` and the top-level `config` section are described in [Refs](#refs).
 The example [`todos-example.yaml`](../../skills/task-management/assets/todos-example.yaml) shows a valid file, and a unit test keeps it valid.
 
 Facts the schema does not carry:
@@ -305,6 +307,151 @@ This tool only stores them.
 `--lands-together` sets `lands_together: true` when it is not already true, and `--no-lands-together` deletes the key, so an absent key means false; the unset form on a task without the key changes nothing.
 The schema check of [Loading and Validation](#loading-and-validation), on load and on write, is the tool's side of R-FLEET-062.
 
+## Refs
+
+Traces To: R-TODOS-088, R-TODOS-092, R-TODOS-093, R-TODOS-094
+
+A task's `refs` list holds one mapping per unit of work the task belongs to, with the keys `kind`, `tracker`, `id`, and `url`, in that order:
+
+```yaml
+refs:
+  - kind: "issue"
+    tracker: "github"
+    id: "cypher0n3/dotagents#80"
+  - kind: "chapter"
+    id: "3"
+```
+
+The schema requires `kind` and `id`, refuses any other key, and holds a kind or tracker name to a lower-case letter followed by at most 31 lower-case letters, digits, hyphens, and underscores; `id` and `url` are non-empty strings.
+The schema checks only the form; whether a kind or tracker is known is checked where a ref is given, as [Ref Kinds](#ref-kinds) and [Trackers](#trackers) describe, so a board whose settings lost a kind still loads.
+
+`add` takes `--ref REF ...`, with `--refs` as an alias, and `update` takes `--add-ref REF ...`, `--remove-ref REF ...`, and `--clear-refs`, each with the plural spelling as an alias, the pattern of [List Fields](#list-fields).
+A `REF` is the short form `KIND:ID` or `KIND@TRACKER:ID`, split at the first `:` and then at the first `@` before it, or a mapping with the keys above.
+A mapping comes through command input, where the switch is declared as taking a mapping as [Command Input](cli-tolerance.md#document-shape) allows, or on the command line as JSON text that starts with `{`.
+Only the mapping form can carry a `url`.
+A `REF` that is neither form, or a mapping with a missing or unknown key, is rejected by the parser with exit code 2, as R-TODOS-006 requires.
+
+`apply_field_updates` runs the ref step after the other list fields, in the order clear, remove, then add.
+
+1. Clear deletes `refs`.
+2. Each `--remove-ref` resolves its kind and tracker as for an add, then deletes every own ref with that kind and ID, and that tracker when one is given.
+   One that matches no own ref is `No ref 'REF' on task 'ID'`, or `Ref 'REF' of task 'ID' is inherited from 'PARENT'; remove it there` when an ancestor holds it.
+3. Each add resolves its kind and tracker, then skips a ref whose kind, tracker, and ID equal an own ref's, and otherwise appends it.
+4. An empty `refs` list is deleted.
+
+The step reports `refs cleared`, `refs removed N item(s)`, and `refs added N item(s)`.
+
+### Ref Kinds
+
+Traces To: R-TODOS-089, R-TODOS-090, R-TODOS-091
+
+The built-in kinds are these, `other` covering anything not listed:
+
+- Agile and tracker units: `initiative`, `epic`, `feature`, `story`, `task`, `subtask`, `bug`, `spike`, `issue`, `pr` for a pull or merge request, `milestone`, `release`, `sprint`, `requirement`, and `spec`.
+- Generic structure: `project`, `component`, `module`, `area`, `system`, `document`, and `section`.
+- Writing: `book`, `part`, `chapter`, `scene`, `character`, `plot-thread`, and `location`.
+- Games: `level`, `quest`, `mechanic`, `asset`, `encounter`, and `build`, with `character` shared with writing.
+- `other`.
+
+The known kinds are these together with the `ref_kinds` of the user's settings file and of the board, as [Settings](#settings) describes.
+A kind is resolved with `cli_tolerance.correct_choice`, as [Choice Slips](cli-tolerance.md#choice-slips) describes, against the known kinds.
+An unknown kind is `Unknown ref kind 'KIND'; add it with 'todos.py config --ref-kind KIND' (board config) or 'config --user --ref-kind KIND' (PATH), or use 'other'`, where `PATH` is the user's settings file.
+The same resolution applies to the kind of every `list --ref` and `refs` query.
+
+### Trackers
+
+Traces To: R-TODOS-095, R-TODOS-096, R-TODOS-097, R-TODOS-098
+
+A tracker has a `type`, one of `github`, `gitlab`, `jira`, and `other`, and an optional `url`, a link template.
+The built-in trackers are `github`, type `github`, URL `https://github.com/{repo}/issues/{number}`; `gitlab`, type `gitlab`, URL `https://gitlab.com/{repo}/-/issues/{number}`; and `jira`, type `jira`, with no URL, since every Jira site has its own host.
+A tracker named in a ref is resolved with `correct_choice` against the effective trackers; an unknown one is `Unknown tracker 'NAME'; add it with 'todos.py config --tracker NAME --type TYPE'`.
+
+A ref given with no tracker has one inferred from its ID, among the trackers that the board's settings and the user's settings file define; the built-in trackers are not candidates, because both forges are always built in.
+
+1. An ID of the form `OWNER/REPO#N`, with `OWNER/REPO` one or more `/`-separated names, is a forge ID, and its candidates are the defined trackers of type `github` or `gitlab`.
+2. An ID of the form `KEY-N`, an upper-case letter, then upper-case letters and digits, a hyphen, and digits, is a Jira ID, and its candidates are the defined trackers of type `jira`.
+   The tracker settings hold no list of project keys, so every Jira tracker defined is a candidate.
+3. One candidate is stored as the ref's tracker, with `Note: inferred tracker TRACKER for KIND:ID`.
+4. No candidate, or an ID of neither form, stores no tracker.
+5. Two or more candidates are the error `Ref 'KIND:ID' fits trackers A, B; give one as KIND@TRACKER:ID`, with exit code 1.
+
+A link is the ref's own `url` when set; otherwise the tracker's template with `{id}` replaced by the ID and, for a forge ID, `{repo}` by `OWNER/REPO` and `{number}` by `N`.
+A template that still holds `{repo}` or `{number}` for an ID of another form, and a tracker with no template, give no link.
+Links are computed when printed and never stored.
+
+### Settings
+
+Traces To: R-TODOS-099, R-TODOS-100, R-TODOS-101
+
+Settings come in three layers, most specific first.
+
+1. The board: the task file's top-level `config` mapping, with optional `ref_kinds`, a list of unique kind names, and `trackers`, a mapping of tracker name to `{type, url}`; the schema refuses any other key.
+2. The user's file: `${XDG_CONFIG_HOME:-~/.config}/dotagents/todos-config.yaml`, beside `cli.yaml`, as [Layout](config-paths.md#layout) lists, holding the same two keys, checked against the same schema definition.
+   A missing file is no settings; a file that cannot be read or parsed, or that fails the schema, prints `Note: ignored PATH: REASON` and counts as no settings.
+3. The built-in kinds and trackers above.
+
+The known kinds are the union of the three layers.
+A tracker takes the definition of the first layer that names it.
+`ref_config.load(data, env)` builds the effective settings, recording each kind's and tracker's layer, and only the commands that resolve a ref, query refs, print refs, or run `config` read the user's file.
+
+### Config Command
+
+Traces To: R-TODOS-102
+
+`config` targets the board's `config` section, or the user's file with `--user`.
+Without a change flag it prints the effective settings as YAML and exits with code 0: `board` and `user_file` paths, `ref_kinds` as `board`, `user`, and `built_in` lists, and `trackers` as one mapping per tracker with `type`, `url` when set, and `from`, one of `board`, `user`, and `built-in`, then a `Summary:` line counting kinds and trackers.
+
+The change flags are these, applied to the target in this order.
+
+1. `--remove-ref-kind NAME ...` deletes each kind from the target's `ref_kinds`; one the target does not hold is `Ref kind 'NAME' is not in TARGET`, and for a built-in kind adds `; built-in kinds cannot be removed`.
+2. `--ref-kind NAME ...` appends each kind not already in the target's `ref_kinds`.
+3. `--remove-tracker NAME ...` deletes each tracker from the target's `trackers`; one the target does not hold is `Tracker 'NAME' is not in TARGET`.
+4. `--tracker NAME` with `--type TYPE` and an optional `--url TEMPLATE` sets that tracker in the target, replacing a definition there; `--type` or `--url` without `--tracker`, or `--tracker` without `--type`, is a usage error with exit code 1.
+
+Names are folded to lower case and must fit the name form of [Refs](#refs), else `Invalid name 'NAME'`; `--type` is a choice, folded as other choices are.
+An empty `ref_kinds`, `trackers`, or `config` is deleted.
+The board is changed under its lock through `editing` and `write_data`, with `meta.updated` set; the user's file is changed under `locked_file.locked` and written with `yaml_lite.dump_checked`, creating its folder, after the result passes the schema.
+A user file that exists but cannot be read is an error for `config --user` with a change flag, so the write never replaces it.
+The success line is `Updated TARGET config: CHANGES`, and a flag that changes nothing prints `No config changes`.
+
+### Inheritance
+
+Traces To: R-TODOS-103
+
+`refs.effective(task, inherited)` returns a task's own refs, then each ancestor's refs from the nearest ancestor up, skipping a ref whose kind, tracker, and ID equal one already returned.
+Each inherited ref carries the ID of the ancestor that holds it, `?` for an ancestor with no ID.
+Every reader passes the ancestors' effective refs down the walk, so nothing inherited is written, and a `move` changes what a task inherits by changing its ancestors.
+
+### Showing Refs
+
+Traces To: R-TODOS-096, R-TODOS-104
+
+`show` prints `Refs:` and one dashed line per effective ref of the task shown, `KIND[@TRACKER]:ID`, then the link when there is one, then `(from PARENT)` for an inherited ref.
+The subtasks printed under it show only their own refs, since their place in the tree already shows what they inherit.
+
+### Ref Queries
+
+Traces To: R-TODOS-105, R-TODOS-106, R-TODOS-107
+
+`list --ref SPEC` repeats, and each `SPEC` is `KIND`, `KIND:ID`, or `KIND:PREFIX*`, with an optional `@TRACKER` after the kind; kind and tracker are resolved as for an add, and only a trailing `*` is a wildcard.
+A spec matches a ref when the kinds are equal, the trackers are equal when the spec names one, and the ID is equal, starts with the prefix, or is not given.
+A task matches the `--ref` filter when every spec matches one of its effective refs, or with `--any` when at least one does; `--any` without `--ref` changes nothing.
+`list --search TEXT` matches when `TEXT`, folded to lower case, is in the folded title, description, or ID of an effective ref.
+The heading shows `search=TEXT` for it.
+
+### Refs Command
+
+Traces To: R-TODOS-108, R-TODOS-109
+
+`refs` reads the board without the lock, walks every task at any depth whatever its status, and prints YAML through `cli_tolerance.output`, taking `--all`, with `--full` as an alias, as [Agent-Friendly Output](cli-tolerance.md#agent-friendly-output) describes.
+
+Without a spec it prints `refs`, a list with one item per distinct ref, `ref` in the short form, `open` the number of tasks carrying it whose status is `pending`, `in_progress`, or `blocked`, and `done` the number whose status is `done`, sorted by the short form and passed through `cap` with the board as the pointer.
+The summary is `Summary: N refs in use`, or `Summary: no refs in use`.
+
+With a spec, in any form of [Ref Queries](#ref-queries), it prints `ref`, the spec as resolved; `link` when the spec is an exact ref with a link; `tasks`, `done`, and `open`, counted as above over every matching task; and `items`, one per matching task in tree order with `id`, `status`, `title`, and `from` when the match is inherited, passed through `cap`.
+The summary is `Summary: SPEC has N tasks, D done`, with no second colon and space, so the whole output stays one YAML document.
+A task with no matching ref is not listed, and no match prints the counts as zero with an empty list.
+
 ## Lane Assignment and Claims
 
 Traces To: R-PEER-005, R-PEER-006, R-TODOS-036, R-TODOS-076
@@ -338,14 +485,14 @@ Traces To: R-TODOS-057, R-TODOS-058, R-TODOS-059, R-TODOS-060, R-TODOS-061, R-TO
 `list [KIND]` collects tasks with `_collect_tasks`, walking the tree top-down.
 
 A task is in scope when its status equals `--status`, or, without `--status`, when it is `pending`, `in_progress`, or `blocked`.
-A task matches when it is in scope and every filter given holds: the kind is `all` or equals the assignee kind, the priority equals `--priority`, `--tag` is an item of its `tags`, and `--repo` is an item of its `repos`.
+A task matches when it is in scope and every filter given holds: the kind is `all` or equals the assignee kind, the priority equals `--priority`, `--tag` is an item of its `tags`, `--repo` is an item of its `repos`, and the `--ref` and `--search` filters of [Ref Queries](#ref-queries) hold.
 Subtasks are visited when a status filter is given, whatever their parent's status, or when the parent is in scope, so without `--status` the subtasks of a done or cancelled task are skipped.
 A match is printed flat, with no nesting.
 
 The order is priority from critical to low, with an unknown value counted as medium, then `created` from oldest, with a missing or unreadable time last, then ID.
 Times are read from the forms `YYYY-MM-DDTHH:MM:SSZ`, ISO 8601 with a numeric offset, `YYYY-MM-DD HH:MM:SS`, and `YYYY-MM-DD`, and a time with no offset is taken as UTC.
 
-The output is a heading line, `Open todos (FILTERS):` or, with `--status`, `Todos (FILTERS):`, where `FILTERS` is `assignee=KIND` followed by each other filter given as `name=value`; then a blank line; then each task as two lines and a blank line.
+The output is a heading line, `Open todos (FILTERS):` or, with `--status`, `Todos (FILTERS):`, where `FILTERS` is `assignee=KIND` followed by each other filter given as `name=value`, each `--ref` as `ref=SPEC`, and `any` for `--any`; then a blank line; then each task as two lines and a blank line.
 The first line is a marker, the priority padded to 8 characters in brackets, the status padded to 12, the ID padded to 20, and the assignee in parentheses; the second is the title indented two spaces.
 The marker is a warning sign for `blocked`, a check mark for `done`, a cross for `cancelled`, and a circle for the rest.
 The assignee shows as `human:NAME`, `human` with no name, `agent:TYPE`, or `unassigned`; a fleet scalar assignee is shown by its name.
@@ -353,7 +500,7 @@ A task with a `blocked_reason` has a `BLOCKED:` line under its title.
 No match prints `No open todos found (FILTERS)` or `No todos found (FILTERS)` with exit code 0.
 
 `show ID` prints the task in the first-line form, then each field that is set, in this order, each line indented two spaces past the task.
-The fields are `Description`, `BLOCKED`, `Depends on`, `Acceptance criteria` as a dashed list, `Tags`, `Repos`, `Lands together: Yes`, `Due`, `Requires human review: Yes`, `Created`, `Completed`, and `Files` as a dashed list of `path (op) -> renamed_to: reason`.
+The fields are `Description`, `BLOCKED`, `Depends on`, `Acceptance criteria` as a dashed list, `Tags`, `Repos`, `Refs` as [Showing Refs](#showing-refs) describes, `Lands together: Yes`, `Due`, `Requires human review: Yes`, `Created`, `Completed`, and `Files` as a dashed list of `path (op) -> renamed_to: reason`.
 Each subtask follows after a blank line, indented one level deeper than its parent, with the same layout, to any depth.
 A task with no `title`, or with a `tags` or `repos` value that is not a list of strings, fails the schema check of [Loading and Validation](#loading-and-validation), so `list` and `show` refuse the file with exit code 1.
 
@@ -413,7 +560,8 @@ Traces To: R-TODOS-003, R-TODOS-004, R-TODOS-005, R-TODOS-006
 
 Traces To: R-TODOS-001
 
-Offline unit tests in `.ci_scripts/` check the tool: `test_todos.py`, `test_todos_advanced.py`, `test_todos_coverage.py`, `test_todos_fields.py`, `test_todos_fleet_fields.py`, `test_todos_integrity.py`, and `test_todos_retry.py`.
+Offline unit tests in `.ci_scripts/` check the tool: `test_todos.py`, `test_todos_advanced.py`, `test_todos_coverage.py`, `test_todos_fields.py`, `test_todos_fleet_fields.py`, `test_todos_integrity.py`, `test_todos_retry.py`, and, for refs, `test_todos_refs.py`, `test_todos_ref_queries.py`, and `test_todos_ref_config.py`.
+The tests and the smoke test point `XDG_CONFIG_HOME` at a temporary directory, so they never read or write the user's settings file.
 `smoke_todos.sh`, run by `just smoke-todos`, runs every command and flag end to end against a fresh file, then validates the result against the schema and checks that no empty list is left.
 
 ## Known Limits
