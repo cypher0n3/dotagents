@@ -27,6 +27,7 @@ Rationale: A long command line is where an agent's slips happen, and one shared 
 The document SHALL be a mapping whose keys are subcommands, each holding that subcommand's options, or a list of such mappings so that a subcommand can repeat.
 An option key SHALL be any long spelling the tool accepts for the option, a synonym included, without the leading dashes and with an underscore read as a hyphen, and a positional argument SHALL be given by its name in the tool's usage text.
 A list value SHALL become the option repeated once per item, `true` on a switch that takes no value SHALL set it, and a nested subcommand SHALL nest.
+An option that its tool declares as taking a mapping SHALL take a mapping, or a list of them, and pass each to the tool unchanged.
 A subcommand given on the command line SHALL take a document of that subcommand's options alone, and a tool with no subcommands SHALL take a document of options alone.
 Options given on the command line SHALL override the same key in every operation of the document.
 The most specific source SHALL win, in the fixed order runtime flag, then the document given for this call, then environment variable, then configuration file, then built-in default.
