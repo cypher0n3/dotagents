@@ -78,8 +78,9 @@ while [ $# -gt 0 ]; do
 done
 case $runner in
     gitlab | github)
-        [ -z "$command" ] && [ -z "$at" ] && [ "$dry_run" = false ] ||
+        if [ -n "$command" ] || [ -n "$at" ] || [ "$dry_run" != false ]; then
             die "--runner $runner takes no command or options"
+        fi
         ;;
     local) command=${command:-run} ;;
     *) usage ;;
