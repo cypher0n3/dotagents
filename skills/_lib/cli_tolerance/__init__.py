@@ -13,9 +13,10 @@ from .batch import run_with_input
 from .errors import ToolError, UsageError, report_tool_error
 from .messages import MessageSwitches, stdin_message
 from .parser import TolerantParser, arguments_checked, parse
-from .values import (fold_breaks, fold_choice, fold_letter, normalise_timestamp, note_default, note_fix,
-                     parse_timestamp, read_escaped_breaks)
+from .values import (correct_choice, fold_breaks, fold_choice, fold_letter, normalise_timestamp, note_default,
+                     note_fix, parse_timestamp, read_escaped_breaks, takes_mapping)
 
-__all__ = ["MessageSwitches", "TolerantParser", "ToolError", "UsageError", "arguments_checked", "fold_breaks",
-           "fold_choice", "fold_letter", "normalise_timestamp", "note_default", "note_fix", "output", "parse",
-           "parse_timestamp", "read_escaped_breaks", "report_tool_error", "run_with_input", "stdin_message"]
+__all__ = ["MessageSwitches", "TolerantParser", "ToolError", "UsageError", "arguments_checked", "correct_choice",
+           "fold_breaks", "fold_choice", "fold_letter", "normalise_timestamp", "note_default", "note_fix", "output",
+           "parse", "parse_timestamp", "read_escaped_breaks", "report_tool_error", "run_with_input", "stdin_message",
+           "takes_mapping"]

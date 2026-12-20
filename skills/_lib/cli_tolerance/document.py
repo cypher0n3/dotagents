@@ -6,6 +6,7 @@ docs/specs/cli-tolerance.md, Command Input, describes the document shape.
 from __future__ import annotations
 
 import argparse
+import json
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING
 
@@ -195,12 +196,23 @@ def _switch_words(operation: Operation, result: Plan, switch: str, action: argpa
             return [switch] if value else _negated(switch, action)
         result.problem(operation, f"key {key}: is a switch that takes no value; give true or false")
         return []
+    if getattr(action.type, "takes_mapping", False):
+        value = _mapping_texts(value)
     texts = _texts(operation, result, key, value)
     if texts is None:
         return []
     if action.nargs in _MANY or (isinstance(action.nargs, int) and action.nargs > 1):
         return [switch, *texts]
     return [f"{switch}={text}" for text in texts]
+
+
+def _mapping_texts(value: object) -> object:
+    """Return value with each mapping, alone or in a list, as its JSON text, for a switch that takes a mapping."""
+    if isinstance(value, dict):
+        return json.dumps(value, default=str)
+    if isinstance(value, list):
+        return [json.dumps(item, default=str) if isinstance(item, dict) else item for item in value]
+    return value
 
 
 def _negated(switch: str, action: argparse.Action) -> list[str]:

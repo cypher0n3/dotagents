@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+import difflib
 import re
 import sys
 from collections.abc import Callable, Sequence
@@ -105,6 +106,44 @@ def note_fix(stream: TextIO, text: str) -> bool:
         return False
     print(f"Note: {text}", file=stream)
     return True
+
+
+# The least difflib ratio at which a value counts as a slip of a choice (spec: cli-tolerance.md, Choice Slips).
+SLIP_RATIO = 0.75
+
+
+def correct_choice(value: str, choices: Sequence[str], stream: TextIO, what: str) -> str | None:
+    """Return the choice value names, noting a fix; None when no choice is close; ValueError for a tie."""
+    if value in choices:
+        return value
+    folded = value.casefold()
+    found = next((choice for choice in choices if choice.casefold() == folded), None)
+    if found is None:
+        found = _closest(folded, choices, what, value)
+    if found is not None:
+        note_fix(stream, f"read {value} as {found}")
+    return found
+
+
+def _closest(folded: str, choices: Sequence[str], what: str, value: str) -> str | None:
+    """Return the one choice with the highest ratio of at least SLIP_RATIO; raise ValueError for a tie."""
+    ratios = {choice: difflib.SequenceMatcher(a=folded, b=choice.casefold()).ratio() for choice in choices}
+    best = max(ratios.values(), default=0.0)
+    if best < SLIP_RATIO:
+        return None
+    tied = [choice for choice, ratio in ratios.items() if ratio == best]
+    if len(tied) > 1:
+        raise ValueError(f"ambiguous {what} '{value}': could be {' or '.join(tied)}")
+    return tied[0]
+
+
+def takes_mapping(parse: Callable[[str], Any]) -> Callable[[str], Any]:
+    """Mark a switch type as taking a mapping, which command input passes to it as JSON text (spec: Document Shape)."""
+    def wrapped(value: str) -> Any:
+        return parse(value)
+    wrapped.takes_mapping = True  # type: ignore[attr-defined]
+    wrapped.__name__ = getattr(parse, "__name__", "value")
+    return wrapped
 
 
 _ESCAPED_BREAK = re.compile(r"(?<!\\)\\n")
