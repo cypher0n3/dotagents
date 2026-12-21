@@ -295,6 +295,7 @@ Install one budget watch for the quartermaster's fleet, whose policy declares th
 The watch runs every five minutes; the budget check-in runs hourly and replaces the old pace result.
 Both commands return 3 when a pool is stale or unknown, and keep that pool visible in their YAML output.
 The setup check reports declared pools without an active budget watch timer.
+On a host with no fleet, use the quartermaster's name as `<fleet>`; its policy holds only the `quartermaster` section and the budget, as [Budget-Only Policies](../../../docs/specs/fleet-budget.md#budget-only-policies) states.
 
 On Linux, copy the budget service and timer templates beside the other user units and enable the timers:
 

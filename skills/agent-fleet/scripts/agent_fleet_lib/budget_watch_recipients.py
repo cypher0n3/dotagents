@@ -87,6 +87,10 @@ def read(policy: dict, env: Mapping[str, str], home: Path, herdr: Herdr) -> Audi
         holder = quartermaster_role.resolve_role_holder(item, env, home)
         if holder:
             reserved.add(holder.casefold())
+    # The watch's own holder is a lead even with no captains (Fleet Budget, Budget-Only Policies).
+    own = quartermaster_role.resolve_role_holder(policy, env, home)
+    if own:
+        reserved.add(own.casefold())
     raw = herdr.agents()
     live = seats(raw, kinds.load_kinds(None))
     profiles = {}
@@ -111,5 +115,4 @@ def read(policy: dict, env: Mapping[str, str], home: Path, herdr: Herdr) -> Audi
     rows = {str(row["pane_id"]): row for row in raw}
     live = [replace(seat, state=str(rows[seat.pane].get(profiles.get(seat.pane, {}).get(
         "state_field", DEFAULT_STATE_FIELD)) or "unknown")) for seat in live]
-    return Audience(live, captains, fleets, reserved, profiles,
-                    quartermaster_role.resolve_role_holder(policy, env, home) or "", models)
+    return Audience(live, captains, fleets, reserved, profiles, own or "", models)

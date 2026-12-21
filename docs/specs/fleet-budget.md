@@ -81,6 +81,15 @@ The shared `budget` mapping gains:
 `budget.quiet_hours` is unchanged and now also shapes the day line.
 `budget.grants` and the `fleet-monitor-policy grant` commands are replaced by grant records, and `fleet-monitor-policy set` keeps refusing any key under `budget.grants`.
 
+### Budget-Only Policies
+
+A host with no fleet keeps its pools in a quartermaster policy at the same path, found the same way and edited with `fleet-monitor-policy set`.
+A policy with a `quartermaster` section, no `captains` entries, and no `admiral` section is a budget-only policy: the fleet keys the schema otherwise requires, such as `captains`, `work`, `gates`, and `stall`, are optional, and missing ones take their defaults.
+`fleet_budget.py --fleet <name>` (or `$FLEET_MONITOR_FLEET`) runs records, `check-in`, and `watch` from it with the same store, watch state, and log lines, and the `quartermaster-budget-watch@<name>` and `quartermaster-budget-check-in@<name>` timers and their setup check serve it as they serve a fleet.
+With no captains, the watch's own quartermaster is a lead recipient of each stop.
+It is not a fleet for any rule that counts fleets, such as the one-fleet `quartermaster_captain` rule, so it does not turn a one-fleet host into two.
+A captain fleet's policy refers to its pools by name as above, so a later fleet policy needs no change to the budget-only one.
+
 ## Budget Records
 
 The store is one host-wide YAML mapping with a `records` list in the order written.
@@ -557,6 +566,7 @@ These parts are speculative, and each can be cut without touching the rest:
 - [R-FLEET-115: Cost Hints Are Shown When a Seat Is Offered](fleet-budget-requirements.md#r-fleet-115-cost-hints-are-shown-when-a-seat-is-offered)
 - [R-FLEET-116: Budget Reuses the Existing Mechanisms](fleet-budget-requirements.md#r-fleet-116-budget-reuses-the-existing-mechanisms)
 - [R-FLEET-117: A Pool's Meter Command Is Limited to an Allowlist](fleet-budget-requirements.md#r-fleet-117-a-pools-meter-command-is-limited-to-an-allowlist)
+- [R-FLEET-203: A Host With No Fleet Keeps a Budget](fleet-budget-requirements.md#r-fleet-203-a-host-with-no-fleet-keeps-a-budget)
 - [R-FLEET-188: A Target May Be Due Before the Reset](fleet-budget-requirements.md#r-fleet-188-a-target-may-be-due-before-the-reset)
 - [R-FLEET-189: A Pool Always Has a Stop Line](fleet-budget-requirements.md#r-fleet-189-a-pool-always-has-a-stop-line)
 - [R-FLEET-190: A Stop Reaches Every Coordinator of the Pool](fleet-budget-requirements.md#r-fleet-190-a-stop-reaches-every-coordinator-of-the-pool)

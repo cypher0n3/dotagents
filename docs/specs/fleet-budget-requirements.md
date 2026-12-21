@@ -212,3 +212,9 @@ A hold SHALL be able to stand with no expiry until it is ended, and a pool SHALL
 The seat start command SHALL refuse a seat on a held pool, or with a model or effort the pool does not allow, unless the operator overrides the refusal, in which case it SHALL warn and record the override.
 
 Rationale: Rules such as "never start seats on this pool" bind directed seats too, and a rule nothing checks at seat start is broken without anyone noticing.
+
+### R-FLEET-203: A Host With No Fleet Keeps a Budget
+
+A quartermaster policy that holds only the quartermaster section and its budget SHALL be valid with no fleet, and the budget tool SHALL run records, the check-in, and the watch from it through the same lookup a fleet uses.
+
+Rationale: Pools exist before any fleet does, and declaring them once in the quartermaster's policy lets later fleets refer to them by name.

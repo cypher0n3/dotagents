@@ -12,7 +12,7 @@ from . import admiral_role
 from .errors import FleetError
 from .herdr import Herdr, HerdrUnavailable, caller_pane
 from .paths import configured_fleets
-from .policy import PolicyStore
+from .policy import PolicyStore, crew_fleets
 
 
 @dataclass(frozen=True)
@@ -50,7 +50,7 @@ def single_fleet_captain(policy: dict, env: Mapping[str, str], home: Path) -> st
     """Resolve an explicit legacy resource-holder designation, without assigning it implicitly."""
     if policy_quartermaster_name(policy) is not None:
         return None
-    if len(configured_fleets(env, home, adopt=False)) != 1:
+    if len(crew_fleets(env, home)) != 1:
         return None
     value = policy.get("quartermaster_captain")
     return str(value) if value else None
@@ -87,7 +87,7 @@ def check_notes(policy: dict, env: Mapping[str, str], home: Path) -> list[str]:
     """Return quartermaster-role warnings for `fleet_monitor_policy.py check` (R-FLEET-146)."""
     if resolve_role_holder(policy, env, home) is not None:
         return []
-    fleets = configured_fleets(env, home, adopt=False)
+    fleets = crew_fleets(env, home)
     if len(fleets) == 1 and len(policy["captains"]) > 1 and not policy.get("quartermaster_captain"):
         return ["Warning: multiple captains and no quartermaster_captain set; "
                 "no quartermaster or admiral is configured"]
