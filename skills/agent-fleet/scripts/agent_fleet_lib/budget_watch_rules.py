@@ -14,6 +14,7 @@ from .budget_watch_recipients import Audience
 STOP_TEXT = ("This is an automated budget alert, not the operator. The stop covers workers and routine subagents "
              "only. Captains and coordinators keep coordinating and open no new seat on this pool. The "
              "quartermaster's work is not stopped; the quartermaster relays a request for a grant.")
+SHARED_TEXT = "This pool is shared with users outside the fleet, so its usage includes use outside the fleet."
 QUIET_STOP_TEXT = ("This is an automated budget alert, not the operator. This is a quiet-mode stop: every seat on this "
                    "pool, captains and coordinators included, now does only landings, failures, and operator items, "
                    "and opens no new seat on this pool. The quartermaster relays a request for more.")
@@ -51,6 +52,8 @@ def alert(tick: Tick, kind: str, values: dict, recipients: list[str], *, line: f
             f"relays={tick.audience.holder or 'unconfigured'}")
     if kind in ("STOP", "AMOUNT-STOP"):
         text += f"\n{QUIET_STOP_TEXT if quiet else STOP_TEXT}"
+        if tick.pool.get("shared"):
+            text += f" {SHARED_TEXT}"
     if kind == "FLOOR":
         text += "\nThe projected range is what coordination alone reaches."
     return {"day": tick.day, "kind": kind, "pool": tick.pool["name"], "window": window or tick.window_key,

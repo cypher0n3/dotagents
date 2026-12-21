@@ -191,3 +191,10 @@ Rationale: Credit that does not roll over is lost when it is not spent, and thre
 The watch SHALL record, at each reset of a pool's window, normal or early, how far the pool ended below its target, and at each local midnight how far it ended below the day's target, and every check-in SHALL show the last window's result for each pool.
 
 Rationale: When unused quota counts as a miss, a shortfall kept in hand-written comments is lost and cannot be compared across windows.
+
+### R-FLEET-200: A Pool Shared Outside the Fleet is Marked
+
+A pool SHALL be able to be marked as shared with users outside the fleet.
+For such a pool, learned cost hints SHALL NOT include its rises, a jump SHALL go only to the quartermaster when no member seat is working, and its stops and check-in entries SHALL say that its usage includes outside use.
+
+Rationale: Outside use otherwise sends jumps to captains who did nothing, inflates cost hints, and makes a stop look like the fleet's own doing.

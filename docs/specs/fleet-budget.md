@@ -6,7 +6,7 @@ This specification defines how the fleet records, reads, paces, and enforces the
 It builds on the existing [Meter Reader](agent-fleet.md#meter-reader), [Notional Work Gate](agent-fleet.md#notional-work-gate), fleet event log, inbox paths, and sender, and adds no second reader, log, or delivery path.
 The requirements are in [Budget Records and Watch Requirements](fleet-budget-requirements.md#budget-records-and-watch-requirements).
 
-Traces To: R-FLEET-101 through R-FLEET-117, R-FLEET-188 through R-FLEET-193, R-FLEET-196 through R-FLEET-199
+Traces To: R-FLEET-101 through R-FLEET-117, R-FLEET-188 through R-FLEET-193, R-FLEET-196 through R-FLEET-200
 
 Status: being built; the policy grants in [Budget Allowance Policy](agent-fleet.md#budget-allowance-policy) stay in force until `fleet_budget.py` lands.
 
@@ -59,6 +59,8 @@ A declaration gains these optional keys, set once with `fleet-monitor-policy set
   A seat is a member when any one entry matches it, and an entry with both keys matches only when both do.
 - `coordinators`: list of herdr agent names, default empty; the captains and other lead seats that are told of every stop on the pool, in or out of this fleet.
 - `coordination_only`: boolean, default false; true when only captains and the quartermaster spend the pool and no worker seat does.
+- `shared`: boolean, default false; true when bots or people outside the fleet also spend the pool, so its usage can rise with no fleet seat working.
+  A shared pool learns no cost hints, as [Cost Hints](#cost-hints) states, sends a jump only where [Jumps](#jumps) states, and its STOP text and check-in entry say that its usage includes use outside the fleet.
 - `stop_scope`: `workers` (default) or `all`; with `all`, every stop on the pool is a quiet-mode stop, as [Amount Pools](#amount-pools) states.
 - `amount_alert_percents`: list of numbers; the pool's own alert shares, in place of the shared `budget.amount_alert_percents`.
 
@@ -305,6 +307,7 @@ alerts_today: []
 
 - `records` lists every active record with its expiry, so every quartermaster check-in shows the rules in force.
 - `pools` has one entry for every pool in the policy, with `status` `ok`, `stale`, or `unknown`, and `flags` from `over_pace`, `behind_pace`, `reset_mismatch`, `stale`, `unknown`, `early_reset`, and `stop_pending`.
+- `shared: true` and `note: usage includes use outside the fleet` are present for a shared pool.
 - `last_window` is the pool's newest `WINDOW-END` line of [Shortfall Lines](#shortfall-lines), as `{at, used, target, short}`, or null when the log has none.
 - `free_resets` is present when the pool's last readable reading reports any of the free reset values, with `available`, `applicable`, and `expires_at`, each null when the meter did not print it.
 - `stop_pending` is set for a pool at or past D whose STOP marker the watch has not set, so a blocked or failed delivery shows in the next check-in as an action.
@@ -367,6 +370,7 @@ A BREACH on such a pool is raised only against an active cap.
 When usage rises by more than `jump_points` between the watch's previous sample and this one, the watch logs `JUMP <pool> from=<a> to=<b> minutes=<m>` and sends it to the quartermaster and to the captain of each live member seat that is `working`, or of every live member seat when none is working, and to the quartermaster alone when no member is live.
 The previous sample is the `last_sample` kept in the watch state, so a rise that arrives after a long unchanged stretch is judged against the tick before and not against the old METER line.
 A rise is an alert only and never a stop, and an amount pool has none.
+On a shared pool the jump goes to the captains of the working member seats and the quartermaster, and to the quartermaster alone when no member seat is working, since the rise may come from outside the fleet; it never falls back to every live member seat.
 
 ### Amount Pools
 
@@ -462,6 +466,7 @@ A `cost-hint` record states the points of the pool one seat of a model and effor
 `hints POOL` prints, for each model and effort the pool's `cheap_models` or records name, the active record's value when there is one, and else the learned value, with `source: record` or `source: learned`.
 The learned value is the median of the last ten `BURN` lines for that model and effort; the burn check of rule 8 writes `BURN <pool> <model> <effort> <points_per_hour>` to the event log each time it measures one, using the rise divided by the seats that ran and the hours of the check period.
 A model and effort with no record and no `BURN` line has no hint, and the output says so and does not estimate.
+A shared pool has no learned value, because its rises include use outside the fleet, so only its `cost-hint` records give hints.
 The gate shows the hint when it answers, and a captain may run `hints` before it declares a seat.
 Learning from directed seats needs a seat to pool attribution that the fleet does not have, so only the burn check of notional seats feeds the learned value.
 
@@ -538,3 +543,4 @@ These parts are speculative, and each can be cut without touching the rest:
 - [R-FLEET-197: A Paid Overage Stop Can Quiet Every Seat](fleet-budget-requirements.md#r-fleet-197-a-paid-overage-stop-can-quiet-every-seat)
 - [R-FLEET-198: An Amount Pool to Be Spent in Full Is Paced](fleet-budget-requirements.md#r-fleet-198-an-amount-pool-to-be-spent-in-full-is-paced)
 - [R-FLEET-199: Each Window's and Day's Unused Share Is Recorded](fleet-budget-requirements.md#r-fleet-199-each-windows-and-days-unused-share-is-recorded)
+- [R-FLEET-200: A Pool Shared Outside the Fleet Is Marked](fleet-budget-requirements.md#r-fleet-200-a-pool-shared-outside-the-fleet-is-marked)
