@@ -136,6 +136,32 @@ class ListTest(CliTestCase):
         _, out, _ = self.cli("list", "human", "--priority", "low", "--tag", "zzz", "--status", "pending")
         self.assertIn("No todos found (assignee=human, status=pending, priority=low, tag=zzz)", out)
 
+    def test_summary_line_ends_the_output(self) -> None:
+        _, out, _ = self.cli("list", "--status", "done")
+        self.assertRegex(out.splitlines()[-1], r"^Summary: \d+ tasks listed$")
+        _, out, _ = self.cli("list", "human", "--tag", "zzz")
+        self.assertEqual(out.splitlines()[-1], "Summary: no tasks match")
+
+    def test_long_list_is_capped_unless_all(self) -> None:
+        self.path.write_text("todos:\n" + "".join(f"  - id: t{n:02}\n    title: T{n}\n" for n in range(23)),
+                             encoding="utf-8")
+        _, out, _ = self.cli("list")
+        self.assertIn("t19", out)
+        self.assertNotIn("t20", out)
+        self.assertIn(f"... 3 more; rerun with --all or read {self.path}", out)
+        _, out, _ = self.cli("list", "--all")
+        self.assertIn("t22", out)
+        self.assertEqual(out.splitlines()[-1], "Summary: 23 tasks listed")
+
+    def test_very_long_list_is_saved_to_a_file(self) -> None:
+        self.path.write_text("todos:\n" + "".join(f"  - id: t{n:02}\n    title: T{n}\n" for n in range(70)),
+                             encoding="utf-8")
+        with mock.patch.dict(os.environ, {"XDG_STATE_HOME": str(self.path.parent / "state")}):
+            _, out, _ = self.cli("list", "--full")
+        first, last = out.splitlines()
+        self.assertRegex(first, r"^Output: \d+ lines saved to .*todos\.py-.*\.txt$")
+        self.assertEqual(last, "Summary: 70 tasks listed")
+
     def test_refuses_a_hand_edited_repos_string(self) -> None:
         self.path.write_text("todos:\n  - id: a\n    title: A\n    repos: my-repo-x\n", encoding="utf-8")
         code, out, err = self.cli("list", "--repo", "repo")
