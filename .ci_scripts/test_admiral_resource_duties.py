@@ -70,9 +70,11 @@ class AdmiralResourceDutiesTests(BackendsCase):
     def test_grant_refusal_names_the_admiral_or_configured_quartermaster(self) -> None:
         self.live_agents.append({"name": "captain-beta", "pane_id": "ws-beta:p0"})
         pool = self.loaded()["budget"]["pools"][0]["name"]
-        code, _, err = self.policy_cli("beta", "grant", "add", pool, "5", "--until", "1h", pane="ws-beta:p0")
-        self.assertEqual(code, 1)
-        self.assertIn("budget decisions belong to the admiral or configured quartermaster (strategy)", err)
+        with self.assertRaisesRegex(lib("errors").FleetError,
+                                    "budget decisions belong to the admiral or configured quartermaster ") as error:
+            lib("grant_cli").guard(self.loaded(), pool, {**self.env, "HERDR_PANE_ID": "ws-beta:p0"},
+                                   lib("herdr").Herdr(self.herdr_run), self.home)
+        self.assertIn("(strategy)", str(error.exception))
 
 
 if __name__ == "__main__":

@@ -1,33 +1,33 @@
-"""Grants for notional work: policy entries, matching, and GRANT-START baselines (spec: Budget Allowance Policy)."""
+"""Grants for notional work: record scopes and baselines (Fleet Budget: Notional Work Gate Changes, Cost Hints)."""
 
 from __future__ import annotations
 
 from dataclasses import dataclass
 from datetime import datetime
 
+from . import noidle_log
 from .meter import event_text, fmt, number, parse_stamp
 
 
 @dataclass(frozen=True)
 class Grant:
-    """One unexpired entry of budget.grants."""
+    """One active grant record."""
 
     id: str
     pool: str
-    amount: int
+    amount: float
     expiry: datetime
     models: tuple[str, ...]
     granted_at: datetime
 
 
-def find_grant(policy: dict, pool: str, now: datetime) -> Grant | None:
-    """Return the first unexpired grant on pool in budget.grants list order, or None."""
-    for entry in (policy.get("budget") or {}).get("grants") or []:
-        expiry = parse_stamp(entry["until"])
-        if entry["pool"] == pool and expiry > now:
-            return Grant(id=entry["id"], pool=pool, amount=entry["amount"], expiry=expiry,
-                         models=tuple(entry.get("models") or ()), granted_at=parse_stamp(entry["granted_at"]))
-    return None
+def find_grant(entries: list[dict]) -> Grant | None:
+    """Return the oldest of the active matching records selected by the gate, or None."""
+    if not entries:
+        return None
+    entry = min(entries, key=lambda row: parse_stamp(row["set_at"]))
+    return Grant(entry["id"], entry["pool"], entry["value"], parse_stamp(entry["until"]),
+                 tuple(entry["scope"].get("model", [])), parse_stamp(entry["set_at"]))
 
 
 def grant_start_text(grant: Grant, read_at: datetime, used: float) -> str:
@@ -53,7 +53,7 @@ def notional_start_text(pool: str, facts: tuple[str, str, str, str], read_at: da
 def baseline(entries: list[str], grant: Grant) -> float | None:
     """Return the used value of the grant's GRANT-START line, or None when there is none or it is malformed."""
     for text in map(event_text, entries):
-        words = text.split(" ")
+        words = noidle_log.strip_carried(text).split(" ")
         if len(words) == 5 and words[:3] == ["GRANT-START", grant.pool, grant.id] and words[4].startswith("used="):
             try:
                 return float(words[4][len("used="):])

@@ -228,7 +228,7 @@ class PolicyCliTests(CliCase):
                              ("captains", "captains is required"),
                              ("captains.0", "at least one captain is required"),
                              ("no_such_key", "unknown policy key"),
-                             ("budget.grants", "written only by")):
+                             ("budget.grants", "fleet-budget add grant")):
             code, out, err = self.cli("unset", key)
             self.assertEqual((code, out), (1, ""), key)
             self.assertTrue(err.startswith("Error: ") and message in err, (key, err))
@@ -465,7 +465,9 @@ class PolicyFunctionTests(unittest.TestCase):
         self.assertEqual(filled["no_idle"], {"outcome_window_minutes": 10, "missing_captain_refire_hours": 4})
         self.assertEqual(filled["notify"]["notes"]["urgent"], {"per_sender_seconds": 900, "quiet_hours": "send"})
         self.assertEqual(filled["budget"], {"over_pace_percent": 5, "behind_pace_percent": 15,
-                                            "small_adjustment_max_percent": 2})
+                                            "small_adjustment_max_percent": 2, "breach_margin_points": 1,
+                                            "jump_points": 5, "restop_points": 0.5,
+                                            "amount_alert_percents": [50, 90]})
         self.assertNotIn("quartermaster", filled)
         self.assertNotIn("schedule", filled)
         kept = policy.require_valid(self.valid(backups={"keep": 4}), "test")

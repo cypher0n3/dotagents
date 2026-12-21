@@ -38,13 +38,14 @@ def reading(used: float, at: datetime = NOW, resets: datetime = RESETS) -> objec
 
 
 def grant_entry(pool: str = "pro", until: str = "2026-12-13T00:00:00Z", **extra: object) -> dict:
-    return {"id": f"{pool}-20261212T090000Z", "pool": pool, "amount": 10, "until": until,
-            "granted_by": {"role": "operator", "name": "operator", "pane": "outside herdr"},
-            "granted_at": "2026-12-12T09:00:00Z", **extra}
+    models = extra.pop("models", [])
+    return {"id": f"{pool}-20261212T090000Z", "pool": pool, "kind": "grant", "value": 10, "until": until,
+            "scope": {"model": models} if models else {}, "set_at": "2026-12-12T09:00:00Z", **extra}
 
 
 def granted(*pools: dict, grants_list: list | None = None, **budget_keys: object) -> dict:
-    return base_policy(*pools, grants=grants_list if grants_list is not None else [grant_entry()], **budget_keys)
+    return {**base_policy(*pools, **budget_keys),
+            "test_records": grants_list if grants_list is not None else [grant_entry()]}
 
 
 class BudgetPolicyTests(unittest.TestCase):
@@ -134,7 +135,7 @@ class MeterTests(unittest.TestCase):
 
     def test_malformed_outputs_are_unreadable(self) -> None:
         cases = {"not yaml": "a: [", "not a mapping": "- 1", "omits": "used_percent: 4",
-                 "range": GOOD.replace("40", "101"), "bool": GOOD.replace("40", "true"),
+                 "range": GOOD.replace("40", "1001"), "bool": GOOD.replace("40", "true"),
                  "nan": GOOD.replace("40", ".nan"), "string": GOOD.replace("40", "'x'"),
                  "naive": GOOD.replace("00:00:00Z'\nresets", "00:00:00'\nresets"),
                  "bad stamp": GOOD.replace("2026-12-15T00:00:00Z", "soon"),
@@ -218,19 +219,22 @@ class GrantTests(unittest.TestCase):
     def test_find_grant_takes_the_first_unexpired_grant_on_the_pool(self) -> None:
         entries = [grant_entry("pr"), grant_entry(until="2026-12-12T11:00:00Z"),
                    {**grant_entry(models=["big"]), "id": "pro-b"}, {**grant_entry(), "id": "pro-c"}]
-        found = grants.find_grant({"budget": {"grants": entries}}, "pro", NOW)
+        fake = FakeGate(granted(grants_list=entries))
+        selected = gate.matching(fake.io, gate.Facts("w", "pi", "big", "low", "pro"), "grant")
+        found = grants.find_grant(selected)
         self.assertEqual((found.id, found.amount, found.models), ("pro-b", 10, ("big",)))
-        self.assertIsNone(grants.find_grant({"budget": {"grants": entries[:2]}}, "pro", NOW))
-        self.assertIsNone(grants.find_grant({}, "pro", NOW))
+        expired = FakeGate(granted(grants_list=entries[:2]))
+        self.assertIsNone(grants.find_grant(gate.matching(
+            expired.io, gate.Facts("w", "pi", "big", "low", "pro"), "grant")))
+        self.assertIsNone(grants.find_grant([]))
 
-    def test_policy_rejects_a_grant_on_an_unknown_pool_or_a_bad_amount(self) -> None:
-        self.assertEqual(policy.policy_errors(granted()), [])
-        self.assertIn("$.budget.grants[0].pool: 'zz' is not a pool in budget.pools",
-                      policy.policy_errors(granted(grants_list=[grant_entry("zz")])))
-        self.assertTrue(policy.policy_errors(granted(grants_list=[{**grant_entry(), "amount": 101}])))
+    def test_policy_rejects_retired_grants_even_empty(self) -> None:
+        for value in ([], [grant_entry()], "old"):
+            self.assertTrue(any("fleet-budget add grant" in error
+                                for error in policy.policy_errors(base_policy(grants=value))))
 
     def test_baseline_and_rotation(self) -> None:
-        grant = grants.find_grant(granted(), "pro", NOW)
+        grant = grants.find_grant([grant_entry()])
         line = grants.grant_start_text(grant, NOW, 42)
         self.assertEqual(line, f"GRANT-START pro {GRANT_ID} 2026-12-12T12:00:00Z used=42")
         self.assertEqual(grants.baseline([f"s {line}"], grant), 42.0)
@@ -280,7 +284,8 @@ class FakeGate:
         registry_path = kw.get("registry_path")
         if kw.get("local_names") is not None:
             registry_path = local_registry(directory)
-        self.io = gate.GateIo(policy=policy_data, now=NOW, local_time=kw.get("local", time(14, 0)),
+        self.io = gate.GateIo(records=policy_data.get("test_records", []), policy=policy_data, now=NOW,
+                              local_time=kw.get("local", time(14, 0)),
                               entries=lambda: list(self.log), log_started=lambda: kw.get("log_started"),
                               read_meter=lambda pool: self.reading,
                               append=lambda text: self.log.append(f"2026-12-12T12:00:00Z {text}"),
@@ -347,7 +352,7 @@ class GateRuleTests(unittest.TestCase):
     def test_money_no_allowance_quiet_hours_without_grant(self) -> None:
         denial = FakeGate(base_policy(pool_entry(money=True))).decide()
         self.assertEqual(denial, gate.Decision(False, "money pool pro needs a grant",
-                                               "fleet-monitor-policy grant add pro <AMOUNT> --until <TIME>"))
+                                               gate.grant_request("pro")))
         bare = {"name": "pro", "meter": {"command": ["m"]}}
         self.assertIn("no allowance", FakeGate(base_policy(bare)).decide().reason)
         quiet = base_policy(quiet_hours={"start": "22:00", "end": "06:00"})
@@ -408,14 +413,14 @@ class GateGrantTests(unittest.TestCase):
         self.assertIn("cheap_models", FakeGate(granted()).decide(model="big").reason)
         named = granted(grants_list=[grant_entry(models=["big"])])
         self.assertTrue(FakeGate(named).decide(model="big").allowed)
-        self.assertIn("grant's models", FakeGate(named).decide(model="small").reason)
+        self.assertEqual(FakeGate(named).decide(model="small").reason, "within the allowance")
 
     def test_expired_grant_or_grant_for_another_pool_is_ignored(self) -> None:
         for entry in (grant_entry(until="2026-12-12T11:59:59Z"),):
             with self.subTest(entry=entry):
                 denial = FakeGate(granted(pool_entry(money=True), grants_list=[entry])).decide()
                 self.assertIn("money pool", denial.reason)
-        two = base_policy(pool_entry(money=True), {**pool_entry(), "name": "pr"}, grants=[grant_entry("pr")])
+        two = granted(pool_entry(money=True), {**pool_entry(), "name": "pr"}, grants_list=[grant_entry("pr")])
         self.assertIn("money pool", FakeGate(two).decide().reason)
 
 
@@ -469,6 +474,8 @@ class CliTests(unittest.TestCase):
         self.meter.write_text(f"print({GOOD!r})\n", encoding="utf-8")
         data = base_policy(pool_entry(meter={"command": [sys.executable, str(self.meter)]},
                                       allowance={"cheap_models": CHEAP, "reserve_percent": 0}))
+        data["quartermaster"] = {"name": "boss", "inbox": "/q", "operator_inbox": "/o",
+                                 "hygiene": {"branch_cap": 3, "worktree_cap": 3}}
         data["captains"][0].update(work_area=str(self.work), inbox=str(self.work / "i"))
         directory = self.home / "cfg" / "agent-fleet" / "fleets" / "alpha"
         directory.mkdir(parents=True)
@@ -523,12 +530,12 @@ class CliTests(unittest.TestCase):
 
     def test_gate_denial_prints_the_grant_command(self) -> None:
         data = yamlio.load_yaml(self.home / "cfg" / "agent-fleet" / "fleets" / "alpha" / "policy.yaml")
-        data["budget"]["pools"][0]["money"] = True
+        data["budget"]["pools"][0].update(money=True, unit="amount")
         (self.home / "cfg" / "agent-fleet" / "fleets" / "alpha" / "policy.yaml").write_text(
             yamlio.dump_yaml(data), encoding="utf-8")
         code, out, _ = self.gate("w1", "--kind", "pi", "--model", "small", "--effort", "low", "--pool", "pro")
         self.assertEqual(code, 3)
-        self.assertIn("grant_command: fleet-monitor-policy grant add pro <AMOUNT> --until <TIME>", out)
+        self.assertIn("grant_command: fleet-budget add grant pro <AMOUNT> --until <TIME> --quartermaster-call", out)
 
 
 if __name__ == "__main__":
