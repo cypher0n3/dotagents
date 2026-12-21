@@ -16,7 +16,7 @@ from unittest import mock
 from herdr_test_support import ENV, EMPTY_SCREEN, TYPED_SCREEN, FakeHerdr, HerdrSendTestCase, headed
 
 import herdr_send
-from herdr_lib import backoff, pending, report
+from herdr_lib import backoff, pending, report, yaml_lite
 from herdr_lib import runner as herdr_runner
 from herdr_lib.exit_codes import (
     EXIT_BLOCKED,
@@ -634,6 +634,28 @@ class OutputTest(HerdrSendTestCase):
         _, out, _ = self.main(FakeHerdr(), "check", "coder", "--yaml")
         self.assertIn("result: ready\n", out)
         self.assertIn("target:\n  requested: coder\n", out)
+
+    def test_yaml_pending_list_caps_each_list_and_ends_with_a_summary_key(self) -> None:
+        for number in range(22):
+            self.save_old(f"m{number}")
+        code, out, err = self.main(FakeHerdr(), "pending", "list", "--yaml")
+        self.assertEqual(code, EXIT_SUCCESS, err)
+        shown = yaml_lite.loads(out)
+        self.assertEqual(shown["Summary"], "22 waiting, 0 dead, 0 sent")
+        self.assertEqual(len(shown["panes"][0]["waiting"]), 21)
+        self.assertEqual(shown["panes"][0]["waiting"][-1], "... 2 more; rerun with --all")
+        self.assertTrue(out.endswith("Summary: 22 waiting, 0 dead, 0 sent\n"))
+        for switch in ("--all", "--full"):
+            with self.subTest(switch=switch):
+                everything = yaml_lite.loads(self.main(FakeHerdr(), "pending", "list", "--yaml", switch)[1])
+                self.assertEqual(len(everything["panes"][0]["waiting"]), 22)
+
+    def test_json_pending_list_stays_one_uncapped_line(self) -> None:
+        for number in range(22):
+            self.save_old(f"m{number}")
+        code, out, _ = self.main(FakeHerdr(), "pending", "list")
+        self.assertEqual((code, out.count("\n")), (EXIT_SUCCESS, 1))
+        self.assertEqual(len(json.loads(out)["panes"][0]["waiting"]), 22)
 
     def test_failure_summary_on_stderr(self) -> None:
         code, out, err = self.main(FakeHerdr(screens=[TYPED_SCREEN]), "prompt", "coder", "--text", "x",

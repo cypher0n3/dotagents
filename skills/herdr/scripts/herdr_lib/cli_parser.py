@@ -74,6 +74,7 @@ def _pending(sub: argparse._SubParsersAction[argparse.ArgumentParser]) -> None:
     listing.add_argument("--target", dest="target_flag", help="Same as TARGET")
     _from_name_filter(listing)
     _output_flag(listing)
+    cli_tolerance.output.add_output_switches(listing)
 
     drop = actions.add_parser("drop", synonyms=names, help="Drop waiting messages so they are never sent",
                               description="Drop waiting messages so they are never sent")
