@@ -82,6 +82,8 @@ def add_entry(path: Path, args: argparse.Namespace, caller: quartermaster_role.C
             entry["endpoint"] = args.endpoint
         if args.models:
             entry["models"] = list(args.models)
+        if args.kinds:
+            entry["kinds"] = list(args.kinds)
         if args.notes is not None:
             entry["notes"] = args.notes
         doc["backends"].append(entry)
@@ -103,12 +105,16 @@ def _check_set(args: argparse.Namespace) -> None:
     key = args.key
     if key == "models" and not args.models:
         raise FleetError("set models requires at least one --model VALUE")
-    if key == "load" and (not args.kind or not args.path):
+    if key == "kinds" and not args.kinds:
+        raise FleetError("set kinds requires at least one --kind KIND")
+    if key == "load" and (not args.kinds or not args.path):
         raise FleetError("set load requires --kind and --path")
-    if key in ("models", "load"):
+    if key == "load" and len(args.kinds) != 1:
+        raise FleetError("set load takes exactly one --kind")
+    if key in ("models", "kinds", "load"):
         return
     if key not in SCALAR_KEYS:
-        raise FleetError(f"unknown backend key {key!r}; expected one of: {', '.join(SCALAR_KEYS)}, models, load")
+        raise FleetError(f"unknown backend key {key!r}; expected one of: {', '.join(SCALAR_KEYS)}, models, kinds, load")
     if args.value is None:
         raise FleetError(f"set {key} requires a value")
     if key == "lanes":
@@ -139,8 +145,11 @@ def _apply_set(entry: dict, args: argparse.Namespace, caller: quartermaster_role
     if key == "models":
         entry["models"] = list(args.models)
         return str(old_val), str(entry["models"])
+    if key == "kinds":
+        entry["kinds"] = list(args.kinds)
+        return str(old_val), str(entry["kinds"])
     if key == "load":
-        load_obj: dict = {"kind": args.kind, "path": args.path}
+        load_obj: dict = {"kind": args.kinds[0], "path": args.path}
         if args.metric is not None:
             load_obj["metric"] = args.metric
         entry["load"] = load_obj

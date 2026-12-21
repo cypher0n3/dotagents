@@ -165,12 +165,21 @@ def check_names(settings: Settings, report: Report) -> None:
         if "role" in entry and entry["role"] not in roles:
             report.add("names", f"role-{name}", WRONG, f"{name}: role {entry['role']!r} is not in the role list",
                        _role_step(roles, name))
+    _check_captain(settings, roles, report)
+
+
+def _check_captain(settings: Settings, roles: dict, report: Report) -> None:
+    """Report the seat that fills the captain role: the captain, else an admiral acting as captain."""
     captain = _find_role(settings, "captain", "captain")
-    if captain is None:
-        report.add("names", "captain", MISSING, "no agent has role captain, or is named captain",
-                   _role_step(roles, "captain", "captain"))
-    else:
+    admiral = next((name for name, entry in settings.agents.items() if entry.get("role") == "admiral"), None)
+    if captain is not None:
         report.add("names", "captain", PRESENT, f"captain is {captain}")
+    elif admiral is not None:
+        report.add("names", "captain", PRESENT, f"no captain; admiral {admiral} acts as captain")
+    else:
+        report.add("names", "captain", MISSING,
+                   "no agent has role captain or is named captain, and no agent has role admiral to act as captain",
+                   _role_step(roles, "captain", "captain"))
 
 
 def check_daemon(system: str, run: units.Runner, fleet: str | None, report: Report) -> None:
@@ -193,6 +202,23 @@ def check_daemon(system: str, run: units.Runner, fleet: str | None, report: Repo
         report.add("daemon", "fleet-monitor", WRONG, f"not running: {state.detail}", install)
     else:
         report.add("daemon", "fleet-monitor", PRESENT, state.detail)
+    check_boot_order(system, run, fleet, report)
+
+
+def check_boot_order(system: str, run: units.Runner, fleet: str, report: Report) -> None:
+    """Report an ordering cycle among the daemon and herdr user units, or that the check does not apply."""
+    cycle = units.ordering_cycle(run, fleet) if system == "Linux" else None
+    if cycle is None:
+        report.add("daemon", "boot-order", INFO, f"not applicable: no systemd-analyze on {system}")
+    elif cycle:
+        report.add("daemon", "boot-order", WRONG,
+                   f"ordering cycle among {', '.join(cycle)}: systemd drops one of them at boot; remove "
+                   "After=default.target from herdr.service (see references/fleet-monitor-setup.md#boot-order)",
+                   step("The fleet monitor or herdr may not start at boot while the cycle remains.",
+                        "Remove After=default.target from herdr.service and run systemctl --user daemon-reload?",
+                        "Yes, follow references/fleet-monitor-setup.md#boot-order", "No, not now"))
+    else:
+        report.add("daemon", "boot-order", PRESENT, "systemd-analyze --user verify reports no ordering cycle")
 
 
 def check_envoy(settings: Settings, report: Report) -> None:

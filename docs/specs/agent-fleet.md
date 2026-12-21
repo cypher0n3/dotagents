@@ -1368,6 +1368,12 @@ A fleet counts as stale when either holds:
 - the heartbeat is older than the stale threshold, absent, or unreadable;
 - the daemon is enabled but not running.
 
+A missing heartbeat does not count while the daemon is in its startup grace, so a run in the seconds after the job loads, before the first tick completes, raises nothing.
+The grace is the policy key `watchdog_startup_grace_seconds` (integer, minimum 0, optional), set with `fleet-monitor-policy set`, and defaults to two `tick_seconds`.
+The daemon's age comes from the scheduler's process ID for it, `systemctl --user show -p MainPID --value` on Linux and the outer `pid` of the `launchctl print` answer on macOS, and `ps -o etime= -p <pid>` for that process's elapsed time.
+The grace applies only when the heartbeat is absent or unreadable, the daemon is running, and its age is known and under the grace; the run's report then carries `startup_grace` naming the age and the grace.
+A heartbeat that exists but is older than the stale threshold, a daemon that is enabled but not running, and a daemon whose age cannot be read all stay stale at once.
+
 The watchdog raises an alert file and not a decision-log card, in the form of a quartermaster alert, in the fleet's operator inbox, the policy key `operator_inbox` (string, optional, an absolute path; a quartermaster instance's `quartermaster.operator_inbox` serves when the top-level key is absent).
 When the policy has neither, the fallback is the first captain's decision log in policy order, as a card keyed as below, run the way the daemon runs the decision-log CLI for `stuck-input`.
 
