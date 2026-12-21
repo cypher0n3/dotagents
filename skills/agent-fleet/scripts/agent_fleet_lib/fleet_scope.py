@@ -8,7 +8,7 @@ from __future__ import annotations
 from collections.abc import Callable, Collection
 from dataclasses import dataclass, field
 
-from . import backends
+from . import backend_allocation, backends
 from .herdr import Seat
 from .watchlist import entries_for, entry_key
 
@@ -50,7 +50,8 @@ class Assignments:
 
 
 def assignments(entries_of: Callable[[str], tuple[dict, str | None]], scoped: list[tuple[dict, list[Seat]]],
-                reserved: Collection[str]) -> Assignments:
+                reserved: Collection[str], *, registry: list[dict] | None = None,
+                records: list[dict] | None = None, fleet: str = "") -> Assignments:
     """Read each captain's worker entries and match its scoped seats against them.
 
     entries_of reads a work area's agents map, or ({}, error), as backends.work_area_entries does.
@@ -65,16 +66,19 @@ def assignments(entries_of: Callable[[str], tuple[dict, str | None]], scoped: li
         entries, error = entries_of(str(captain["work_area"]))
         if error:
             errors.append(error)
+        resolved = backend_allocation.assignments(entries, registry or [], records or [], fleet)
         mapping: dict[str, str] = {}
-        for name, entry in entries.items():
+        for name in entries:
             if name.casefold() in folded_reserved:
                 continue
-            backend = backends.entry_backend(entry)
+            backend = resolved.get(name.casefold())
             if backend is None:
                 unassigned = True
             else:
                 mapping[name.casefold()] = backend
                 assigned.setdefault(name.casefold(), backend)
+        assigned.update({row["agent"].casefold(): row["backend"] for row in records or [] if row["fleet"] == fleet})
+        mapping.update({key: value for key, value in assigned.items() if key not in mapping})
         per_captain.append((mapping, seats))
     for mapping, seats in per_captain:
         for seat in seats:

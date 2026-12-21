@@ -7,7 +7,7 @@ import copy
 import re
 from pathlib import Path
 
-from . import backends, quartermaster_role
+from . import backend_allocation, backends, quartermaster_role
 from .errors import FleetError
 from .lockfile import locked
 from .paths import configured_fleets
@@ -251,7 +251,7 @@ def referencing_agents(backend_name: str, env, home: Path) -> list[str]:
             if error:
                 continue
             for agent_name, agent_entry in entries.items():
-                if isinstance(agent_entry, dict) and agent_entry.get("backend") == backend_name:
+                if backend_name in backend_allocation.names(agent_entry):
                     refs.append(f"{fleet_name}/{agent_name}")
     return refs
 

@@ -6,7 +6,7 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
-from . import backends, captain_tick, fleet_scope
+from . import backend_seats, backends, captain_tick, fleet_scope, paths
 from .degraded import record_change
 from .errors import FleetError
 from .herdr import Seat
@@ -79,8 +79,16 @@ def read(ctx: Context, warnings: list[str]) -> Capacity:
         if warning not in warnings:
             warnings.append(warning)
         return Capacity(None)
+    try:
+        records = backend_seats.reading(ctx.env, paths.user_home(ctx.env), ctx.seats)
+    except FleetError as error:
+        warnings.append(str(error))
+        return Capacity(None)
+    found = fleet_scope.assignments(lambda work_area: _entries(ctx, work_area), scoped, ctx.reserved,
+                                    registry=registry, records=records, fleet=ctx.fleet)
     _degraded(ctx.degraded.leave, "", warnings)
-    reading = backends.Reading(ctx.policy, ctx.fleet, registry, fleet_scope.unique_seats(scoped), found.backends,
+    seats = backend_seats.live_view(ctx.seats, scoped, records, ctx.fleet)
+    reading = backends.Reading(ctx.policy, ctx.fleet, registry, seats, found.backends,
                                assignments_known=not found.errors)
     return Capacity(reading, not found.errors and not found.unassigned and is_full(reading))
 
