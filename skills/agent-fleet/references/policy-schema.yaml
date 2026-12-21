@@ -472,6 +472,18 @@ properties:
             coordination_only:
               type: boolean
               default: false
+            stop_scope:
+              type: string
+              enum:
+                - workers
+                - all
+              default: workers
+              description: With all, every stop on the pool is a quiet-mode stop that reaches coordinators too.
+            amount_alert_percents:
+              type: array
+              items:
+                type: number
+              description: The pool's own alert shares, in place of budget.amount_alert_percents.
             money:
               type: boolean
               default: false

@@ -8,7 +8,7 @@ import re
 from datetime import datetime, timedelta, timezone
 from typing import TextIO
 
-from . import budget_history, budget_records, cli_tolerance, meter, noidle_log
+from . import budget, budget_history, budget_records, cli_tolerance, meter, noidle_log
 from .budget_record_rules import validate_record, valid_date
 from .errors import FleetError
 from .grant_cli import parse_until
@@ -27,16 +27,16 @@ def _time(text: str, now: datetime, label: str, notes: TextIO) -> str:
     return value
 
 
-def _until(text: str, now: datetime, pool: dict, entries: list[str], notes: TextIO) -> str:
-    if text != "reset":
+def _until(text: str, now: datetime, pool: str, entries: list[str], notes: TextIO) -> str:
+    if text != "reset" and not text.startswith("reset:"):
         return _time(text, now, "--until", notes)
-    for line in reversed(meter.meter_lines(entries, pool["name"])):
+    for line in reversed(meter.meter_lines(entries, pool)):
         reading = meter.parse_meter_text(noidle_log.strip_carried(line))
         if reading and reading.ok:
             value = meter.fmt(reading.resets)
             cli_tolerance.note_default(notes, "--until", value)
             return value
-    raise FleetError("--until reset needs a last readable METER reading")
+    raise FleetError(f"--until {text} needs a last readable METER reading of {pool}")
 
 
 def _due(text: str, now: datetime, notes: TextIO) -> str:
@@ -79,8 +79,40 @@ def _source(args: argparse.Namespace, caller: dict, now: datetime, notes: TextIO
     return {"text": folded, "date": day}
 
 
+def _reset_pool(text: str, pool: dict, policy: dict) -> str:
+    if not text.startswith("reset:"):
+        return pool["name"]
+    name = text.removeprefix("reset:")
+    names = [item["name"] for item in budget.pools(policy)]
+    if name not in names:
+        raise cli_tolerance.UsageError(f"argument --until: invalid pool {name!r}; candidates: {', '.join(names)}")
+    return name
+
+
+def _overage(args: argparse.Namespace, pool: dict, record: dict) -> None:
+    """Check the cap-only options (Fleet Budget, Writing Records)."""
+    if args.stop_scope:
+        record["stop_scope"] = args.stop_scope
+    if args.warn is not None and (args.kind != "cap" or pool.get("unit", "percent") != "amount"):
+        raise cli_tolerance.UsageError("--warn is only for a cap of an amount pool")
+    if args.kind == "warn" and pool.get("unit", "percent") != "amount":
+        raise cli_tolerance.UsageError("warn is only for an amount pool")
+
+
+def warn_record(args: argparse.Namespace, cap: dict) -> dict:
+    """Return the warn record that --warn appends beside its cap."""
+    record = {key: value for key, value in cap.items() if key in ("pool", "scope", "until", "source", "set_by")}
+    try:
+        value = float(args.warn)
+    except ValueError as error:
+        raise cli_tolerance.UsageError(f"argument --warn: invalid number {args.warn!r}") from error
+    if not math.isfinite(value):
+        raise cli_tolerance.UsageError(f"argument --warn: invalid number {args.warn!r}")
+    return {**record, "kind": "warn", "value": value}
+
+
 def build(args: argparse.Namespace, pool: dict, caller: dict, now: datetime,
-          *, notes: TextIO, entries: list[str]) -> dict:
+          *, notes: TextIO, entries: list[str], policy: dict) -> dict:
     """Normalise explicit arguments; never infer a source for a pane caller."""
     record = {"pool": pool["name"], "kind": args.kind, "scope": {},
               "source": _source(args, caller, now, notes), "set_by": caller}
@@ -101,7 +133,7 @@ def build(args: argparse.Namespace, pool: dict, caller: dict, now: datetime,
         if value is not None:
             record["scope"][key] = value
     if args.until:
-        record["until"] = _until(args.until, now, pool, entries, notes)
+        record["until"] = _until(args.until, now, _reset_pool(args.until, pool, policy), entries, notes)
         if meter.parse_stamp(record["until"]) <= now:
             raise cli_tolerance.UsageError("argument --until: invalid expiry; use a time in the future")
     if args.due:
@@ -118,6 +150,7 @@ def build(args: argparse.Namespace, pool: dict, caller: dict, now: datetime,
         record["until"] = meter.fmt(end.astimezone(timezone.utc))
     elif args.day:
         raise cli_tolerance.UsageError("--day is only for day-target")
+    _overage(args, pool, record)
     try:
         validate_record(record, pool)
     except FleetError as error:
@@ -129,7 +162,7 @@ def check_call(record: dict, records: list[dict], policy: dict, pool: dict, now:
                *, entries: list[str] | None = None) -> None:
     """Refuse an own call that requires the operator's words."""
     kind = record["kind"]
-    if kind in ("hold", "cost-hint") or (kind == "grant" and not pool.get("money")):
+    if kind in ("hold", "cost-hint", "warn") or (kind == "grant" and not pool.get("money")):
         return
     limit = (policy.get("budget") or {}).get("small_adjustment_max_percent", 2)
     fleet = record["scope"].get("fleet")

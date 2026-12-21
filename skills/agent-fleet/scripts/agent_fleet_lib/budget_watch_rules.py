@@ -14,6 +14,9 @@ from .budget_watch_recipients import Audience
 STOP_TEXT = ("This is an automated budget alert, not the operator. The stop covers workers and routine subagents "
              "only. Captains and coordinators keep coordinating and open no new seat on this pool. The "
              "quartermaster's work is not stopped; the quartermaster relays a request for a grant.")
+QUIET_STOP_TEXT = ("This is an automated budget alert, not the operator. This is a quiet-mode stop: every seat on this "
+                   "pool, captains and coordinators included, now does only landings, failures, and operator items, "
+                   "and opens no new seat on this pool. The quartermaster relays a request for more.")
 
 
 @dataclass
@@ -38,7 +41,7 @@ class Tick:
 
 
 def alert(tick: Tick, kind: str, values: dict, recipients: list[str], *, line: float | None = None,
-          scope: str = "", window: str | None = None) -> dict:
+          scope: str = "", window: str | None = None, quiet: bool = False) -> dict:
     """Create the durable message, including the prompted names and relay on its first log line."""
     positional = {"AMOUNT": "percent", "WINDOW-DRIFT": "drift"}.get(kind)
     fields = " ".join(("" if key == positional else f"{key}=") +
@@ -47,7 +50,7 @@ def alert(tick: Tick, kind: str, values: dict, recipients: list[str], *, line: f
     text = (f"{kind} {tick.pool['name']} {fields} prompted={','.join(recipients) or 'nobody'} "
             f"relays={tick.audience.holder or 'unconfigured'}")
     if kind in ("STOP", "AMOUNT-STOP"):
-        text += f"\n{STOP_TEXT}"
+        text += f"\n{QUIET_STOP_TEXT if quiet else STOP_TEXT}"
     if kind == "FLOOR":
         text += "\nThe projected range is what coordination alone reaches."
     return {"day": tick.day, "kind": kind, "pool": tick.pool["name"], "window": window or tick.window_key,
@@ -101,7 +104,7 @@ def _percent_scope(tick: Tick, scope: str, excluded: set[str]) -> list[dict]:
             result.append(alert(tick, "CARRIED", values, [], line=daily, scope=scope))
         else:
             result.append(alert(tick, "STOP", values, tick.audience.stop(tick.pool, scope, excluded),
-                                line=daily, scope=scope))
+                                line=daily, scope=scope, quiet=tick.pool.get("stop_scope") == "all"))
     breach = rules.cap if rules.cap is not None else daily + tick.policy["budget"].get("breach_margin_points", 1)
     can_breach = not tick.pool.get("coordination_only") or rules.cap is not None
     if line.start_value <= breach < used and can_breach:
@@ -146,18 +149,26 @@ def amounts(tick: Tick) -> list[dict]:
 
 def _amount_scope(tick: Tick, scope: str, excluded: set[str]) -> list[dict]:
     now, name = tick.current.read_at, tick.pool["name"]
-    cap = budget_records.effective_cap(tick.records, name, now, fleet=scope or None)
+    cap_record = budget_records.selected(tick.records, name, "cap", now, fleet=scope or None)
+    cap = cap_record["value"] if cap_record else None
     target = budget_records.selected(tick.records, name, "target", now, fleet=scope or None)
+    warn = budget_records.selected(tick.records, name, "warn", now, fleet=scope or None)
     budget = cap if cap is not None else target["value"] if target else None
-    if budget is None:
-        return []
     used = meter.spent(tick.history, tick.current)
-    result = [alert(tick, "AMOUNT", {"percent": share, "spent": used, "budget": budget},
-                    [tick.audience.holder], line=share, scope=scope)
-              for share in tick.policy["budget"].get("amount_alert_percents", [50, 90]) if used >= budget * share / 100]
+    result = []
+    if warn and used >= warn["value"]:
+        result.append(alert(tick, "AMOUNT-WARN", {"warn": warn["value"], "spent": used}, [tick.audience.holder],
+                            line=warn["value"], scope=scope))
+    if budget is None:
+        return result
+    shares = tick.pool.get("amount_alert_percents", tick.policy["budget"].get("amount_alert_percents", [50, 90]))
+    result.extend(alert(tick, "AMOUNT", {"percent": share, "spent": used, "budget": budget},
+                        [tick.audience.holder], line=share, scope=scope)
+                  for share in shares if used >= budget * share / 100)
     if cap is not None and used >= cap:
+        quiet = tick.pool.get("stop_scope") == "all" or cap_record.get("stop_scope") == "all"
         result.append(alert(tick, "AMOUNT-STOP", {"spent": used, "cap": cap},
-                            tick.audience.stop(tick.pool, scope, excluded), scope=scope))
+                            tick.audience.stop(tick.pool, scope, excluded), scope=scope, quiet=quiet))
     return result
 
 
