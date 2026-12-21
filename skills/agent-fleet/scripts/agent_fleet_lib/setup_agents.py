@@ -165,6 +165,7 @@ def check_names(settings: Settings, report: Report) -> None:
         if "role" in entry and entry["role"] not in roles:
             report.add("names", f"role-{name}", WRONG, f"{name}: role {entry['role']!r} is not in the role list",
                        _role_step(roles, name))
+    check_relays(settings, report)
     captain = _find_role(settings, "captain", "captain")
     if captain is None:
         report.add("names", "captain", MISSING, "no agent has role captain, or is named captain",
@@ -173,16 +174,39 @@ def check_names(settings: Settings, report: Report) -> None:
         report.add("names", "captain", PRESENT, f"captain is {captain}")
 
 
-def check_daemon(system: str, run: units.Runner, fleet: str | None, report: Report) -> None:
-    """Report the fleet monitor unit with read-only scheduler queries; nothing starts or enables it."""
+STANDALONE_MONITOR = "a standalone captain needs no fleet monitor until it deploys a task force"
+
+
+def check_relays(settings: Settings, report: Report) -> None:
+    """Report the relays list, missing until setup records it (Trusted Relays and Routine Work)."""
+    if settings.relays is None:
+        report.add("names", "relays", MISSING, "no relays list is recorded",
+                   step("A trusted relay may hand the captain routine work; anyone else is told to ask you.",
+                        "Who besides you may hand the captain routine work?",
+                        "Only me (record relays: [])",
+                        "These agents, as name@fleet (record relays: [name@fleet, ...])"))
+        return
+    listed = ", ".join(settings.relays) or "none; only the owner"
+    report.add("names", "relays", PRESENT, f"relays: {listed}")
+
+
+def check_daemon(system: str, run: units.Runner, fleet: str | None, report: Report, standalone: bool = False) -> None:
+    """Report the fleet monitor unit with read-only scheduler queries; nothing starts or enables it.
+
+    A standalone captain's unit is information only, since only a task force needs it.
+    """
+    if not fleet and standalone:
+        report.add("daemon", "fleet-monitor", INFO, f"no fleet name; {STANDALONE_MONITOR}")
+        return
     if not fleet:
         report.add("daemon", "fleet-monitor", MISSING, "no fleet name, so the unit cannot be found",
                    step("The unit name holds the fleet name.", "What is the fleet called?", "Rerun with --fleet NAME",
                         "Set FLEET_MONITOR_FLEET"))
         return
     state = units.daemon_state(system, run, fleet)
-    if system not in ("Linux", "Darwin"):
-        report.add("daemon", "fleet-monitor", INFO, state.detail)
+    if system not in ("Linux", "Darwin") or (standalone and not (state.enabled and state.running)):
+        report.add("daemon", "fleet-monitor", INFO, f"{state.detail}; {STANDALONE_MONITOR}" if standalone
+                   else state.detail)
         return
     install = step("The fleet monitor wakes the captain and watches for hangs.",
                    "Install and enable the unit from the skill's templates?",
@@ -202,6 +226,8 @@ def check_envoy(settings: Settings, report: Report) -> None:
         report.add("envoy", "envoy-agent", PRESENT, f"envoy is {envoy}")
     elif settings.setup.get("envoy") == "declined":
         report.add("envoy", "envoy-agent", PRESENT, "declined (setup.envoy: declined)")
+    elif settings.standalone:
+        report.add("envoy", "envoy-agent", INFO, "no envoy; a standalone captain takes tasks directly")
     else:
         report.add("envoy", "envoy-agent", MISSING, "no agent has role envoy, or is named Envoy",
                    step("An envoy gives the user one clean thread to direct the fleet.",

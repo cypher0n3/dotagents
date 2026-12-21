@@ -190,7 +190,8 @@ class KickoffTests(KickoffCase):
         self.fleet_policy(todos="agents/board.yaml")
         other = make_work_root(self.base / "elsewhere")
         (other / "agents" / "fleet-config.yaml").write_text(yamlio.dump_yaml({"agents": {
-            "captain": {"purpose": "Captains.", "kind": "pi"}}}), encoding="utf-8")
+            "captain": {"purpose": "Captains.", "kind": "pi"}, "coder": {"purpose": "Works.", "kind": "pi"}}}),
+            encoding="utf-8")
         (other / "agents" / "_data" / "todos.yaml").write_text(BOARD, encoding="utf-8")
         code, out, _ = self.kick([], cwd=other / "agents" / "captain")
         self.assertEqual(code, 0)

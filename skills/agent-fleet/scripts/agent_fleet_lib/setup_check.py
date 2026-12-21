@@ -84,14 +84,15 @@ def run(args: object, io: Io) -> int:
     layout = layout_for(work_root, settings.paths)
     check_work_root(layout, report)
     check_homes(layout, settings, report)
-    check_task_board(layout, report)
+    check_task_board(layout, report, settings.standalone)
     check_decision_log(layout, io.env, report)
     check_work_log(layout, report)
-    check_daemon(io.system, io.unit_run, settings.fleet, report)
+    check_daemon(io.system, io.unit_run, settings.fleet, report, settings.standalone)
     budget_watch_setup.check(io.system, io.unit_run, settings.fleet, env=io.env, home=user_home(io.env),
                              report=report)
     if io.skills_checkout is not None:
-        check_skills_sync(settings.setup, io.skills_checkout, io.system, io.env, report)
+        check_skills_sync(settings.setup, io.skills_checkout, io.system, io.env, report,
+                          standalone=settings.standalone)
     check_meta(layout, settings, report, Git(io.git_run))
     check_envoy(settings, report)
     report.items.sort(key=lambda entry: AREAS.index(entry["area"]))
