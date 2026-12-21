@@ -38,6 +38,7 @@ First-time setup of a fleet, including the meta repository questions and the env
 ### R-SETUP-007: Agent Names Are Asked
 
 First-time setup SHALL ask the user what to name their agents and what role each has, including the captain and the envoy, one question at a time with a suggested default, and SHALL say in plain friendly words why unique names help.
+Each name question SHALL say the name is the operator's choice and the suggestion only a default, so an agent asks it and never accepts the suggestion on the operator's behalf.
 Peers of a worker lane SHALL keep the lane folders of the peer agents proposal.
 
 ### R-SETUP-008: Skills Checkout Sync

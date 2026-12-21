@@ -723,6 +723,15 @@ Fallback lookups SHALL exclude worker kinds and SHALL strip control characters a
 
 Rationale: Herdr workspace ids and agent names do not survive a server restart, so a captain needs identity that does.
 
+### R-FLEET-213: Seat Name Restore
+
+The daemon SHALL remember the R-FLEET-064 anchor of every seat it finds by herdr agent name, meaning each captain, each of its watched agents, and each agent in its fleet configuration.
+When a remembered seat's name is missing from the listing, the daemon SHALL rename one unnamed pane to it with `herdr agent rename`: the pane its anchor identifies on the same herdr server instance, or otherwise, such as after a server restart, the one unnamed pane whose kind and working directory equal the anchor's, or, when several do, the one of them whose pane id equals the anchor's.
+It SHALL do so on its first tick after start and on every tick that notices a missing name.
+A missing name with no such pane, with more than one that its pane id cannot narrow to one, or whose rename fails SHALL be reported once per episode in the captain's next wake and in the fleet event log, and the daemon SHALL NOT guess.
+
+Rationale: Herdr agent names do not survive a server restart, and sends, status, and relaunch address seats by name.
+
 ### R-FLEET-065: Wake Identity
 
 Every wake SHALL carry a unique wake id, and the captain SHALL acknowledge a wake by echoing its id to the fleet event log.
@@ -1202,13 +1211,13 @@ Cursor SHALL have no effort template, because its command-line help lists no eff
 ### R-FLEET-132: Check the Map Against Live Agents
 
 The tool SHALL report each difference between the map and the live herdr listing, together with the command that settles it.
-The differences SHALL be `unlisted`, `not_running`, `wrong_kind`, and `wrong_home`.
+The differences SHALL be `unlisted`, `not_running`, `wrong_kind`, `wrong_home`, and `unmapped`, the last as R-FLEET-212 defines.
 `unlisted` SHALL mean a live agent whose working directory is an agent home of this fleet and that has no entry.
 `not_running` SHALL mean an entry with no live agent, SHALL be information, and SHALL NOT be a fault.
 `wrong_kind` SHALL mean the live kind differs from the entry.
 `wrong_home` SHALL mean the live working directory is not the agent's home.
 Herdr does not report a model or an effort, so the check SHALL list both as `unverified` and SHALL NOT claim they match.
-The check SHALL exit 3 when it finds `unlisted`, `wrong_kind`, or `wrong_home`, and SHALL exit 0 otherwise.
+The check SHALL exit 3 when it finds `unlisted`, `wrong_kind`, `wrong_home`, or `unmapped`, and SHALL exit 0 otherwise.
 
 ### R-FLEET-133: Launch, Relaunch, Stop, and Dry Run
 

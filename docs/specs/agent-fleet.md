@@ -1049,7 +1049,7 @@ The daemon finds a captain's seat in this order and stops at the first step that
    A workspace id is valid only within one herdr server lifetime, so `captains[].workspace_id` is used only when no `workspace_label` is set.
    A seat whose herdr agent name equals `captains[].name` is the captain.
 2. The remembered anchor.
-   After every name match, the daemon records the anchor in its own `state.yaml` under `captain_anchor.<captain>`, which is daemon state and not a roster of seats (R-FLEET-019): `server_instance`, `pane_id`, `terminal_id`, `kind`, `cwd`, and `session` (the seat's `agent_session.value`).
+   After every name match, the daemon records the anchor in its own `state.yaml` under `seat_anchor.<captain>`, which is daemon state and not a roster of seats (R-FLEET-019): `server_instance`, `pane_id`, `terminal_id`, `kind`, `cwd`, and `session` (the seat's `agent_session.value`).
    The anchor identifies the captain only when a seat in the listing matches all of `pane_id`, `terminal_id`, `kind`, and `cwd` and the recorded `server_instance` equals the current one; any server change voids the anchor.
    The server instance is the process id of the process listening on the socket that `herdr status --json` reports as `server.socket`, joined with that process's start time, as `<pid>:<start time>`; herdr 0.9.5 reports neither a pid nor a start time itself, so the daemon reads them from the operating system (on Linux the socket owner and `/proc/<pid>/stat`).
    `session` confirms the anchor and is not a key: a session that differs on a matching anchor means the same pane has a new session, for example after `/clear` or a restart, so the seat is still the captain, and the daemon logs a `captain-session-changed` warning and records the new session and is not treated as missing.
@@ -1089,6 +1089,24 @@ The wake asks the captain to repair names with herdr commands, under these rules
 - A captain not found at all cannot be asked, so it stays on the operator card path above.
 - Every value in these lines comes from herdr and passes through the wake's `one_line` renderer.
 - Fixed names end the instruction: the next tick finds the names and the lines are no longer written.
+
+#### Seat Name Restore
+
+Traces To: R-FLEET-213
+
+The daemon keeps the anchor of step 2 under `seat_anchor.<name>` for every seat of a captain, not only the captain: the captain, its watched names, and the agents in the fleet configuration of its work area.
+A seat other than the captain is anchored whenever exactly one seat in the listing has its herdr agent name, in any workspace, and its anchor is refreshed and its server instance read under the same rules as the captain's.
+A state file that still holds the former `captain_anchor` map is read as `seat_anchor` and saved under the new key.
+
+Before each captain's lookup, the daemon checks every one of those names that has an anchor and that no seat in the listing carries, ignoring case.
+It considers only unnamed seats, and never a pane that another missing name also matches:
+
+1. When the anchor's `server_instance` equals the current instance, the seat that matches all of `pane_id`, `terminal_id`, `kind`, and `cwd`.
+2. Otherwise, as after a herdr restart, which voids the anchor for lookup, the seats whose `kind` and `cwd` equal the anchor's; when more than one does, the one whose pane id equals the anchor's `pane_id` breaks the tie, and with none of them carrying that id the tie stays unbroken.
+
+Exactly one seat is renamed with `herdr agent rename <pane> <name>`, the daemon treats it as named for the rest of the tick, and the captain's wake warns `seat-name-restored: <name> on <pane> by <anchor | kind and cwd | kind, cwd, and pane id>`.
+No seat, more than one with no tie broken by pane id, a pane two names claim, a failed rename, or a herdr without `agent rename` is reported once per episode as `seat-name-unrestored: <name>: <why>`, in the captain's next wake and as one fleet event-log line; the daemon never guesses, and the episode ends when the name is listed again.
+The daemon tries on every tick, so its first tick after start restores names lost while it was down.
 
 ### Optional Hierarchy and Role Resolution
 
