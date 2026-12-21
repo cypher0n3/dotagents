@@ -138,6 +138,20 @@ class AlertTests(WatchCase):
         self.tick()
         self.assertEqual(self.names().count("worker"), 1)
 
+    def test_moved_reset_with_no_use_is_stored_quietly(self):
+        self.used = 0
+        self.tick()
+        before = yamlio.load_yaml(self.state_path)["pools"]["pro"]["last_sample"]["window"]
+        self.start += timedelta(hours=2)
+        self.reset += timedelta(hours=2)
+        self.now += timedelta(hours=2)
+        self.tick()
+        self.assertEqual(self.names("EARLY-RESET"), [])
+        self.assertEqual(self.sent, [])
+        after = yamlio.load_yaml(self.state_path)["pools"]["pro"]["last_sample"]["window"]
+        self.assertNotEqual(after, before)
+        self.assertIn(lib("meter").fmt(self.reset), after)
+
     def test_down_and_up_and_stale_keep_last_reading(self):
         self.tick()
         self.reading_error = "meter unavailable"
@@ -146,6 +160,8 @@ class AlertTests(WatchCase):
         self.assertEqual(code, 3)
         result = yamlio.yaml_lite.loads(output)["pools"][0]
         self.assertEqual((result["status"], result["used"], result["age_seconds"]), ("unknown", 40, 300))
+        self.tick()
+        self.assertEqual(self.names("METER-DOWN"), [])
         self.tick()
         self.assertEqual(self.names("METER-DOWN"), ["boss"])
         self.reading_error = ""
