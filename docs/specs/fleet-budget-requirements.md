@@ -104,6 +104,7 @@ Rationale: Credit that does not roll over is spent in full, and an amount needs 
 ### R-FLEET-114: An Early or Free Reset is Detected
 
 When a pool's window starts before the previous reset time, the watch SHALL report an early reset to the quartermaster the same run, with the pool's usage at that moment.
+A reset of a pool with no usage SHALL NOT be reported (R-FLEET-204).
 
 Rationale: A reset that comes early or free gives back an allowance that is lost if it is not spent before the next one.
 
@@ -218,3 +219,21 @@ Rationale: Rules such as "never start seats on this pool" bind directed seats to
 A quartermaster policy that holds only the quartermaster section and its budget SHALL be valid with no fleet, and the budget tool SHALL run records, the check-in, and the watch from it through the same lookup a fleet uses.
 
 Rationale: Pools exist before any fleet does, and declaring them once in the quartermaster's policy lets later fleets refer to them by name.
+
+### R-FLEET-204: A Reset With Nothing Used is Not Reported
+
+The watch SHALL report an early reset only when the pool's usage before it is above zero, and SHALL otherwise take the new window without any message.
+
+Rationale: Some vendors move an unused pool's reset time on every reading, and a reset that frees nothing is noise.
+
+### R-FLEET-205: A Meter is Reported Down Only After Repeated Failures
+
+The watch SHALL report a pool's meter down only after a set number of failed reads in a row, and SHALL report it up only after it reported it down.
+
+Rationale: One failed read, such as a timeout under load, is common and clears itself, and a report that the meter is up with no report that it was down wakes a coordinator for nothing.
+
+### R-FLEET-206: The Operator Sets Each Meter's Timeout
+
+The operator SHALL be able to set how long the watch waits for each pool's meter.
+
+Rationale: One meter can be slower than the others under load.

@@ -159,16 +159,16 @@ def _pool(pool: dict, context: budget_context.Context, records: list[dict], cale
            "reason": current.error if not current.ok else "stale meter reading" if status == "stale" else ""}
     day = now.astimezone(calendar.timezone).date().isoformat()
     if status != "ok":
-        state["down"] = True
-        # An unavailable pool cannot have a current window; outages are keyed by local day alone.
-        return row, [_outage(name, "METER-DOWN", row["reason"], audience.holder, day)]
+        if not _goes_down(state, context.policy["budget"].get("meter_down_reads", 3)):
+            return row, []
+        # One METER-DOWN per outage, keyed by the tick that reports it.
+        return row, [_outage(name, "METER-DOWN", row["reason"], audience.holder, day, window=meter.fmt(now))]
     window = budget_window.resolve(history, current, pool.get("window_hours"))
     tick = budget_watch_rules.Tick(pool, context.policy, records, current, [*history, current], calendar,
                                    audience, day, state.get("last_sample"), window)
     candidates = []
-    if state.get("down"):
+    if _comes_up(state):
         candidates.append(_outage(name, "METER-UP", "", audience.holder, day, window=meter.fmt(now)))
-    state["down"] = False
     candidates.extend(budget_watch_rules.window_alerts(tick))
     candidates.extend(budget_watch_rules.free_resets(tick))
     candidates.extend(budget_watch_rules.amounts(tick) if pool.get("unit", "percent") == "amount"
@@ -181,6 +181,27 @@ def _pool(pool: dict, context: budget_context.Context, records: list[dict], cale
     if current.value_kind == "balance_amount":
         state["last_sample"]["spent"] = meter.spent([*history, current], current)
     return row, candidates
+
+
+def _goes_down(state: dict, threshold: int) -> bool:
+    """Count a failed read; return True once per outage, when the count reaches the threshold (R-FLEET-205)."""
+    if "failures" not in state:
+        # State from before failure counts has no METER-DOWN it can pair with.
+        state["down"] = False
+    state["failures"] = state.get("failures", 0) + 1
+    if state.get("down") or state["failures"] < threshold:
+        return False
+    state["down"] = True
+    return True
+
+
+def _comes_up(state: dict) -> bool:
+    """Clear the outage on a good read; return True only after a sent METER-DOWN (R-FLEET-205)."""
+    # State from before failure counts has no METER-DOWN to pair with.
+    sent = bool(state.get("down")) and "failures" in state
+    state["down"] = False
+    state["failures"] = 0
+    return sent
 
 
 def _outage(pool: str, kind: str, reason: str, holder: str, day: str, *, window: str = "") -> dict:

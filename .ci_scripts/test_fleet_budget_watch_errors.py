@@ -80,17 +80,71 @@ class ErrorTests(WatchCase):
         self.assertEqual(self.tick()[0], 1)
         self.assertEqual(self.sent, [])
 
+    def failures(self, count):
+        self.reading_error = "unavailable"
+        for _ in range(count):
+            self.advance(40)
+            self.tick()
+        self.reading_error = ""
+
     def test_two_outages_in_one_day_each_get_a_recovery(self):
         self.tick()
         for _ in range(2):
-            self.advance(40)
-            self.reading_error = "unavailable"
-            self.tick()
-            self.reading_error = ""
+            self.failures(3)
             self.advance(40)
             self.tick()
-        self.assertEqual(self.names("METER-DOWN"), ["boss"])
+        self.assertEqual(self.names("METER-DOWN"), ["boss", "boss"])
         self.assertEqual(self.names("METER-UP"), ["boss", "boss"])
+
+    def test_old_down_mark_without_failure_count_sends_no_up(self):
+        self.tick()
+        state = yamlio.load_yaml(self.state_path)
+        state["pools"]["pro"]["down"] = True
+        state["pools"]["pro"].pop("failures")
+        self.state_path.write_text(yamlio.dump_yaml(state), encoding="utf-8")
+        self.advance(40)
+        self.tick()
+        self.assertEqual(self.names("METER-UP"), [])
+
+    def test_failures_below_the_threshold_send_nothing(self):
+        self.tick()
+        for count in (1, 2):
+            self.failures(count)
+            self.advance(40)
+            self.tick()
+        self.assertEqual(self.names("METER-DOWN") + self.names("METER-UP"), [])
+        self.assertEqual(yamlio.load_yaml(self.state_path)["pools"]["pro"]["failures"], 0)
+
+    def test_down_after_threshold_once_then_one_up(self):
+        self.tick()
+        self.failures(2)
+        self.assertEqual(self.names("METER-DOWN"), [])
+        self.failures(1)
+        self.assertEqual(self.names("METER-DOWN"), ["boss"])
+        self.failures(3)
+        self.assertEqual(self.names("METER-DOWN"), ["boss"])
+        self.assertEqual(yamlio.load_yaml(self.state_path)["pools"]["pro"]["failures"], 6)
+        self.advance(40)
+        self.tick()
+        self.tick()
+        self.assertEqual(self.names("METER-UP"), ["boss"])
+        self.assertEqual(yamlio.load_yaml(self.state_path)["pools"]["pro"]["failures"], 0)
+
+    def test_down_threshold_is_a_budget_setting(self):
+        self.change_policy(lambda data: data["budget"].update(meter_down_reads=1))
+        self.tick()
+        self.failures(1)
+        self.assertEqual(self.names("METER-DOWN"), ["boss"])
+
+    def test_pool_meter_timeout_is_honored(self):
+        for meter_settings, expected in (({"command": ["fake-meter"]}, 10),
+                                         ({"command": ["fake-meter"], "timeout_seconds": 45}, 45)):
+            self.change_policy(lambda data, value=meter_settings: data["budget"]["pools"][0].update(meter=value))
+            reading = lib("meter").Reading(self.now, self.used, self.start, self.reset)
+            with mock.patch.object(lib("meter"), "read", return_value=reading) as read, \
+                    mock.patch.object(self, "herdr", return_value='{"result":{"agents":[]}}'):
+                self.assertEqual(self.command("watch", "--dry-run")[0], 0)
+            self.assertEqual(read.call_args.args[1], expected)
 
     def test_stale_unchanged_meter_uses_saved_sample_and_dry_run_does_not_refresh_it(self):
         self.tick()
@@ -103,7 +157,9 @@ class ErrorTests(WatchCase):
         self.assertEqual(row["status"], "stale")
         self.assertEqual(row["age_seconds"], 1860)
         self.assertEqual(row["used"], 40)
-        self.assertEqual(self.tick()[0], 3)
+        for _ in range(3):
+            self.assertEqual(self.tick()[0], 3)
+        self.assertEqual(self.names("METER-DOWN"), ["boss"])
         self.advance(41)
         self.assertEqual(self.tick()[0], 0)
         self.assertEqual(self.names("METER-UP"), ["boss"])

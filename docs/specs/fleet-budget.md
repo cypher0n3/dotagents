@@ -6,7 +6,7 @@ This specification defines how the fleet records, reads, paces, and enforces the
 It builds on the existing [Meter Reader](agent-fleet.md#meter-reader), [Notional Work Gate](agent-fleet.md#notional-work-gate), fleet event log, inbox paths, and sender, and adds no second reader, log, or delivery path.
 The requirements are in [Budget Records and Watch Requirements](fleet-budget-requirements.md#budget-records-and-watch-requirements).
 
-Traces To: R-FLEET-101 through R-FLEET-117, R-FLEET-188 through R-FLEET-193, R-FLEET-196 through R-FLEET-202
+Traces To: R-FLEET-101 through R-FLEET-117, R-FLEET-188 through R-FLEET-193, R-FLEET-196 through R-FLEET-202, R-FLEET-204 through R-FLEET-206
 
 Status: being built; the policy grants in [Budget Allowance Policy](agent-fleet.md#budget-allowance-policy) stay in force until `fleet_budget.py` lands.
 
@@ -73,6 +73,7 @@ The shared `budget` mapping gains:
   This and the next two keys are the quartermaster's tuning through `fleet-monitor-policy set`, and the defaults come from the quartermaster's practice.
 - `jump_points`: number, minimum 0, default 5; the rise between two watch readings that counts as a jump.
 - `restop_points`: number, minimum 0, default 0.5; how far the day's target must move, up or down, to arm a second STOP or BREACH on the same day.
+- `meter_down_reads`: integer, minimum 1, default 3; the number of failed reads in a row after which the watch reports a pool's meter down (R-FLEET-205).
 - `amount_alert_percents`: list of numbers, default `[50, 90]`; the shares of an amount pool's budget at which the watch alerts.
 - `reset_near_points`: number, minimum 0, default 5; how close to 100 a pool must be for a free reset to be worth applying, as [Early and Free Resets](#early-and-free-resets) states.
 - `reset_expiry_days`: number, minimum 0, default 3; how many days before an available reset expires the watch starts to remind the quartermaster of it.
@@ -232,7 +233,12 @@ After that, or when there is none, it is `window_hours` long and ends at the rep
 A pool whose newest reading is unreadable, or whose last readable reading is older than `meter.max_age_seconds`, has `status: unknown` or `status: stale` in the check-in and the watch result, with its last readable `used`, the age of that reading, and the reason.
 The last readable reading is the newer of the pool's last readable METER line and its `last_sample` in `budget-watch.yaml`, since a live watch tick moves `last_sample` while it logs no METER line for an unchanged value.
 The pool is never dropped from a result, and its usage is never taken as zero or as the last value without the marker.
-The watch logs `METER-DOWN <pool> <reason>` and tells the quartermaster the first time in a local day that a pool is down, and logs `METER-UP <pool>` and tells the quartermaster the first reading after.
+The watch counts each pool's failed reads in a row in `budget-watch.yaml`, and a readable, fresh reading sets the count to 0.
+When the count reaches `meter_down_reads`, the watch logs `METER-DOWN <pool> <reason>`, tells the quartermaster, and marks the pool down, once for each outage (R-FLEET-205).
+Failed reads before that, and after it while the pool is marked down, send nothing.
+The first readable reading after a METER-DOWN logs `METER-UP <pool>`, tells the quartermaster, and clears the mark, so each outage gets one of each; a readable reading of a pool not marked down sends nothing.
+Watch state written before failure counts existed is read as not down.
+The watch waits for each pool's meter for its `meter.timeout_seconds` ([Meter Reader](agent-fleet.md#meter-reader)), which the operator sets for each pool (R-FLEET-206).
 Alerts that need a current reading are skipped for a pool that has none, and the exit code of the run is 3.
 
 ## Lines and Projections
@@ -412,9 +418,10 @@ A captain whose seats on those models are idle is not told; the quartermaster is
 
 ### Early and Free Resets
 
-When the window object reports `early_reset`, the watch logs `EARLY-RESET <pool> used_before=<u> at=<read_at>` once for the window that ended and tells the quartermaster, naming the usage the pool had before the reset and the new `resets_at`.
+When the window object reports `early_reset` and the previous reading's usage is above 0, the watch logs `EARLY-RESET <pool> used_before=<u> at=<read_at>` once for the window that ended and tells the quartermaster, naming the usage the pool had before the reset and the new `resets_at`.
 This replaces the daily early-reset check, since the watch sees it within five minutes.
 The quartermaster decides the spend-before plan.
+An early reset with usage 0 sends nothing: the watch stores the new window as it does on any tick, and no marker is set (R-FLEET-204).
 
 A free reset the meter reports as available is the account's own to apply, so the watch tells the quartermaster when one is worth using:
 
@@ -580,3 +587,6 @@ These parts are speculative, and each can be cut without touching the rest:
 - [R-FLEET-200: A Pool Shared Outside the Fleet Is Marked](fleet-budget-requirements.md#r-fleet-200-a-pool-shared-outside-the-fleet-is-marked)
 - [R-FLEET-201: A Model Limit That Starts Billing Is Alerted](fleet-budget-requirements.md#r-fleet-201-a-model-limit-that-starts-billing-is-alerted)
 - [R-FLEET-202: Seat Start Honors Holds and Allowed Models](fleet-budget-requirements.md#r-fleet-202-seat-start-honors-holds-and-allowed-models)
+- [R-FLEET-204: A Reset With Nothing Used Is Not Reported](fleet-budget-requirements.md#r-fleet-204-a-reset-with-nothing-used-is-not-reported)
+- [R-FLEET-205: A Meter Is Reported Down Only After Repeated Failures](fleet-budget-requirements.md#r-fleet-205-a-meter-is-reported-down-only-after-repeated-failures)
+- [R-FLEET-206: The Operator Sets Each Meter's Timeout](fleet-budget-requirements.md#r-fleet-206-the-operator-sets-each-meters-timeout)

@@ -217,7 +217,8 @@ def window_alerts(tick: Tick) -> list[dict]:
     """Report a distinct drift and an early reset, using the prior nonpending reading for usage."""
     result = []
     window = tick.window
-    if window.early_reset and window.previous:
+    # A reset with nothing used frees nothing (R-FLEET-204).
+    if window.early_reset and window.previous and window.previous.used > 0:
         previous = window.previous
         values = {"used_before": previous.used, "at": meter.fmt(tick.current.read_at),
                   "resets": meter.fmt(window.resets_at)}
