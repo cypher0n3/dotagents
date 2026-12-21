@@ -7,6 +7,7 @@ from pathlib import Path
 from typing import TextIO
 
 from . import inboxes, lanes, layout, names
+from .captain import ROUTINE_WORK
 from .meta import MetaSettings
 from .layout import FleetConfigError
 
@@ -32,6 +33,8 @@ class FleetConfig:
     meta: MetaSettings | None = None
     mail: dict = field(default_factory=dict)
     work_log: dict = field(default_factory=dict)
+    relays: list = field(default_factory=list)
+    routine_work: tuple = ROUTINE_WORK
 
     def validate_layout(self, source: Path) -> None:
         """Apply the shared loader's root and template checks before using these paths."""
