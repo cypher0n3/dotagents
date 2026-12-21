@@ -85,8 +85,8 @@ A captain, quartermaster, or admiral never ends a wake with nothing in motion; r
 With no actionable work, in the same wake: refill from directed sources, queue labeled notional work on local seats within lane limits (or cloud seats within an operator allowance), or record a `blocked: need direction` card.
 Notional work stays labeled, is discardable, and yields at once to directed work.
 Never invent directed work.
-Only the admiral (or a configured quartermaster), or the operator, grants allowances with `fleet_monitor_policy.py grant add POOL AMOUNT --until TIME`; money pools stay operator-only.
-When the gate denies for lack of a grant, ask the admiral (or a configured quartermaster) for one, naming that command.
+Only the admiral (or a configured quartermaster), or the operator, records budget decisions with `fleet_budget.py add` (targets, day targets, grants, holds, cost hints); caps and anything on a money pool stay operator-only.
+When the gate denies for lack of a grant, ask the admiral (or a configured quartermaster) for one, naming `fleet_budget.py add grant`.
 
 ## Fleet Monitor Daemon
 
@@ -105,7 +105,7 @@ To learn why a wake did or did not happen, read `$XDG_STATE_HOME/fleet-monitor/<
 
 An agent is local only when its entry's `backend` names a `local` entry in the backend registry; otherwise it counts as cloud, or `unassigned` with no `backend`.
 Manage the registry only with `fleet_backends.py`; only the admiral (or a configured quartermaster), or the operator, changes it, and anyone may run `usage`.
-Stay within your fleet's lane limit on each backend, shown in the `Backends:` section of a dispatch wake; nothing enforces it, so report spare or starved capacity to the admiral (or a configured quartermaster) ([lane limits](references/fleet-rules.md#lane-limits)).
+Stay within your fleet's agent allocation on each backend, shown in the `Backends:` section of a dispatch wake; `agent launch` refuses a start past it, so report spare or starved capacity to the admiral (or a configured quartermaster) ([lane limits](references/fleet-rules.md#lane-limits)).
 
 ## Operator Decisions
 
@@ -123,6 +123,7 @@ Follow the fleet specification's Quartermaster Role section and `references/quar
 Manage shared resources and infrastructure across fleets as the quartermaster; leave priorities and operator-facing status and refusals to the admiral.
 Record resource moves separately from priority decisions; money, hard caps, and allowances remain operator settings.
 Run `fleet_backends.py usage` before moving thread limits, local lanes, or budget shares between fleets; when one fleet holds unused allocation that another needs, move it in that wake, tell both captains, and log it.
+Keep the hourly `fleet_budget.py check-in` and the five-minute `fleet_budget.py watch` timers running for every pool ([setup](references/fleet-monitor-setup.md)).
 Set pacing (`over_pace_percent`, `behind_pace_percent`, `small_adjustment_max_percent`) only in the policy's top-level `budget`; a role-level budget fails validation.
 Run `repo_hygiene.py` for branch and worktree counts; the captain deletes what it flags.
 Run `seat_watch.py --fleet <fleet>` to keep the hang watch current, and re-arm it when its lease ends.
