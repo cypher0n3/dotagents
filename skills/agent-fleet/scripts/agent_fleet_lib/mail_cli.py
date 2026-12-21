@@ -85,9 +85,9 @@ def build_parser() -> cli_tolerance.TolerantParser:
     send.add_argument("--subject", help="A short subject line")
     send.add_argument("--from", dest="sender", metavar="NAME[@FLEET]",
                       help="The sender (default: the agent folder you are in, else your herdr pane's name)")
-    listing = commands.add_parser("list", help="List an inbox's unread items, oldest first")
+    listing = commands.add_parser("list", help="List an inbox's unread items, oldest first; --all adds read/")
     listing.add_argument("agent", nargs="?", metavar="AGENT", help="Whose inbox (default: the agent folder you are in)")
-    listing.add_argument("--all", action="store_true", help="Add the items in read/")
+    cli_tolerance.output.add_output_switches(listing)
     read = commands.add_parser("read", help="Print a message, then move it to read/")
     read.add_argument("id", metavar="ID", help="The message id, or a unique leading part of it")
     read.add_argument("--keep", action="store_true", help="Leave the message unread")
@@ -224,13 +224,17 @@ def _workspace(call: Call) -> str:
     return labels.get(workspace, "")
 
 
-def _prepare_list(call: Call) -> Callable[[], list]:
-    """Check the inbox owner, then return the listing."""
+def _prepare_list(call: Call) -> Callable[[], None]:
+    """Check the inbox owner, then return the listing: unread items, or with --all every item, and a summary."""
     key = _owner(call, "AGENT")
 
-    def listing() -> list:
+    def listing() -> None:
         inbox = call.config.ensure_inbox(key, call.io.err, call.args.dry_run)
-        return [item.listing() for item in mail.items(inbox, call.args.all, _senders(call))]
+        shown = [item.listing() for item in mail.items(inbox, call.args.all, _senders(call))]
+        document = {"items": cli_tolerance.output.cap(shown, call.args.all, str(inbox))}
+        line = cli_tolerance.output.summary(f"{len(shown)} items listed" if shown else "no items match")
+        cli_tolerance.output.emit(f"{yaml_lite.dumps(document)}{line}\n", call.io.out, call.io.err, "agent_mail.py",
+                                  call.io.env)
     return listing
 
 
