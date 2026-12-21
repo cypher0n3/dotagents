@@ -1202,13 +1202,13 @@ Cursor SHALL have no effort template, because its command-line help lists no eff
 ### R-FLEET-132: Check the Map Against Live Agents
 
 The tool SHALL report each difference between the map and the live herdr listing, together with the command that settles it.
-The differences SHALL be `unlisted`, `not_running`, `wrong_kind`, and `wrong_home`.
+The differences SHALL be `unlisted`, `not_running`, `wrong_kind`, `wrong_home`, and `unmapped`, the last as R-FLEET-212 defines.
 `unlisted` SHALL mean a live agent whose working directory is an agent home of this fleet and that has no entry.
 `not_running` SHALL mean an entry with no live agent, SHALL be information, and SHALL NOT be a fault.
 `wrong_kind` SHALL mean the live kind differs from the entry.
 `wrong_home` SHALL mean the live working directory is not the agent's home.
 Herdr does not report a model or an effort, so the check SHALL list both as `unverified` and SHALL NOT claim they match.
-The check SHALL exit 3 when it finds `unlisted`, `wrong_kind`, or `wrong_home`, and SHALL exit 0 otherwise.
+The check SHALL exit 3 when it finds `unlisted`, `wrong_kind`, `wrong_home`, or `unmapped`, and SHALL exit 0 otherwise.
 
 ### R-FLEET-133: Launch, Relaunch, Stop, and Dry Run
 

@@ -396,6 +396,7 @@ Any other placeholder in a template is a configuration error that names the temp
 - `entry remove NAME` deletes the entry only.
   The agent, its home, and its inbox stay.
 - `entry validate` runs the checks in [Schema File](#schema-file) and changes nothing.
+- `entry rename OLD NEW [--dry-run]` renames an agent everywhere it is named, as [Renaming an Agent](#renaming-an-agent) describes.
 
 `entry add` refuses a name that exists and names `entry set`.
 The other entry commands that name one agent refuse an unknown name and list the known ones.
@@ -554,9 +555,44 @@ The same way the budget grant check does, this guards against mistakes and is no
   This is information and not a fault, since some agents run only on demand.
 - `wrong_kind`: the live kind differs from the entry.
 - `wrong_home`: the live working directory is not the agent's home.
+- `unmapped`: an agent folder with no map entry (R-FLEET-212), with its `folder` and the command `entry add NAME --purpose TEXT --kind KIND`; moving the folder aside settles it too.
+  The check reports it instead of stopping, so the rest of the map is still checked.
 
 Herdr does not report a model or an effort, so the check lists both as `unverified` and never claims they match.
-It exits 3 when it finds `unlisted`, `wrong_kind`, or `wrong_home`, and 0 otherwise.
+It exits 3 when it finds `unlisted`, `wrong_kind`, `wrong_home`, or `unmapped`, and 0 otherwise.
+
+## Renaming an Agent
+
+Traces To: R-FLEET-210, R-FLEET-211, R-FLEET-212
+
+`fleet_agents.py entry rename OLD NEW [--dry-run] [--fleet NAME]` renames one configured agent.
+It shares the plan, checks, and writers of [Turning an Agent Into a Lane](agent-fleet.md#turning-an-agent-into-a-lane), keeping the agent's lane, if it has one.
+
+The command first builds the whole plan and runs every check, writing nothing:
+
+1. Load the agents map and resolve `OLD`.
+2. Refuse a new name that fails the name rule, is reserved, is held by another entry, or equals a lane name, and a new home that already exists while the old home still exists.
+3. Ask herdr for live seats by the old name; refuse a running agent, naming `agent stop OLD`, and refuse when herdr cannot be read.
+   A running agent is refused because the [relaunch](#relaunch-into-the-configured-home) finds its seat by name and herdr still lists the old one.
+4. Refuse an open task whose status is `in_progress` and whose `claimed_by` is the agent; its captain releases the claim first.
+5. Apply the map change to a copy of the document and run the same validation `entry set` runs.
+
+The plan has these steps, in order; a step already in its end state is left out:
+
+1. Rename the old home to the new name's home, which carries the agent's `AGENTS.md` and its default `_inbox/` whole.
+2. Write the map under its lock: rename the key and the `captain` values that named the agent.
+   When this write fails, the folder is renamed back.
+3. Move a configured inbox outside the home to the new name's inbox, then complete the home, inbox, `read/`, and `.gitignore`.
+4. Set each policy field that names the agent through the policy setter, under its lock: `captains.N.name`, which moves a default inbox with it, `captains.N.quartermaster`, `captains.N.admiral`, `quartermaster.name`, `admiral.name`, and `quartermaster_captain`.
+   An inbox field beside a renamed name that held the old inbox path is set to the new one.
+5. Rewrite the assignee and `claimed_by` of each open task and subtask on the board, as the lane conversion does.
+6. Move the agent's hang watch entry under each captain to the new name, and move a captain's own watch list to the new captain name, through the policy tool's watch edit.
+7. Append one event-log line per step.
+
+Output is a YAML mapping of `agent`, `new_name`, `dry_run`, `steps`, `relaunch`, and, for a kind whose `session_scope` is `start_folder`, `sessions`.
+`relaunch` is the command `fleet_agents.py agent launch NEW` that starts the agent in its new home.
+`sessions` names the folder that holds the kind's sessions and memory for the old home and the folder the kind uses for the new home, from the kind's `session_files.transcripts`, and says to move or link the old folder before the launch to keep them; the tool never writes there.
+A kind with no `session_files` gets a `sessions` note that its sessions stay filed under the old folder.
 
 ## Relaunch Into the Configured Home
 

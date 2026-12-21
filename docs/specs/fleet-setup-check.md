@@ -71,6 +71,7 @@ notes:
 - An item that is `missing` or `wrong` and needs the user carries a `step` with `why`, a `question`, lettered `options`, and the recommended option marked.
   The script suggests the question, and the agent still asks it and never assumes the answer.
 - A role step lists every merged role and its purpose, without truncating the catalog, and carries `name_question` and `suggested_name` for the next name question.
+  The `name_question` says the name is the operator's choice and `suggested_name` only a default.
   Lettered options continue with `AA` after `Z` when needed.
 - `notes` lists each safe fix made, or, with `--dry-run`, each fix that would be made.
   Name repairs replace each `@` in agent and fleet names with `_`, update agent references, and report old and new names; a collision refuses the whole write.
