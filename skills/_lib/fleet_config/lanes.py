@@ -32,10 +32,11 @@ def derived_entries(config) -> dict:
 
 
 def problems(config, entries: dict, check_folders: bool = True, *, allow_missing_root: bool = False,
-             missing_ok: bool = False) -> list[str]:
+             missing_ok: bool = False, unmapped_ok: bool = False) -> list[str]:
     """Report folder/map mismatches, name clashes, and inconsistent lane membership.
 
     missing_ok skips a known agent's missing home, which a dry run of Missing Inboxes has already noted.
+    unmapped_ok skips a folder with no map entry, which the agent check reports as a difference instead.
     """
     homes_required = check_folders and not missing_ok
     found = {name.casefold(): home for name, home in config.agents()}
@@ -49,7 +50,7 @@ def problems(config, entries: dict, check_folders: bool = True, *, allow_missing
             members.setdefault(effective, []).append(entry)
     errors.extend(_group_problems(config, members, known, allow_missing_root=allow_missing_root))
     for name, home in found.items():
-        if name not in known and check_folders:
+        if name not in known and check_folders and not unmapped_ok:
             errors.append(f"folder {home}: agent {name!r} has no map entry")
     return errors
 

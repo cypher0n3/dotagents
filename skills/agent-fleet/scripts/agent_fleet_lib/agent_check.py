@@ -10,7 +10,7 @@ from .errors import FleetError
 from .herdr import Seat
 
 CHECK_DIFFERS = 3
-FAULTS = {"unlisted", "wrong_kind", "wrong_home"}
+FAULTS = {"unlisted", "wrong_kind", "wrong_home", "unmapped"}
 
 
 def run(io, fleet: str, api: Api, show_all: bool = False) -> int:
@@ -26,10 +26,10 @@ def run(io, fleet: str, api: Api, show_all: bool = False) -> int:
         entries = config.entries
     config.ensure_agents(io.err, dry_run=True)
     problems = api.problems(config, entries, io, fleet)
-    problems.extend(config.lane_problems(missing_ok=True))
+    problems.extend(config.lane_problems(missing_ok=True, unmapped_ok=True))
     if problems:
         raise FleetError("; ".join(problems))
-    rows = _differences(config, entries, found)
+    rows = _differences(config, entries, found) + _unmapped(config, entries)
     _write(io, rows, show_all)
     return CHECK_DIFFERS if any(row["result"] in FAULTS for row in rows) else 0
 
@@ -74,8 +74,16 @@ def _differences(config, entries: dict, found: list[Seat]) -> list[dict]:
     return rows
 
 
+def _unmapped(config, entries: dict) -> list[dict]:
+    """Return one row for each agent folder with no map entry (R-FLEET-212)."""
+    known = {name.casefold() for name in entries}
+    return [{**_difference(name, "unmapped", "KIND"), "folder": str(home)}
+            for name, home in config.agents() if name.casefold() not in known]
+
+
 def _difference(name: str, result: str, kind: str) -> dict:
     command = {"not_running": f"agent launch {name}", "wrong_kind": f"agent relaunch {name}",
                "wrong_home": f"agent relaunch {name}",
-               "unlisted": f"entry add {name} --purpose TEXT --kind {kind}"}[result]
+               "unlisted": f"entry add {name} --purpose TEXT --kind {kind}",
+               "unmapped": f"entry add {name} --purpose TEXT --kind {kind}"}[result]
     return {"name": name, "result": result, "command": command, "model": "unverified", "effort": "unverified"}
