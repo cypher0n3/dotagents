@@ -85,6 +85,7 @@ def build_parser() -> TolerantParser:
     listing.add_argument("--ruling", help="A ruling number or <log-id>:<number>")
     listing.add_argument("--type", choices=cards.TYPES)
     listing.add_argument("--session", help="Only this session's cards, in ask order")
+    cli_tolerance.output.add_output_switches(listing)
 
     for bound in ("since", "until"):
         listing.add_argument(f"--{bound}", metavar="WHEN",
@@ -165,9 +166,13 @@ class Run:
     now: datetime
     notes: list[str] = field(default_factory=list)
 
-    def emit(self, data: dict[str, Any], body: dict[str, Any]) -> None:
-        """Print body after the resolved file path and the log id."""
-        print(yaml_lite.dumps({"file": str(self.path.resolve()), "log": data["meta"]["id"], **body}), end="")
+    def emit(self, data: dict[str, Any], body: dict[str, Any], line: str = "") -> None:
+        """Print body after the resolved file path and the log id, then the summary line through the output helper."""
+        text = yaml_lite.dumps({"file": str(self.path.resolve()), "log": data["meta"]["id"], **body})
+        if not line:
+            print(text, end="")
+            return
+        cli_tolerance.output.emit(f"{text}{line}\n", sys.stdout, sys.stderr, "decision_log.py", os.environ)
 
     def read(self) -> dict[str, Any]:
         """Load the normalised read-only view, keeping the source file unchanged."""
@@ -255,7 +260,9 @@ def _list(run: Run) -> int:
     filters = {"statuses": args.status, "overdue": args.overdue, "key": args.key,
                "search": args.search, "ruling": _ruling_number(data, args.ruling), "type": args.type,
                "session": args.session, "since": args.since, "until": args.until}
-    run.emit(data, {"cards": cards.list_cards(data, filters, run.now)})
+    listed = cards.list_cards(data, filters, run.now)
+    line = cli_tolerance.output.summary(f"{len(listed)} cards listed" if listed else "no cards match")
+    run.emit(data, {"cards": cli_tolerance.output.cap(listed, args.all, str(run.path))}, line)
     return 0
 
 

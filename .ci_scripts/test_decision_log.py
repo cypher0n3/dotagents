@@ -5,8 +5,9 @@ from __future__ import annotations
 
 import unittest
 from datetime import timedelta
+from pathlib import Path
 
-from decision_log_test_support import NOW, LogTestCase
+from decision_log_test_support import NOW, LogTestCase, yaml_lite
 
 
 class InitTests(LogTestCase):
@@ -244,6 +245,41 @@ class ReadTests(LogTestCase):
                 self.assertEqual(got_code, code)
                 self.assertIn(f"letter: {letter}", out)
                 self.assertEqual(len(out.splitlines()), len(report) + 2)
+
+
+class ListOutputTests(LogTestCase):
+    """list follows Agent-Friendly Output: a capped card list and a summary line last."""
+
+    def setUp(self) -> None:
+        super().setUp()
+        self.ok("init")
+
+    def test_summary_line_ends_the_output(self) -> None:
+        self.add()
+        _, out, _ = self.run_cli("list")
+        self.assertEqual(out.splitlines()[-1], "Summary: 1 cards listed")
+        _, out, _ = self.run_cli("list", "--search", "nothing-like-this")
+        self.assertEqual(out.splitlines()[-1], "Summary: no cards match")
+
+    def test_long_list_is_capped_unless_all(self) -> None:
+        for _ in range(25):
+            self.add()
+        listed = self.cards("list")
+        self.assertEqual(len(listed), 21)
+        self.assertEqual(listed[-1], f"... 5 more; rerun with --all or read {self.path}")
+        self.assertEqual(len(self.cards("list", "--all")), 25)
+        self.assertEqual(len(self.cards("list", "--full")), 25)
+
+    def test_very_long_output_is_saved_to_a_file(self) -> None:
+        for _ in range(40):
+            self.add()
+        code, out, _ = self.run_cli("list", "--all")
+        self.assertEqual(code, 0)
+        first, last = out.splitlines()
+        self.assertRegex(first, r"^Output: \d+ lines saved to .*decision_log\.py-.*\.txt$")
+        self.assertEqual(last, "Summary: 40 cards listed")
+        saved = Path(first.split(" saved to ", 1)[1]).read_text(encoding="utf-8")
+        self.assertEqual(len(yaml_lite.loads(saved)["cards"]), 40)
 
 
 if __name__ == "__main__":
