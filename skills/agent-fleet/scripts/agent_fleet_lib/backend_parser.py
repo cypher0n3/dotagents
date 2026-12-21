@@ -24,6 +24,7 @@ def build_parser() -> cli_tolerance.TolerantParser:
 
     ls = sub.add_parser("list", help="List backend registry entries")
     ls.add_argument("--type", dest="backend_type", choices=("local", "cloud"), help="Filter by backend type")
+    cli_tolerance.output.add_output_switches(ls)
 
     show = sub.add_parser("show", help="Show one backend entry with limits and notes")
     show.add_argument("name")
