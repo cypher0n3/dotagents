@@ -229,11 +229,15 @@ def _parse_scalar(text: str) -> object:
 def parse_value(key: str, raw: str) -> object:
     """Convert a single-line value to the type the schema gives key; arrays are comma-separated."""
     key = fleet_terms.key(key)
-    kind = _walk_schema(policy_schema(), key).get("type")
+    schema = _walk_schema(policy_schema(), key)
+    kind = schema.get("type")
     if kind == "object":
         raise FleetError(f"{key} is a section; set one of its keys")
     if kind == "array":
-        return [item.strip() for item in raw.split(",") if item.strip()]
+        items = [item.strip() for item in raw.split(",") if item.strip()]
+        if schema.get("items", {}).get("type") in {"number", "integer"}:
+            return [_parse_scalar(item) for item in items]
+        return items
     if kind == "string":
         return raw
     return _parse_scalar(raw)

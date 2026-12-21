@@ -1,8 +1,9 @@
-"""Budget pools: allowance checks, the lower-only fleet override, and quiet hours (spec: Budget Allowance Policy)."""
+"""Budget validation (spec: Fleet Budget, Pools in Policy; Agent Fleet, Budget Allowance Policy)."""
 
 from __future__ import annotations
 
 import re
+from datetime import date
 
 from .errors import FleetError
 from .names import NAME_PATTERN, is_safe_name
@@ -79,8 +80,14 @@ def _pool_errors(index: int, pool: dict) -> list[str]:
     errors = []
     if not is_safe_name(pool["name"]):
         errors.append(f"{where}.name: {pool['name']!r} must match {NAME_PATTERN.pattern}")
+    if "meter" not in pool:
+        extra = sorted(set(pool) - {"name", "fleet_override"})
+        errors.extend(f"{where}.{key}: a pool reference accepts only name and fleet_override" for key in extra)
+        errors.extend(_allowance_errors(f"{where}.fleet_override", pool.get("fleet_override") or {}))
+        return errors
     if not pool["meter"]["command"]:
         errors.append(f"{where}.meter.command: must not be empty")
+    errors.extend(_membership_errors(where, pool))
     override = pool.get("fleet_override")
     if "allowance" not in pool:
         return errors + ([f"{where}.fleet_override: a pool with no allowance cannot have one"] if override else [])
@@ -95,6 +102,37 @@ def _pool_errors(index: int, pool: dict) -> list[str]:
     return errors
 
 
+def _membership_errors(where: str, pool: dict) -> list[str]:
+    """Check the member regex, kind names, and coordinator names (Fleet Budget, Pools in Policy)."""
+    errors = []
+    for index, entry in enumerate(pool.get("members") or []):
+        path = f"{where}.members[{index}]"
+        if not entry:
+            errors.append(f"{path}: give name_pattern, agent_kind, or both")
+        if "name_pattern" in entry:
+            try:
+                re.compile(entry["name_pattern"])
+            except re.error:
+                errors.append(f"{path}.name_pattern: must be a valid regular expression")
+        if "agent_kind" in entry and not is_safe_name(entry["agent_kind"].lower()):
+            errors.append(f"{path}.agent_kind: must match {NAME_PATTERN.pattern} without regard to case")
+    errors.extend(f"{where}.coordinators[{index}]: must match {NAME_PATTERN.pattern} without regard to case"
+                  for index, name in enumerate(pool.get("coordinators") or []) if not is_safe_name(name.lower()))
+    return errors
+
+
+def _quiet_day_errors(days: list[str]) -> list[str]:
+    """Validate local calendar dates (Fleet Budget, Pools in Policy)."""
+    errors = []
+    for index, day in enumerate(days):
+        try:
+            if date.fromisoformat(day).isoformat() != day:
+                raise ValueError("not an ISO date")
+        except ValueError:
+            errors.append(f"$.budget.quiet_days[{index}]: must be a local date YYYY-MM-DD")
+    return errors
+
+
 ROLE_BUDGET_MOVED = ("budget settings moved to the top-level budget; set budget.over_pace_percent, "
                      "budget.behind_pace_percent, and budget.small_adjustment_max_percent there and remove this key")
 
@@ -105,13 +143,14 @@ def budget_errors(policy: dict) -> list[str]:
     errors = [f"$.{role}.budget: {ROLE_BUDGET_MOVED}" for role in ("admiral", "quartermaster")
               if "budget" in (policy.get(role) or {})]
     errors.extend(quiet_hours_errors("$.budget.quiet_hours", budget.get("quiet_hours")))
+    errors.extend(_quiet_day_errors(budget.get("quiet_days") or []))
     names = [pool["name"] for pool in pools(policy)]
     if len(set(names)) != len(names):
         errors.append("$.budget.pools: pool names must be unique")
     for index, pool in enumerate(pools(policy)):
         errors.extend(_pool_errors(index, pool))
-    errors.extend(f"$.budget.grants[{index}].pool: {grant['pool']!r} is not a pool in budget.pools"
-                  for index, grant in enumerate(budget.get("grants") or []) if grant["pool"] not in names)
+    if "grants" in budget:
+        errors.append("$.budget.grants is retired; use fleet-budget add grant")
     return errors
 
 

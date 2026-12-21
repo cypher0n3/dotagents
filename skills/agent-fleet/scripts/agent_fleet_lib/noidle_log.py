@@ -44,18 +44,18 @@ def parse_time(text: str) -> float | None:
         return None
 
 
-def _strip_carried(line: str) -> str:
+def strip_carried(line: str) -> str:
     """Return a line without its carried-from suffix, so a carried line reads like its original."""
     found = _CARRIED.match(line)
     return found.group(1) if found else line
 
 
 def _split(line: str) -> tuple[float | None, str]:
-    match = _STAMP.match(_strip_carried(line))
+    match = _STAMP.match(strip_carried(line))
     return (parse_time(match.group(1)), match.group(2)) if match else (None, line)
 
 
-def carry(lines: list[str], backup: str) -> list[str]:
+def carry(lines: list[str], backup: str, extra: set[int] | None = None) -> list[str]:
     """Return each ladder's newest MISS or CHECKED line, in log order, marked carried-from the backup.
 
     A line carried before keeps one suffix, the newest backup's (R-FLEET-051).
@@ -65,7 +65,8 @@ def carry(lines: list[str], backup: str) -> list[str]:
         name = _ladder_name(_split(line)[1])
         if name:
             newest[(name, _scope(_ladder_reason(_split(line)[1])))] = index
-    return [f"{_strip_carried(lines[index])} carried-from {backup}" for index in sorted(newest.values())]
+    chosen = sorted(set(newest.values()) | (extra or set()))
+    return [f"{strip_carried(lines[index])} carried-from {backup}" for index in chosen]
 
 
 def miss_count(lines: list[str], name: str, reason: str | None = None) -> int:

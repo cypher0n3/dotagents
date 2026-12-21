@@ -216,7 +216,6 @@ properties:
       - name
       - inbox
       - operator_inbox
-      - urgent_push
     properties:
       name:
         type: string
@@ -268,7 +267,6 @@ properties:
       - name
       - inbox
       - operator_inbox
-      - urgent_push
       - hygiene
     properties:
       name:
@@ -284,7 +282,7 @@ properties:
         type: array
         items:
           type: string
-        description: Command and arguments, run without a shell, for an urgent push to the operator; used only for a real emergency; an empty list disables it.
+        description: Command and arguments, run without a shell, for an urgent push to the operator; used only for a real emergency; a missing key or an empty list disables it.
       hygiene:
         type: object
         required:
@@ -354,7 +352,7 @@ properties:
   backends:
     type: object
     additionalProperties: false
-    description: Optional backend registry settings; lane limits are visibility only and nothing enforces them.
+    description: Optional backend registry settings; lane limits inform, and agent allocations are enforced only at seat start.
     properties:
       registry:
         type: string
@@ -389,6 +387,30 @@ properties:
         minimum: 0
         default: 2
         description: A change to a pool's target up to this many points is the quartermaster's call; larger changes, money, and hard caps go to the operator.
+      breach_margin_points:
+        type: number
+        minimum: 0
+        default: 1
+      jump_points:
+        type: number
+        minimum: 0
+        default: 5
+      restop_points:
+        type: number
+        minimum: 0
+        default: 0.5
+        description: Change in the day target that arms another STOP or BREACH that day.
+      amount_alert_percents:
+        type: array
+        default:
+          - 50
+          - 90
+        items:
+          type: number
+      quiet_days:
+        type: array
+        items:
+          type: string
       quiet_hours:
         type: object
         additionalProperties: false
@@ -408,11 +430,38 @@ properties:
           additionalProperties: false
           required:
             - name
-            - meter
           properties:
             name:
               type: string
               description: Unique pool name matching [a-z][a-z0-9_-]{0,31}.
+            unit:
+              type: string
+              enum:
+                - percent
+                - amount
+              default: percent
+            window_hours:
+              type: number
+              minimum: 1
+            members:
+              type: array
+              default: []
+              items:
+                type: object
+                additionalProperties: false
+                properties:
+                  name_pattern:
+                    type: string
+                  agent_kind:
+                    type: string
+            coordinators:
+              type: array
+              default: []
+              items:
+                type: string
+            coordination_only:
+              type: boolean
+              default: false
             money:
               type: boolean
               default: false
@@ -428,6 +477,10 @@ properties:
                   items:
                     type: string
                   description: Argv, run without a shell, that prints used_percent, window_start, and resets_at as YAML.
+                step:
+                  type: number
+                  minimum: 0
+                  default: 1
                 timeout_seconds:
                   type: integer
                   minimum: 1
@@ -504,60 +557,7 @@ properties:
                   default: 15
                   description: Minutes of running notional work before the burn check measures the burn.
       grants:
-        type: array
-        description: Time-boxed grants on pools, written only by fleet-monitor-policy grant add and grant remove.
-        items:
-          type: object
-          additionalProperties: false
-          required:
-            - id
-            - pool
-            - amount
-            - until
-            - granted_by
-            - granted_at
-          properties:
-            id:
-              type: string
-              description: <pool>-<granted_at as YYYYMMDDTHHMMSSZ>, which the event log's GRANT-START line cites.
-            pool:
-              type: string
-              description: The name of a pool in budget.pools.
-            amount:
-              type: integer
-              minimum: 1
-              maximum: 100
-              description: Percentage points of the pool the grant opens above its baseline.
-            until:
-              type: string
-              pattern: "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}Z$"
-              description: UTC expiry, after which the grant is ignored.
-            models:
-              type: array
-              items:
-                type: string
-              description: Models that replace the pool's cheap_models for this grant.
-            granted_by:
-              type: object
-              additionalProperties: false
-              required:
-                - role
-                - name
-                - pane
-              properties:
-                role:
-                  type: string
-                  enum:
-                    - quartermaster
-                    - admiral
-                    - operator
-                name:
-                  type: string
-                pane:
-                  type: string
-            granted_at:
-              type: string
-              pattern: "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}Z$"
+        description: Retired; validation refuses this key and names fleet-budget add grant.
   no_idle:
     type: object
     description: Optional no-idle outcome check settings.
