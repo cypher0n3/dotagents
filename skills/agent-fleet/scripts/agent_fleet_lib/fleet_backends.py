@@ -217,10 +217,11 @@ def _run_read_list(args: argparse.Namespace, io: Io, target: ReadTarget) -> str:
     unknown = _warn_invalid(target, io.err)
     entries = [_tagged(entry, path, target) for path, loaded in _registries(target.paths, io.err, [])
                for entry in loaded if not args.backend_type or entry.get("type") == args.backend_type]
-    doc: dict = {"backends": entries}
+    doc: dict = {"backends": cli_tolerance.output.cap(entries, args.all)}
     if unknown:
         doc["unknown_fleets"] = unknown
-    return dump_yaml(doc)
+    line = cli_tolerance.output.summary(f"{len(entries)} backends listed" if entries else "no backends match")
+    return f"{dump_yaml(doc)}{line}\n"
 
 
 def _run_read_show(args: argparse.Namespace, io: Io, target: ReadTarget) -> str:
@@ -281,7 +282,10 @@ def main(argv: list[str], io: Io) -> int:
         cli_tolerance.arguments_checked()
         if args.command in ("list", "show", "validate", "usage"):
             code, output = _run_read(args, io)
-            io.out.write(output)
+            if args.command == "list":
+                cli_tolerance.output.emit(output, io.out, io.err, "fleet_backends.py", io.env)
+            else:
+                io.out.write(output)
             return code
         io.out.write(_run_mutation(args, io))
     except FleetError as error:
