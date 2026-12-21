@@ -6,7 +6,7 @@ This specification defines how the fleet records, reads, paces, and enforces the
 It builds on the existing [Meter Reader](agent-fleet.md#meter-reader), [Notional Work Gate](agent-fleet.md#notional-work-gate), fleet event log, inbox paths, and sender, and adds no second reader, log, or delivery path.
 The requirements are in [Budget Records and Watch Requirements](fleet-budget-requirements.md#budget-records-and-watch-requirements).
 
-Traces To: R-FLEET-101 through R-FLEET-117, R-FLEET-188 through R-FLEET-193, R-FLEET-196 through R-FLEET-201
+Traces To: R-FLEET-101 through R-FLEET-117, R-FLEET-188 through R-FLEET-193, R-FLEET-196 through R-FLEET-202
 
 Status: being built; the policy grants in [Budget Allowance Policy](agent-fleet.md#budget-allowance-policy) stay in force until `fleet_budget.py` lands.
 
@@ -63,6 +63,7 @@ A declaration gains these optional keys, set once with `fleet-monitor-policy set
   A shared pool learns no cost hints, as [Cost Hints](#cost-hints) states, sends a jump only where [Jumps](#jumps) states, and its STOP text and check-in entry say that its usage includes use outside the fleet.
 - `spills_to`: string, optional; the name of a declared amount pool that is charged once this pool reaches 100, such as paid overage after a weekly limit for one model inside the account's main limit.
 - `models`: list of model names, required and non-empty with `spills_to` and refused without it; the models whose use this pool limits, matched against the `model` of the seat's agent entry in its fleet configuration.
+- `allowed_models`: list of mappings, each with `model` and an optional `efforts` list; when present, the only models, and for an entry with `efforts` the only efforts, any seat on the pool may use, directed or notional, as [Seat Start](#seat-start) states.
 - `stop_scope`: `workers` (default) or `all`; with `all`, every stop on the pool is a quiet-mode stop, as [Amount Pools](#amount-pools) states.
 - `amount_alert_percents`: list of numbers; the pool's own alert shares, in place of the shared `budget.amount_alert_percents`.
 
@@ -109,7 +110,7 @@ The kinds mean:
   Its `until` is the end of `day`, set by `add`.
 - `cap`: a hard cap on usage; for an amount pool it is the amount budget.
 - `grant`: permission for notional seats on the pool to spend `value` more than the pool's usage at the grant's first use, with the gate's rules of [Notional Work Gate Changes](#notional-work-gate-changes); `until` is required.
-- `hold`: no notional seat opens in the scope; `until` is required and `value` is absent.
+- `hold`: no seat opens in the scope, notional at the gate or directed at [Seat Start](#seat-start); `value` is absent, and with no `until` the hold stands until `end` ends it.
 - `cost-hint`: the points of the pool one seat of the scope's model and effort spends in an hour; the scope names exactly one `model` and may name `effort`.
 - `warn`: on an amount pool only, the amount spent at which the watch warns the quartermaster, a fixed point such as 25 of a 30 allowance.
 
@@ -460,13 +461,28 @@ The gate stays the only authority that opens a notional cloud seat, and the watc
 The watch alerts about every seat on a pool, directed or notional, and the gate decides only about notional seats, so neither takes the other's job.
 These changes apply to the rules of [Notional Work Gate](agent-fleet.md#notional-work-gate):
 
-- Before rule 3, an active `hold` whose scope matches the seat's name, model, and effort denies the seat, with the hold's id and expiry in the reason, even when a grant would otherwise open it.
+- Before rule 3, an active `hold` whose scope matches the seat's name, model, and effort denies the seat, with the hold's id and its expiry or `standing` in the reason, even when a grant would otherwise open it, and so does a model or effort outside the pool's `allowed_models`.
 - Rule 3 takes grants from active grant records of the pool whose scope matches the seat, the oldest `set_at` first, and not from `budget.grants`, and a policy that still has that key fails validation with an error that names `fleet-budget add grant`; a grant's `model` scope replaces the pool's `cheap_models` as rule 6 says for a grant's models, and its `value` is the amount.
   The `GRANT-START` line names the record id.
 - Rule 5 and rule 7 accept usage above 100.
 - Rule 7 takes the mark from [Window Mark for the Gate](#window-mark-for-the-gate), and the reset-eve line is `T - reserve_percent` with T the effective target, which is 100 when there is no target.
 - The denial of rule 4 carries `grant_command` as `fleet-budget add grant <pool> <AMOUNT> --until <TIME> --quartermaster-call`, with the pool filled in; the request follows [Safe-Send Integration](agent-fleet.md#safe-send-integration).
 - The output gains `cost_hint`, the points per hour of [Cost Hints](#cost-hints) for the declared model and effort, or `null`.
+
+## Seat Start
+
+`fleet_agents.py agent launch` and `agent relaunch` check the budget rules before the backend allocation of [Allocation at Seat Start](backend-capacity.md#allocation-at-seat-start):
+
+1. When the fleet's policy names no quartermaster, the seat start checks nothing here; otherwise it reads the pools of [Pools in Policy](#pools-in-policy) and the record store, and an error reading either refuses the start.
+2. The seat's pools are those whose `members` match the agent's name and the kind of its entry, the same rule the watch uses, leaving out a pool that names the agent among its `coordinators`.
+3. For each such pool, an active `hold` whose scope matches the agent's name, its entry's `model` and `effort`, and the fleet refuses the start, naming the hold's id and its expiry or `standing`.
+4. For each such pool with `allowed_models`, a `model` that no entry names, or an `effort` outside the matching entry's `efforts`, refuses the start, naming the pool and the allowed models and efforts; an agent entry with no `model` counts as outside the list, since the tool cannot tell which model the runtime picks.
+5. A refusal is an `Error:` with exit 1 and starts nothing.
+   A caller outside herdr, the operator, may pass `--budget-override` to start anyway: the tool prints each broken rule as a `Warning:` and logs `BUDGET-OVERRIDE <fleet> <agent> <pool> <reason>` to the quartermaster's event log.
+   A pane caller that passes it is refused.
+6. A dry run reports the refusal or the warnings and starts nothing.
+
+The [Notional Work Gate Changes](#notional-work-gate-changes) apply the same hold and `allowed_models` rules to a notional seat, through the same functions.
 
 ## Cost Hints
 
@@ -553,3 +569,4 @@ These parts are speculative, and each can be cut without touching the rest:
 - [R-FLEET-199: Each Window's and Day's Unused Share Is Recorded](fleet-budget-requirements.md#r-fleet-199-each-windows-and-days-unused-share-is-recorded)
 - [R-FLEET-200: A Pool Shared Outside the Fleet Is Marked](fleet-budget-requirements.md#r-fleet-200-a-pool-shared-outside-the-fleet-is-marked)
 - [R-FLEET-201: A Model Limit That Starts Billing Is Alerted](fleet-budget-requirements.md#r-fleet-201-a-model-limit-that-starts-billing-is-alerted)
+- [R-FLEET-202: Seat Start Honors Holds and Allowed Models](fleet-budget-requirements.md#r-fleet-202-seat-start-honors-holds-and-allowed-models)

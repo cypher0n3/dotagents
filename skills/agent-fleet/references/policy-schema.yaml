@@ -480,6 +480,21 @@ properties:
               items:
                 type: string
               description: The models this pool limits; required with spills_to.
+            allowed_models:
+              type: array
+              description: The only models, and efforts, any seat on the pool may use.
+              items:
+                type: object
+                additionalProperties: false
+                required:
+                  - model
+                properties:
+                  model:
+                    type: string
+                  efforts:
+                    type: array
+                    items:
+                      type: string
             shared:
               type: boolean
               default: false

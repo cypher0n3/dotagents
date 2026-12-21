@@ -205,3 +205,10 @@ A pool SHALL be able to name the models it limits and the money pool that is cha
 When it reaches its limit, the watch SHALL tell the quartermaster and the captains of the working seats on those models, once per window, naming the money pool now being charged.
 
 Rationale: Seats left on a model whose included limit is spent keep working and quietly spend money with no stop.
+
+### R-FLEET-202: Seat Start Honors Holds and Allowed Models
+
+A hold SHALL be able to stand with no expiry until it is ended, and a pool SHALL be able to list the models and efforts every seat on it may use.
+The seat start command SHALL refuse a seat on a held pool, or with a model or effort the pool does not allow, unless the operator overrides the refusal, in which case it SHALL warn and record the override.
+
+Rationale: Rules such as "never start seats on this pool" bind directed seats too, and a rule nothing checks at seat start is broken without anyone noticing.
