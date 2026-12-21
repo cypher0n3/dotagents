@@ -14,7 +14,7 @@ from pathlib import Path
 from fleet_config import unique_named
 
 from . import (backends, board, quartermaster_role, captain_capacity, captain_cards, captain_lookup, fleet_config,
-               fleet_scope, lifetimes, noidle, notify, paths, sender, wake_delivery)
+               fleet_scope, lifetimes, noidle, notify, paths, seat_names, sender, wake_delivery)
 from .degraded import DegradedStates
 from .errors import ConfigFatal, FleetError
 from .herdr import Herdr, HerdrUnavailable, Seat
@@ -78,6 +78,7 @@ class Context:
     workspaces: dict[str, str] | None = None
     workspace_error: str = ""
     instance_tried: dict[str, float] = field(default_factory=dict)
+    renamed: dict[str, str] = field(default_factory=dict)
     registry_path: Path | None = None
     env: Mapping[str, str] = field(default_factory=dict)
     fetch: backends.Fetch = backends.fetch_url
@@ -320,7 +321,9 @@ def tab_warnings(ctx: Context) -> list[str]:
 
 def run_captain(ctx: Context, captain: dict, record: dict) -> list[Entry]:
     """Run one captain's tick and return its log entries; the lookup runs every tick, backoff spaces only wakes."""
+    restored = seat_names.restore(ctx, captain)
     lookup = find_captain(ctx, captain)
+    lookup = replace(lookup, warnings=restored + lookup.warnings)
     seat = lookup.seat
     noidle.note_pane(ctx, captain["name"], seat is not None and seat.state not in noidle.HUNG_STATES)
     if seat is None:

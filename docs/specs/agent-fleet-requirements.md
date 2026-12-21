@@ -690,6 +690,8 @@ A watchdog run by the platform scheduler, and not by the daemon, SHALL be instal
 The watchdog SHALL raise one operator alert per stale episode, as a keyed file in the operator inbox whose open file is the episode record, when the heartbeat is stale as R-FLEET-060 defines or when the daemon is not running while enabled, and SHALL note recovery.
 The watchdog SHALL also raise one operator alert per episode when the daemon is running or enabled and the herdr server stays unreachable for one outcome window.
 A fresh heartbeat SHALL count as a live daemon for the herdr-unreachable alert, so a scheduler that cannot answer or does not manage the daemon SHALL NOT suppress that alert.
+A missing heartbeat SHALL NOT count as stale while the daemon is running and started less than a startup grace period ago, so a watchdog run before the first tick completes raises no alert; the grace SHALL default to two tick intervals and be set in the policy.
+A heartbeat that exists but is too old, and a daemon that is enabled but not running, SHALL still be stale at once.
 The watchdog SHALL NOT alert on herdr's own service unit state.
 The watchdog SHALL NOT start, restart, or kill anything.
 
@@ -722,6 +724,15 @@ A changed agent session on a matching anchor SHALL still be the captain and SHAL
 Fallback lookups SHALL exclude worker kinds and SHALL strip control characters and spinner glyphs from titles before matching.
 
 Rationale: Herdr workspace ids and agent names do not survive a server restart, so a captain needs identity that does.
+
+### R-FLEET-213: Seat Name Restore
+
+The daemon SHALL remember the R-FLEET-064 anchor of every seat it finds by herdr agent name, meaning each captain, each of its watched agents, and each agent in its fleet configuration.
+When a remembered seat's name is missing from the listing, the daemon SHALL rename one unnamed pane to it with `herdr agent rename`: the pane its anchor identifies on the same herdr server instance, or otherwise, such as after a server restart, the one unnamed pane whose kind and working directory equal the anchor's, or, when several do, the one of them whose pane id equals the anchor's.
+It SHALL do so on its first tick after start and on every tick that notices a missing name.
+A missing name with no such pane, with more than one that its pane id cannot narrow to one, or whose rename fails SHALL be reported once per episode in the captain's next wake and in the fleet event log, and the daemon SHALL NOT guess.
+
+Rationale: Herdr agent names do not survive a server restart, and sends, status, and relaunch address seats by name.
 
 ### R-FLEET-065: Wake Identity
 
@@ -1202,13 +1213,13 @@ Cursor SHALL have no effort template, because its command-line help lists no eff
 ### R-FLEET-132: Check the Map Against Live Agents
 
 The tool SHALL report each difference between the map and the live herdr listing, together with the command that settles it.
-The differences SHALL be `unlisted`, `not_running`, `wrong_kind`, and `wrong_home`.
+The differences SHALL be `unlisted`, `not_running`, `wrong_kind`, `wrong_home`, and `unmapped`, the last as R-FLEET-212 defines.
 `unlisted` SHALL mean a live agent whose working directory is an agent home of this fleet and that has no entry.
 `not_running` SHALL mean an entry with no live agent, SHALL be information, and SHALL NOT be a fault.
 `wrong_kind` SHALL mean the live kind differs from the entry.
 `wrong_home` SHALL mean the live working directory is not the agent's home.
 Herdr does not report a model or an effort, so the check SHALL list both as `unverified` and SHALL NOT claim they match.
-The check SHALL exit 3 when it finds `unlisted`, `wrong_kind`, or `wrong_home`, and SHALL exit 0 otherwise.
+The check SHALL exit 3 when it finds `unlisted`, `wrong_kind`, `wrong_home`, or `unmapped`, and SHALL exit 0 otherwise.
 
 ### R-FLEET-133: Launch, Relaunch, Stop, and Dry Run
 
@@ -1298,6 +1309,7 @@ Rationale: Short operational notes capture human guidance such as peak-hour slow
 One command-line tool (`fleet_backends.py`) SHALL create, read, update, and delete registry entries and limits, replacing `fleet_monitor_policy.py backends` with no alias, as the registry's only writer apart from the operator's direct edits (R-FLEET-020).
 Each mutating command SHALL validate the resulting registry before an atomic write under the shared lock, SHALL leave the file untouched when invalid, SHALL preserve comments and untouched keys, and SHALL log each change to the event log with the old and new values and without endpoints.
 `add` SHALL refuse a name that already exists and name `set`; the other commands SHALL refuse an unknown name and list the known names.
+`add` and `set` SHALL set a `cloud` entry's `kinds` list (one `--kind` per kind) and SHALL refuse it on a `local` entry.
 `remove` SHALL refuse while any agent entry names the backend, listing those agents.
 A limit move (`limit NAME --move N --from FLEET --to FLEET --ruling LOG:N`) SHALL lower one fleet's limit and raise the other's in one atomic write so the total never changes.
 

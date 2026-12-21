@@ -7,6 +7,7 @@ from pathlib import Path
 from typing import TextIO
 
 from . import inboxes, lanes, layout, names
+from .captain import ROUTINE_WORK
 from .meta import MetaSettings
 from .layout import FleetConfigError
 
@@ -32,6 +33,8 @@ class FleetConfig:
     meta: MetaSettings | None = None
     mail: dict = field(default_factory=dict)
     work_log: dict = field(default_factory=dict)
+    relays: list = field(default_factory=list)
+    routine_work: tuple = ROUTINE_WORK
 
     def validate_layout(self, source: Path) -> None:
         """Apply the shared loader's root and template checks before using these paths."""
@@ -142,10 +145,10 @@ class FleetConfig:
         return self._contained(row[2]) if row is not None and row[2] is not None else None
 
     def lane_problems(self, entries: dict | None = None, check_folders: bool = True,
-                      missing_ok: bool = False) -> list[str]:
+                      missing_ok: bool = False, unmapped_ok: bool = False) -> list[str]:
         """Return mismatches between configured agents and the folders on disk."""
         return lanes.problems(self, self.entries if entries is None else entries, check_folders,
-                              missing_ok=missing_ok)
+                              missing_ok=missing_ok, unmapped_ok=unmapped_ok)
 
     def message_agent(self, name: str) -> str:
         """Return the canonical agent address; a lane is never an address."""

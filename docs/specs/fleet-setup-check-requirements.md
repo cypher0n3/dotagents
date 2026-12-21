@@ -38,11 +38,14 @@ First-time setup of a fleet, including the meta repository questions and the env
 ### R-SETUP-007: Agent Names Are Asked
 
 First-time setup SHALL ask the user what to name their agents and what role each has, including the captain and the envoy, one question at a time with a suggested default, and SHALL say in plain friendly words why unique names help.
+Each name question SHALL say the name is the operator's choice and the suggestion only a default, so an agent asks it and never accepts the suggestion on the operator's behalf.
 Peers of a worker lane SHALL keep the lane folders of the peer agents proposal.
+The check SHALL accept an admiral acting as captain when no agent is the captain, as [Armada](armada-requirements.md) allows, and SHALL name the seat that fills the captain role; with neither, it SHALL name both options.
 
 ### R-SETUP-008: Skills Checkout Sync
 
 Fleet setup SHALL ask the operator whether and how to keep the skills checkout current with its upstream or private fork, and SHALL record the answer.
+Before its own scheduled job is installed, the check SHALL list existing user scheduler jobs whose names contain `dotagents` and that `install` did not write, and SHALL ask whether to replace them, so the host does not run two syncs.
 
 ### R-SETUP-009: Skills Checkout Sync Target
 
@@ -55,3 +58,7 @@ The behind count SHALL always name the ref it compared against.
 
 On a herdr server that several fleets share, the check SHALL list as this fleet's only the unconfigured seats in the fleet's resolved workspaces, and SHALL count the seats in other workspaces in one line instead of attributing them to the fleet.
 When no workspace is resolved, the check SHALL group the seats by workspace and ask, as a setup step, which workspace is this fleet's.
+
+### R-SETUP-011: Daemon Boot Order
+
+On a host with systemd, the check SHALL report an ordering cycle among the installed fleet monitor and herdr user units as a failure that names the unit and the fix, and SHALL report the check as not applicable where systemd is not available.

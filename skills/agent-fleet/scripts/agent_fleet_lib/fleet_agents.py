@@ -227,6 +227,10 @@ def _parser():
     lane.add_argument("--peer", help="The peer's name (default: the agent's name)")
     lane.add_argument("--add", type=int, default=0, help="Make sure the lane has N more peers")
     lane.add_argument("--dry-run", action="store_true", help="Print the plan and change nothing")
+    rename = _fleet(commands.add_parser("rename", help="Rename a stopped agent everywhere it is named"))
+    rename.add_argument("old")
+    rename.add_argument("new")
+    rename.add_argument("--dry-run", action="store_true", help="Print the plan and change nothing")
     return parser
 
 
@@ -362,6 +366,11 @@ def _validate(io: Io, _args, fleet: str) -> None:
 def _lane(io: Io, args, fleet: str) -> None:
     lane_entry.run(io, args, fleet, lane_entry.Api(loaded=_loaded, find=_find, write=_write, append=_append,
                                                    emit=_emit))
+
+
+def _rename(io: Io, args, fleet: str) -> None:
+    lane_entry.rename(io, args, fleet, lane_entry.Api(loaded=_loaded, find=_find, write=_write, append=_append,
+                                                      emit=_emit))
 
 
 def _loaded(io: Io) -> tuple[object, Path, dict]:
@@ -545,5 +554,5 @@ def _span(value: object) -> str:
 
 _COMMANDS = {
     "list": _list, "show": _show, "add": _add, "set": _set, "unset": _unset, "remove": _remove,
-    "validate": _validate, "lane": _lane,
+    "validate": _validate, "lane": _lane, "rename": _rename,
 }

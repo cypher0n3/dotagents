@@ -145,7 +145,8 @@ def _role_step(roles: dict, name: str, default: str = "builder") -> dict:
     recommended = chr(ord("A") + list(roles).index(default)) if default in roles else "A"
     question = step("Unique names help you tell agents apart and make the fleet more fun to work with.",
                     f"Which role should the agent named {name} have?", *options, recommended=recommended)
-    question.update(name_question="What should this agent be called?", suggested_name=name)
+    question.update(name_question="What should this agent be called? The name is your choice; "
+                    f"{name} is only a suggestion.", suggested_name=name)
     return question
 
 
@@ -165,24 +166,57 @@ def check_names(settings: Settings, report: Report) -> None:
         if "role" in entry and entry["role"] not in roles:
             report.add("names", f"role-{name}", WRONG, f"{name}: role {entry['role']!r} is not in the role list",
                        _role_step(roles, name))
+    check_relays(settings, report)
+    _check_captain(settings, roles, report)
+
+
+def _check_captain(settings: Settings, roles: dict, report: Report) -> None:
+    """Report the seat that fills the captain role: the captain, else an admiral acting as captain."""
     captain = _find_role(settings, "captain", "captain")
-    if captain is None:
-        report.add("names", "captain", MISSING, "no agent has role captain, or is named captain",
-                   _role_step(roles, "captain", "captain"))
-    else:
+    admiral = next((name for name, entry in settings.agents.items() if entry.get("role") == "admiral"), None)
+    if captain is not None:
         report.add("names", "captain", PRESENT, f"captain is {captain}")
+    elif admiral is not None:
+        report.add("names", "captain", PRESENT, f"no captain; admiral {admiral} acts as captain")
+    else:
+        report.add("names", "captain", MISSING,
+                   "no agent has role captain or is named captain, and no agent has role admiral to act as captain",
+                   _role_step(roles, "captain", "captain"))
 
 
-def check_daemon(system: str, run: units.Runner, fleet: str | None, report: Report) -> None:
-    """Report the fleet monitor unit with read-only scheduler queries; nothing starts or enables it."""
+STANDALONE_MONITOR = "a standalone captain needs no fleet monitor until it deploys a task force"
+
+
+def check_relays(settings: Settings, report: Report) -> None:
+    """Report the relays list, missing until setup records it (Trusted Relays and Routine Work)."""
+    if settings.relays is None:
+        report.add("names", "relays", MISSING, "no relays list is recorded",
+                   step("A trusted relay may hand the captain routine work; anyone else is told to ask you.",
+                        "Who besides you may hand the captain routine work?",
+                        "Only me (record relays: [])",
+                        "These agents, as name@fleet (record relays: [name@fleet, ...])"))
+        return
+    listed = ", ".join(settings.relays) or "none; only the owner"
+    report.add("names", "relays", PRESENT, f"relays: {listed}")
+
+
+def check_daemon(system: str, run: units.Runner, fleet: str | None, report: Report, standalone: bool = False) -> None:
+    """Report the fleet monitor unit with read-only scheduler queries; nothing starts or enables it.
+
+    A standalone captain's unit is information only, since only a task force needs it.
+    """
+    if not fleet and standalone:
+        report.add("daemon", "fleet-monitor", INFO, f"no fleet name; {STANDALONE_MONITOR}")
+        return
     if not fleet:
         report.add("daemon", "fleet-monitor", MISSING, "no fleet name, so the unit cannot be found",
                    step("The unit name holds the fleet name.", "What is the fleet called?", "Rerun with --fleet NAME",
                         "Set FLEET_MONITOR_FLEET"))
         return
     state = units.daemon_state(system, run, fleet)
-    if system not in ("Linux", "Darwin"):
-        report.add("daemon", "fleet-monitor", INFO, state.detail)
+    if system not in ("Linux", "Darwin") or (standalone and not (state.enabled and state.running)):
+        report.add("daemon", "fleet-monitor", INFO, f"{state.detail}; {STANDALONE_MONITOR}" if standalone
+                   else state.detail)
         return
     install = step("The fleet monitor wakes the captain and watches for hangs.",
                    "Install and enable the unit from the skill's templates?",
@@ -193,6 +227,23 @@ def check_daemon(system: str, run: units.Runner, fleet: str | None, report: Repo
         report.add("daemon", "fleet-monitor", WRONG, f"not running: {state.detail}", install)
     else:
         report.add("daemon", "fleet-monitor", PRESENT, state.detail)
+    check_boot_order(system, run, fleet, report)
+
+
+def check_boot_order(system: str, run: units.Runner, fleet: str, report: Report) -> None:
+    """Report an ordering cycle among the daemon and herdr user units, or that the check does not apply."""
+    cycle = units.ordering_cycle(run, fleet) if system == "Linux" else None
+    if cycle is None:
+        report.add("daemon", "boot-order", INFO, f"not applicable: no systemd-analyze on {system}")
+    elif cycle:
+        report.add("daemon", "boot-order", WRONG,
+                   f"ordering cycle among {', '.join(cycle)}: systemd drops one of them at boot; remove "
+                   "After=default.target from herdr.service (see references/fleet-monitor-setup.md#boot-order)",
+                   step("The fleet monitor or herdr may not start at boot while the cycle remains.",
+                        "Remove After=default.target from herdr.service and run systemctl --user daemon-reload?",
+                        "Yes, follow references/fleet-monitor-setup.md#boot-order", "No, not now"))
+    else:
+        report.add("daemon", "boot-order", PRESENT, "systemd-analyze --user verify reports no ordering cycle")
 
 
 def check_envoy(settings: Settings, report: Report) -> None:
@@ -202,6 +253,8 @@ def check_envoy(settings: Settings, report: Report) -> None:
         report.add("envoy", "envoy-agent", PRESENT, f"envoy is {envoy}")
     elif settings.setup.get("envoy") == "declined":
         report.add("envoy", "envoy-agent", PRESENT, "declined (setup.envoy: declined)")
+    elif settings.standalone:
+        report.add("envoy", "envoy-agent", INFO, "no envoy; a standalone captain takes tasks directly")
     else:
         report.add("envoy", "envoy-agent", MISSING, "no agent has role envoy, or is named Envoy",
                    step("An envoy gives the user one clean thread to direct the fleet.",

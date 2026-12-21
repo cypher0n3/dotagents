@@ -8,6 +8,8 @@ Replace each placeholder name, and delete any rule the project does not use.
 
 ## General Instructions
 
+- Load the `agent-fleet` skill before any fleet work, and again after compaction; it governs kickoff, inboxes, sending, reporting, and worktrees here.
+- Re-read every instruction file that applies to you (the user-wide one, the root `AGENTS.md`, your agent folder's `AGENTS.md`, and any `meta.md` or `AGENTS.override.md` for your work) at kickoff, after compaction, and before each task, since they may have changed.
 - Read `meta.md` first for what lives here and what lives in each child.
 - When you work in a child, also read that child's `meta.md`, `AGENTS.md`, and `AGENTS.override.md`, and follow them where they are more specific.
 - Prefer YAML over JSON for files that people read.

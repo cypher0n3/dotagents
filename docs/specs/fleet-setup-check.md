@@ -71,6 +71,7 @@ notes:
 - An item that is `missing` or `wrong` and needs the user carries a `step` with `why`, a `question`, lettered `options`, and the recommended option marked.
   The script suggests the question, and the agent still asks it and never assumes the answer.
 - A role step lists every merged role and its purpose, without truncating the catalog, and carries `name_question` and `suggested_name` for the next name question.
+  The `name_question` says the name is the operator's choice and `suggested_name` only a default.
   Lettered options continue with `AA` after `Z` when needed.
 - `notes` lists each safe fix made, or, with `--dry-run`, each fix that would be made.
   Name repairs replace each `@` in agent and fleet names with `_`, update agent references, and report old and new names; a collision refuses the whole write.
@@ -79,7 +80,7 @@ notes:
 
 ## Areas
 
-Traces To: R-SETUP-002, R-SETUP-008
+Traces To: R-SETUP-002, R-SETUP-008, R-SETUP-011, R-ROLE-023, R-ROLE-026, R-ROLE-027
 
 Each area uses the tools' own validators; only the documented automatic registration and path repairs write to disk.
 The areas are checked in this order:
@@ -89,10 +90,12 @@ The areas are checked in this order:
    Dry runs report proposed additions without writing.
 2. `agent-clis`: for each agent in the `agents` map, the command its kind starts with, from the merged agent kinds, is on the path: the kind's `command` value when it has one, else the kind's name.
 3. `names`: the `agents` map has a captain and, when the user wants one, an envoy, each found by its `role` key, else by its default name: `captain` for the captain, matched without regard to case, and `Envoy` for the envoy.
+   With no captain, an entry with `role: admiral` acts as captain, as [Armada](armada.md) allows, and the item names the admiral as acting captain; with neither, the item is `missing` and names both a captain and an admiral acting as captain.
    A detected entry with `lifetime: persistent` but no `role` is missing its role; ask which role it should have.
    Every other configured agent also needs one role, except the legacy captain and envoy name fallback.
    An entry with a `role` that is not in the merged role list of [Fleet Roles](fleet-roles.md) is `wrong`.
    When the map has no entries for the captain or the envoy, or the user has not yet chosen names, the step asks what to name each agent, as The Setup Flow describes.
+   The `relays` item is `missing` while the configuration has no `relays` key, as [Trusted Relays and Routine Work](fleet-roles.md#trusted-relays-and-routine-work) defines.
 4. `config`: which fleet configuration files exist and which one is used: the per-user `fleet-config.yaml` and `fleets.yaml` under `${XDG_CONFIG_HOME:-~/.config}/agent-fleet/`, and the tracked `agents/fleet-config.yaml` and `agents/fleets.yaml`, as [Fleet Configuration and Agent File Layout](fleet-config.md#discovery-and-precedence) defines.
    It is `wrong` when the file fails its schema, names another fleet, when the work root tracks both `agents/fleet-config.yaml` and `agents/fleets.yaml`, when both a tracked and a per-user file exist (the tracked one is ignored, and the item says so), or when a `fleet-config.yaml` sits at an old place, the work root itself or `agent_files/`, which nothing reads.
    It is `missing` when none exists, with a step that asks where the file should live: per-user (recommended), or tracked under `agents/`.
@@ -104,7 +107,7 @@ The areas are checked in this order:
    Refresh layout discovery after repairs so repaired homes are reported present.
    In dry runs, retain the missing findings and print each would-create Note without writing.
    Agent names and `lane` values that are not safe names (`[a-z][a-z0-9_-]{0,31}` in any case) are a `wrong` item of the `config` area, and those entries are left out of every other area, so no path is built from them.
-8. `task-board`: `agents/_data/todos.yaml` exists and parses as a task file.
+8. `task-board`: `agents/_data/todos.yaml` exists and parses as a task file; for a [standalone captain](fleet-roles.md#standalone-captain) a missing board is `info`.
 9. `decision-log`: `agents/_data/decisions.yaml` exists and passes the decision-log skill's validation, when that skill is installed; without it the item is `info`.
 10. `work-log`: the work log root, `agents/_data/worklog/`, and its root file `work-log.yaml` with a known IANA time zone, as [Time Zone](fleet-setup-check.md#work-log-root-repair) defines.
    A root that does not exist yet is `present`, since the first entry creates it.
@@ -112,11 +115,13 @@ The areas are checked in this order:
    A root with day files and no root file is `wrong`, with a step that points to the repair of [Root File Repair](fleet-setup-check.md#work-log-root-repair).
 11. `daemon`: the fleet monitor unit for this fleet, `fleet-monitor@<fleet>.service` under systemd or the matching launchd job from the skill's templates, is installed, enabled, and running, found with read-only `systemctl --user` or `launchctl` calls.
     A missing unit is a step that names the template and the setup guide, because no tool installs or enables a job.
-12. `skills-sync`: the operator's recorded answer for keeping the skills checkout current, as [Skills Sync](#skills-sync) defines.
+    For a standalone captain, a unit that is not installed, enabled, or running is `info`, since only a task force needs it.
+    A second item, `boot-order`, runs the read-only `systemd-analyze --user verify default.target fleet-monitor@<fleet>.service` and is `wrong` when its output reports an ordering cycle, naming the units in the cycle and the fix in [Boot Order](../../skills/agent-fleet/references/fleet-monitor-setup.md#boot-order); it is `present` when no cycle is reported, and `info`, not applicable, on any system other than Linux or when `systemd-analyze` is not on the path.
+12. `skills-sync`: the operator's recorded answer for keeping the skills checkout current, as [Skills Sync](#skills-sync) defines, or a standalone captain's default answer.
 13. `meta`: only when the configuration has a `meta` block or the work root holds a meta repository (a `.gitmodules` file), the script runs `fleet_meta.py check` and lists each of its findings as an item of this area, with the same ids; it does not repeat any of that check's logic, and a missing inbox the meta check creates is reported once.
     The call is in process and skips the meta check's inbox step, because the `inboxes` area already creates the inboxes, as [Meta Repository Needs](meta-repos.md#meta-repository-needs) says.
 14. `envoy`: the agents map has an entry with `role: envoy`, or, in a map with no `role` keys, an agent named `Envoy`.
-    A fleet with none gets a step that asks whether the user wants one, with the reasons of [Why an Envoy](fleet-setup-check.md#the-report), unless the configuration holds `setup.envoy: declined`.
+    A fleet with none gets a step that asks whether the user wants one, with the reasons of [Why an Envoy](fleet-setup-check.md#the-report), unless the configuration holds `setup.envoy: declined`; for a standalone captain it is `info`.
 
 The `herdr` area first registers detected persistent agents through [Detected Agents](fleet-config.md#detected-agents), preserving workspace scope and the ephemeral exclusion.
 The `herdr` and `agent-homes` areas then list remaining unregistered live seats as informational items with pane, workspace, and fleet; identify an excluded ephemeral seat as ephemeral and a persistent seat awaiting configuration as unconfigured persistent.
@@ -165,9 +170,12 @@ The setup step asks how to keep the checkout current and offers three answers:
 - C, `manual`: the operator pulls by hand.
 
 The answer is recorded in the selected fleet configuration as `setup.skills_sync: scheduled | kickoff | manual`, and a scheduled answer also records `setup.skills_sync_at: "HH:MM"`, a 24-hour local time.
-The `skills-sync` item is `missing`, with that step, when no answer is recorded; it is `wrong` when the value is not one of the three or a scheduled answer has no valid time.
+The `skills-sync` item is `missing`, with that step, when no answer is recorded and the fleet has seats; it is `wrong` when the value is not one of the three or a scheduled answer has no valid time.
 For a scheduled answer on macOS or Linux, the item is `missing` until the scheduler file exists, with a step that names the install command; the check only looks for the file and starts nothing.
 On any other system a scheduled answer is an `info` item that says to schedule `skills_sync.py pull` by hand.
+While no answer is recorded, or a scheduled answer's file does not exist, the item also lists hand-made sync jobs, so installing does not add a second sync.
+A hand-made sync job is a systemd user timer under `${XDG_CONFIG_HOME:-~/.config}/systemd/user/` on Linux, or a launchd agent plist under `~/Library/LaunchAgents/` on macOS, whose file name contains `dotagents` and does not start with the `dotagents-skills-sync-` or `com.dotagents.skills-sync.` names that `install` writes.
+With hand-made jobs listed, a scheduled answer's step asks whether to replace them: stop and remove them by hand, then run the install command.
 A checkout that is not a git clone is an `info` item, since there is nothing to pull.
 
 ### The Command

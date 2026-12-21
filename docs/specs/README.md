@@ -31,6 +31,7 @@ A proposal starts in [Draft Specifications](../draft_specs/README.md) and moves 
 
 - [Fleet Roles](fleet-roles.md) - the shipped and project role catalog, name@fleet identities, sender-name cutover, lifetimes, and runtime watch rules, against [Fleet Roles Requirements](fleet-roles-requirements.md).
 - [Relaunch Into the Configured Home](fleet-config.md#relaunch-into-the-configured-home) - moving a session filed by start folder to the agent's home on a resume relaunch, and confirming the resume, against [Relaunch Into the Configured Home Requirements](relaunch-home-requirements.md).
+- [Renaming an Agent](fleet-config.md#renaming-an-agent) - `entry rename`, which renames an agent across the map, policy, home, inbox, board, and hang watch list, and the `unmapped` agent check difference, against [Agent Rename Requirements](agent-rename-requirements.md).
 - [Fleet Setup Check](fleet-setup-check.md) - check output, safe repairs, and the one setup question flow before kickoff, against [Fleet Setup Check Requirements](fleet-setup-check-requirements.md).
 
 ## Lane Contracts

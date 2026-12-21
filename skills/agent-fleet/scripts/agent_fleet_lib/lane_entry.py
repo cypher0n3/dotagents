@@ -1,4 +1,5 @@
-"""Turn one agent into a peer of a lane (spec: docs/specs/agent-fleet.md, Turning an Agent Into a Lane).
+"""Turn one agent into a peer of a lane, or rename an agent (spec: docs/specs/agent-fleet.md, Turning an Agent Into
+a Lane; docs/specs/fleet-config.md, Renaming an Agent).
 
 Every check runs before the first change. The folder moves by one rename, so the inbox, its read/ history, and its
 .gitignore arrive whole. The map, board, and hang watch list are each changed only through their own locked writers.
@@ -15,10 +16,10 @@ from pathlib import Path
 
 from fleet_config import unique_named
 
-from . import agent_live, board, fleet_config, kinds, locked_file
+from . import agent_live, board, fleet_config, kinds, locked_file, session_move
 from .errors import FleetError
 from .paths import config_dir
-from .policy import PolicyStore, board_path
+from .policy import PolicyStore, board_path, set_key
 from .watchlist import WatchEdit, edit_watch, entry_key, load_watch
 from .yamlio import load_mapping, write_checked
 
@@ -49,6 +50,8 @@ class Plan:
     files: tuple[Path, Path]
     steps: list[str] = field(default_factory=list)
     captains: list[str] = field(default_factory=list)
+    policy: list[tuple[str, str | None]] = field(default_factory=list)
+    watch_lists: bool = False
 
     @property
     def renamed(self) -> bool:
@@ -323,3 +326,182 @@ def _rewrite_watch(io, fleet: str, api: Api, plan: Plan) -> None:
         edit_watch(plan.files[1], WatchEdit("add", captain, plan.peer, now))
         edit_watch(plan.files[1], WatchEdit("remove", captain, plan.old, now))
         api.append(io, fleet, f"agents lane {plan.source} watch {captain} {plan.old} to {plan.peer}")
+
+
+# Each policy holder of an agent name, as (where, name key, inbox key); a list holder's where ends in a dot.
+_POLICY_NAMES = (("captains.", "name", "inbox"), ("captains.", "quartermaster", "quartermaster_inbox"),
+                 ("captains.", "admiral", "admiral_inbox"), ("quartermaster", "name", "inbox"),
+                 ("admiral", "name", "inbox"))
+
+
+def rename(io, args, fleet: str, api: Api) -> None:
+    """Plan and check a rename of one agent, then carry it out unless --dry-run (R-FLEET-210, R-FLEET-211)."""
+    config, _path, document = api.loaded(io)
+    plan = _rename_plan(io, args, fleet, api, (config, document))
+    _check_running(io, config, plan)
+    if not args.dry_run:
+        _carry_out_rename(io, fleet, api, plan)
+    entry = (document.get("agents") or {})[plan.source]
+    shown = {"agent": plan.source, "new_name": plan.peer, "dry_run": bool(args.dry_run), "steps": plan.steps,
+             "relaunch": f"fleet_agents.py agent launch {plan.peer}"}
+    note = _sessions_note(io, config, str(entry.get("kind", "")), plan.homes)
+    api.emit(io, {**shown, **({"sessions": note} if note else {})})
+
+
+def _rename_plan(io, args, fleet: str, api: Api, loaded: tuple) -> Plan:
+    config, document = loaded
+    entries = document.get("agents") or {}
+    source = api.find(entries, args.old)
+    new = args.new
+    try:
+        fleet_config.names.require_name(new.lower())
+        fleet_config.names.require_agent_name(new)
+    except fleet_config.FleetConfigError as error:
+        raise FleetError(f"new name {error}") from error
+    holder = unique_named(entries, new, error=FleetError)
+    if holder is not None and holder != source:
+        raise FleetError(f"new name {new!r} is already the agent {holder!r}")
+    if any(str(entry.get("lane", "")).casefold() == new.casefold() for entry in entries.values()):
+        raise FleetError(f"new name {new!r} equals a lane name; a lane may not share an agent's name")
+    lane = str(entries[source].get("lane", "")).lower()
+    new_home = config.root_dir() / f"+{lane}" / new.lower() if lane else config.home(new)
+    plan = Plan(source=source, old=source, peer=new, lane=lane, homes=(config.home(source), new_home),
+                new_peers=[], files=(_board_path(io, fleet, config), _watch_path(io, fleet)))
+    _plan_move(config, plan)
+    if source != new:
+        plan.steps.append(f"map: rename {source} to {new}")
+        plan.steps.extend(f"map: {name} captain {source} to {new}" for name, other in entries.items()
+                          if str(other.get("captain", "")).casefold() == source.casefold())
+    api.write(io, fleet, _rename_change(plan), dry_run=True)
+    _plan_policy(io, fleet, plan)
+    _plan_board(plan)
+    _plan_watch(plan)
+    _plan_watch_lists(plan)
+    return plan
+
+
+def _rename_change(plan: Plan) -> Callable[[dict], tuple[object, object]]:
+    """Return the map change for a rename; idempotent, so a repeat changes nothing."""
+
+    def change(entries: dict) -> tuple[object, object]:
+        key = unique_named(entries, plan.source, error=FleetError) or plan.peer
+        if key != plan.peer:
+            entries[plan.peer] = entries.pop(key)
+            for other in entries.values():
+                if str(other.get("captain", "")).casefold() == key.casefold():
+                    other["captain"] = plan.peer
+        return plan.source, plan.peer
+
+    return change
+
+
+def _policy_holders(policy: dict) -> list[tuple[str, dict, str, str]]:
+    """Return (dotted prefix, holder, name key, inbox key) for each policy place that may name an agent."""
+    found = []
+    for where, name_key, inbox_key in _POLICY_NAMES:
+        if where.endswith("."):
+            items = policy.get(where[:-1]) or []
+            found.extend((f"{where}{index}.", item, name_key, inbox_key) for index, item in enumerate(items))
+        elif isinstance(policy.get(where), dict):
+            found.append((f"{where}.", policy[where], name_key, inbox_key))
+    return found
+
+
+def _plan_policy(io, fleet: str, plan: Plan) -> None:
+    """Record each policy key that names the agent, with the inbox key beside it."""
+    store = PolicyStore(config_dir(io.env, io.home, fleet))
+    if plan.source == plan.peer or not store.exists():
+        return
+    policy = store.load_valid()
+    folded = plan.source.casefold()
+    for prefix, holder, name_key, inbox_key in _policy_holders(policy):
+        if str(holder.get(name_key) or "").casefold() == folded:
+            plan.policy.append((f"{prefix}{name_key}", f"{prefix}{inbox_key}"))
+    if str(policy.get("quartermaster_captain") or "").casefold() == folded:
+        plan.policy.append(("quartermaster_captain", None))
+    plan.steps.extend(f"policy: {key} {plan.source} to {plan.peer}" for key, _inbox in plan.policy)
+
+
+def _plan_watch_lists(plan: Plan) -> None:
+    if plan.renamed and any(captain.casefold() == plan.old.casefold() for captain in load_watch(plan.files[1])):
+        plan.watch_lists = True
+        plan.steps.append(f"watch: captain list {plan.old} to {plan.peer}")
+
+
+def _carry_out_rename(io, fleet: str, api: Api, plan: Plan) -> None:
+    old_home, new_home = plan.homes
+    moved = plan.has("move ")
+    old_inbox = api.loaded(io)[0].inbox_dir(plan.source)
+    if moved:
+        old_home.rename(new_home)
+        api.append(io, fleet, f"agents rename {plan.source} moved {old_home} to {new_home}")
+    try:
+        if plan.has("map: "):
+            api.write(io, fleet, _rename_change(plan), written=lambda _old, _new: api.append(
+                io, fleet, f"agents rename {plan.source} map to {plan.peer}"))
+    except BaseException:
+        if moved:
+            new_home.rename(old_home)
+        raise
+    _finish_inboxes(io, api, plan, old_inbox)
+    _rewrite_policy(io, fleet, api, plan, old_inbox)
+    _rewrite_board(io, fleet, api, plan)
+    _rewrite_watch(io, fleet, api, plan)
+    _rewrite_watch_lists(io, fleet, api, plan)
+
+
+def _rewrite_policy(io, fleet: str, api: Api, plan: Plan, old_inbox: Path) -> None:
+    """Set each planned policy key through the policy setter under its lock; an old inbox path follows the name."""
+    if not plan.policy:
+        return
+    new_inbox = str(api.loaded(io)[0].inbox_dir(plan.peer))
+
+    def change(policy: dict) -> None:
+        for name_key, inbox_key in plan.policy:
+            set_key(policy, name_key, plan.peer, io.env)
+            inbox = _get(policy, inbox_key) if inbox_key else None
+            if isinstance(inbox, str) and Path(inbox).resolve() == old_inbox.resolve():
+                set_key(policy, inbox_key, new_inbox, io.env)
+
+    PolicyStore(config_dir(io.env, io.home, fleet)).edit(change)
+    api.append(io, fleet, f"agents rename {plan.source} policy {','.join(key for key, _ in plan.policy)}")
+
+
+def _get(policy: dict, key: str) -> object:
+    node: object = policy
+    for part in key.split("."):
+        node = node[int(part)] if isinstance(node, list) else node.get(part) if isinstance(node, dict) else None
+    return node
+
+
+def _rewrite_watch_lists(io, fleet: str, api: Api, plan: Plan) -> None:
+    """Move a captain's own watch list to its new name, adding each entry before removing it."""
+    if not plan.watch_lists:
+        return
+    now = datetime.fromtimestamp(io.now(), timezone.utc)
+    watch = load_watch(plan.files[1])
+    captain = next(name for name in watch if name.casefold() == plan.old.casefold())
+    for name in watch[captain]:
+        edit_watch(plan.files[1], WatchEdit("add", plan.peer, name, now))
+        edit_watch(plan.files[1], WatchEdit("remove", captain, name, now))
+    api.append(io, fleet, f"agents rename {plan.source} watch list {captain} to {plan.peer}")
+
+
+def _sessions_note(io, config, kind: str, homes: tuple[Path, Path]) -> str:
+    """Name where a start-folder kind keeps sessions and memory for the old and new homes; the tool writes none."""
+    spec = _kind_spec(config, kind)
+    if spec.get("session_scope") != session_move.START_FOLDER or homes[0] == homes[1]:
+        return ""
+    files = spec.get("session_files")
+    if not files:
+        return (f"{kind} files sessions by start folder in a place this tool cannot name; "
+                f"sessions started in {homes[0]} stay filed there")
+    old, new = (session_move.transcripts_folder(files, io.home, home) for home in homes)
+    return (f"{kind} files sessions and memory by start folder: {old} holds them for the old home, and the new "
+            f"home uses {new}; move or link {old} to {new} before the launch to keep them")
+
+
+def _kind_spec(config, kind: str) -> dict:
+    merged = kinds.load_kinds(config.kinds)
+    key = unique_named(merged, kind, error=FleetError)
+    return merged[key] if key is not None else {}

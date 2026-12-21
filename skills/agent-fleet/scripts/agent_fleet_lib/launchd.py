@@ -25,6 +25,30 @@ def service_state(text: str, target: str) -> str:
     return states[0] if depth == 1 and len(states) == 1 else ""
 
 
+def service_pid(text: str, target: str) -> str:
+    """Read the outer service's pid field, or '' when the answer has no single outer pid."""
+    lines = text.strip().splitlines()
+    if not lines or lines[0].strip() != f"{target} = {{":
+        return ""
+    depth, pids = 1, []
+    for line in lines[1:]:
+        field = line.strip()
+        if depth == 1 and field.startswith("pid = "):
+            pids.append(field.removeprefix("pid = "))
+        depth += field.count("{") - field.count("}")
+    return pids[0] if len(pids) == 1 else ""
+
+
+def daemon_pid(run: Callable[[list[str]], Completed], fleet: str, uid: int) -> str:
+    """Return the running daemon job's process ID from this user's launchd, or '' when it cannot be read."""
+    target = f"gui/{uid}/fleet-monitor.{fleet}"
+    try:
+        code, out, _ = run(["launchctl", "print", target])
+    except (OSError, subprocess.TimeoutExpired):
+        return ""
+    return "" if code else service_pid(out, target)
+
+
 def daemon_state(run: Callable[[list[str]], Completed], fleet: str, uid: int) -> tuple[bool, bool, str, str]:
     """Query this user's exact daemon label; missing, denied, timeout, or new formats never assert down."""
     label = f"fleet-monitor.{fleet}"

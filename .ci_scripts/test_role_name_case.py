@@ -18,7 +18,7 @@ class RoleNameCaseTests(unittest.TestCase):
         old = SimpleNamespace(name="other", workspace="w1", pane="w1:p2")
         ctx = SimpleNamespace(seats=[live])
         with (mock.patch.object(module, "captain_workspace", return_value=("w1", [])),
-              mock.patch.object(module, "_refreshed_anchor", return_value={"pane_id": live.pane}),
+              mock.patch.object(module, "refreshed_anchor", return_value={"pane_id": live.pane}),
               mock.patch.object(module, "_anchored", return_value=module.CaptainLookup(old, []))):
             found = module.find_captain(ctx, {"name": "Captain"})
         self.assertIs(found.seat, live)
@@ -28,7 +28,7 @@ class RoleNameCaseTests(unittest.TestCase):
         ctx = SimpleNamespace(seats=[SimpleNamespace(name=name, workspace="w1", pane=f"w1:p{index}")
                                      for index, name in enumerate(("Captain", "CAPTAIN"), 1)])
         with (mock.patch.object(module, "captain_workspace", return_value=("w1", [])),
-              mock.patch.object(module, "_refreshed_anchor", return_value={}),
+              mock.patch.object(module, "refreshed_anchor", return_value={}),
               self.assertRaises(lib("errors").FleetError) as caught):
             module.find_captain(ctx, {"name": "Captain"})
         self.assertIn("Captain", str(caught.exception))
