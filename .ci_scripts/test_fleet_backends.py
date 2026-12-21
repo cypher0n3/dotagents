@@ -212,6 +212,55 @@ class FleetBackendsCliTests(unittest.TestCase):
         self.assertIn("gpu-a", log_text)
         self.assertNotIn("gpu-a.example", log_text)
 
+    def test_add_and_set_cloud_kinds_and_refuse_them_on_local(self) -> None:
+        code, _, err = self.run_cli(
+            "add", "example-cloud", "--type", "cloud", "--lanes", "6", "--kind", "claude", "--kind", "codex",
+        )
+        self.assertEqual(code, 0, err)
+        self.assertEqual(backends.load_registry(self.registry_file)[0]["kinds"], ["claude", "codex"])
+        code, _, err = self.run_cli("set", "example-cloud", "kinds", "--kind", "grok")
+        self.assertEqual(code, 0, err)
+        self.assertEqual(backends.load_registry(self.registry_file)[0]["kinds"], ["grok"])
+        log_path = self.state / "fleet-monitor" / "alpha" / "event_log.yaml"
+        self.assertIn("BACKEND-SET example-cloud kinds", log_path.read_text(encoding="utf-8"))
+
+        code, _, err = self.run_cli("set", "example-cloud", "kinds")
+        self.assertEqual(code, 1)
+        self.assertIn("--kind", err)
+
+        code, _, err = self.run_cli(
+            "add", "gpu-a", "--type", "local", "--lanes", "4",
+            "--endpoint", "http://gpu-a.example:8080", "--model", "m1", "--kind", "claude",
+        )
+        self.assertEqual(code, 1)
+        self.assertIn("kinds: not allowed for local backends", err)
+        self.assertEqual(
+            self.run_cli(
+                "add", "gpu-a", "--type", "local", "--lanes", "4",
+                "--endpoint", "http://gpu-a.example:8080", "--model", "m1",
+            )[0],
+            0,
+        )
+        before = self.registry_file.read_text(encoding="utf-8")
+        code, _, err = self.run_cli("set", "gpu-a", "kinds", "--kind", "claude")
+        self.assertEqual(code, 1)
+        self.assertIn("kinds: not allowed for local backends", err)
+        self.assertEqual(self.registry_file.read_text(encoding="utf-8"), before)
+
+    def test_set_load_takes_exactly_one_kind(self) -> None:
+        self.assertEqual(
+            self.run_cli(
+                "add", "gpu-a", "--type", "local", "--lanes", "4",
+                "--endpoint", "http://gpu-a.example:8080", "--model", "m1",
+            )[0],
+            0,
+        )
+        code, _, err = self.run_cli(
+            "set", "gpu-a", "load", "--kind", "prometheus", "--kind", "ollama_ps", "--path", "/metrics",
+        )
+        self.assertEqual(code, 1)
+        self.assertIn("exactly one --kind", err)
+
     def test_invalid_change_leaves_file_untouched(self) -> None:
         self.assertEqual(
             self.run_cli("add", "example-cloud", "--type", "cloud", "--lanes", "6")[0],
@@ -341,6 +390,7 @@ class CustomRegistryGuardTests(CustomRegistryCase):
             ("set", "gpu-a", "endpoint", "http://other.example:8080"),
             ("set", "gpu-a", "models", "--model", "m2"),
             ("set", "gpu-a", "load", "--kind", "ollama_ps", "--path", "/api/ps"),
+            ("set", "example-cloud", "kinds", "--kind", "claude"),
             ("unset", "gpu-a", "load"),
             ("set", "example-cloud", "type", "cloud"),
         ):
