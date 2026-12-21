@@ -33,6 +33,7 @@ Only [Python Lint](#python-lint) needs third-party tools, and those check the co
   A missing file adds no roots, and a listed path that does not exist is an error naming it.
 - [`python_quality_gate.py`](python_quality_gate.py) - fails when Git tracks a Python file outside the Python roots, so no Python file escapes the lint gates.
   The roots are the justfile's `python_roots` plus the `extra_python_roots` entries, read through `python_lint_roots.py`, so the gate and the lint recipes always agree.
+  It also fails when a tracked file that starts with `#!` is not Git mode `100755`, naming each file and the `git update-index --chmod=+x` fix, as [Contributing](../CONTRIBUTING.md#before-opening-a-request) requires.
 - [`tracked_skills.py`](tracked_skills.py) - tells the `skills/` entries git tracks from those it does not, such as [external skills](../docs/specs/external-skills.md), so `validate_skills.py`, `validate_skills_spec.py`, `validate_doc_links.py`, `just lint-md`, and `python_lint_roots.py` check only tracked skills.
   Outside a git clone every entry counts as tracked.
 
