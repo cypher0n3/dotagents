@@ -29,6 +29,7 @@ MARKER = {"type": "object", "additionalProperties": False, "required": ["day", "
           "properties": {"day": TEXT, "window": TEXT}}
 POOL = {"type": "object", "additionalProperties": False,
         "properties": {"last_sample": SAMPLE, "down": {"type": "boolean"},
+                       "failures": {"type": "integer", "minimum": 0},
                        "book": {"type": "object", "additionalProperties": ALERT},
                        "amount_markers": {"type": "object", "additionalProperties": MARKER}}}
 SCHEMA = {"type": "object", "required": ["pools"], "additionalProperties": False,

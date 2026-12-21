@@ -410,6 +410,11 @@ properties:
         minimum: 0
         default: 3
         description: Days before an available free reset expires at which the watch starts to remind the quartermaster.
+      meter_down_reads:
+        type: integer
+        minimum: 1
+        default: 3
+        description: Failed reads in a row before the watch reports a pool's meter down.
       amount_alert_percents:
         type: array
         default:

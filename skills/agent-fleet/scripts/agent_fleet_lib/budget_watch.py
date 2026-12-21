@@ -159,9 +159,13 @@ def _pool(pool: dict, context: budget_context.Context, records: list[dict], cale
            "reason": current.error if not current.ok else "stale meter reading" if status == "stale" else ""}
     day = now.astimezone(calendar.timezone).date().isoformat()
     if status != "ok":
+        state["failures"] = state.get("failures", 0) + 1
+        if state["failures"] < context.policy["budget"].get("meter_down_reads", 3):
+            return row, []
         state["down"] = True
         # An unavailable pool cannot have a current window; outages are keyed by local day alone.
         return row, [_outage(name, "METER-DOWN", row["reason"], audience.holder, day)]
+    state["failures"] = 0
     window = budget_window.resolve(history, current, pool.get("window_hours"))
     tick = budget_watch_rules.Tick(pool, context.policy, records, current, [*history, current], calendar,
                                    audience, day, state.get("last_sample"), window)

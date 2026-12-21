@@ -467,7 +467,7 @@ class PolicyFunctionTests(unittest.TestCase):
         self.assertEqual(filled["budget"], {"over_pace_percent": 5, "behind_pace_percent": 15,
                                             "small_adjustment_max_percent": 2, "breach_margin_points": 1,
                                             "jump_points": 5, "restop_points": 0.5, "reset_near_points": 5,
-                                            "reset_expiry_days": 3,
+                                            "reset_expiry_days": 3, "meter_down_reads": 3,
                                             "amount_alert_percents": [50, 90]})
         self.assertNotIn("quartermaster", filled)
         self.assertNotIn("schedule", filled)

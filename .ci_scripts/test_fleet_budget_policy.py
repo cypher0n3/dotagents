@@ -27,7 +27,8 @@ class PolicyTests(unittest.TestCase):
         self.assertEqual(policy.policy_errors(data), [])
         defaults = base_policy()["budget"]
         self.assertEqual([defaults[key] for key in ("breach_margin_points", "jump_points", "restop_points",
-                                                    "amount_alert_percents")], [1, 5, 0.5, [50, 90]])
+                                                    "amount_alert_percents", "meter_down_reads")],
+                         [1, 5, 0.5, [50, 90], 3])
 
     def test_semantic_member_and_name_errors(self):
         for entry in ({"members": [{}]}, {"members": [{"name_pattern": "["}]},
@@ -46,6 +47,7 @@ class PolicyTests(unittest.TestCase):
                             (pool_entry(meter={"command": ["m"], "step": -1}), {}),
                             (pool_entry(), {"restop_points": -1}), (pool_entry(), {"jump_points": -1}),
                             (pool_entry(), {"breach_margin_points": -1}),
+                            (pool_entry(), {"meter_down_reads": 0}), (pool_entry(), {"meter_down_reads": 1.5}),
                             (pool_entry(), {"amount_alert_percents": ["bad"]})):
             with self.subTest(entry=entry, keys=keys):
                 self.assertTrue(policy.policy_errors(base_policy(entry, **keys)))
