@@ -235,9 +235,9 @@ The fields are:
 - `model`: an optional string, passed to the kind as written.
   When it is absent, the runtime's own default applies.
 - `effort`: an optional string, passed to the kind as written, with the same default rule.
-- `backend`: an optional string naming a local or cloud backend registry entry.
+- `backend`: optional; a string naming a local or cloud backend registry entry, or a list of such names that all serve the agent, from which each start picks one as [Allocation at Seat Start](backend-capacity.md#allocation-at-seat-start) states.
   The endpoint of a local backend stays in the registry.
-  An agent counts as local only when `backend` names a readable `local` entry in the registry; every other agent counts as cloud, and an agent with no `backend` is counted as `unassigned` (R-FLEET-052).
+  An agent counts as local only when `backend` names a readable `local` entry in the registry; every other agent counts as cloud, and an agent with no `backend` is counted as R-FLEET-052 states.
   A cloud `backend` is passed to the launch command only when the kind has a `backend` template in `setting_args`, and is not an error without one.
 - `captain`: an optional string, the captain that dispatches and relaunches the agent.
   When it is absent, the agent is a captain itself or the fleet has one captain.
@@ -411,7 +411,7 @@ A kind with `verified: false` gets that dry-run output only.
 
 `agent launch` proceeds in this order:
 
-1. Refuse when the agent is already running.
+1. Refuse when the agent is already running, or when no backend it can use has room in the fleet's allocation ([Allocation at Seat Start](backend-capacity.md#allocation-at-seat-start)).
 2. Use PANE when it is given, and that pane must be at a shell prompt.
    Otherwise use the agent's existing tab, or else a new tab named after the agent.
 3. Read the kind's trust step before starting.
@@ -606,7 +606,7 @@ An unconfirmed start logs `session=unknown`, reports `session: null` and `resume
 An agent's entry is the only place that says which backend it uses, and the backend registry's `type` says whether that backend is `local` or `cloud` (R-FLEET-052, [Backend Capacity](backend-capacity.md)).
 An agent counts as local only when `backend` names a readable `local` registry entry, as decided by `backends.local_backend`.
 Every other agent (a `cloud` entry, a missing entry, an unreadable registry, no `backend`, or no entry) counts as cloud, so a missing entry or unreadable registry can only block local notional work.
-An agent with no `backend` is counted as `unassigned`.
+An agent with no `backend` is counted as R-FLEET-052 states.
 The fleet policy does not hold `seats.local`.
 The policy schema refuses that key.
 There is no fallback, no conversion from the old list, and no `local` subcommand.

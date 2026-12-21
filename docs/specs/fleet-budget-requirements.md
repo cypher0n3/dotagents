@@ -1,0 +1,167 @@
+# Fleet Budget Requirements
+
+## Overview
+
+These requirements replace hand-kept budget notes, hand-edited budget configuration, and the single straight line with one record store for the operator's pacing and cost rules, one honest reading of each pool's window, and a watch that tells the right agents in time.
+The [Fleet Budget](fleet-budget.md) specification describes how each requirement is met.
+
+## Budget Records and Watch Requirements
+
+Each requirement keeps its `R-FLEET` number, which other documents and tests cite.
+
+### R-FLEET-101: Budget Rules Live in One Append-Only Record Store
+
+The fleet SHALL keep every budget rule as a record in one store that only the budget command writes.
+A rule is a target, one day's target, a hard cap, a ceiling, a grant, a hold, or a cost hint, and its record SHALL name the pool, the kind, the value where the kind has one, the scope, the expiry where it has one, the source, who set it, when it was set, and the record it supersedes.
+A record SHALL NOT be edited or deleted after it is written, and a change SHALL be a new record that supersedes the old one, so the store is the history.
+
+Rationale: Pacing rules kept as comments in a hand-edited file, in notes, and in memory lose their source and their history, and a rule that cannot be traced to the operator's words cannot be checked.
+
+### R-FLEET-102: A Record Carries the Operator's Words
+
+A record SHALL carry, as its source, the operator's words and the date they were given, verbatim, or SHALL be marked as the quartermaster's own call.
+The quartermaster's own call SHALL be allowed only for a hold, a cost hint, a grant on a pool that is not a money pool, and a target, ceiling, or today's target that moves the line by no more than the small-adjustment limit of R-FLEET-031.
+
+Rationale: The operator relays rules and does not edit budget configuration, so the quoted words are the evidence, and a small call needs no quotation.
+
+### R-FLEET-103: Only the Quartermaster or the Operator Records
+
+The budget command SHALL accept a record only from a caller outside any herdr pane, which is the operator, or from the quartermaster's own pane, and SHALL refuse every other caller.
+A hard cap, and any target, one day's target, ceiling, or grant on a money pool such as paid extra usage, API credit, or a plan, SHALL be accepted only from the operator.
+The refusal and the guard SHALL be those of R-FLEET-098.
+
+Rationale: Money and hard caps are the operator's, and a seat that could record its own budget would remove the limit the record applies.
+
+### R-FLEET-104: Records Expire and Are Shown
+
+A record SHALL stop applying when its expiry passes, with no one needed to remove it.
+Every quartermaster check-in and every budget pace result SHALL list the active records, each with its expiry.
+
+Rationale: A grant or hold that is forgotten keeps spending or blocking, and a rule the quartermaster cannot see in its check-in is a rule it will not apply.
+
+### R-FLEET-105: Targets Above 100 Are Supported Everywhere
+
+A pool's target, day line, projection, and usage reading SHALL accept and report values above 100 percent, and SHALL NOT limit them to 100.
+
+Rationale: A target such as 100.5 or 101 spends the last allowance before a reset, and a clamp at 100 hides it.
+
+### R-FLEET-106: A Pool's Window Carries the Vendor's Reset
+
+Each pool SHALL have a window with the start and reset time that the pool's own meter reports.
+Every reading SHALL be checked against the pool's expected window length and against the previous reading, and a window that does not match SHALL raise an alarm to the quartermaster.
+
+Rationale: Pace against the wrong window reads a pool as over or behind when it is neither, and several pools move their reset with the plan.
+
+### R-FLEET-107: A Pool Whose Meter is Stale or Unknown is Loud
+
+A pool whose meter cannot be read, or whose last reading is stale, SHALL stay in every check-in and every watch run, marked stale or unknown with its last good reading and its age.
+The first such run of a day, and the first run that recovers, SHALL be reported to the quartermaster.
+A pool SHALL NOT be dropped, and its usage SHALL NOT be taken as zero.
+
+Rationale: A meter that fails silently leaves the pool unwatched while it is spent, and a pool that disappears from a report reads as a pool that is fine.
+
+### R-FLEET-108: Day Lines Rebase at Midnight and Follow Waking Hours
+
+Each day's line for a pool SHALL start from the pool's actual usage at local midnight and end at the day's share of the pool's target, and its slope SHALL follow the hours outside the configured quiet hours, so a pool is not read as behind at the start of a morning.
+
+Rationale: A line fixed at the start of the window carries every earlier miss forward and reads the quiet hours as idle time.
+
+### R-FLEET-109: Projections Respect Whole-Percent Steps
+
+A projection of a pool's usage SHALL be a range from a rate measured over the most recent three hours, widened by the meter's step, and SHALL NOT come from the change between two readings.
+A pool with less than three hours of history SHALL project from the history it has, say so, and report the projection as unknown when that history is under one hour.
+
+Rationale: A meter that moves in whole percents makes a single step look like a surge or a stall.
+
+### R-FLEET-110: A Five-Minute Watch Alerts Once per Day and Records Delivery
+
+A watch SHALL read every pool at most every five minutes, SHALL send a STOP to the seats on a pool once per day when the pool reaches the day's target, and SHALL send a BREACH to the quartermaster and the operator when it passes the target by a margin or passes a hard cap.
+A STOP SHALL cover workers and routine subagents only and SHALL say that captains' coordination and the quartermaster's work are not stopped.
+A day that begins at or over the day's target SHALL send no STOP, since the pool is already paused.
+The watch SHALL record the outcome of every delivery, retry a blocked delivery, and log each alert with who was prompted and who relays.
+
+Rationale: A check that runs hourly cannot catch an overshoot of a few minutes, and a stop that reaches coordination hides the very reports needed to recover.
+
+### R-FLEET-111: A Jump in Usage is Alerted
+
+When a pool's usage rises by more than a configured number of points between two watch readings, the watch SHALL alert the quartermaster and the captain of each seat that could have caused it.
+
+Rationale: A single seat can burn a day's allowance between two hourly checks.
+
+### R-FLEET-112: A Pool Used Only for Coordination Gets a Floor Report
+
+For a pool marked as used only for coordination, the watch SHALL NOT send a STOP, and SHALL send the quartermaster one report per day of the usage, the day's target, and the projected usage that coordination alone reaches.
+A BREACH on such a pool SHALL come only from a hard cap.
+
+Rationale: A stop that cannot be obeyed without ending coordination only adds traffic, and the quartermaster needs the floor to decide.
+
+### R-FLEET-113: A Money Pool is Tracked as an Amount
+
+A pool of credit or other money SHALL be tracked as an amount in its own unit, with a budget, and the watch SHALL alert the quartermaster at each configured share of that budget and SHALL send a stop at the budget.
+
+Rationale: Credit that does not roll over is spent in full, and an amount needs thresholds where a percent needs a line.
+
+### R-FLEET-114: An Early or Free Reset is Detected
+
+When a pool's window starts before the previous reset time, the watch SHALL report an early reset to the quartermaster the same run, with the pool's usage at that moment.
+
+Rationale: A reset that comes early or free gives back an allowance that is lost if it is not spent before the next one.
+
+### R-FLEET-115: Cost Hints Are Shown When a Seat is Offered
+
+A cost hint SHALL give the usage a seat of a model and effort spends on a pool in an hour, and the notional work gate SHALL show the matching hint, or a hint learned from past burn checks, when it answers for a seat.
+
+Rationale: The cost of one action differs by a large factor between models on the same pool, and a captain that does not see it cannot size a seat.
+
+### R-FLEET-116: Budget Reuses the Existing Mechanisms
+
+Budget tracking SHALL read pools through the meter reader, keep its audit trail in the fleet event log, deliver every message through the existing sender and inbox paths, and leave the decision of whether to open a notional cloud seat to the notional work gate.
+The watch SHALL NOT open or close a seat.
+
+Rationale: A second reader, log, or delivery path would disagree with the first, and an alert is not a decision to open or close a seat.
+
+### R-FLEET-117: A Pool's Meter Command is Limited to an Allowlist
+
+The quartermaster SHALL set a pool's meter command only to an executable on a fixed allowlist shipped in the skill, which holds the skill's own meter readers and the supported vendor command-line tools, with arguments checked against that executable's known switches.
+Any other meter command SHALL be set only by the operator, and every change of a meter command SHALL be appended to the quartermaster's event log.
+
+Rationale: A meter command is run as the user on every tick, so a caller that could name any command could run anything, and a short list of known readers keeps the quartermaster's budget tool from becoming a way to run arbitrary code.
+
+### R-FLEET-188: A Target May Be Due Before the Reset
+
+A target or ceiling SHALL accept a time by which it is due, either fixed or counted from the start of the pool's window, and the day lines SHALL reach the target by that time and hold it until the reset.
+A due time counted from the window's start SHALL apply to each later window without a new record.
+
+Rationale: A window that ends early loses whatever an even line had left for its last days.
+
+### R-FLEET-189: A Pool Always Has a Stop Line
+
+A pool with a readable meter and a percent target SHALL have a line that can raise a STOP, also while its window has not started or its reported times do not match the pool's window.
+
+Rationale: A vendor that starts a window at first use, or moves its reset, would otherwise leave the pool unwatched.
+
+### R-FLEET-190: A Stop Reaches Every Coordinator of the Pool
+
+A STOP SHALL reach the working seats that spend the pool, found by name or by the agent kind herdr reports, and every coordinator the pool names, whether or not a seat on the pool is working.
+A coordinator SHALL NOT be stopped as a worker.
+
+Rationale: A seat is often named for its task, and a lead who is not told of a stop opens new seats on a stopped pool.
+
+### R-FLEET-191: One Day's Line Can Be Set
+
+The operator SHALL be able to set one day's target for a pool without changing the window's target, and the next day's line SHALL start from the usage reached.
+
+Rationale: "Up to 83 today" is neither a new target for the window nor a hard cap.
+
+### R-FLEET-192: The Watch Can Be Compared Before It Takes Over
+
+The watch SHALL be able to run a tick that shows every alert and recipient and sends none.
+That run MAY record the readings it takes, and SHALL NOT change which alerts the next live tick sends.
+
+Rationale: Two live watchers send every stop twice, and turning the old one off first leaves the new one untested.
+
+### R-FLEET-193: A Pool Without a Running Watch is Reported
+
+The setup check SHALL report a fleet whose policy declares budget pools and which has no active budget watch timer.
+
+Rationale: A declared pool with no watch looks guarded and is not.

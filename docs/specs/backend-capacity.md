@@ -71,17 +71,21 @@ The file has one top-level key, `backends`, a list with one entry per backend an
   - `kind`: string, required; `prometheus` for a Prometheus-style `/metrics` endpoint such as llama.cpp serves, or `ollama_ps` for Ollama's `/api/ps`.
   - `path`: string, required; the path appended to `endpoint`, for example `/metrics` or `/api/ps`.
   - `metric`: string; required for `prometheus`, the gauge whose value is the number of requests in flight.
+- `kinds`: list of agent kinds, optional for `cloud` and refused for `local`; the kinds this plan serves, such as `codex`, `claude`, or `grok`, so a fleet's allocation on the plan limits how many agents of each kind it runs (R-FLEET-194).
+  Each cloud account, plan, or API key is its own entry, named without the key, so a fleet can be allocated agents per key; the entry never holds the key itself.
+  An agent whose entry names no backend counts against the cloud entry that lists its kind when exactly one does; when several do, as for a subscription and an API key of one provider, the agent's entry must name its backend, and validation says so.
 - `notes`: string, optional for both `local` and `cloud`; free-form information or instructions for whoever uses the backend, in short prose of at most 500 characters.
   Captains and the quartermaster read it before they put an agent on the backend, and no tool acts on it.
   A limit or status belongs in its own key, which wins over `notes`.
 - `lane_limits`: list, optional; each entry a mapping with:
   - `holder`: string, required; a fleet name or host name that shares the backend.
-  - `lanes`: integer, required, minimum 0; the holder's limit.
+  - `lanes`: integer, required, minimum 0; the holder's limit of working agents, shown in wakes.
+  - `agents`: integer, optional, minimum 0, defaulting to `lanes`; the holder's allocation, the most of its agents that may be live on the backend at once, idle or working, which a seat start enforces (R-FLEET-194).
   - `ruling`: string, required; the ruling behind the limit, as `<log-id>:<number>` in the quartermaster's or admiral's decision log, or in the fleet's own log when its captain acts as quartermaster.
     The registry is the quartermaster's operating record, not a fleet work product, so it may name the ruling (R-FLEET-176).
 
 The schema and validator enforce that `lane_limits` holders are unique within a backend, that `type` governs the required and refused keys, and that `notes` is at most 500 characters.
-The sum of `lane_limits` is not required to equal `lanes`, since limits are visibility only.
+The sum of `lane_limits` is not required to equal `lanes`.
 In a fleet's policy, `backends.holders` (list of strings, default the fleet name) names the holders this fleet counts as, and this fleet's limit on a backend is the entry whose `holder` is the first of those names that has one.
 `backends.timeout_seconds` (integer, minimum 1, default 3) bounds each live load read.
 
@@ -94,17 +98,37 @@ One shared function, `backends.local_backend`, is the only function that decides
 
 - An agent counts as local only when its entry sets `backend` and that name resolves to a readable `local` entry in the registry.
 - Every other agent (an agent naming a `cloud` entry, an agent naming a missing entry, an agent when the registry is missing or unreadable, an agent with no `backend`, or an agent with no entry) counts as cloud, so a missing entry or unreadable registry can only block local notional work.
-- An agent with no `backend` is counted as `unassigned` in wakes and capacity views instead of being guessed from its kind or model.
+- An agent whose entry names no `backend` follows R-FLEET-052: it uses the one cloud entry listing its kind, and is `unassigned` in wakes and capacity views otherwise.
 - A cloud `backend` is passed to the agent's launch command only when its kind defines a `backend` template in `setting_args`, and is not an error when the kind has none.
 - A local `backend` requires a `backend` template in the kind's `setting_args` when generating commands.
   No shipped kind has one yet, because `setting_args` templates ship only after a live check.
-- The fleet policy does not hold `seats.local`, the policy schema refuses that key, and the backend is never stored in fleet state.
+- The fleet policy does not hold `seats.local`, the policy schema refuses that key, and the one record of the backend an agent runs on is `backend-seats.yaml` of [Allocation at Seat Start](#allocation-at-seat-start), held only while the agent is live.
 
-## Visibility Without Enforcement and Counting Use
+## Allocation at Seat Start
+
+Traces To: R-FLEET-052, R-FLEET-194, R-FLEET-195
+
+The daemon never refuses a dispatch, and wakes stay information (R-FLEET-054).
+The enforcement points are `fleet_agents.py agent launch` and `agent relaunch` of [Fleet Configuration and Agent File Layout](fleet-config.md), and the notional work gate's local check, which calls the same function before it allows a local seat.
+
+- An entry's `backend` is a backend name, or a list of names that all serve the agent, in order of preference.
+  An entry with no `backend` uses the cloud entry whose `kinds` lists the agent's kind, when exactly one does, and a start is refused with that reason when several do.
+- Before it starts the agent, the tool reads the registry and the live herdr listing and computes, for each listed backend whose `status` is `available`, the fleet's room: its `agents` allocation minus the fleet's live agents recorded on that backend.
+  A backend with no `lane_limits` entry for the fleet gives it no allocation there, and a start on it is not checked, as before.
+- It starts the agent on the backend with the most room, breaking ties by the most room across all fleets, then by list order, and passes the chosen backend through the kind's `backend` template as today.
+- When no backend has room, it refuses with exit code 3 and an `Error:` naming each backend's allocation and live agents and the quartermaster to ask, and starts nothing.
+  A relaunch onto the backend the agent was already on counts the agent as already there.
+- A caller outside herdr, the operator, may pass `--over-allocation` to start anyway; the tool logs `OVER-ALLOCATION <fleet> <agent> <backend>` to the quartermaster's event log.
+- When the registry or the live herdr listing cannot be read, the tool refuses a start that would be checked, with an `Error:` naming what could not be read and the `--over-allocation` remedy, and leaves `backend-seats.yaml` unchanged.
+- An agent started by other means is still counted, from its entry's single backend, its kind's one cloud entry, or as `unassigned`, so the wake's `OVER LIMIT` mark shows it.
+
+The chosen backend is recorded in the host-wide `backend-seats.yaml` in the quartermaster's state directory, one entry per live agent with its fleet, agent name, backend, and start time, under a lock.
+The record is pruned against the live herdr listing on every read, so a closed seat frees its place without a command, and it is the only record of which backend a multi-backend agent runs on.
+
+## Counting Use
 
 Traces To: R-FLEET-054, R-FLEET-140, R-FLEET-145
 
-Limits for both local and cloud backends stay information only under R-FLEET-054: no tool or daemon leases, locks, or refuses a launch or notional seat by backend capacity.
 Use is counted from live sources:
 
 - One agent that herdr reports as `working` is one thread in use, and idle agents use none.
@@ -136,7 +160,7 @@ Backends: do not dispatch past a limit. Count your subagents. With no spare thre
 - A backend whose `status` is not `available` shows its status and no `spare`.
 - A wake with no backend line to show leaves out the heading and its lines, and keeps the line of [Minimum Working Agents](#minimum-working-agents).
 - When the registry cannot be read, the wake carries the existing degraded warning in place of the section.
-- The section is built from one reading for each wake, and informs the captain without blocking a dispatch.
+- The section is built from one reading for each wake, and informs the captain; [Allocation at Seat Start](#allocation-at-seat-start) is where a start is refused.
 
 ### Wake Triggers
 
@@ -281,8 +305,9 @@ backends:
 - By default it covers every configured fleet on the host, and `--fleet NAME` filters the fleet list to one fleet.
 - For each backend, `working` is the count of live `working` agents assigned to that backend across the fleets, and `spare` is `max(0, lanes - working)` (or `unknown` when herdr is unreadable).
 - For each local backend, live load is included when readable, with Ollama's reading shown as `unknown` plus its loaded-model count rather than requests in flight.
+- For each fleet entry, `allocation` is the fleet's `agents` allocation and `live` its live agents on the backend.
 - For each fleet entry, `limit` is the fleet's lane limit on that backend (or `null`/omitted when none is set), `working` is the fleet's live `working` agents on that backend, `spare` is `max(0, limit - working)` when a limit is set (or `unknown` when unreadable), and `ready_tasks` counts unblocked, unstarted (`pending`, actionable) tasks on the fleet's board.
-- Agents with no `backend` are reported under an `unassigned` summary entry when present.
+- Agents that R-FLEET-052 counts as `unassigned` are reported under an `unassigned` summary entry when present.
 - `notes` is printed here and by `show`, and omitted from wakes.
 - Any value that cannot be read (unreadable registry, unreachable herdr, unreadable board, or unreadable fleet config) is reported as `unknown`, never `0`.
 - `usage` is strictly read-only: it stores nothing and changes nothing.
@@ -320,6 +345,6 @@ Unit and functional tests cover this contract:
 
 ## Traceability
 
-- [Agent Fleet Coordination Requirements](agent-fleet-requirements.md) (R-FLEET-030, R-FLEET-051, R-FLEET-052, R-FLEET-053, R-FLEET-054, R-FLEET-055, R-FLEET-098, R-FLEET-125, R-FLEET-137, R-FLEET-140 through R-FLEET-150)
+- [Agent Fleet Coordination Requirements](agent-fleet-requirements.md) (R-FLEET-030, R-FLEET-051, R-FLEET-052, R-FLEET-053, R-FLEET-054, R-FLEET-055, R-FLEET-098, R-FLEET-125, R-FLEET-137, R-FLEET-140 through R-FLEET-150, R-FLEET-194, R-FLEET-195)
 - [Agent Fleet Coordination](agent-fleet.md)
 - [Fleet Configuration and Agent File Layout](fleet-config.md)

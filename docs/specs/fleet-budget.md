@@ -4,11 +4,11 @@
 
 This specification defines how the fleet records, reads, paces, and enforces the budget of each usage pool: one append-only record store for the operator's pacing and cost rules, one reading of each pool's window, day lines and projections that respect whole-percent meters, and a five-minute watch that alerts the right agents.
 It builds on the existing [Meter Reader](agent-fleet.md#meter-reader), [Notional Work Gate](agent-fleet.md#notional-work-gate), fleet event log, inbox paths, and sender, and adds no second reader, log, or delivery path.
-The requirements are in [Budget Records and Watch Requirements](agent-fleet-requirements.md#budget-records-and-watch-requirements).
+The requirements are in [Budget Records and Watch Requirements](fleet-budget-requirements.md#budget-records-and-watch-requirements).
 
-Traces To: R-FLEET-101 through R-FLEET-117
+Traces To: R-FLEET-101 through R-FLEET-117, R-FLEET-188 through R-FLEET-193
 
-Status: specified, not yet implemented; `fleet_budget.py` does not exist yet, and the policy grants in [Budget Allowance Policy](agent-fleet.md#budget-allowance-policy) stay in force until it does.
+Status: being built; the policy grants in [Budget Allowance Policy](agent-fleet.md#budget-allowance-policy) stay in force until `fleet_budget.py` lands.
 
 The quartermaster manages budget.
 The operator relays pacing and cost rules to the quartermaster, who records them with the operator's words as the source, and the operator never edits budget files.
@@ -28,7 +28,7 @@ Its subcommands are:
 - `end ID`: end one record.
 - `list`: print the records, with `--all` for the history and the default of the active ones.
 - `check-in`: print the budget result of [Check-In](#check-in) and write it to the pace result file.
-- `watch`: run one tick of [The Watch](#the-watch).
+- `watch`: run one tick of [The Watch](#the-watch), or with `--dry-run` show what it would send, as [Dry Run](#dry-run) states.
 - `window POOL`: print the pool's [window object](#window-objects).
 - `hints POOL`: print the [cost hints](#cost-hints) of the pool.
 
@@ -51,9 +51,13 @@ None, or several, is an error that names the candidates, and so is a pool name t
 A declaration gains these optional keys, set once with `fleet-monitor-policy set` and not part of the pacing rules the records carry:
 
 - `unit`: `percent` (default) or `amount`; an amount pool is a pool of credit or money whose meter reports an amount.
+- `money`: boolean, default false; marks a pool paid for with money, such as extra usage, API credit, or a paid plan, whose spending limits only the operator sets, as [Writing Records](#writing-records) states.
+  It applies to a percent pool and an amount pool alike.
 - `window_hours`: number, minimum 1; the expected length of the pool's window, which [Window Objects](#window-objects) checks.
 - `meter.step`: number, minimum 0, default 1; the smallest change the meter reports, such as one whole percent, and 0 for a continuous meter.
-- `members`: list of mappings with `name_pattern`, a regular expression matched against the seat's herdr name; the seats that spend this pool.
+- `members`: list of mappings, each with `name_pattern`, a regular expression matched against the seat's whole herdr name, `agent_kind`, the agent kind herdr reports for the seat, or both; the seats that spend this pool.
+  A seat is a member when any one entry matches it, and an entry with both keys matches only when both do.
+- `coordinators`: list of herdr agent names, default empty; the captains and other lead seats that are told of every stop on the pool, in or out of this fleet.
 - `coordination_only`: boolean, default false; true when only captains and the quartermaster spend the pool and no worker seat does.
 
 The shared `budget` mapping gains:
@@ -61,6 +65,7 @@ The shared `budget` mapping gains:
 - `breach_margin_points`: number, minimum 0, default 1; the points past the day's target at which the watch sends a BREACH.
   This and the next two keys are the quartermaster's tuning through `fleet-monitor-policy set`, and the defaults come from the quartermaster's practice.
 - `jump_points`: number, minimum 0, default 5; the rise between two watch readings that counts as a jump.
+- `restop_points`: number, minimum 0, default 0.5; how far the day's target must move, up or down, to arm a second STOP or BREACH on the same day.
 - `amount_alert_percents`: list of numbers, default `[50, 90]`; the shares of an amount pool's budget at which the watch alerts.
 - `quiet_days`: list of local dates, optional; days on which the pool is not expected to spend (speculative, see [Optional Parts](#optional-parts)).
 
@@ -74,12 +79,14 @@ Each record is a mapping with:
 
 - `id`: string, `<pool>-<kind>-<YYYYMMDDTHHMMSSZ of set_at>`, with `-2`, `-3` added when two records of the same pool and kind are set in the same second; assigned by `add`, never reused.
 - `pool`: string; a pool name in `budget.pools`.
-- `kind`: `target`, `cap`, `ceiling`, `grant`, `hold`, or `cost-hint`.
+- `kind`: `target`, `day-target`, `cap`, `ceiling`, `grant`, `hold`, or `cost-hint`.
 - `value`: number; required for every kind but `hold`.
   A value may be above 100 for a percent pool.
 - `scope`: mapping, empty by default, with optional `agent` (string), `model` (list of strings), and `effort` (string).
   The kinds take `fleet` (string) as well, the name of one fleet; a record with no `fleet` applies in every fleet, which is how one credit pool is split between fleets with one scoped record each.
 - `until`: UTC timestamp, optional; the expiry.
+- `due`: optional, for a `target` or `ceiling` on a percent pool; the time by which the pool should reach the value, as a UTC timestamp, or as `start+<hours>h` from the start of the window in force, which holds for every later window.
+- `day`: local date, required for a `day-target` and absent for every other kind.
 - `source`: mapping with `text`, the operator's words verbatim as one line, or `quartermaster call`, and `date`, the local date the words were given.
 - `set_by`: mapping with `role` (`quartermaster`, `admiral`, or `operator`), `name`, and `pane`, the caller's `HERDR_PANE_ID` or `outside herdr`.
 - `set_at`: UTC timestamp.
@@ -89,35 +96,44 @@ The kinds mean:
 
 - `target`: the usage the pool should reach by the end of its window; it stands for every later window until superseded, such as 100.5.
 - `ceiling`: a target for the weeks, or days, in which the lines are limits and not goals, so using less is not a miss; it applies while active and the target applies again after it.
+- `day-target`: the line for one local day only, on a percent pool; it replaces the computed line for `day`, and the next day's line starts from what was actually used.
+  Its `until` is the end of `day`, set by `add`.
 - `cap`: a hard cap on usage; for an amount pool it is the amount budget.
 - `grant`: permission for notional seats on the pool to spend `value` more than the pool's usage at the grant's first use, with the gate's rules of [Notional Work Gate Changes](#notional-work-gate-changes); `until` is required.
 - `hold`: no notional seat opens in the scope; `until` is required and `value` is absent.
 - `cost-hint`: the points of the pool one seat of the scope's model and effort spends in an hour; the scope names exactly one `model` and may name `effort`.
 
-`target`, `cap`, and `ceiling` take only the `fleet` scope key, since they describe the pool; `grant`, `hold`, and `cost-hint` take every scope key.
+`target`, `day-target`, `cap`, and `ceiling` take only the `fleet` scope key, since they describe the pool; `grant`, `hold`, and `cost-hint` take every scope key.
 A fleet's gate and the watch's alerts for that fleet's seats apply the records whose `fleet` is absent or is that fleet, and a record with the fleet applies in place of an unscoped one of the same kind.
 
 A record is active at a time when no record names it in `supersedes` and its `until` is absent or later than the time.
 A record that expired or was superseded is history and stays in the file.
 An expiry needs no command, since activity is computed from the clock on every read.
-At most one record of a pool, a kind, and a scope is active for `target`, `cap`, `ceiling`, `hold`, and `cost-hint`, because `add` supersedes the active one of the same pool, kind, and scope; any number of grants may be active.
+At most one record of a pool, a kind, and a scope is active for `target`, `cap`, `ceiling`, `hold`, and `cost-hint`, because `add` supersedes the active one of the same pool, kind, and scope.
+`add` supersedes a `day-target` only for the same `day`, so a later day's line can be set ahead, and any number of grants may be active.
 
 The pool's effective target is its active `ceiling`'s value, else its active `target`'s value, else 100 for a percent pool, and an amount pool has none unless a `target` or `cap` names one.
+The due time comes from the same record as the effective target.
 The effective cap is the active `cap`'s value, or none.
 No value is clamped to 100.
 
 ## Writing Records
 
 `add` and `end` follow the guard of [Budget Allowance Policy](agent-fleet.md#budget-allowance-policy) for `grant add`, in the same four steps and with the same refusal text, `budget decisions belong to the admiral or configured quartermaster (<name>)`.
-Step 3 is skipped, so every pane caller is refused, for a `cap`, and for a `target`, `ceiling`, or `grant` on a pool with `money: true`.
+Step 3 is skipped, so every pane caller is refused, for a `cap`, and for a `target`, `day-target`, `ceiling`, or `grant` on a pool with `money: true`.
 Other kinds on a money pool, a `hold` and a `cost-hint`, follow step 3, since neither raises spending.
 The guard is a protection against mistakes and not a security boundary, as it is there.
 
 `add` takes:
 
 - `--source TEXT` and `--source-date DATE`: the operator's words, folded to one line with a `Note:` as [Single-Line Text](cli-tolerance.md#single-line-text) defines, and the local date, defaulting to today with a `Note:`.
-- `--quartermaster-call`: records the source `quartermaster call`; the command accepts it only for a `hold`, a `cost-hint`, a `grant` on a pool that is not a money pool, and a `target` or `ceiling` whose value is within `budget.small_adjustment_max_percent` points (default 2) of the pool's current effective target; it refuses it for anything else and names the operator's words as the remedy.
+- `--quartermaster-call`: records the source `quartermaster call`; the command refuses it, and names the operator's words as the remedy, for anything but:
+  - a `hold`, a `cost-hint`, or a `grant` on a pool that is not a money pool;
+  - a `target` or `ceiling` within `budget.small_adjustment_max_percent` points (default 2) of the pool's current effective target, with the due time unchanged;
+  - a `day-target` for today within the same number of points of today's computed line.
 - `--until TIME`: a timestamp form or duration of [Timestamps](cli-tolerance.md#timestamps), or `reset`, which stands for the `resets_at` of the pool's last readable reading and is refused when there is none.
+- `--due TIME`: the due time of a `target` or `ceiling`; a timestamp form or duration of [Timestamps](cli-tolerance.md#timestamps), or `start+<duration>`, stored in whole hours.
+- `--day DATE`: the local date of a `day-target`, defaulting to today with a `Note:`; a past date is refused.
 - `--scope-fleet NAME`, `--agent NAME`, `--model NAME` (repeatable), `--effort NAME`: the scope.
 
 A caller outside herdr may leave out both source flags, and `add` then records the source `operator command line` and today's date with a `Note:`, since the caller is known to be the operator.
@@ -137,42 +153,59 @@ Each write appends one line to the fleet event log: `BUDGET-ADD <id> <kind> <poo
 
 ## Windows and Readings
 
-The [Meter Reader](agent-fleet.md#meter-reader) changes in four ways.
+The [Meter Reader](agent-fleet.md#meter-reader) changes in these ways.
 
 - `used_percent` may be any number from 0 to 1000, so a meter may report above 100.
 - An amount pool's meter prints `used_amount`, a number of at least 0, in place of `used_percent`, or `balance_amount`, a number of at least 0, from which the watch takes the amount spent as the pool's first balance of the window minus the current balance.
   The METER line carries whichever value applies in its `used=` field.
 - The reader accepts `used_percent` that is lower than the previous one, and a meter whose vendor interface returns alternating windows is made reliable by its own command, which samples more than once and prints the highest reading of the window it reports.
+- A meter whose vendor reports no reset for a window that has not started prints the read time as `window_start` and the read time plus the window's length as `resets_at`.
+- Two window times that differ by no more than the window tolerance are the same time, since a vendor may compute them anew on each request; the reader writes a METER line for a change of window only past that tolerance, and not for the moving times of a [pending window](#window-objects).
 - A reading that is unreadable or stale stays visible, as [Unreadable and Stale Pools](#unreadable-and-stale-pools) states.
 
 ### Window Objects
 
-A pool's window is derived from its last readable METER line and the line before it, and is printed by `window`:
+A pool's window is derived from its current reading and the last METER line of a window that was not pending, called the previous reading here, and is printed by `window`:
 
 ```yaml
 pool: example
+state: started
 start: 2026-12-08T17:00:00Z
 resets_at: 2026-12-15T17:00:00Z
 length_hours: 168
 expected_hours: 168
 read_at: 2026-12-13T15:00:00Z
 drift: none
+early_reset: false
 ```
 
-`drift` is the first that holds of these, and `none` when none does:
+The window tolerance is one hour, or a tenth of `window_hours` when that is less, or of the reported length when the pool has no `window_hours`; every comparison of window times below uses it.
 
-1. `length`: `resets_at` minus `start` differs from `window_hours` by more than one hour; this is how a meter that reports another window than the pool's is found.
-2. `early-reset`: the reading's `start` is later than the previous reading's `start` while the read time is more than one hour before the previous reading's `resets_at`.
-3. `moved`: the reading's `resets_at` differs from the previous reading's by more than one hour while `start` is unchanged.
+`state` is `pending-start` when usage is 0 and `start` is no more than 15 minutes before the read time, and `started` otherwise.
+A pending window is one whose vendor starts the clock at the first use, so its times move with every reading until then.
+It has no drift, and its line runs from the read time to `resets_at` and takes effect when the window starts.
+A window that has just reset on a fixed schedule also reads as pending for its first minutes, which changes nothing, since its usage is 0.
+
+`early_reset` is true when `start` is later than the previous reading's `start` by more than the tolerance while the read time is more than the tolerance before the previous reading's `resets_at`.
+It is not drift: the new window is in force at once, and [Early and Free Resets](#early-and-free-resets) reports it.
+
+`drift` is the first that holds of these, and `none` when neither does:
+
+1. `length`: `resets_at` minus `start` differs from `window_hours` by more than the tolerance; this is how a meter that reports another window than the pool's is found.
+2. `moved`: `resets_at` differs from the previous reading's by more than the tolerance while `start` does not.
 
 A pool with no `window_hours` skips `length`.
-A drift other than `none` is an alarm: the watch logs `WINDOW-DRIFT <pool> <drift> start=<start> resets=<resets_at>` once for each distinct drift and sends it to the quartermaster, and the pace flag `reset_mismatch` is set on the pool until the next reading shows `none`.
-An `early-reset` is also reported as [Early and Free Resets](#early-and-free-resets) state.
-A pool whose window drifts is not given a line, and `check-in` says so instead of computing pace against the wrong window.
+A drift is an alarm: the watch logs `WINDOW-DRIFT <pool> <drift> start=<start> resets=<resets_at>` once for each distinct drift and sends it to the quartermaster, and the pace flag `reset_mismatch` is set on the pool until a reading shows `none`.
+
+A drift never leaves a pool without a line (R-FLEET-189).
+While it lasts, the window in force is the last window that showed no drift, kept in the METER lines, until its `resets_at` passes.
+After that, or when there is none, it is `window_hours` long and ends at the reported `resets_at`, or is the reported window when the pool has no `window_hours`.
+`check-in` prints the window in force with the drift beside it.
 
 ### Unreadable and Stale Pools
 
-A pool whose newest reading is unreadable, or whose last readable line is older than `meter.max_age_seconds`, has `status: unknown` or `status: stale` in the check-in and the watch result, with its last readable `used`, the age of that reading, and the reason.
+A pool whose newest reading is unreadable, or whose last readable reading is older than `meter.max_age_seconds`, has `status: unknown` or `status: stale` in the check-in and the watch result, with its last readable `used`, the age of that reading, and the reason.
+The last readable reading is the newer of the pool's last readable METER line and its `last_sample` in `budget-watch.yaml`, since a live watch tick moves `last_sample` while it logs no METER line for an unchanged value.
 The pool is never dropped from a result, and its usage is never taken as zero or as the last value without the marker.
 The watch logs `METER-DOWN <pool> <reason>` and tells the quartermaster the first time in a local day that a pool is down, and logs `METER-UP <pool>` and tells the quartermaster the first reading after.
 Alerts that need a current reading are skipped for a pool that has none, and the exit code of the run is 3.
@@ -183,17 +216,23 @@ One module computes the lines for the watch, the check-in, and the gate, so no t
 
 ### Day Lines
 
-A day line is computed for a percent pool with an effective target T and a readable window, in this order:
+A day line is computed for a percent pool with an effective target T and a window in force, in this order:
 
-1. The day's start value S is the pool's usage at the first reading of the local day, which the watch records, and is `0` at the window's start when the window began today.
-   When the watch was down at midnight, S comes from the first reading of the day and the result is marked `late_start`.
+1. The day's start B is the last local midnight, or the window's start when that is later.
+   The day's start value S is `0` when B is the window's start, and else the pool's usage in its first METER line of the local day, which the watch writes.
+   When that line is more than 15 minutes after B, the result is marked `late_start`.
 2. The day's end E is the next local midnight, or the pool's `resets_at` when that comes first.
-3. The weight W of an interval is its length less the hours inside `budget.quiet_hours` and the whole of any date in `budget.quiet_days`, and is its plain length when that leaves nothing.
-4. The day's target D is `S + (T - S) * W(day start, E) / W(day start, resets_at)`, which is T on the last day, and is never below S.
-5. The mark at a time N is `S + (D - S) * W(day start, N) / W(day start, E)`.
+3. The aim P is the target's due time, or `resets_at` when there is no due time or it is later than the reset (R-FLEET-188).
+4. The weight W of an interval is its length less the hours inside `budget.quiet_hours` and the whole of any date in `budget.quiet_days`.
+   When the whole span from B to P has no waking time, every W is the plain length instead, so a part of a span that does have waking time keeps its zero weight.
+   An interval that ends before it begins has weight 0.
+5. The day's target D is `S + (T - S) * W(B, min(E, P)) / W(B, P)`, and is T when B is at or past P.
+6. An active `day-target` for the date replaces D with its value (R-FLEET-191).
+7. The mark at a time N is `S + (D - S) * W(B, N) / W(B, min(E, P))`, limited to D, and is D when B is at or past P.
    Because W skips quiet hours, a pool is on the mark at 06:00 if it spent nothing overnight.
 
-When S is already at or past T, D is T and the mark is T.
+When S is already at or past T, D is T, and when S is at or past D the mark is D.
+A due time of `start+95h` with a target of 99 is the rule "25 points a day from the window's start, up to 99", and it holds across an early reset because it is counted from the window in force.
 This is the midnight rebase: each day starts from what was actually used, so a miss is spread over the days left and not carried as an old gap.
 
 A pool's pace is `used - mark`, and it is `on the mark` within 1 point, `over` above it, and `behind` below it.
@@ -207,6 +246,7 @@ A projection is a range for the pool's usage at E and at `resets_at`, from the r
 - The rate range is `(used - baseline - step) / hours` to `(used - baseline + step) / hours`, with `step` from `meter.step`, because a meter that shows a whole percent can hide up to one step either way.
   A rate below 0 is 0.
 - The projected range is `used + low * remaining_hours` to `used + step + high * remaining_hours`.
+- The result adds `exhausts_at`, the time the high projection reaches 100, when that is before `resets_at`.
 - A baseline shorter than three hours is used with `baseline_hours` stated, and one shorter than one hour gives `projection: unknown`.
 
 The result prints `rate_per_hour: {low, high}` and `projected: {low, high}` and compares them with D and T as `projected_over`, `projected_miss`, or `on_track`, treating a range that holds the line as on track.
@@ -239,8 +279,9 @@ pools:
   - pool: example
     status: ok
     used: 61
-    window: {start: ..., resets_at: ..., drift: none}
+    window: {state: started, start: ..., resets_at: ..., drift: none}
     target: 100.5
+    due: null
     day_target: 66
     mark: 60.2
     pace: on the mark
@@ -266,7 +307,7 @@ It reads the policy and the records, then handles each pool in policy order, so 
 
 The tick order for one percent pool is:
 
-1. Read the meter through the meter reader, writing a METER line when the value differs from the last line, and writing one at the first tick of each local day whatever the value, so the day's start value is always on the log.
+1. Read the meter through the meter reader, writing a METER line when the reading differs from the last line, and writing one at the first tick of each local day whatever the value, so the day's start value is always on the log.
    An unreadable or stale pool follows [Unreadable and Stale Pools](#unreadable-and-stale-pools) and ends the pool's tick.
 2. Compute the window object, then [Early and Free Resets](#early-and-free-resets) and the drift alarm.
 3. Compute the effective target, cap, and the day line of [Day Lines](#day-lines).
@@ -276,15 +317,29 @@ The tick order for one percent pool is:
 ### Stops and Breaches
 
 - STOP: when usage is at or past D and the pool has no STOP marker for the day and D, the watch sends the stop text to the pool's recipients and sets the marker only when no delivery is still blocked.
-  The marker is keyed by local date and D, so a raised target arms a new stop.
-  When the day began at or past D, the watch sets the marker, logs `CARRIED <pool> used=<used> day_target=<D>`, and sends nothing, since the pool is already paused.
-- BREACH: when usage is past the effective cap, or, with no cap, past D plus `breach_margin_points`, the watch logs `BREACH`, sends it to the quartermaster, and writes one keyed file to the operator inbox that `quartermaster.operator_inbox` names, as the watchdog does, once for each day and cap or D.
-  A BREACH also runs `quartermaster.urgent_push` when it is configured, as an urgent operator note.
+  The marker is keyed by local date and the window in force, and keeps the D it was set for.
+  A D that differs from the marker's by `restop_points` or more, raised or lowered, arms a new stop, and a smaller difference does not, so a reset time that shifts by seconds sends nothing twice.
+  When the day began at or past the computed D, the watch sets the marker, logs `CARRIED <pool> used=<used> day_target=<D>`, and sends nothing, since the pool is already paused.
+- BREACH: when usage is past the effective cap, or, with no cap, past D plus `breach_margin_points`, the watch logs `BREACH`, sends it to the quartermaster, and writes one keyed file to the operator inbox that `quartermaster.operator_inbox` names, as the watchdog does, once for each day and cap or D, with the same `restop_points` rule.
+  A BREACH also runs the role holder's `urgent_push` when it is not empty, as [Urgent Push](#urgent-push) states.
   A day that began past the BREACH line raises none.
 
-Recipients of a STOP are the live seats whose names match a pool member and whose herdr status is `working`, plus the captain of each such seat, found as the hang watch finds it.
-The text says that it is not the operator, names the pool, usage, and D, and says the stop covers workers and routine subagents only, that captains keep coordinating and the quartermaster's work is not stopped, and that the quartermaster relays a request for a grant.
+Recipients of a STOP are, each once:
+
+- the live member seats whose herdr status is `working`;
+- the captain of each such seat, found as the hang watch finds it;
+- every live seat named in the pool's `coordinators`, whether or not a member seat is working (R-FLEET-190).
+
+A seat that is a captain, the admiral, or the quartermaster of any fleet on the host, or a coordinator of the pool, is never counted as a member seat, so an `agent_kind` entry does not stop a lead as a worker.
+The text says that it is not the operator, names the pool, usage, and D, and says the stop covers workers and routine subagents only, that captains and coordinators keep coordinating and open no new seat on the pool, that the quartermaster's work is not stopped, and that the quartermaster relays a request for a grant.
 The quartermaster is told the same alert with the recipients and outcomes, and is the one who relays to the operator.
+
+### Urgent Push
+
+`urgent_push`, under `admiral` or `quartermaster`, is the argv of the command that reaches the operator at once; it is optional, and a missing key or an empty list turns it off.
+The watch runs it without a shell, with the alert's text added as the last argument, and ends it after 30 seconds.
+A run that fails is recorded in the delivery book under the recipient `operator` and tried again on the next tick like any other blocked delivery.
+The inbox file is written whether or not the command succeeds.
 
 ### Floors for Coordination-Only Pools
 
@@ -307,7 +362,7 @@ A pool with a `target` and no `cap` spends in full and gets the threshold alerts
 
 ### Early and Free Resets
 
-When the window object reports `early-reset`, the watch logs `EARLY-RESET <pool> used_before=<u> at=<read_at>` once for that window start and tells the quartermaster, naming the usage the pool had before the reset and the new `resets_at`.
+When the window object reports `early_reset`, the watch logs `EARLY-RESET <pool> used_before=<u> at=<read_at>` once for the window that ended and tells the quartermaster, naming the usage the pool had before the reset and the new `resets_at`.
 This replaces the daily early-reset check, since the watch sees it within five minutes.
 The quartermaster decides the spend-before plan.
 
@@ -319,11 +374,27 @@ A `blocked` or other error outcome is sent again on the next tick until it is de
 A change of outcome is logged once, as `DELIVERY <pool> <alert> <recipient> <outcome>`, and `missing` names a recipient herdr no longer knows.
 The state keeps the book and the markers of today and yesterday only.
 
+### Dry Run
+
+`watch --dry-run` decides everything a tick decides and sends nothing, so the watch can be compared with another watcher before it takes over (R-FLEET-192).
+It prints one YAML mapping with `generated_at` and `alerts`, each alert with its kind, pool, values, text, and the recipients it would prompt, and marks an alert the watch has already sent today as `already_sent: true`.
+It prompts no seat, writes no operator inbox file, runs no `urgent_push`, logs no alert line, and leaves `budget-watch.yaml` and the record store as they are.
+It does write the METER lines a tick writes, since they are readings and not alerts, and a day line needs the day's first one.
+It does not move the watch state's `last_sample`, so the next live tick judges a jump from the sample before the dry run, and a rise seen first by a dry run is still alerted.
+A METER line a dry run writes ends with the word `dry-run`; every reader takes it as a reading like any other.
+With no watch state, a jump is judged against the pool's previous METER line that does not end with `dry-run`, so a rise a first dry run logs is still alerted by the next live tick.
+It takes the same lock as a live tick and uses the same exit codes.
+
 ### Log Lines
 
 The first line of every alert names who was prompted and who relays:
 `STOP <pool> used=<u> day_target=<D> cap=<c or none> prompted=<names or nobody> relays=<quartermaster name>`.
 The `BREACH`, `FLOOR`, `JUMP`, `AMOUNT`, `AMOUNT-STOP`, `EARLY-RESET`, `WINDOW-DRIFT`, `METER-DOWN`, `METER-UP`, `CARRIED`, `DELIVERY`, and `BUDGET-ADD` lines are written through the event log writer like every other line.
+
+### Timers and Setup
+
+The skill ships systemd and launchd templates for `watch`, every five minutes, and for `check-in`, every hour, beside the other duty timers, and `fleet-monitor-setup.md` says how to install them and how to switch over from another watcher.
+The setup check reports a finding for a policy that declares pools when no budget watch timer is active for its fleet (R-FLEET-193).
 
 ## Notional Work Gate Changes
 
@@ -332,7 +403,7 @@ The watch alerts about every seat on a pool, directed or notional, and the gate 
 These changes apply to the rules of [Notional Work Gate](agent-fleet.md#notional-work-gate):
 
 - Before rule 3, an active `hold` whose scope matches the seat's name, model, and effort denies the seat, with the hold's id and expiry in the reason, even when a grant would otherwise open it.
-- Rule 3 takes grants from active grant records of the pool whose scope matches the seat, the oldest `set_at` first, and not from `budget.grants`; a grant's `model` scope replaces the pool's `cheap_models` as rule 6 says for a grant's models, and its `value` is the amount.
+- Rule 3 takes grants from active grant records of the pool whose scope matches the seat, the oldest `set_at` first, and not from `budget.grants`, and a policy that still has that key fails validation with an error that names `fleet-budget add grant`; a grant's `model` scope replaces the pool's `cheap_models` as rule 6 says for a grant's models, and its `value` is the amount.
   The `GRANT-START` line names the record id.
 - Rule 5 and rule 7 accept usage above 100.
 - Rule 7 takes the mark from [Window Mark for the Gate](#window-mark-for-the-gate), and the reset-eve line is `T - reserve_percent` with T the effective target, which is 100 when there is no target.
@@ -356,6 +427,8 @@ When `event-log append` rotates the log, it carries forward, through the same me
 - the `GRANT-START` line of every grant record that is active at the rotation;
 - the newest `METER` line of every pool;
 - the `NOTIONAL-START` line of every notional seat still running on a pool, which the burn check's start reads, and the newest `BURN` line for each model and effort of a pool;
+- the first `METER` line of the local day for every pool, the day's start value;
+- the last `METER` line of every pool whose window showed no drift, and its newest one that was not pending;
 - the day's markers of the watch's state: the newest `BUDGET-ADD` line of each active record, and, for the local day, each `STOP`, `BREACH`, `FLOOR`, `CARRIED`, `AMOUNT`, `AMOUNT-STOP`, and `EARLY-RESET` line.
 
 A carried line reads like its original: parsers strip the suffix as they do for ladder lines, and the line keeps its original stamp, so a baseline keeps its time.
@@ -370,6 +443,7 @@ A pool's `meter.command` is run as the user on every tick, so who may set it is 
 - The allowlist is `skills/agent-fleet/references/meter-allowlist.yaml`, shipped with the skill and never written at run time.
   Each entry names an executable by its base name, resolved on the installed path and never from the argument's own path, and the switches the executable accepts, each with its value form (none, a pool name, a number, or one of a closed set of words).
   It holds the skill's own meter readers and the supported vendor command-line tools, and nothing else.
+  The skill ships no meter reader yet, so the file ships with no entries: until one is added, only the operator sets a meter command, and the setup reference says so.
 - `fleet-monitor-policy set` on a `meter.command` key, which also covers a new pool, applies the guard of [Writing Records](#writing-records), split by caller:
   a caller outside herdr, the operator, may set any command; the quartermaster's pane may set a command only when its first word is on the allowlist and every later word is a switch the entry names or a value of the form that switch names; every other caller is refused with the message `budget decisions belong to the admiral or configured quartermaster (<name>)`.
 - A command the quartermaster is refused only for its content gets the message `the meter command <word> is not on the allowlist; the operator sets it`, naming the first word or switch that failed, and the file is unchanged.
@@ -391,20 +465,26 @@ These parts are speculative, and each can be cut without touching the rest:
 
 ## Traceability
 
-- [R-FLEET-101: Budget Rules Live in One Append-Only Record Store](agent-fleet-requirements.md#r-fleet-101-budget-rules-live-in-one-append-only-record-store)
-- [R-FLEET-102: A Record Carries the Operator's Words](agent-fleet-requirements.md#r-fleet-102-a-record-carries-the-operators-words)
-- [R-FLEET-103: Only the Quartermaster or the Operator Records](agent-fleet-requirements.md#r-fleet-103-only-the-quartermaster-or-the-operator-records)
-- [R-FLEET-104: Records Expire and Are Shown](agent-fleet-requirements.md#r-fleet-104-records-expire-and-are-shown)
-- [R-FLEET-105: Targets Above 100 Are Supported Everywhere](agent-fleet-requirements.md#r-fleet-105-targets-above-100-are-supported-everywhere)
-- [R-FLEET-106: A Pool's Window Carries the Vendor's Reset](agent-fleet-requirements.md#r-fleet-106-a-pools-window-carries-the-vendors-reset)
-- [R-FLEET-107: A Pool Whose Meter Is Stale or Unknown Is Loud](agent-fleet-requirements.md#r-fleet-107-a-pool-whose-meter-is-stale-or-unknown-is-loud)
-- [R-FLEET-108: Day Lines Rebase at Midnight and Follow Waking Hours](agent-fleet-requirements.md#r-fleet-108-day-lines-rebase-at-midnight-and-follow-waking-hours)
-- [R-FLEET-109: Projections Respect Whole-Percent Steps](agent-fleet-requirements.md#r-fleet-109-projections-respect-whole-percent-steps)
-- [R-FLEET-110: A Five-Minute Watch Alerts Once Per Day and Records Delivery](agent-fleet-requirements.md#r-fleet-110-a-five-minute-watch-alerts-once-per-day-and-records-delivery)
-- [R-FLEET-111: A Jump in Usage Is Alerted](agent-fleet-requirements.md#r-fleet-111-a-jump-in-usage-is-alerted)
-- [R-FLEET-112: A Pool Used Only for Coordination Gets a Floor Report](agent-fleet-requirements.md#r-fleet-112-a-pool-used-only-for-coordination-gets-a-floor-report)
-- [R-FLEET-113: A Money Pool Is Tracked as an Amount](agent-fleet-requirements.md#r-fleet-113-a-money-pool-is-tracked-as-an-amount)
-- [R-FLEET-114: An Early or Free Reset Is Detected](agent-fleet-requirements.md#r-fleet-114-an-early-or-free-reset-is-detected)
-- [R-FLEET-115: Cost Hints Are Shown When a Seat Is Offered](agent-fleet-requirements.md#r-fleet-115-cost-hints-are-shown-when-a-seat-is-offered)
-- [R-FLEET-116: Budget Reuses the Existing Mechanisms](agent-fleet-requirements.md#r-fleet-116-budget-reuses-the-existing-mechanisms)
-- [R-FLEET-117: A Pool's Meter Command Is Limited to an Allowlist](agent-fleet-requirements.md#r-fleet-117-a-pools-meter-command-is-limited-to-an-allowlist)
+- [R-FLEET-101: Budget Rules Live in One Append-Only Record Store](fleet-budget-requirements.md#r-fleet-101-budget-rules-live-in-one-append-only-record-store)
+- [R-FLEET-102: A Record Carries the Operator's Words](fleet-budget-requirements.md#r-fleet-102-a-record-carries-the-operators-words)
+- [R-FLEET-103: Only the Quartermaster or the Operator Records](fleet-budget-requirements.md#r-fleet-103-only-the-quartermaster-or-the-operator-records)
+- [R-FLEET-104: Records Expire and Are Shown](fleet-budget-requirements.md#r-fleet-104-records-expire-and-are-shown)
+- [R-FLEET-105: Targets Above 100 Are Supported Everywhere](fleet-budget-requirements.md#r-fleet-105-targets-above-100-are-supported-everywhere)
+- [R-FLEET-106: A Pool's Window Carries the Vendor's Reset](fleet-budget-requirements.md#r-fleet-106-a-pools-window-carries-the-vendors-reset)
+- [R-FLEET-107: A Pool Whose Meter Is Stale or Unknown Is Loud](fleet-budget-requirements.md#r-fleet-107-a-pool-whose-meter-is-stale-or-unknown-is-loud)
+- [R-FLEET-108: Day Lines Rebase at Midnight and Follow Waking Hours](fleet-budget-requirements.md#r-fleet-108-day-lines-rebase-at-midnight-and-follow-waking-hours)
+- [R-FLEET-109: Projections Respect Whole-Percent Steps](fleet-budget-requirements.md#r-fleet-109-projections-respect-whole-percent-steps)
+- [R-FLEET-110: A Five-Minute Watch Alerts Once Per Day and Records Delivery](fleet-budget-requirements.md#r-fleet-110-a-five-minute-watch-alerts-once-per-day-and-records-delivery)
+- [R-FLEET-111: A Jump in Usage Is Alerted](fleet-budget-requirements.md#r-fleet-111-a-jump-in-usage-is-alerted)
+- [R-FLEET-112: A Pool Used Only for Coordination Gets a Floor Report](fleet-budget-requirements.md#r-fleet-112-a-pool-used-only-for-coordination-gets-a-floor-report)
+- [R-FLEET-113: A Money Pool Is Tracked as an Amount](fleet-budget-requirements.md#r-fleet-113-a-money-pool-is-tracked-as-an-amount)
+- [R-FLEET-114: An Early or Free Reset Is Detected](fleet-budget-requirements.md#r-fleet-114-an-early-or-free-reset-is-detected)
+- [R-FLEET-115: Cost Hints Are Shown When a Seat Is Offered](fleet-budget-requirements.md#r-fleet-115-cost-hints-are-shown-when-a-seat-is-offered)
+- [R-FLEET-116: Budget Reuses the Existing Mechanisms](fleet-budget-requirements.md#r-fleet-116-budget-reuses-the-existing-mechanisms)
+- [R-FLEET-117: A Pool's Meter Command Is Limited to an Allowlist](fleet-budget-requirements.md#r-fleet-117-a-pools-meter-command-is-limited-to-an-allowlist)
+- [R-FLEET-188: A Target May Be Due Before the Reset](fleet-budget-requirements.md#r-fleet-188-a-target-may-be-due-before-the-reset)
+- [R-FLEET-189: A Pool Always Has a Stop Line](fleet-budget-requirements.md#r-fleet-189-a-pool-always-has-a-stop-line)
+- [R-FLEET-190: A Stop Reaches Every Coordinator of the Pool](fleet-budget-requirements.md#r-fleet-190-a-stop-reaches-every-coordinator-of-the-pool)
+- [R-FLEET-191: One Day's Line Can Be Set](fleet-budget-requirements.md#r-fleet-191-one-days-line-can-be-set)
+- [R-FLEET-192: The Watch Can Be Compared Before It Takes Over](fleet-budget-requirements.md#r-fleet-192-the-watch-can-be-compared-before-it-takes-over)
+- [R-FLEET-193: A Pool Without a Running Watch Is Reported](fleet-budget-requirements.md#r-fleet-193-a-pool-without-a-running-watch-is-reported)

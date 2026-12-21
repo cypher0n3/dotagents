@@ -582,11 +582,12 @@ Rationale: An optional hierarchy needs explicit fallback authority and must not 
 ### R-FLEET-052: Backend Comes From the Agent Entry
 
 An agent's entry in the project fleet configuration SHALL be the only source for which backend that agent uses, and the backend registry's `type` SHALL determine whether that backend is `local` or `cloud`.
-An agent SHALL count as local only when its entry sets `backend` and that name resolves to a readable `local` entry in the registry.
+An entry MAY name one backend, or several backends that serve the same agent, in which case each start of the agent SHALL use one of them (R-FLEET-195).
+An agent SHALL count as local only when the backend it runs on resolves to a readable `local` entry in the registry.
 Every other agent (naming a `cloud` entry, naming a missing entry, when the registry is missing or unreadable, with no `backend`, or with no entry) SHALL count as cloud, so a missing entry or unreadable registry can only block local notional work.
-An agent with no `backend` SHALL be counted as `unassigned` instead of guessed from its kind or model.
+An agent whose entry names no `backend` SHALL use the one cloud registry entry whose `kinds` lists its agent kind, and SHALL be counted as `unassigned` when no entry or more than one lists it; it SHALL NOT be guessed from its model.
 A cloud `backend` SHALL be passed to the agent's launch command only when its kind has a `backend` template, and SHALL NOT be an error without one.
-The backend SHALL NOT be recorded in fleet state.
+The backend an agent was started on SHALL be recorded for as long as the agent is live, and only then.
 The fleet policy SHALL NOT hold a `seats.local` list, the policy schema SHALL refuse that key, and no fallback, conversion, or `local` subcommand SHALL be provided.
 
 Rationale: Treating an agent as local only when a readable `local` registry entry confirms it errs toward spending nothing while allowing cloud backends to be tracked in the same registry.
@@ -601,13 +602,14 @@ The real registry SHALL belong to the private configuration, because it names pr
 
 Rationale: Local and cloud thread limits belong in one host-wide private configuration file without secrets or credentials.
 
-### R-FLEET-054: Lane Limits Are Visibility Only
+### R-FLEET-054: Lane Limits Inform; Allocations Are Enforced at Seat Start
 
-The fleet SHALL give captains visibility into backends and SHALL NOT provide a checkout mechanism.
+Lane limits and wakes SHALL inform captains, and the daemon SHALL never refuse a dispatch; the one enforcement point is the seat start of R-FLEET-194.
+The fleet SHALL give captains visibility into backends.
 Several backends MAY serve local models, each with its own limits such as the concurrent requests or threads it can serve, and the fleet policy and backend registry SHALL take those limits into account.
 Several fleets on one host MAY share a backend, and each captain SHALL see the backend's live load, which includes the other fleets' use.
 The daemon SHALL NOT lease, lock, or refuse a dispatch by backend capacity.
-A captain SHALL stay within its fleet's lane limit on each backend, counting its own subagents, nothing SHALL enforce it, and a wake SHALL mark a fleet that is over its limit.
+A captain SHALL stay within its fleet's lane limit on each backend, counting its own subagents, and a wake SHALL mark a fleet that is over its limit.
 Ready work waiting for a thread SHALL remain queued and SHALL NOT count as idleness.
 Backend use SHALL be read from the backend's own reported load and not from seat processes, because an idle local seat keeps its process but uses no lanes.
 A captain needing more than its share SHALL report spare or starved capacity to its configured quartermaster under R-FLEET-125, or escalate under R-FLEET-051 when none is configured; a move SHALL still cite a standing operator ruling.
@@ -1007,126 +1009,24 @@ Rationale: The quartermaster decides budget, and a card would put budget trackin
 
 ## Budget Records and Watch Requirements
 
-These requirements replace hand-kept budget notes, hand-edited budget configuration, and the single straight line with one record store for the operator's pacing and cost rules, one honest reading of each pool's window, and a watch that tells the right agents in time.
-The [Fleet Budget](fleet-budget.md) specification describes how each requirement is met.
+These requirements, R-FLEET-101 through R-FLEET-117 and R-FLEET-188 through R-FLEET-193, are in [Fleet Budget Requirements](fleet-budget-requirements.md).
 
-### R-FLEET-101: Budget Rules Live in One Append-Only Record Store
+### R-FLEET-194: A Fleet's Agent Allocation is Enforced at Seat Start
 
-The fleet SHALL keep every budget rule as a record in one store that only the budget command writes.
-A rule is a target, a hard cap, a ceiling, a grant, a hold, or a cost hint, and its record SHALL name the pool, the kind, the value where the kind has one, the scope, the expiry where it has one, the source, who set it, when it was set, and the record it supersedes.
-A record SHALL NOT be edited or deleted after it is written, and a change SHALL be a new record that supersedes the old one, so the store is the history.
+The quartermaster SHALL give each fleet an allocation on each backend it uses, local or cloud: the number of its agents that may be live on that backend at once.
+For a cloud plan the allocation SHALL apply per agent kind, such as how many Codex, Claude, or Grok agents the fleet may run, and SHALL be settable for each account, plan, or API key separately, without the registry holding the key.
+The tool that starts or relaunches a fleet's agent SHALL refuse a start that would put the fleet over its allocation on every backend the agent can use, and SHALL name the allocation, the live agents counted against it, and the quartermaster to ask.
+Only the operator SHALL be able to start an agent past the allocation, and that start SHALL be logged.
+A fleet's share of a cloud plan SHALL be stated as an allocation of agents on that plan's backend, since vendor meters report usage only for the whole account.
 
-Rationale: Pacing rules kept as comments in a hand-edited file, in notes, and in memory lose their source and their history, and a rule that cannot be traced to the operator's words cannot be checked.
+Rationale: The operator manages fleets by how many agents of which kind run against which backend, and a limit that only warns is passed under pressure.
 
-### R-FLEET-102: A Record Carries the Operator's Words
+### R-FLEET-195: An Agent With Several Backends is Balanced Across Them
 
-A record SHALL carry, as its source, the operator's words and the date they were given, verbatim, or SHALL be marked as the quartermaster's own call.
-The quartermaster's own call SHALL be allowed only for a hold, a cost hint, a grant on a pool that is not a money pool, and a target or ceiling that moves the effective target by no more than the small-adjustment limit of R-FLEET-031.
+An agent whose entry names several backends SHALL be started on the available backend with the most room in its fleet's allocation, then the most room across all fleets, then the first listed, and SHALL be started on none when all are full.
+The capacity view and the wake SHALL count the agent against the backend it was started on.
 
-Rationale: The operator relays rules and does not edit budget configuration, so the quoted words are the evidence, and a small call needs no quotation.
-
-### R-FLEET-103: Only the Quartermaster or the Operator Records
-
-The budget command SHALL accept a record only from a caller outside any herdr pane, which is the operator, or from the quartermaster's own pane, and SHALL refuse every other caller.
-A hard cap, and any target, ceiling, or grant on a money pool such as paid extra usage, API credit, or a plan, SHALL be accepted only from the operator.
-The refusal and the guard SHALL be those of R-FLEET-098.
-
-Rationale: Money and hard caps are the operator's, and a seat that could record its own budget would remove the limit the record applies.
-
-### R-FLEET-104: Records Expire and Are Shown
-
-A record SHALL stop applying when its expiry passes, with no one needed to remove it.
-Every quartermaster check-in and every budget pace result SHALL list the active records, each with its expiry.
-
-Rationale: A grant or hold that is forgotten keeps spending or blocking, and a rule the quartermaster cannot see in its check-in is a rule it will not apply.
-
-### R-FLEET-105: Targets Above 100 Are Supported Everywhere
-
-A pool's target, day line, projection, and usage reading SHALL accept and report values above 100 percent, and SHALL NOT limit them to 100.
-
-Rationale: A target such as 100.5 or 101 spends the last allowance before a reset, and a clamp at 100 hides it.
-
-### R-FLEET-106: A Pool's Window Carries the Vendor's Reset
-
-Each pool SHALL have a window with the start and reset time that the pool's own meter reports.
-Every reading SHALL be checked against the pool's expected window length and against the previous reading, and a window that does not match SHALL raise an alarm to the quartermaster.
-
-Rationale: Pace against the wrong window reads a pool as over or behind when it is neither, and several pools move their reset with the plan.
-
-### R-FLEET-107: A Pool Whose Meter is Stale or Unknown is Loud
-
-A pool whose meter cannot be read, or whose last reading is stale, SHALL stay in every check-in and every watch run, marked stale or unknown with its last good reading and its age.
-The first such run of a day, and the first run that recovers, SHALL be reported to the quartermaster.
-A pool SHALL NOT be dropped, and its usage SHALL NOT be taken as zero.
-
-Rationale: A meter that fails silently leaves the pool unwatched while it is spent, and a pool that disappears from a report reads as a pool that is fine.
-
-### R-FLEET-108: Day Lines Rebase at Midnight and Follow Waking Hours
-
-Each day's line for a pool SHALL start from the pool's actual usage at local midnight and end at the day's share of the pool's target, and its slope SHALL follow the hours outside the configured quiet hours, so a pool is not read as behind at the start of a morning.
-
-Rationale: A line fixed at the start of the window carries every earlier miss forward and reads the quiet hours as idle time.
-
-### R-FLEET-109: Projections Respect Whole-Percent Steps
-
-A projection of a pool's usage SHALL be a range from a rate measured over the most recent three hours, widened by the meter's step, and SHALL NOT come from the change between two readings.
-A pool with less than three hours of history SHALL project from the history it has, say so, and report the projection as unknown when that history is under one hour.
-
-Rationale: A meter that moves in whole percents makes a single step look like a surge or a stall.
-
-### R-FLEET-110: A Five-Minute Watch Alerts Once per Day and Records Delivery
-
-A watch SHALL read every pool at most every five minutes, SHALL send a STOP to the seats on a pool once per day when the pool reaches the day's target, and SHALL send a BREACH to the quartermaster and the operator when it passes the target by a margin or passes a hard cap.
-A STOP SHALL cover workers and routine subagents only and SHALL say that captains' coordination and the quartermaster's work are not stopped.
-A day that begins at or over the day's target SHALL send no STOP, since the pool is already paused.
-The watch SHALL record the outcome of every delivery, retry a blocked delivery, and log each alert with who was prompted and who relays.
-
-Rationale: A check that runs hourly cannot catch an overshoot of a few minutes, and a stop that reaches coordination hides the very reports needed to recover.
-
-### R-FLEET-111: A Jump in Usage is Alerted
-
-When a pool's usage rises by more than a configured number of points between two watch readings, the watch SHALL alert the quartermaster and the captain of each seat that could have caused it.
-
-Rationale: A single seat can burn a day's allowance between two hourly checks.
-
-### R-FLEET-112: A Pool Used Only for Coordination Gets a Floor Report
-
-For a pool marked as used only for coordination, the watch SHALL NOT send a STOP, and SHALL send the quartermaster one report per day of the usage, the day's target, and the projected usage that coordination alone reaches.
-A BREACH on such a pool SHALL come only from a hard cap.
-
-Rationale: A stop that cannot be obeyed without ending coordination only adds traffic, and the quartermaster needs the floor to decide.
-
-### R-FLEET-113: A Money Pool is Tracked as an Amount
-
-A pool of credit or other money SHALL be tracked as an amount in its own unit, with a budget, and the watch SHALL alert the quartermaster at each configured share of that budget and SHALL send a stop at the budget.
-
-Rationale: Credit that does not roll over is spent in full, and an amount needs thresholds where a percent needs a line.
-
-### R-FLEET-114: An Early or Free Reset is Detected
-
-When a pool's window starts before the previous reset time, the watch SHALL report an early reset to the quartermaster the same run, with the pool's usage at that moment.
-
-Rationale: A reset that comes early or free gives back an allowance that is lost if it is not spent before the next one.
-
-### R-FLEET-115: Cost Hints Are Shown When a Seat is Offered
-
-A cost hint SHALL give the usage a seat of a model and effort spends on a pool in an hour, and the notional work gate SHALL show the matching hint, or a hint learned from past burn checks, when it answers for a seat.
-
-Rationale: The cost of one action differs by a large factor between models on the same pool, and a captain that does not see it cannot size a seat.
-
-### R-FLEET-116: Budget Reuses the Existing Mechanisms
-
-Budget tracking SHALL read pools through the meter reader, keep its audit trail in the fleet event log, deliver every message through the existing sender and inbox paths, and leave the decision of whether to open a notional cloud seat to the notional work gate.
-The watch SHALL NOT open or close a seat.
-
-Rationale: A second reader, log, or delivery path would disagree with the first, and an alert is not a decision to open or close a seat.
-
-### R-FLEET-117: A Pool's Meter Command is Limited to an Allowlist
-
-The quartermaster SHALL set a pool's meter command only to an executable on a fixed allowlist shipped in the skill, which holds the skill's own meter readers and the supported vendor command-line tools, with arguments checked against that executable's known switches.
-Any other meter command SHALL be set only by the operator, and every change of a meter command SHALL be appended to the quartermaster's event log.
-
-Rationale: A meter command is run as the user on every tick, so a caller that could name any command could run anything, and a short list of known readers keeps the quartermaster's budget tool from becoming a way to run arbitrary code.
+Rationale: A harness such as a local coding agent can be served by more than one inference host, and filling one host while another sits empty wastes both.
 
 ## Fleet Monitor Transition Requirements
 
@@ -1227,7 +1127,7 @@ The small-adjustment limit of R-FLEET-031 SHALL apply to a pool's own target, no
 A move SHALL cite a standing operator ruling recorded with `--evidence` in the quartermaster's private decision log.
 The giving fleet SHALL stop new dispatches above its reduced share and let current turns finish without interruption; shares MAY move back when it has ready work again, with operator priorities deciding ties.
 Captains SHALL NOT take another fleet's share themselves; they SHALL report spare or starved capacity to a configured quartermaster, otherwise escalating under R-FLEET-051.
-Lane limits SHALL remain visibility-only under R-FLEET-054, without added enforcement.
+Lane limits SHALL inform under R-FLEET-054, and agent allocations SHALL be enforced only at seat start under R-FLEET-194.
 
 ## Fleet Agents Requirements
 
@@ -1350,9 +1250,9 @@ The writer SHALL append each change to the fleet event log with the old and new 
 ### R-FLEET-137: Daemon and Gates Read Entries
 
 The daemon's backend section, its lane counts, and its over-limit mark, the notional work gate, the backend registry validation (`fleet_backends.py validate`), and the cross-fleet capacity view (`fleet_backends.py usage`) SHALL read agent entries and resolve local-versus-cloud classification from the registry's `type` through one shared function.
-The notional work gate SHALL look up the named agent's entry and allow local notional work only when `backend` names a readable `local` entry (R-FLEET-052).
+The notional work gate SHALL look up the named agent's entry and allow local notional work only when its backend is a readable `local` entry (R-FLEET-052) with room in the fleet's allocation (R-FLEET-194).
 The backend check SHALL report any entry whose `backend` is not in the registry.
-The daemon SHALL find each captain's entries through that captain's `work_area` in the policy, SHALL match them to the live listing by lowercase herdr name, SHALL count agents with no `backend` as `unassigned`, and SHALL reread the file when it changes.
+The daemon SHALL find each captain's entries through that captain's `work_area` in the policy, SHALL match them to the live listing by lowercase herdr name, SHALL count agents as R-FLEET-052 states, and SHALL reread the file when it changes.
 When that file is missing or invalid, the daemon SHALL count that work area's agents as cloud and SHALL name the error in the next wake.
 
 ### R-FLEET-138: Who Changes an Entry
