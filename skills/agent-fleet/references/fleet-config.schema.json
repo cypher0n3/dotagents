@@ -155,6 +155,22 @@
         }
       }
     },
+    "relays": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "pattern": "^[A-Za-z][A-Za-z0-9_-]{0,31}@[A-Za-z][A-Za-z0-9_-]{0,31}$"
+      },
+      "uniqueItems": true
+    },
+    "routine_work": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "enum": ["status-report", "read-only-check", "written-plan", "dotagents-sync"]
+      },
+      "uniqueItems": true
+    },
     "work_log": {
       "type": "object",
       "additionalProperties": false,

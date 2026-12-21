@@ -11,6 +11,8 @@ from agent_fleet_test_support import NEEDS_CASE_SENSITIVE
 from fleet_config_test_support import FleetConfigError, ReaderCase, fleet_config
 from yaml_lite_test_support import import_lib
 
+ROUTINE_DEFAULTS = ("status-report", "read-only-check", "written-plan", "dotagents-sync")
+
 
 class ErrorTypeTests(unittest.TestCase):
     def test_a_config_error_is_a_tool_error_and_still_a_value_error(self) -> None:
@@ -327,6 +329,28 @@ class AgentsMapTests(ReaderCase):
                 ("agents:\n  Implementer:\n    kind: pi\n", "required property"),
         ):
             with self.subTest(fragment=fragment):
+                self.write(self.work / "agents" / "fleet-config.yaml", text)
+                self.assert_error(fragment)
+
+
+class RelaysConfigTests(ReaderCase):
+    def test_defaults_are_no_relays_and_the_safe_routine_work(self) -> None:
+        self.write(self.work / "agents" / "fleet-config.yaml", "")
+        config = self.load()
+        self.assertEqual((config.relays, config.routine_work), ([], ROUTINE_DEFAULTS))
+
+    def test_a_set_routine_list_replaces_the_default(self) -> None:
+        self.write(self.work / "agents" / "fleet-config.yaml",
+                   "relays: [coord@hub, Ops@Hub2]\nroutine_work: [status-report]\n")
+        config = self.load()
+        self.assertEqual((config.relays, config.routine_work), (["coord@hub", "Ops@Hub2"], ("status-report",)))
+
+    def test_bad_relays_and_routine_work_are_configuration_errors(self) -> None:
+        for text, fragment in (("relays: [coord]\n", "relays"), ("relays: [a@b@c]\n", "relays"),
+                               ("relays: coord@hub\n", "relays"), ("relays: [coord@hub, Coord@Hub]\n", "differ only"),
+                               ("routine_work: [reboot]\n", "routine_work"),
+                               ("routine_work: [status-report, status-report]\n", "routine_work")):
+            with self.subTest(text=text):
                 self.write(self.work / "agents" / "fleet-config.yaml", text)
                 self.assert_error(fragment)
 
