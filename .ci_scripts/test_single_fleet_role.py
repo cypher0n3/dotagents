@@ -3,6 +3,7 @@
 
 from __future__ import annotations
 
+import argparse
 import copy
 import tempfile
 import unittest
@@ -130,6 +131,29 @@ class SingleFleetRoleTests(BackendsCase):
         code, out, _ = self.policy_cli("alpha", "check")
         self.assertEqual(code, 0)
         self.assertIn("quartermaster is needed", out)
+
+    def test_a_budget_only_policy_is_not_a_second_fleet(self) -> None:
+        """Fleet Budget, Budget-Only Policies: it counts in no one-fleet rule, so alpha keeps that rule."""
+        path = self.cfg / "agent-fleet" / "fleets" / "qm" / "policy.yaml"
+        path.parent.mkdir(parents=True)
+        path.write_text(yamlio.dump_yaml({"quartermaster": {
+            "name": "qm", "inbox": "/q", "operator_inbox": "/o", "hygiene": {"branch_cap": 3, "worktree_cap": 3}},
+            "budget": {"pools": []}}), encoding="utf-8")
+        self.assertEqual([name for name, _ in policy.crew_fleets(self.env, self.home)], [])
+        self._write_fleet("alpha", ["captain-a", "captain-b"])
+        code, out, _ = self.policy_cli("alpha", "check")
+        self.assertEqual(code, 0)
+        self.assertIn("quartermaster_captain", out)
+        self.assertNotIn("quartermaster is needed", out)
+        self._write_fleet("alpha", ["captain-a", "captain-b"], quartermaster_captain="captain-a")
+        self.assertEqual([name for name, _ in policy.crew_fleets(self.env, self.home)], ["alpha"])
+        self.assertEqual(self.grant_caller("alpha", "pro", "w1:p1")["name"], "captain-a")
+        # The host has two role holders, qm and captain-a, so neither is the host's registry writer.
+        self.assertEqual(self.backends_cli("set", "example-cloud", "status", "reserved", pane="w1:p1")[0], 1)
+        io = argparse.Namespace(env=self.env, home=self.home)
+        log, _ = lib("fleet_backends")._event_log_target(argparse.Namespace(fleet=None), io)
+        # Registry events go to the host's quartermaster, found before any one-fleet fallback.
+        self.assertEqual(log, self.state / "fleet-monitor" / "qm" / "event_log.yaml")
 
 
 class SingleFleetQuartermasterSeatTests(unittest.TestCase):
