@@ -67,6 +67,15 @@ class WorkLogTestCase(unittest.TestCase):
         self.assertEqual(code, 0, err)
         return yaml_lite.loads(out)
 
+    def all_entries(self, *argv: str, now: datetime = NOW) -> list:
+        """Run list --all and return every entry, reading the saved file when the output was too long to print."""
+        code, out, err = self.run_cli("list", "--all", *argv, now=now)
+        self.assertEqual(code, 0, err)
+        first = out.splitlines()[0]
+        if first.startswith("Output: "):
+            out = Path(first.split(" saved to ", 1)[1]).read_text(encoding="utf-8")
+        return yaml_lite.loads(out)["entries"]
+
     def fails(self, *argv: str, message: str, now: datetime = NOW) -> str:
         """Run a command that must exit 1 with message on stderr and change no file; return stderr."""
         before = self.snapshot()
