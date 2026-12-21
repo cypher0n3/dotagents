@@ -193,6 +193,23 @@ def check_daemon(system: str, run: units.Runner, fleet: str | None, report: Repo
         report.add("daemon", "fleet-monitor", WRONG, f"not running: {state.detail}", install)
     else:
         report.add("daemon", "fleet-monitor", PRESENT, state.detail)
+    check_boot_order(system, run, fleet, report)
+
+
+def check_boot_order(system: str, run: units.Runner, fleet: str, report: Report) -> None:
+    """Report an ordering cycle among the daemon and herdr user units, or that the check does not apply."""
+    cycle = units.ordering_cycle(run, fleet) if system == "Linux" else None
+    if cycle is None:
+        report.add("daemon", "boot-order", INFO, f"not applicable: no systemd-analyze on {system}")
+    elif cycle:
+        report.add("daemon", "boot-order", WRONG,
+                   f"ordering cycle among {', '.join(cycle)}: systemd drops one of them at boot; remove "
+                   "After=default.target from herdr.service (see references/fleet-monitor-setup.md#boot-order)",
+                   step("The fleet monitor or herdr may not start at boot while the cycle remains.",
+                        "Remove After=default.target from herdr.service and run systemctl --user daemon-reload?",
+                        "Yes, follow references/fleet-monitor-setup.md#boot-order", "No, not now"))
+    else:
+        report.add("daemon", "boot-order", PRESENT, "systemd-analyze --user verify reports no ordering cycle")
 
 
 def check_envoy(settings: Settings, report: Report) -> None:
