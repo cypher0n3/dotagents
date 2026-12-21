@@ -690,6 +690,8 @@ A watchdog run by the platform scheduler, and not by the daemon, SHALL be instal
 The watchdog SHALL raise one operator alert per stale episode, as a keyed file in the operator inbox whose open file is the episode record, when the heartbeat is stale as R-FLEET-060 defines or when the daemon is not running while enabled, and SHALL note recovery.
 The watchdog SHALL also raise one operator alert per episode when the daemon is running or enabled and the herdr server stays unreachable for one outcome window.
 A fresh heartbeat SHALL count as a live daemon for the herdr-unreachable alert, so a scheduler that cannot answer or does not manage the daemon SHALL NOT suppress that alert.
+A missing heartbeat SHALL NOT count as stale while the daemon is running and started less than a startup grace period ago, so a watchdog run before the first tick completes raises no alert; the grace SHALL default to two tick intervals and be set in the policy.
+A heartbeat that exists but is too old, and a daemon that is enabled but not running, SHALL still be stale at once.
 The watchdog SHALL NOT alert on herdr's own service unit state.
 The watchdog SHALL NOT start, restart, or kill anything.
 

@@ -575,6 +575,10 @@ properties:
   operator_inbox:
     type: string
     description: Absolute path where the outside watchdog writes its operator alert files; quartermaster.operator_inbox serves when absent, else the first captain's decision log.
+  watchdog_startup_grace_seconds:
+    type: integer
+    minimum: 0
+    description: Seconds after the daemon starts during which the outside watchdog does not count a missing heartbeat as stale; defaults to two tick_seconds when absent.
   notify:
     type: object
     additionalProperties: false
