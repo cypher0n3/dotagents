@@ -472,6 +472,10 @@ properties:
             coordination_only:
               type: boolean
               default: false
+            shared:
+              type: boolean
+              default: false
+              description: True when users outside the fleet also spend the pool.
             stop_scope:
               type: string
               enum:

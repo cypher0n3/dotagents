@@ -53,10 +53,10 @@ class Audience:
         return unique([name for seat in members for name in self.captains.get(seat.name.casefold(), [])])
 
     def jumps(self, pool: dict) -> list[str]:
-        """Attribute jumps to working members, or every live member when none is working."""
+        """Attribute jumps to working members, or every live member when none is working, except on a shared pool."""
         members = self.members(pool)
         working = [seat for seat in members if seat.state == "working"]
-        return unique([self.holder, *self.leads(working or members)])
+        return unique([self.holder, *self.leads(working or ([] if pool.get("shared") else members))])
 
 
 def _matches(seat: Seat, rule: dict) -> bool:

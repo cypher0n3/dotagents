@@ -116,6 +116,8 @@ def pool_result(pool: dict, records: list[dict], entries: list[str], policy: dic
     sample = (watch or {}).get("pools", {}).get(pool["name"], {}).get("last_sample")
     result, current = _status(history, now, budget.meter_settings(pool)[2], sample)
     result = {"pool": pool["name"], **result, "last_window": last_window(entries, pool["name"])}
+    if pool.get("shared"):
+        result.update(shared=True, note="usage includes use outside the fleet")
     unit = pool.get("unit", "percent")
     if unit == "percent" and result["status"] != "ok":
         target, due = budget_records.effective_target(records, pool["name"], now, fleet=fleet)
@@ -257,7 +259,7 @@ def _burn_samples(pool: str, entries: list[str]) -> dict[tuple[str, str | None],
 
 def hints(pool: dict, records: list[dict], entries: list[str], now: datetime) -> list[dict]:
     """Prefer active records to medians of the last ten valid BURN samples, with explicit missing hints."""
-    samples = _burn_samples(pool["name"], entries)
+    samples = {} if pool.get("shared") else _burn_samples(pool["name"], entries)
     manual = [row for row in budget_records.active(records, now, pool=pool["name"]) if row["kind"] == "cost-hint"]
     cheap = (pool.get("allowance") or {}).get("cheap_models") or []
     keys = list(dict.fromkeys((row["model"], row.get("effort")) for row in cheap))
