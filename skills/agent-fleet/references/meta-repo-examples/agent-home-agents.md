@@ -18,7 +18,7 @@ The more specific file wins.
 
 ## Task Pickup
 
-- From your agent folder, run the `agent-fleet` skill's `scripts/kickoff.py` with `python3`, then its `scripts/agent_mail.py drain` until it reports none, at the start of every task and after any compaction.
+- From your agent folder, run the `agent-fleet` skill's `scripts/kickoff.py`, then its `scripts/agent_mail.py drain` until it reports none, at the start of every task and after any compaction.
 - Take the tasks on the board assigned to Builder, and start only one that no peer has started.
 - Name the child and the branch in your first report.
 
