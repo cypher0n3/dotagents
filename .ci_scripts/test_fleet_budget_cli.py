@@ -40,8 +40,8 @@ class BudgetCliTests(GrantCase):
         self.assertEqual(len(self.saved()), 7)
         self.assertIn("101", self.command("list", pane="w2:p1")[1])
         self.assertEqual(self.command("end", "pro", "target")[0], 0)
-        self.assertEqual(len(yamlio.yaml_lite.loads(self.command("list", "--all")[1])), 8)
-        self.assertEqual(len(yamlio.yaml_lite.loads(self.command("list")[1])), 6)
+        self.assertEqual(len(yamlio.yaml_lite.loads(self.command("list", "--all")[1])["records"]), 8)
+        self.assertEqual(len(yamlio.yaml_lite.loads(self.command("list")[1])["records"]), 6)
         self.assertTrue(any("BUDGET-END" in line for line in self.events()))
         self.assertEqual(self.saved()[2]["until"], "2026-12-14T00:00:00Z")
 
@@ -78,7 +78,7 @@ class BudgetCliTests(GrantCase):
             self.store_path.write_text("\ufeff" + original.replace("kind: target", "kind: TARGET"), encoding="utf-8")
             code, out, err = self.command("list", *options)
             self.assertEqual(code, 0, err)
-            self.assertEqual(yamlio.yaml_lite.loads(out)[0]["kind"], "target")
+            self.assertEqual(yamlio.yaml_lite.loads(out)["records"][0]["kind"], "target")
             self.assertEqual(self.store_path.read_text(encoding="utf-8"), original)
             self.assertIn("saved the original", err)
             ambiguous = "\ufeff" + original + "records: []\n"
@@ -89,6 +89,24 @@ class BudgetCliTests(GrantCase):
             self.assertIn("duplicate key", err)
             self.assertEqual(self.store_path.read_text(encoding="utf-8"), ambiguous)
             self.assertEqual(self.log.read_bytes(), log)
+
+    def test_list_is_one_mapping_capped_at_twenty_with_a_summary_key(self):
+        empty = {"records": [], "Summary": "no records match"}
+        self.assertEqual(yamlio.yaml_lite.loads(self.command("list")[1]), empty)
+        self.assertEqual(self.command("add", "cap", "pro", "105")[0], 0)
+        record = self.saved()[0]
+        rows = [{**record, "id": f"{record['id']}-{number}"} for number in range(2, 24)]
+        self.store_path.write_text(yamlio.dump_yaml({"records": rows}), encoding="utf-8")
+        code, out, err = self.command("list")
+        self.assertEqual(code, 0, err)
+        shown = yamlio.yaml_lite.loads(out)
+        self.assertEqual(shown["Summary"], "22 records listed")
+        self.assertEqual(len(shown["records"]), 21)
+        self.assertEqual(shown["records"][-1], f"... 2 more; rerun with --all or read {self.store_path}")
+        self.assertTrue(out.endswith("Summary: 22 records listed\n"))
+        for switch in ("--all", "--full"):
+            with self.subTest(switch=switch):
+                self.assertEqual(len(yamlio.yaml_lite.loads(self.command("list", switch)[1])["records"]), 22)
 
     def test_small_adjustment_and_invalid_arguments(self):
         self.assertEqual(self.command("add", "target", "pro", "102", "--quartermaster-call")[0], 0)
