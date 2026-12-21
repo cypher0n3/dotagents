@@ -110,6 +110,8 @@ class Watchdog:
         age = heartbeat.age_seconds(state, now)
         unit = units.daemon_state(self.io.system, self.io.units, self.fleet)
         hb_stale = heartbeat.is_stale(state, now, self.policy["tick_seconds"])
+        grace = self.startup_grace(age, unit) if hb_stale else ""
+        hb_stale = hb_stale and not grace
         down = unit.enabled and not unit.running
         age_text = "absent or unreadable" if age is None else f"{int(age)}s old"
         stale = Finding(f"daemon-stale:{self.fleet}", hb_stale or down,
@@ -122,9 +124,19 @@ class Watchdog:
         herdr = Finding(f"herdr-unreachable:{self.fleet}", herdr_out,
                         "the daemon's herdr calls have failed for one outcome window", True, "herdr-unreachable")
         facts = {"heartbeat_age_seconds": None if age is None else int(age), "daemon": unit.detail,
-                 **({"daemon_check": note} if note else {}),
+                 **({"daemon_check": note} if note else {}), **({"startup_grace": grace} if grace else {}),
                  "daemon_stale": stale.active, "herdr_unreachable": herdr.active}
         return [stale, herdr], facts
+
+    def startup_grace(self, age: float | None, unit: units.UnitState) -> str:
+        """Return why a missing heartbeat is excused while the running daemon is in its startup grace, else ''."""
+        if age is not None or not unit.running:
+            return ""
+        grace = self.policy.get("watchdog_startup_grace_seconds", 2 * self.policy["tick_seconds"])
+        uptime = units.daemon_uptime(self.io.system, self.io.units, self.fleet)
+        if uptime is None or uptime >= grace:
+            return ""
+        return f"daemon started {uptime}s ago; grace {grace}s"
 
     def run(self) -> tuple[dict, int]:
         """Open or close each finding's alert; return the report and exit 3 while any alert is open."""
