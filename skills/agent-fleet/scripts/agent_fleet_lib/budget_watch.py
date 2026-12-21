@@ -169,7 +169,13 @@ def _pool(pool: dict, context: budget_context.Context, records: list[dict], cale
     candidates.extend(budget_watch_rules.free_resets(tick))
     candidates.extend(budget_watch_rules.amounts(tick) if pool.get("unit", "percent") == "amount"
                       else budget_watch_rules.percent(tick))
-    state["last_sample"] = budget_watch_delivery.sample(current, tick.window_key)
+    if not dry_run:
+        for line in budget_watch_rules.shortfall(tick):
+            log(line)
+    state["last_sample"] = {**budget_watch_delivery.sample(current, tick.window_key),
+                            **budget_watch_rules.in_force(tick)}
+    if current.value_kind == "balance_amount":
+        state["last_sample"]["spent"] = meter.spent([*history, current], current)
     return row, candidates
 
 
