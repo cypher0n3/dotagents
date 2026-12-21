@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import re
 from collections.abc import Mapping
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 
 from . import fleet_scope, kinds, paths, quartermaster_role, watchlist
@@ -32,6 +32,7 @@ class Audience:
     reserved: set[str]
     profiles: dict
     holder: str
+    models: dict[str, str] = field(default_factory=dict)
 
     def members(self, pool: dict, scope: str = "", excluded: set[str] | None = None) -> list[Seat]:
         """Match the whole name and kind together in each member rule, excluding every lead."""
@@ -51,6 +52,13 @@ class Audience:
     def leads(self, members: list[Seat]) -> list[str]:
         """Return the hang watch captain of each member, retaining absent captains for a missing outcome."""
         return unique([name for seat in members for name in self.captains.get(seat.name.casefold(), [])])
+
+    def spill(self, pool: dict) -> list[str]:
+        """Return the quartermaster and the captains of working seats on the pool's models."""
+        models = set(pool.get("models", []))
+        working = [seat for seat in self.live if seat.state == "working" and seat.name.casefold() not in self.reserved
+                   and self.models.get(seat.name.casefold()) in models]
+        return unique([self.holder, *self.leads(working)])
 
     def jumps(self, pool: dict) -> list[str]:
         """Attribute jumps to working members, or every live member when none is working, except on a shared pool."""
@@ -79,12 +87,15 @@ def read(policy: dict, env: Mapping[str, str], home: Path, herdr: Herdr) -> Audi
     profiles = {}
     captains: dict[str, list[str]] = {}
     fleets: dict[str, set[str]] = {}
+    models: dict[str, str] = {}
     for fleet, directory, item in configured:
         watch = watchlist.load_watch(directory / "hang_watch.yaml")
         for captain in item["captains"]:
             work = Path(captain["work_area"])
             config = config_for({**env, "FLEET_MONITOR_FLEET": fleet}, work, work_root=work)
             agent_kinds = kinds.load_kinds(config.kinds)
+            models.update({name.casefold(): entry["model"] for name, entry in config.entries.items()
+                           if "model" in entry})
             for seat in live:
                 if seat.workspace == captain["workspace_id"]:
                     profiles.setdefault(seat.pane, agent_kinds.get(seat.kind, {}))
@@ -96,4 +107,4 @@ def read(policy: dict, env: Mapping[str, str], home: Path, herdr: Herdr) -> Audi
     live = [replace(seat, state=str(rows[seat.pane].get(profiles.get(seat.pane, {}).get(
         "state_field", DEFAULT_STATE_FIELD)) or "unknown")) for seat in live]
     return Audience(live, captains, fleets, reserved, profiles,
-                    quartermaster_role.resolve_role_holder(policy, env, home) or "")
+                    quartermaster_role.resolve_role_holder(policy, env, home) or "", models)

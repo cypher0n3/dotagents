@@ -472,6 +472,14 @@ properties:
             coordination_only:
               type: boolean
               default: false
+            spills_to:
+              type: string
+              description: The declared amount pool charged once this pool reaches 100.
+            models:
+              type: array
+              items:
+                type: string
+              description: The models this pool limits; required with spills_to.
             shared:
               type: boolean
               default: false

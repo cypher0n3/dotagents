@@ -6,7 +6,7 @@ This specification defines how the fleet records, reads, paces, and enforces the
 It builds on the existing [Meter Reader](agent-fleet.md#meter-reader), [Notional Work Gate](agent-fleet.md#notional-work-gate), fleet event log, inbox paths, and sender, and adds no second reader, log, or delivery path.
 The requirements are in [Budget Records and Watch Requirements](fleet-budget-requirements.md#budget-records-and-watch-requirements).
 
-Traces To: R-FLEET-101 through R-FLEET-117, R-FLEET-188 through R-FLEET-193, R-FLEET-196 through R-FLEET-200
+Traces To: R-FLEET-101 through R-FLEET-117, R-FLEET-188 through R-FLEET-193, R-FLEET-196 through R-FLEET-201
 
 Status: being built; the policy grants in [Budget Allowance Policy](agent-fleet.md#budget-allowance-policy) stay in force until `fleet_budget.py` lands.
 
@@ -61,6 +61,8 @@ A declaration gains these optional keys, set once with `fleet-monitor-policy set
 - `coordination_only`: boolean, default false; true when only captains and the quartermaster spend the pool and no worker seat does.
 - `shared`: boolean, default false; true when bots or people outside the fleet also spend the pool, so its usage can rise with no fleet seat working.
   A shared pool learns no cost hints, as [Cost Hints](#cost-hints) states, sends a jump only where [Jumps](#jumps) states, and its STOP text and check-in entry say that its usage includes use outside the fleet.
+- `spills_to`: string, optional; the name of a declared amount pool that is charged once this pool reaches 100, such as paid overage after a weekly limit for one model inside the account's main limit.
+- `models`: list of model names, required and non-empty with `spills_to` and refused without it; the models whose use this pool limits, matched against the `model` of the seat's agent entry in its fleet configuration.
 - `stop_scope`: `workers` (default) or `all`; with `all`, every stop on the pool is a quiet-mode stop, as [Amount Pools](#amount-pools) states.
 - `amount_alert_percents`: list of numbers; the pool's own alert shares, in place of the shared `budget.amount_alert_percents`.
 
@@ -392,6 +394,12 @@ An amount pool with an active `target` or `ceiling`, such as a monthly credit th
 
 The watch sends no STOP, BREACH, or FLOOR for an amount pool; the line is for the check-in.
 
+### Spills to Paid Use
+
+When a percent pool with `spills_to` is at or past 100, the watch logs `SPILL <pool> used=<u> spills_to=<amount pool>` once for each window and sends it to the quartermaster and to the captain of each live seat that herdr reports `working` and whose agent entry's `model` is in the pool's `models`, as the hang watch finds the captain.
+The text says that further use of those models now charges the named amount pool, and that the captain moves its seats off those models or asks the quartermaster for a grant on that pool.
+A captain whose seats on those models are idle is not told; the quartermaster is told whether or not any seat is working.
+
 ### Early and Free Resets
 
 When the window object reports `early_reset`, the watch logs `EARLY-RESET <pool> used_before=<u> at=<read_at>` once for the window that ended and tells the quartermaster, naming the usage the pool had before the reset and the new `resets_at`.
@@ -439,7 +447,7 @@ It takes the same lock as a live tick and uses the same exit codes.
 
 The first line of every alert names who was prompted and who relays:
 `STOP <pool> used=<u> day_target=<D> cap=<c or none> prompted=<names or nobody> relays=<quartermaster name>`.
-The `BREACH`, `FLOOR`, `JUMP`, `AMOUNT`, `AMOUNT-WARN`, `AMOUNT-STOP`, `EARLY-RESET`, `RESET-USABLE`, `RESET-EXPIRING`, `WINDOW-END`, `DAY-END`, `WINDOW-DRIFT`, `METER-DOWN`, `METER-UP`, `CARRIED`, `DELIVERY`, and `BUDGET-ADD` lines are written through the event log writer like every other line.
+The `BREACH`, `FLOOR`, `JUMP`, `AMOUNT`, `AMOUNT-WARN`, `AMOUNT-STOP`, `EARLY-RESET`, `RESET-USABLE`, `RESET-EXPIRING`, `SPILL`, `WINDOW-END`, `DAY-END`, `WINDOW-DRIFT`, `METER-DOWN`, `METER-UP`, `CARRIED`, `DELIVERY`, and `BUDGET-ADD` lines are written through the event log writer like every other line.
 
 ### Timers and Setup
 
@@ -544,3 +552,4 @@ These parts are speculative, and each can be cut without touching the rest:
 - [R-FLEET-198: An Amount Pool to Be Spent in Full Is Paced](fleet-budget-requirements.md#r-fleet-198-an-amount-pool-to-be-spent-in-full-is-paced)
 - [R-FLEET-199: Each Window's and Day's Unused Share Is Recorded](fleet-budget-requirements.md#r-fleet-199-each-windows-and-days-unused-share-is-recorded)
 - [R-FLEET-200: A Pool Shared Outside the Fleet Is Marked](fleet-budget-requirements.md#r-fleet-200-a-pool-shared-outside-the-fleet-is-marked)
+- [R-FLEET-201: A Model Limit That Starts Billing Is Alerted](fleet-budget-requirements.md#r-fleet-201-a-model-limit-that-starts-billing-is-alerted)

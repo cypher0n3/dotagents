@@ -198,3 +198,10 @@ A pool SHALL be able to be marked as shared with users outside the fleet.
 For such a pool, learned cost hints SHALL NOT include its rises, a jump SHALL go only to the quartermaster when no member seat is working, and its stops and check-in entries SHALL say that its usage includes outside use.
 
 Rationale: Outside use otherwise sends jumps to captains who did nothing, inflates cost hints, and makes a stop look like the fleet's own doing.
+
+### R-FLEET-201: A Model Limit That Starts Billing is Alerted
+
+A pool SHALL be able to name the models it limits and the money pool that is charged once it runs out.
+When it reaches its limit, the watch SHALL tell the quartermaster and the captains of the working seats on those models, once per window, naming the money pool now being charged.
+
+Rationale: Seats left on a model whose included limit is spent keep working and quietly spend money with no stop.

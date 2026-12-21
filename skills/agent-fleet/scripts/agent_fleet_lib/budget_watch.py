@@ -17,6 +17,10 @@ from .lockfile import single_instance
 from .yamlio import dump_yaml
 
 
+# Alerts sent once for each window, kept by the retained window markers.
+PER_WINDOW = frozenset(("AMOUNT", "AMOUNT-WARN", "AMOUNT-STOP", "WINDOW-DRIFT", "RESET-USABLE", "SPILL"))
+
+
 class Busy(FleetError):
     """Another watch holds the lifetime lock; this run succeeds without taking a tick."""
 
@@ -89,7 +93,7 @@ def _handle(candidates: list[dict], state: dict, delivery: budget_watch_delivery
     restop = policy["budget"].get("restop_points", 0.5)
     handled = set()
     for candidate in candidates:
-        persistent = candidate["kind"] in ("AMOUNT", "AMOUNT-WARN", "AMOUNT-STOP", "WINDOW-DRIFT", "RESET-USABLE")
+        persistent = candidate["kind"] in PER_WINDOW
         drift = candidate["kind"] == "WINDOW-DRIFT"
         marker = f"{candidate['kind']}|{candidate['window']}|{candidate['scope']}|{candidate['line']}"
         # Reuse the retained window markers; keep their serialized name for existing watch state.
