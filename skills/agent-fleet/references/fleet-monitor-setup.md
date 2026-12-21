@@ -289,6 +289,66 @@ trap - EXIT
 
 For a move that already reached the new folder, use the maintained mover's recovery record rather than rerunning this old-folder fallback.
 
+## Budget Watch and Check-In
+
+Install one budget watch for the quartermaster's fleet, whose policy declares the shared pools.
+The watch runs every five minutes; the budget check-in runs hourly and replaces the old pace result.
+Both commands return 3 when a pool is stale or unknown, and keep that pool visible in their YAML output.
+The setup check reports declared pools without an active budget watch timer.
+
+On Linux, copy the budget service and timer templates beside the other user units and enable the timers:
+
+```bash
+cp ~/.agents/skills/agent-fleet/references/systemd/quartermaster-budget-* ~/.config/systemd/user/
+systemctl --user daemon-reload
+systemctl --user enable --now quartermaster-budget-watch@<fleet>.timer
+systemctl --user enable --now quartermaster-budget-check-in@<fleet>.timer
+systemctl --user list-timers 'quartermaster-budget-*@<fleet>.timer'
+```
+
+Use your XDG configuration directory in place of `~/.config` when it differs, and apply the environment and checkout-path adjustments in [Install the Systemd User Units](#install-the-systemd-user-units).
+The templates accept exit 3 as a completed run with findings.
+Inspect a tick with `journalctl --user -u quartermaster-budget-watch@<fleet>.service`.
+
+On macOS, use the [rendering loop](#macos-user-agents) with `quartermaster-budget-watch quartermaster-budget-check-in` as its job list.
+The templates use the same placeholders, environment, and log paths as the other duty jobs.
+After both rendered plists pass lint, load them:
+
+```bash
+launchctl bootstrap "gui/$(id -u)" "$jobs/quartermaster-budget-watch.$fleet.plist"
+launchctl bootstrap "gui/$(id -u)" "$jobs/quartermaster-budget-check-in.$fleet.plist"
+launchctl print "gui/$(id -u)/quartermaster-budget-watch.$fleet"
+```
+
+A loaded watch normally waits between ticks; it need not be running when checked.
+Keep the selected plists in `~/Library/LaunchAgents` for login startup, as described above.
+
+### Switch Over From Another Watcher
+
+Keep the existing watcher active while comparing a preview:
+
+```bash
+python3 ~/.agents/skills/agent-fleet/scripts/fleet_budget.py --fleet <fleet> watch --dry-run
+```
+
+Compare each pool's values, alert text, and recipients with the existing watcher, including a pool at its day's line.
+The preview writes meter readings needed for the day line, sends nothing, and changes neither budget records nor watch markers or samples.
+An alert already logged by this watch is marked `already_sent: true`.
+Resolve discrepancies before switching.
+
+Stop and disable the old watch and its hourly pace job using their own scheduler names.
+Then activate the budget timers above, run a live tick, and inspect delivery outcomes:
+
+```bash
+python3 ~/.agents/skills/agent-fleet/scripts/fleet_budget.py --fleet <fleet> watch
+python3 ~/.agents/skills/agent-fleet/scripts/fleet_budget.py --fleet <fleet> check-in
+```
+
+Read `budget-watch.yaml` under `$XDG_STATE_HOME/quartermaster/` (default `~/.local/state/quartermaster/`) for delivery outcomes.
+Blocked prompts and failed urgent pushes are retried on the next tick until settled or the local day ends.
+Configure the role holder's `operator_inbox` before a live run; `urgent_push` is optional and runs without a shell with a 30-second timeout.
+For a rollback, stop and disable the budget timers before restoring the old jobs, so only one watch sends alerts.
+
 ## Check Status
 
 Check the service and the daemon's heartbeat:
@@ -386,3 +446,15 @@ If wakes are delivered but ignored:
 1. Check the captain's input box is empty and the captain is not compacting.
 2. Look up the `herdr_send.py` exit codes in `wake_log.yaml` in the exit-code list in [`herdr_send.py` Exit Codes](fleet-daemon-rules.md#herdr_sendpy-exit-codes).
 3. Print the wake text: `python3 ~/.agents/skills/agent-fleet/scripts/fleet_monitor_policy.py prompt`
+
+## Meter Command Changes
+
+Set meter commands in the quartermaster's pool declarations with `fleet_monitor_policy.py set budget.pools.<index>.meter.command '<executable>,<switch>,<value>'`.
+The operator may set any command from outside herdr.
+A pane caller must be the configured quartermaster, and its command must pass the shipped [meter allowlist](meter-allowlist.yaml); executable paths resolve by base name on the installed path, and switches match exactly.
+The skill ships no meter reader, so the allowlist has no entries; only the operator sets meter commands until a reader is added.
+Every meter command change is recorded as `METER-COMMAND` in the quartermaster's event log.
+Existing operator commands keep running without an allowlist check on reads.
+
+Use `fleet_budget.py add grant <pool> <amount> --until <time> --quartermaster-call` for a non-money grant from the quartermaster's pane.
+The policy `grant` subcommands and `budget.grants` are retired; grant history lives in the budget record store.

@@ -46,18 +46,9 @@ captain-b:
 
 ### Budget Targets
 
-Budget targets are per pool and per window, with reset times, and are re-checked each window.
-The field names below are illustrative.
-Money and hard caps are set by the operator and only read by the quartermaster.
-
-```yaml
-pools:
-  - pool: pool-a
-    window: day
-    resets_at: "2026-12-12T00:00Z"
-    target: 1000
-    hard_cap: 1200
-```
+Budget rules live in the append-only record store defined in [Budget Records](../../../docs/specs/fleet-budget.md#budget-records).
+The quartermaster records the operator's rules with `fleet-budget add` and ends them with `fleet-budget end`; it reads active rules with `fleet-budget list`.
+Money and hard caps follow the caller guard in [Writing Records](../../../docs/specs/fleet-budget.md#writing-records).
 
 ### Operator Rulings
 
@@ -72,11 +63,15 @@ After the change, the quartermaster validates the changed file, by parsing it or
 
 ## Timed Tools and Results
 
-The hygiene count and seat watch run from systemd user timers, using the templates in `skills/agent-fleet/references/systemd/` that the operator copies to `$XDG_CONFIG_HOME/systemd/user/`; the quartermaster only reads their results.
+The budget check-in, hygiene count, and seat watch run from systemd user timers, using the templates in `skills/agent-fleet/references/systemd/` that the operator copies to `$XDG_CONFIG_HOME/systemd/user/`; the quartermaster only reads their results.
 Each tool logs its start and finish and writes its result file under `$XDG_STATE_HOME` (for example `fleet-monitor/<fleet>/hygiene.yaml` for the hygiene count).
 A duty wake instance of the fleet-monitor daemon holds the duty schedule in policy (`schedule.duties`, with `every_minutes` or fixed `at` times, a `result_file`, and a `max_age_minutes`), with resource and infrastructure duties for the quartermaster and status-note duties for the admiral, including the three daily status-note times and the overnight `schedule.quiet_hours`.
 The `status-note` duty wakes the admiral; the other duties also wake the admiral, or a configured quartermaster, and their cadence state is stored separately.
 A result older than `max_age_minutes` is a missed run, logged as missed and named in the next wake body.
+
+The hourly budget timer runs `fleet_budget.py check-in --fleet <fleet>` and writes `$XDG_STATE_HOME/quartermaster/pace.yaml` (default `~/.local/state/quartermaster/pace.yaml`).
+Set that duty's `result_file` to `quartermaster/pace.yaml`; the existing duty-result reader applies `max_age_minutes` and reads the pool flags.
+The [Check-In](../../../docs/specs/fleet-budget.md#check-in) section defines the YAML, and [Early and Free Resets](../../../docs/specs/fleet-budget.md#early-and-free-resets) replaces the daily early-reset duty with the five-minute watch.
 
 ## Built Tool Interfaces
 

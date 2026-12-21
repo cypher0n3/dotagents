@@ -1,0 +1,9 @@
+# Template only: copy beside the other duty templates; never installed by a tool.
+[Unit]
+Description=Budget check-in for fleet %i
+
+[Service]
+Type=oneshot
+# Exit 3 reports an unknown or stale pool; the YAML result names it.
+SuccessExitStatus=3
+ExecStart=/usr/bin/env python3 %h/.agents/skills/agent-fleet/scripts/fleet_budget.py --fleet %i check-in

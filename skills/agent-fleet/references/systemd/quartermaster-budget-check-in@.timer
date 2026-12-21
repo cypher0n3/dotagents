@@ -1,0 +1,11 @@
+# Template only: copy beside the other duty templates; never installed by a tool.
+[Unit]
+Description=Budget check-in timer for fleet %i
+
+[Timer]
+OnCalendar=hourly
+AccuracySec=1s
+Persistent=true
+
+[Install]
+WantedBy=timers.target

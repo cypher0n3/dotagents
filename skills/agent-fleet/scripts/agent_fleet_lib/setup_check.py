@@ -7,11 +7,12 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import TextIO
 
-from . import cli_tolerance, units
+from . import budget_watch_setup, cli_tolerance, units
 from .errors import EXIT_ERROR, FleetError
 from .herdr import Runner
 from .meta_repo import Git, Run, default_run
 from .names import FLEET_SYNONYMS
+from .paths import user_home
 from .setup_agents import (Which, captain_workers, check_agent_clis, check_daemon, check_envoy, check_herdr,
                            check_names)
 from .setup_config import check_config
@@ -87,6 +88,8 @@ def run(args: object, io: Io) -> int:
     check_decision_log(layout, io.env, report)
     check_work_log(layout, report)
     check_daemon(io.system, io.unit_run, settings.fleet, report)
+    budget_watch_setup.check(io.system, io.unit_run, settings.fleet, env=io.env, home=user_home(io.env),
+                             report=report)
     if io.skills_checkout is not None:
         check_skills_sync(settings.setup, io.skills_checkout, io.system, io.env, report)
     check_meta(layout, settings, report, Git(io.git_run))
