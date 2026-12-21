@@ -37,6 +37,7 @@ Kind commands come from `references/agent-kinds.yaml`, merged with the `kinds` m
 Keep the skills checkout current with upstream, or with the private fork's branch when one is in use, the way the operator chose at setup.
 
 Read `references/fleet-lifetimes.md` before assigning roles, dispatching ephemeral work, or starting an on-call agent.
+A captain with no other agents in its map is a standalone captain; follow [Standalone Captain](references/fleet-lifetimes.md#standalone-captain), and take routine work only from the relays kickoff lists ([Trusted Relays](references/fleet-lifetimes.md#trusted-relays)).
 
 ## Launching Agents
 
