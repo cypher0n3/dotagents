@@ -115,7 +115,7 @@ def pool_result(pool: dict, records: list[dict], entries: list[str], policy: dic
     history = readings(entries, pool["name"], now)
     sample = (watch or {}).get("pools", {}).get(pool["name"], {}).get("last_sample")
     result, current = _status(history, now, budget.meter_settings(pool)[2], sample)
-    result = {"pool": pool["name"], **result}
+    result = {"pool": pool["name"], **result, "last_window": last_window(entries, pool["name"])}
     unit = pool.get("unit", "percent")
     if unit == "percent" and result["status"] != "ok":
         target, due = budget_records.effective_target(records, pool["name"], now, fleet=fleet)
@@ -156,6 +156,20 @@ def _free_resets(current: meter.Reading) -> dict:
         return {}
     return {"free_resets": {"available": values[0], "applicable": values[1],
                             "expires_at": meter.fmt(values[2]) if values[2] else None}}
+
+
+def last_window(entries: list[str], pool: str) -> dict | None:
+    """Return the pool's newest WINDOW-END line (Fleet Budget, Shortfall Lines), or None."""
+    for entry in reversed(_events(entries)):
+        stamp, _, text = entry.partition(" ")
+        words = text.split()
+        if words[:2] == ["WINDOW-END", pool]:
+            fields = dict(word.split("=", 1) for word in words[2:] if "=" in word)
+            try:
+                return {"at": stamp, **{key: float(fields[key]) for key in ("used", "target", "short")}}
+            except (KeyError, ValueError):
+                continue
+    return None
 
 
 def alerts_today(entries: list[str], now: datetime) -> list[dict]:

@@ -185,3 +185,9 @@ Rationale: Paid overage is often allowed only up to a small amount until the pla
 An amount pool with a window and a target SHALL have a day line, a mark, a behind-pace flag, and projections in its own unit, alongside its cap stop.
 
 Rationale: Credit that does not roll over is lost when it is not spent, and threshold alerts alone never say that spending is falling behind.
+
+### R-FLEET-199: Each Window's and Day's Unused Share is Recorded
+
+The watch SHALL record, at each reset of a pool's window, normal or early, how far the pool ended below its target, and at each local midnight how far it ended below the day's target, and every check-in SHALL show the last window's result for each pool.
+
+Rationale: When unused quota counts as a miss, a shortfall kept in hand-written comments is lost and cannot be compared across windows.

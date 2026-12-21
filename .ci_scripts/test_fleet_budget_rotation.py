@@ -68,6 +68,15 @@ class RotationTests(unittest.TestCase):
         eventlog.append(self.log, "again", NOW.timestamp(), eventlog.Limits(max_entries=1))
         self.assertTrue(all(line.count(" carried-from ") == 1 for line in yamlio.load_yaml(self.log)[:-1]))
 
+    def test_carries_the_newest_window_end_of_each_pool(self):
+        ends = ["2026-12-05T00:00:00Z WINDOW-END pro used=80 target=100 short=20",
+                "2026-12-10T00:00:00Z WINDOW-END pro used=90 target=100 short=10"]
+        self.log.write_text(yamlio.dump_yaml([*ends, *self.lines()]), encoding="utf-8")
+        eventlog.append(self.log, "next", NOW.timestamp(), eventlog.Limits(max_entries=1))
+        carried = [line.split(" carried-from ")[0] for line in yamlio.load_yaml(self.log)[:-1]]
+        self.assertIn(ends[1], carried)
+        self.assertNotIn(ends[0], carried)
+
     def test_unreadable_first_line_does_not_lose_readable_day_baseline(self):
         lines = [
             "2026-12-12T00:00:00Z METER pro 2026-12-12T00:00:00Z unreadable: down",

@@ -216,6 +216,42 @@ def window_alerts(tick: Tick) -> list[dict]:
     return result
 
 
+def in_force(tick: Tick) -> dict:
+    """Return the target and day target this tick judges the pool by, kept on the sample (Shortfall Lines)."""
+    name, now = tick.pool["name"], tick.current.read_at
+    unit = tick.pool.get("unit", "percent")
+    result = {}
+    target, _ = budget_records.effective_target(tick.records, name, now, unit=unit)
+    if target is not None:
+        result["target"] = target
+    if unit == "percent":
+        result["day_target"] = budget_lines.day_line(tick.window, baseline(tick), rules_for(tick, ""), now,
+                                                     tick.calendar).day_target
+    return result
+
+
+def shortfall(tick: Tick) -> list[str]:
+    """Return the WINDOW-END and DAY-END lines that close the previous sample's window and day."""
+    sample = tick.sample
+    if sample is None:
+        return []
+    lines = []
+    used = meter.number(sample.get("spent", sample["used"]))
+    start = sample["window"].split("|")[0]
+    begun = meter.parse_stamp(start)
+    pending = begun == meter.parse_stamp(sample["read_at"])
+    tolerance = meter.tolerance(tick.current, tick.pool.get("window_hours"))
+    if "target" in sample and not pending and tick.window.start - begun > tolerance:
+        short = max(0.0, sample["target"] - sample.get("spent", sample["used"]))
+        lines.append(f"WINDOW-END {tick.pool['name']} used={used} "
+                     f"target={meter.number(sample['target'])} short={meter.number(short)}")
+    day = meter.parse_stamp(sample["read_at"]).astimezone(tick.calendar.timezone).date().isoformat()
+    if "day_target" in sample and day != tick.day:
+        lines.append(f"DAY-END {tick.pool['name']} used={used} "
+                     f"day_target={meter.number(sample['day_target'])}")
+    return lines
+
+
 def calendar(now: datetime, policy: dict) -> budget_lines.Calendar:
     """Resolve the local calendar at the clock boundary; calculations receive it explicitly."""
     budget = policy.get("budget") or {}
