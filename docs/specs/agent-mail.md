@@ -99,7 +99,7 @@ Traces To: R-MAIL-001, R-MAIL-006, R-MAIL-008, R-MAIL-010
   Exactly one of the two is required, and empty text is refused.
 - `list [AGENT]` prints the unread items of the inbox, oldest first.
   Without `AGENT` it uses the agent whose folder the current directory is in, reported with `note_default`.
-  `--all` adds the items in `read/`.
+  `--all`, or its synonym `--full`, adds the items in `read/` and lists every item with no cap, as [Agent-Friendly Output](cli-tolerance.md#agent-friendly-output) says.
 - `read ID` prints the message, then moves it to `read/`.
   `--keep` prints it and leaves it unread.
 - `drain [AGENT]` prints the unread items, oldest first as `list` orders them, each with its full content, and moves each to `read/` only after it has been printed and flushed, so a failure part way leaves the rest unread.
@@ -124,7 +124,8 @@ An id found nowhere is an error that exits `1`.
 
 Traces To: R-MAIL-008, R-MAIL-009
 
-`list` prints a YAML list, one mapping per item, with `id`, `kind`, `from`, `sent`, `subject` (when present), `state` (`unread` or `read`), and `path`.
+`list` prints a YAML mapping whose `items` key holds a list, one mapping per item, then its summary line, which parses as one more key, `Summary`.
+Each item has `id`, `kind`, `from`, `sent`, `subject` (when present), `state` (`unread` or `read`), and `path`.
 `kind` is `message` for a message file and `wake` for a daemon wake file.
 Hidden files, `.gitignore` among them, and folders are not items.
 

@@ -391,7 +391,7 @@ A tool that adopts it uses these parts and keeps no output-shaping logic of its 
 
 Notes, such as `note_default` and `note_fix` lines, go to standard error, as [Golden Rule](#golden-rule) already orders.
 
-The adopting tools are `kickoff.py`, `fleet_setup_check.py`, the `agent check` command of `fleet_agents.py`, the `refs` and `list` commands of `todos.py`, the `list` command of `decision_log.py`, the `list` command of `work_log.py`, and the `list` command of `fleet_backends.py`; adopting the other tools in [Scope](#scope) is later work.
+The adopting tools are `kickoff.py`, `fleet_setup_check.py`, the `agent check` command of `fleet_agents.py`, the `refs` and `list` commands of `todos.py`, the `list` command of `decision_log.py`, the `list` command of `work_log.py`, the `list` command of `fleet_backends.py`, the `list` command of `agent_mail.py`, the `list` command of `fleet_budget.py`, and the `pending list` command of `herdr_send.py` with `--yaml`; adopting the other tools in [Scope](#scope) is later work.
 `event_log.py` prints one line per call and never a list, so it has nothing to adopt.
 
 - `kickoff.py` passes the `items` of `todos` and the `unread` of `inbox` through `cap`, with the board or inbox path as the pointer.
@@ -408,6 +408,15 @@ The adopting tools are `kickoff.py`, `fleet_setup_check.py`, the `agent check` c
   Its summary is `N entries listed`, or `no entries match`.
 - `fleet_backends.py list` passes its `backends` through `cap`, with no pointer, since the entries may come from several registries.
   Its summary is `N backends listed`, or `no backends match`.
+- `agent_mail.py list` prints a mapping whose `items` key holds its items, passed through `cap` with the inbox path as the pointer.
+  `--all` lists the items in `read/` as well, so it shows every item.
+  Its summary is `N items listed`, or `no items match`, and parses as one more top-level key, `Summary`.
+- `fleet_budget.py list` prints a mapping whose `records` key holds its records, passed through `cap` with the records file as the pointer.
+  `--all` lists the ended, expired, and superseded records as well, so it shows every record.
+  Its summary is `N records listed`, or `no records match`, and parses as one more top-level key, `Summary`.
+- `herdr_send.py pending list --yaml` passes each pane's `waiting`, `dead`, and `sent` lists through `cap`, with no pointer, and adds `--all`, which lists every message.
+  Its summary is `W waiting, D dead, S sent`, the counts before the cap, and parses as one more top-level key, `Summary`.
+  Without `--yaml` it prints its one JSON line unchanged, with no cap and no summary line.
 
 ## Tool Sections
 
