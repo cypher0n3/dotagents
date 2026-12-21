@@ -182,6 +182,8 @@ class FleetBackendsCliTests(unittest.TestCase):
         self.assertEqual(code, 0, err)
         self.assertIn("gpu-a", out)
         self.assertIn("example-cloud", out)
+        self.assertEqual(out.splitlines()[-1], "Summary: 2 backends listed")
+        self.assertEqual(self.run_cli("list", "--all")[1], out)
         code, out, _ = self.run_cli("list", "--type", "cloud")
         self.assertEqual(code, 0)
         self.assertNotIn("gpu-a", out)

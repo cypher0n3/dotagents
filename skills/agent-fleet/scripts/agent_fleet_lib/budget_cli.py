@@ -43,10 +43,14 @@ def _store(io: Io) -> budget_records.Store:
 
 
 def _list_records(args: argparse.Namespace, io: Io, _context: budget_context.Context) -> int:
-    records = _store(io).load()
+    store = _store(io)
+    records = store.load()
     now = io.now().replace(microsecond=0)
     cli_tolerance.arguments_checked()
-    io.out.write(dump_yaml(records if args.all else budget_records.active(records, now)))
+    shown = records if args.all else budget_records.active(records, now)
+    document = {"records": cli_tolerance.output.cap(shown, args.all, str(store.path))}
+    line = cli_tolerance.output.summary(f"{len(shown)} records listed" if shown else "no records match")
+    cli_tolerance.output.emit(f"{dump_yaml(document)}{line}\n", io.out, io.err, "fleet_budget.py", io.env)
     return 0
 
 

@@ -62,6 +62,7 @@ def setup_arg_parser() -> cli_tolerance.TolerantParser:
                      help="Filter by a ref, own or inherited: KIND, KIND:ID, or KIND:PREFIX*; repeat to AND")
     lst.add_argument("--any", action="store_true", help="Match tasks with any --ref given instead of all")
     lst.add_argument("--search", help="Filter by text in the title, description, or ref IDs, ignoring case")
+    cli_tolerance.output.add_output_switches(lst)
 
     _command(sub, "show", "Show a task with all fields and subtasks", task_id=True, dry_run=False)
 

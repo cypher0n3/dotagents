@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+import os
 import shlex
 import sys
 from dataclasses import dataclass
@@ -85,13 +86,17 @@ class Run:
         store.validate(data, path, self.codes)
         return DayFile(path, data)
 
-    def emit(self, used: list[DayFile], body: dict[str, Any]) -> None:
-        """Print the file and log of one day's file, or the files of several, then body."""
+    def emit(self, used: list[DayFile], body: dict[str, Any], line: str = "") -> None:
+        """Print the file and log of one day's file, or the files of several, then body and the summary line."""
         if len(used) == 1:
             head: dict[str, Any] = {"file": str(used[0].path.resolve()), "log": used[0].date}
         else:
             head = {"files": [str(day.path.resolve()) for day in used]}
-        print(yaml_lite.dumps({**head, **body}), end="")
+        text = yaml_lite.dumps({**head, **body})
+        if not line:
+            print(text, end="")
+            return
+        cli_tolerance.output.emit(f"{text}{line}\n", sys.stdout, sys.stderr, "work_log.py", os.environ)
 
     def corrected(self, *extra: str) -> str:
         """Return the command as given, with extra words added."""
@@ -187,7 +192,9 @@ def _list(run: Run) -> int:
     days = _selected_days(run)
     full = _shared_dates(days)
     chosen = entries.select(days, _filters(run.args))
-    run.emit(days, {"entries": [entries.summary(day, entry, day.date in full) for day, entry in chosen]})
+    listed = [entries.summary(day, entry, day.date in full) for day, entry in chosen]
+    line = cli_tolerance.output.summary(f"{len(listed)} entries listed" if listed else "no entries match")
+    run.emit(days, {"entries": cli_tolerance.output.cap(listed, run.args.all)}, line)
     return 0
 
 

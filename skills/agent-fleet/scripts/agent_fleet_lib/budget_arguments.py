@@ -53,9 +53,9 @@ def build_parser(handlers: Mapping[str, Callable[..., int]]) -> cli_tolerance.To
                               formatter_class=argparse.RawDescriptionHelpFormatter)
     end.add_argument("id", metavar="ID_OR_POOL")
     end.add_argument("kind", nargs="?", choices=KINDS)
-    listing = commands.add_parser("list", help="Print active records", epilog=EXAMPLES,
+    listing = commands.add_parser("list", help="Print active records; --all adds ended ones", epilog=EXAMPLES,
                                   formatter_class=argparse.RawDescriptionHelpFormatter)
-    listing.add_argument("--all", action="store_true", help="Include ended, expired, and superseded records")
+    cli_tolerance.output.add_output_switches(listing)
     for name in ("check-in", "window", "hints"):
         command = commands.add_parser(name, help=f"Print budget {name}", epilog=EXAMPLES,
                                       formatter_class=argparse.RawDescriptionHelpFormatter)

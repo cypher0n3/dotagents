@@ -26,7 +26,7 @@ Its subcommands are:
 
 - `add KIND POOL [VALUE]`: append one record.
 - `end ID`: end one record.
-- `list`: print the records, with `--all` for the history and the default of the active ones.
+- `list`: print the records under a `records` key, with `--all`, or its synonym `--full`, for the whole history and the default of the active ones, then a summary line, as [Agent-Friendly Output](cli-tolerance.md#agent-friendly-output) says.
 - `check-in`: print the budget result of [Check-In](#check-in) and write it to the pace result file.
 - `watch`: run one tick of [The Watch](#the-watch), or with `--dry-run` show what it would send, as [Dry Run](#dry-run) states.
 - `window POOL`: print the pool's [window object](#window-objects).

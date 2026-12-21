@@ -43,6 +43,7 @@ from .exit_codes import (
 from .message import FLEET_MONITOR_NAME, MULTI_LINE_KINDS, fit_line_breaks, format_message, validate_message
 from .address import FleetSelection
 from .runner import HerdrRunner
+from .report import render
 from .sender import resolve_sender
 from .steer import Steerer, steer_method
 
@@ -679,6 +680,15 @@ def run_pending_list(args: Namespace, runner: HerdrRunner) -> tuple[Report, int]
         })
     report = {"command": "pending list", "result": "listed", "exit_code": EXIT_SUCCESS, "panes": panes}
     return report, EXIT_SUCCESS
+
+
+def pending_list_yaml(report: Report, show_all: bool) -> str:
+    """Return the pending list report as YAML with each pane's lists capped, then its summary line."""
+    counts = {key: sum(len(pane[key]) for pane in report["panes"]) for key in ("waiting", "dead", "sent")}
+    panes = [{**pane, **{key: cli_tolerance.output.cap(pane[key], show_all) for key in counts}}
+             for pane in report["panes"]]
+    line = cli_tolerance.output.summary(", ".join(f"{count} {key}" for key, count in counts.items()))
+    return f"{render({**report, 'panes': panes}, True)}\n{line}\n"
 
 
 def _role_matches(record: dict[str, Any], from_name: str | None) -> bool:

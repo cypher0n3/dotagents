@@ -218,7 +218,7 @@ class RegistryResolutionTests(BackendsCase):
 
         code, out, err = self.backends_cli("--registry", str(self.custom_reg), "list")
         self.assertEqual(code, 0, err)
-        self.assertEqual(self.parse(out), {"backends": [plain]})
+        self.assertEqual(self.parse(out), {"backends": [plain], "Summary": "1 backends listed"})
         code, out, err = self.backends_cli("--registry", str(self.custom_reg), "show", "cloud-a")
         self.assertEqual(code, 0, err)
         self.assertEqual(self.parse(out), plain)

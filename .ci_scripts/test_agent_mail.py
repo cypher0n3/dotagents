@@ -191,7 +191,7 @@ class ListReadDeleteTests(MailCase):
     def listing(self, *argv: str) -> list[dict]:
         code, out, err = self.mail("list", *argv)
         self.assertEqual(code, 0, err)
-        return yaml_lite.loads(out)
+        return yaml_lite.loads(out)["items"]
 
     def test_list_shows_messages_wakes_and_old_files_oldest_first(self) -> None:
         shown = self.listing("FleetLead")
@@ -215,13 +215,38 @@ class ListReadDeleteTests(MailCase):
         code, out, err = self.mail("list")
         self.assertEqual(code, 0, err)
         self.assertIn("Note: defaulted AGENT to FleetLead", err)
-        self.assertEqual(len(yaml_lite.loads(out)), 4)
+        self.assertEqual(len(yaml_lite.loads(out)["items"]), 4)
         self.mail("read", self.first["id"])
         self.assertEqual(len(self.listing()), 3)
         self.assertEqual([item["state"] for item in self.listing("--all")].count("read"), 1)
         self.cwd = self.work
         code, _, err = self.mail("list")
         self.assertEqual(code, 2)
+
+    def test_list_is_one_mapping_capped_at_twenty_with_a_summary_key(self) -> None:
+        for number in range(18):
+            self.send("fleetlead", "--from", "fleetlead", "--text", f"more {number}")
+        code, out, err = self.mail("list", "fleetlead")
+        self.assertEqual(code, 0, err)
+        shown = yaml_lite.loads(out)
+        self.assertEqual(shown["Summary"], "22 items listed")
+        self.assertEqual(len(shown["items"]), 21)
+        self.assertEqual(shown["items"][-1], f"... 2 more; rerun with --all or read {self.inbox()}")
+        self.assertTrue(out.endswith("Summary: 22 items listed\n"))
+        self.assertEqual(self.mail("read", self.first["id"], "--agent", "fleetlead")[0], 0)
+        for switch in ("--all", "--full"):
+            with self.subTest(switch=switch):
+                everything = yaml_lite.loads(self.mail("list", "fleetlead", switch)[1])
+                self.assertEqual(len(everything["items"]), 22)
+                self.assertEqual([item["state"] for item in everything["items"]].count("read"), 1)
+
+    def test_an_empty_inbox_lists_no_items(self) -> None:
+        for path in self.inbox().iterdir():
+            if path.is_file() and not path.name.startswith("."):
+                path.unlink()
+        code, out, err = self.mail("list", "fleetlead")
+        self.assertEqual(code, 0, err)
+        self.assertEqual(yaml_lite.loads(out), {"items": [], "Summary": "no items match"})
 
     def test_read_prints_then_moves_and_keep_leaves_it(self) -> None:
         code, out, _ = self.mail("read", self.first["id"].lower()[:-3], "--agent", "fleetlead", "--keep")
