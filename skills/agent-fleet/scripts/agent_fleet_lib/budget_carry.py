@@ -10,7 +10,7 @@ from typing import TextIO
 from . import budget_carry_sources, budget_records, meter, noidle_log
 from .paths import user_home
 
-_MARKERS = {"STOP", "BREACH", "FLOOR", "CARRIED", "AMOUNT", "AMOUNT-STOP", "EARLY-RESET"}
+_MARKERS = {"STOP", "BREACH", "FLOOR", "CARRIED", "AMOUNT", "AMOUNT-WARN", "AMOUNT-STOP", "EARLY-RESET"}
 _BUDGET = _MARKERS | {"METER", "GRANT-START", "NOTIONAL-START", "BURN", "BUDGET-ADD"}
 
 

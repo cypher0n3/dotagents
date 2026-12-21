@@ -172,3 +172,10 @@ A pool's meter MAY report the free resets the account can still apply and whethe
 The watch SHALL tell the quartermaster once per window when a reset can be applied and the pool is at or near its limit or is projected to reach it before the reset, and once per day while an available reset is within a configured number of days of its expiry.
 
 Rationale: A free reset that is not applied before it expires is lost, and checking each vendor by hand every day is a chore that gets skipped.
+
+### R-FLEET-197: A Paid Overage Stop Can Quiet Every Seat
+
+A pool, or its hard cap, SHALL be able to make its stop cover every seat on the pool, coordinators included, limiting them to landings, failures, and operator items.
+An amount pool SHALL accept its own alert shares and a fixed amount at which the quartermaster is warned, and a record SHALL be able to expire at another pool's reset.
+
+Rationale: Paid overage is often allowed only up to a small amount until the plan resets, and once it is spent even coordination costs money.

@@ -12,7 +12,7 @@ from typing import TextIO
 from . import budget, budget_lines, budget_records, budget_window, meter, noidle_log
 from . import budget_watch_delivery, budget_watch_rules, budget_watch_state
 
-ALERTS = frozenset(("STOP", "BREACH", "FLOOR", "JUMP", "AMOUNT", "AMOUNT-STOP", "EARLY-RESET",
+ALERTS = frozenset(("STOP", "BREACH", "FLOOR", "JUMP", "AMOUNT", "AMOUNT-WARN", "AMOUNT-STOP", "EARLY-RESET",
                     "WINDOW-DRIFT", "METER-DOWN", "METER-UP", "CARRIED", "DELIVERY",
                     "RESET-USABLE", "RESET-EXPIRING"))
 
