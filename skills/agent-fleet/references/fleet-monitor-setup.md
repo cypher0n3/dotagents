@@ -88,6 +88,12 @@ Then reload the user manager:
 systemctl --user daemon-reload
 ```
 
+#### Boot Order
+
+The daemon unit orders itself after `herdr.service` and is wanted by `default.target`, so a herdr unit must not order itself after `default.target` (no `After=default.target` in `herdr.service`).
+That forms an ordering cycle, and systemd breaks it at boot by dropping the start of herdr or of the daemon, which only the journal records.
+The setup check's `daemon` area runs `systemd-analyze --user verify` and reports such a cycle.
+
 The daemon finds `herdr_send.py` and `decision_log.py` under the first of `--agents-root <path>`, `$AGENTS_HOME`, the checkout `fleet_monitor.py` belongs to when its `skills/` holds both the herdr and decision-log skills, and `~/.agents`.
 A tool missing from that root stops the daemon with exit status 78.
 
