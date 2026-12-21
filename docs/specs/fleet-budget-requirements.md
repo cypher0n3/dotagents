@@ -179,3 +179,9 @@ A pool, or its hard cap, SHALL be able to make its stop cover every seat on the 
 An amount pool SHALL accept its own alert shares and a fixed amount at which the quartermaster is warned, and a record SHALL be able to expire at another pool's reset.
 
 Rationale: Paid overage is often allowed only up to a small amount until the plan resets, and once it is spent even coordination costs money.
+
+### R-FLEET-198: An Amount Pool to Be Spent in Full is Paced
+
+An amount pool with a window and a target SHALL have a day line, a mark, a behind-pace flag, and projections in its own unit, alongside its cap stop.
+
+Rationale: Credit that does not roll over is lost when it is not spent, and threshold alerts alone never say that spending is falling behind.

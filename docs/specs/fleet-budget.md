@@ -6,7 +6,7 @@ This specification defines how the fleet records, reads, paces, and enforces the
 It builds on the existing [Meter Reader](agent-fleet.md#meter-reader), [Notional Work Gate](agent-fleet.md#notional-work-gate), fleet event log, inbox paths, and sender, and adds no second reader, log, or delivery path.
 The requirements are in [Budget Records and Watch Requirements](fleet-budget-requirements.md#budget-records-and-watch-requirements).
 
-Traces To: R-FLEET-101 through R-FLEET-117, R-FLEET-188 through R-FLEET-193, R-FLEET-196, R-FLEET-197
+Traces To: R-FLEET-101 through R-FLEET-117, R-FLEET-188 through R-FLEET-193, R-FLEET-196 through R-FLEET-198
 
 Status: being built; the policy grants in [Budget Allowance Policy](agent-fleet.md#budget-allowance-policy) stay in force until `fleet_budget.py` lands.
 
@@ -308,7 +308,8 @@ alerts_today: []
 - `free_resets` is present when the pool's last readable reading reports any of the free reset values, with `available`, `applicable`, and `expires_at`, each null when the meter did not print it.
 - `stop_pending` is set for a pool at or past D whose STOP marker the watch has not set, so a blocked or failed delivery shows in the next check-in as an action.
 - `alerts_today` lists the alerts the watch logged today, with each one's recipients and outcomes.
-- An amount pool has `used`, `unit`, its budget, and its thresholds, and no day line, mark, or pace flags.
+- An amount pool has `used`, `unit`, its budget, and its thresholds.
+  With an active `target` or `ceiling` it also has the day line, mark, pace, `behind_pace` and `over_pace` flags, and projections of [Amount Pools](#amount-pools), in its own unit; without one it has none of them.
 
 The result is read at the quartermaster's wake like the other duty results and reported when older than its `max_age_minutes`.
 
@@ -376,6 +377,15 @@ At or past a `cap`, it logs `AMOUNT-STOP`, tells the quartermaster, writes the o
 A stop is a quiet-mode stop when the pool's `stop_scope` is `all`, or, for an `AMOUNT-STOP`, when the active cap's is.
 It goes to the same recipients, and its text says in place of the usual coverage that every seat, captains and coordinators included, now does only landings, failures, and operator items, and opens no new seat on the pool, and that the quartermaster relays a request for more.
 A pool with a `target` and no `cap` spends in full and gets the threshold alerts only.
+
+An amount pool with an active `target` or `ceiling`, such as a monthly credit that does not roll over, is paced like a percent pool, alongside its cap stop:
+
+- Its window is the window in force of [Window Objects](#window-objects), from its meter's times and checked against `window_hours` when the pool has it.
+- Its day line, mark, and pace follow [Day Lines](#day-lines) with T the target's or ceiling's value and every usage the amount spent, so S, D, and the mark are amounts.
+- Its projections follow [Projections](#projections) on the amounts spent, and `exhausts_at` is the time the high projection reaches the cap, or the target when there is no cap.
+- `over_pace` and `behind_pace` compare the pace with `budget.over_pace_percent` and `budget.behind_pace_percent` taken as shares of T, and an active `ceiling` never raises `behind_pace`.
+
+The watch sends no STOP, BREACH, or FLOOR for an amount pool; the line is for the check-in.
 
 ### Early and Free Resets
 
@@ -514,3 +524,4 @@ These parts are speculative, and each can be cut without touching the rest:
 - [R-FLEET-193: A Pool Without a Running Watch Is Reported](fleet-budget-requirements.md#r-fleet-193-a-pool-without-a-running-watch-is-reported)
 - [R-FLEET-196: A Free Reset Still Available Is Reported](fleet-budget-requirements.md#r-fleet-196-a-free-reset-still-available-is-reported)
 - [R-FLEET-197: A Paid Overage Stop Can Quiet Every Seat](fleet-budget-requirements.md#r-fleet-197-a-paid-overage-stop-can-quiet-every-seat)
+- [R-FLEET-198: An Amount Pool to Be Spent in Full Is Paced](fleet-budget-requirements.md#r-fleet-198-an-amount-pool-to-be-spent-in-full-is-paced)
