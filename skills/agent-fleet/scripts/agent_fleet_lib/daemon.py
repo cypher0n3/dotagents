@@ -94,6 +94,7 @@ class Daemon:
         self.captain_missing: dict[str, dict] = {}
         self.rename_ok = True
         self.instance_tried: dict[str, float] = {}
+        self.renamed: dict[str, str] = {}
         self.heartbeat_warning = ""
         self.configs: dict[str, tuple[fleet_config.FleetConfig, str | None]] = {}
 
@@ -105,6 +106,8 @@ class Daemon:
         except FleetError as error:
             raise ConfigFatal(str(error)) from error
         fleet_terms.fields(self.state)
+        if "captain_anchor" in self.state:
+            self.state.setdefault("seat_anchor", self.state.pop("captain_anchor"))
         armada_policy.migrate_outcome_checks(self.state)
         armada_policy.migrate_pending_wakes(self.state, self.policy)
         self.state.setdefault("captains", {})
@@ -206,7 +209,8 @@ class Daemon:
             profiles=self.deps.profiles, watch_path=watch_path, now=now, time=utc_iso(now), degraded=self.degraded,
             event=self._event, event_log=self.event_log, degraded_warnings=self.degraded_warnings, noted=self.noted,
             outcome_checks=self.state.setdefault("outcome_checks", {}), pane_bad=self.pane_bad,
-            captain_missing=self.captain_missing, anchors=self.state.setdefault("captain_anchor", {}),
+            captain_missing=self.captain_missing, anchors=self.state.setdefault("seat_anchor", {}),
+            renamed=self.renamed,
             rename_ok=self.rename_ok, instance_tried=self.instance_tried,
             registry_path=backends.registry_path(self.policy, self.deps.env), env=self.deps.env,
             notifier=self._notifier(),
@@ -225,6 +229,7 @@ class Daemon:
         """
         self.reload()
         self.configs = {}
+        self.renamed = {}
         self.heartbeat_warning = heartbeat.stale_warning(self.state, self.deps.now(), self.policy["tick_seconds"])
         agents = self._read_fleet()
         if agents is None:
