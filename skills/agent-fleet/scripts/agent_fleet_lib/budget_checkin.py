@@ -13,7 +13,8 @@ from . import budget, budget_lines, budget_records, budget_window, meter, noidle
 from . import budget_watch_delivery, budget_watch_rules, budget_watch_state
 
 ALERTS = frozenset(("STOP", "BREACH", "FLOOR", "JUMP", "AMOUNT", "AMOUNT-STOP", "EARLY-RESET",
-                    "WINDOW-DRIFT", "METER-DOWN", "METER-UP", "CARRIED", "DELIVERY"))
+                    "WINDOW-DRIFT", "METER-DOWN", "METER-UP", "CARRIED", "DELIVERY",
+                    "RESET-USABLE", "RESET-EXPIRING"))
 
 
 def _events(entries: list[str]) -> list[str]:
@@ -114,6 +115,7 @@ def pool_result(pool: dict, records: list[dict], entries: list[str], policy: dic
         result.update(unit=unit, budget=amount, thresholds=[{"percent": share, "amount": amount * share / 100}
                       for share in shares] if amount is not None else [])
     if current:
+        result.update(_free_resets(current))
         window = budget_window.resolve(history, current, pool.get("window_hours"))
         result["window"] = window_object(window)
         if result["status"] == "ok" and unit == "percent":
@@ -127,6 +129,15 @@ def pool_result(pool: dict, records: list[dict], entries: list[str], policy: dic
     if result["flags"]:
         result["flag"] = result["flags"][0]
     return result
+
+
+def _free_resets(current: meter.Reading) -> dict:
+    """Show the free reset values of the last readable reading (Fleet Budget, Check-In)."""
+    values = (current.resets_available, current.resets_applicable, current.resets_expire_at)
+    if values == (None, None, None):
+        return {}
+    return {"free_resets": {"available": values[0], "applicable": values[1],
+                            "expires_at": meter.fmt(values[2]) if values[2] else None}}
 
 
 def alerts_today(entries: list[str], now: datetime) -> list[dict]:

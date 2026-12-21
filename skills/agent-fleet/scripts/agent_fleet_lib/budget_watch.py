@@ -89,7 +89,7 @@ def _handle(candidates: list[dict], state: dict, delivery: budget_watch_delivery
     restop = policy["budget"].get("restop_points", 0.5)
     handled = set()
     for candidate in candidates:
-        persistent = candidate["kind"] in ("AMOUNT", "AMOUNT-STOP", "WINDOW-DRIFT")
+        persistent = candidate["kind"] in ("AMOUNT", "AMOUNT-STOP", "WINDOW-DRIFT", "RESET-USABLE")
         drift = candidate["kind"] == "WINDOW-DRIFT"
         marker = f"{candidate['kind']}|{candidate['window']}|{candidate['scope']}|{candidate['line']}"
         # Reuse the retained window markers; keep their serialized name for existing watch state.
@@ -166,6 +166,7 @@ def _pool(pool: dict, context: budget_context.Context, records: list[dict], cale
         candidates.append(_outage(name, "METER-UP", "", audience.holder, day, window=meter.fmt(now)))
     state["down"] = False
     candidates.extend(budget_watch_rules.window_alerts(tick))
+    candidates.extend(budget_watch_rules.free_resets(tick))
     candidates.extend(budget_watch_rules.amounts(tick) if pool.get("unit", "percent") == "amount"
                       else budget_watch_rules.percent(tick))
     state["last_sample"] = budget_watch_delivery.sample(current, tick.window_key)

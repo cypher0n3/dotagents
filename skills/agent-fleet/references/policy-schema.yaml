@@ -400,6 +400,16 @@ properties:
         minimum: 0
         default: 0.5
         description: Change in the day target that arms another STOP or BREACH that day.
+      reset_near_points:
+        type: number
+        minimum: 0
+        default: 5
+        description: Points below 100 at which an applicable free reset is reported as worth using.
+      reset_expiry_days:
+        type: number
+        minimum: 0
+        default: 3
+        description: Days before an available free reset expires at which the watch starts to remind the quartermaster.
       amount_alert_percents:
         type: array
         default:
