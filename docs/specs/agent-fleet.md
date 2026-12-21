@@ -742,12 +742,11 @@ The routine duties run as tools on timers, and the quartermaster only reads thei
 Timing is tool behavior: a systemd user timer fires the tool, the tool writes its result file under an XDG state path (for example `~/.local/state/quartermaster/pace.yaml`) and logs its start and finish, and a run that did not happen is logged as missed.
 The quartermaster wake instance (see Fleet Monitor Daemon) wakes the quartermaster on the duty schedule in policy and reports any result older than its `max_age_minutes`.
 
-- Budget pace check, hourly timer: for each pool, compare usage with the straight-line mark for the window, and flag over-pace and behind-pace pools against the top-level `budget.over_pace_percent` and `budget.behind_pace_percent` of [Budget Allowance Policy](#budget-allowance-policy).
+- Budget pace check, hourly timer: run `fleet-budget check-in --fleet <fleet>` and read `$XDG_STATE_HOME/quartermaster/pace.yaml` (default `~/.local/state/quartermaster/pace.yaml`), as [Check-In](fleet-budget.md#check-in) defines.
   An over-pace result is escalated the same hour.
   Pool-target changes up to `budget.small_adjustment_max_percent` are the quartermaster's call; inter-fleet moves follow R-FLEET-125.
 - Hygiene count, hourly timer: `repo-hygiene` per declared repository against `quartermaster.hygiene.branch_cap` and `worktree_cap`; the quartermaster flags an over-cap repository to its captain, and the captain deletes.
 - Seat watch: a timer re-arms `seat-watch` every 30 minutes, and it updates the hang watch within the same minute of a change.
-- Early-reset check, daily timer: look for pools that reset free or early, and report the same day.
 - Admiral status notes to the operator at the three fixed times in `schedule.duties`, with `schedule.quiet_hours` in which only problems are sent.
   Each note lists per-project progress first, then decisions waiting, and it checks recorded rulings before re-asking.
 
@@ -916,8 +915,8 @@ OUTCOME <recipient name> duty=<wake id> kind=<kind>
 A quartermaster duty wake is flagged when any duty result it carries reports a flag needing action, or a due result is missing or stale.
 The daemon reads the flags from the result files' own fields, and never from the quartermaster's claim:
 
-- Budget pace check: a pool entry in the pace result whose `flag` field is `over_pace`, `behind_pace`, or `reset_mismatch`; the field is absent for a pool with no flag.
-  The pace result format has no flag field until this is defined, so this specification defines it, with one entry per pool under `pools`.
+- Budget pace check: the [Check-In](fleet-budget.md#check-in) result has one entry per pool under `pools`, with a `flags` list.
+  For the existing duty-result reader, a flagged pool also carries `flag`, the first item in `flags`; a pool with no flags omits `flag`.
 - Hygiene count: a repository entry with `over_cap: true`.
 - Hang watch: a stalled or missing captain, shown by the captain entries the daemon writes to `wake_log.yaml` in the same tick as the duty wake, which carry a `stall-likely` or `blocked` reason for the captain's watched agents, or a `watch-miss: <name>` warning, or a `hang-batched` warning, which marks `stall-likely` or `blocked` reasons batched while the hang window is closed, so a stalled captain batched on that tick still flags the duty wake.
 - Missing or stale result: a `<duty>: missed` warning in the tick's `wake_log.yaml` entry.
@@ -1200,7 +1199,7 @@ It is Python with the standard library only, like the other fleet tools, and its
 `meter-read --fleet <name> <pool>` reads the pool's `budget.pools[]` entry and runs its `meter.command` as an argv list, with no shell, killing the command and everything it started after `meter.timeout_seconds`.
 The command prints YAML with these keys:
 
-- `used_percent`: number, 0 to 100; usage in the window.
+- `used_percent`: number, 0 to 1000; usage in the window, or an amount as [Windows and Readings](fleet-budget.md#windows-and-readings) states.
 - `window_start`: UTC timestamp.
 - `resets_at`: UTC timestamp, later than `window_start`.
 
@@ -1226,8 +1225,8 @@ The gate decides in this order, and the first rule that ends in a decision ends 
 The captain declares the seat's facts at gate time, and the gate reads them from nothing else: not from kind data and not from herdr, and the kinds schema does not change.
 The captain SHALL open the seat with exactly the facts it declared.
 
-1. A seat whose entry sets `backend` naming a readable `local` registry entry (as decided by `backends.local_backend`) is local and is allowed.
-   Its backend's lane limit is visibility only, so the gate does not check it.
+1. A seat whose backend is a readable `local` registry entry (as decided by `backends.local_backend`) is local and is allowed.
+   It is allowed only when the backend has room in the fleet's allocation, by the check of [Allocation at Seat Start](backend-capacity.md#allocation-at-seat-start); without room it is denied, naming the allocation.
 2. Every other seat (a `cloud` entry, a missing entry, an unreadable registry, no `backend`, or no entry) is cloud and must name `--pool`, a pool that exists in `budget.pools`; a seat with no pool, or with an unknown pool, is denied.
 3. Look for an unexpired grant on the pool in `budget.grants`, the first in list order.
    A grant replaces the reserve, pace gate, and reset-eve limits and nothing else, so the cheap-model list, the grant's own line, and the burn check in rules 5 through 8 still apply to a grant's pool.
