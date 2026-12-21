@@ -396,9 +396,47 @@ class SetupCheckTest(SyncCase):
             path.write_text("", encoding="utf-8")
         self.assertEqual(self.found()["status"], "present")
 
+    def write_job(self, name: str) -> Path:
+        path = Path(self.world.env["XDG_CONFIG_HOME"]) / "systemd" / "user" / name
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text("", encoding="utf-8")
+        return path
+
+    def test_a_scheduled_answer_lists_hand_made_jobs_and_asks_to_replace_them(self) -> None:
+        self.config_with('  skills_sync: scheduled\n  skills_sync_at: "07:30"\n')
+        handmade = self.write_job("dotagents-sync.timer")
+        self.write_job("other.timer")
+        entry = self.found()
+        self.assertEqual(entry["status"], "missing")
+        self.assertIn(str(handmade), entry["detail"])
+        self.assertNotIn("other.timer", entry["detail"])
+        self.assertIn("Replace", entry["step"]["question"])
+        self.assertIn("install --at 07:30", entry["step"]["question"])
+
+    def test_no_answer_lists_hand_made_jobs(self) -> None:
+        handmade = self.write_job("dotagents-sync.timer")
+        self.assertIn(str(handmade), self.found()["detail"])
+
     def test_a_folder_that_is_not_a_clone_is_information(self) -> None:
         self.world.skills_checkout = self.base
         self.assertEqual(self.found()["status"], "info")
+
+
+class HandMadeJobsTest(unittest.TestCase):
+    def test_hand_made_jobs_on_linux_and_macos_skip_installs_own_files(self) -> None:
+        home = make_temp_dir(self)
+        env = {"HOME": str(home), "XDG_CONFIG_HOME": str(home / "cfg")}
+        units = home / "cfg" / "systemd" / "user"
+        agents = home / "Library" / "LaunchAgents"
+        for path in (units / "dotagents-sync.timer", units / "dotagents-sync.service", units / "unrelated.timer",
+                     units / "dotagents-skills-sync-0123456789ab.timer", agents / "local.dotagents.pull.plist",
+                     agents / "com.dotagents.skills-sync.0123456789ab.plist", agents / "other.plist"):
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text("", encoding="utf-8")
+        self.assertEqual(sync.hand_made_jobs("Linux", env), [units / "dotagents-sync.timer"])
+        self.assertEqual(sync.hand_made_jobs("Darwin", env), [agents / "local.dotagents.pull.plist"])
+        self.assertEqual(sync.hand_made_jobs("Windows", env), [])
+        self.assertEqual(sync.hand_made_jobs("Linux", {"HOME": str(home / "none")}), [])
 
 
 class KickoffTest(SyncCase):
