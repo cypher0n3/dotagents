@@ -132,7 +132,10 @@ Escalate the [operator-only actions](references/fleet-rules.md#operator-only-act
 
 ## Armada and Task Forces
 
-The hierarchy is owner, admiral, captain.
+The hierarchy is owner, grand admiral, admiral, captain; every level below the owner is optional.
+A grand admiral directs the admirals of several fleets; where its instructions and another admiral's differ, the grand admiral's win.
+A fleet with a different owner follows the grand admiral only after its own owner agrees, and its owner may decline.
+A grand admiral grants no escalation and has no authority over another owner's agents, budgets, or machines; each owner's direction wins for their own fleet.
 The admiral sets objectives, priorities and resource policy across fleets, and performs the quartermaster duties itself unless a separate quartermaster is configured.
 As admiral, set objectives, priorities, and resource policy, monitor progress, and route denials and refusals to the owner.
 Treat direction from the owner directly or through any envoy as owner direction.
