@@ -6,7 +6,7 @@ from collections.abc import Mapping
 from pathlib import Path
 
 from .setup_report import INFO, MISSING, PRESENT, WRONG, Report, step
-from .skills_sync import SCRIPT, Scheduler, is_clone, recorded
+from .skills_sync import SCRIPT, Scheduler, effective, is_clone, standalone_at
 
 AREA = "skills-sync"
 ITEM = "skills-sync"
@@ -24,12 +24,17 @@ def _ask(checkout: Path) -> dict:
                 "(record setup.skills_sync: manual)")
 
 
-def check_skills_sync(setup: Mapping, checkout: Path, system: str, env: Mapping[str, str], report: Report) -> None:
-    """Report the recorded answer and, for a scheduled one, whether its scheduler file exists; nothing is started."""
+def check_skills_sync(setup: Mapping, checkout: Path, system: str, env: Mapping[str, str], report: Report, *,
+                      standalone: bool = False) -> None:
+    """Report the answer in force and, for a scheduled one, whether its scheduler file exists; nothing is started.
+
+    A standalone captain with no recorded answer takes the daily pull instead of being asked (R-ROLE-026).
+    """
     if not is_clone(checkout):
         report.add(AREA, ITEM, INFO, f"the skills checkout {checkout} is not a git clone; nothing to sync")
         return
-    answer, at, problem = recorded(setup)
+    default_at = standalone_at(checkout, system, env) if standalone else ""
+    answer, at, problem = effective(setup, standalone, default_at)
     if problem:
         report.add(AREA, ITEM, WRONG, problem, _ask(checkout))
         return

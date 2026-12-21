@@ -14,7 +14,8 @@ yaml_lite = lib("yamlio").yaml_lite
 REPO = Path(__file__).resolve().parent.parent
 DECISION_LOG = REPO / "skills" / "decision-log" / "scripts" / "decision_log.py"
 
-CONFIG = """agents:
+CONFIG = """relays: []
+agents:
   captain:
     role: captain
     purpose: Dispatches.

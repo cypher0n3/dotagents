@@ -38,6 +38,12 @@ class Settings:
     kinds: dict = field(default_factory=dict)
     has_meta: bool = False
     paths: fleet_config.FleetConfig | None = None
+    relays: list[str] | None = None
+
+    @property
+    def standalone(self) -> bool:
+        """Return whether the agents map holds a captain and no other agent (Standalone Captain)."""
+        return fleet_config.standalone_captain(self.agents) is not None
 
 
 def _report_places(places: ConfigPlaces, report: Report) -> None:
@@ -124,7 +130,8 @@ def _settings(data: dict, path: Path, fleet: str | None, report: Report, project
         value = data.get(key)
         return plain(value) if isinstance(value, dict) else {}
     return Settings(fleet or named or None, {str(k): plain(v) for k, v in agents.items()}, mapping("roles"),
-                    mapping("setup"), mapping("kinds"), "meta" in data)
+                    mapping("setup"), mapping("kinds"), "meta" in data,
+                    relays=[str(item) for item in data["relays"]] if isinstance(data.get("relays"), list) else None)
 
 
 def _repair_names(path: Path, report: Report, dry_run: bool) -> bool:

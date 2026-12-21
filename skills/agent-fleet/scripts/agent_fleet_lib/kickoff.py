@@ -215,7 +215,7 @@ def decision_log_section(ctx: Context) -> dict | None:
 
 def skills_checkout_section(ctx: Context, checkout: Path) -> dict:
     """Return the skills checkout's target, recorded answer, and behind count; the captain pulls for `kickoff`."""
-    answer, _, problem = skills_sync.recorded(ctx.config.setup)
+    answer, _, problem = skills_sync.effective(ctx.config.setup, _standalone(ctx))
     section: dict = {"path": str(checkout), "sync": problem or answer or "not recorded; run fleet_setup_check.py"}
     if not skills_sync.is_clone(checkout):
         section["behind"] = "not a git clone; nothing to sync"
@@ -239,8 +239,28 @@ def skills_checkout_section(ctx: Context, checkout: Path) -> dict:
     return section
 
 
+def _standalone(ctx: Context) -> bool:
+    """Return whether the fleet is a standalone captain: its agents map holds only the captain."""
+    return fleet_config.standalone_captain(ctx.config.entries) is not None
+
+
+def _is_captain(ctx: Context) -> bool:
+    return ctx.agent.casefold() == ctx.captain_name.casefold()
+
+
+def relays_section(ctx: Context) -> dict:
+    """Return who may hand the captain routine work and what that work may be (Trusted Relays and Routine Work)."""
+    return {"relays": list(ctx.config.relays), "routine_work": list(ctx.config.routine_work),
+            "otherwise": "ask the owner; a relay never grants an approval"}
+
+
 def _load_tasks(ctx: Context) -> list[dict] | None:
-    """Return the board's tasks, or None after recording why they could not be read."""
+    """Return the board's tasks, or None after recording why they could not be read.
+
+    A standalone captain's absent board is no tasks, not an error, since it needs none.
+    """
+    if _standalone(ctx) and not (ctx.work_root / ctx.board).exists():
+        return []
     try:
         return board.load_board(ctx.work_root / ctx.board)
     except FleetError as error:
@@ -254,7 +274,9 @@ def build(ctx: Context) -> dict:
     document = {"kickoff": identity_section(ctx), "liveness": liveness_section(ctx),
                 "todos": todos_section(ctx, tasks), "inbox": inbox_section(ctx), "rules": rules_section(ctx),
                 "repos": repos_section(ctx, tasks)}
-    if ctx.agent.casefold() == ctx.captain_name.casefold():
+    if _is_captain(ctx):
+        document["relays"] = relays_section(ctx)
+    if _is_captain(ctx) and not _standalone(ctx):
         document["evergreen"] = evergreen_section(ctx, tasks)
     missing_log = decision_log_section(ctx)
     if missing_log:

@@ -36,7 +36,8 @@ class SetupRoleTests(unittest.TestCase):
         self.assertTrue(any(item["id"] == "role-Ada" for item in report.items))
 
     def test_legacy_captain_and_envoy_names_keep_their_fallback(self) -> None:
-        settings = settings_mod.Settings("demo", agents={"Captain": {"kind": "codex"}, "Envoy": {"kind": "pi"}})
+        settings = settings_mod.Settings("demo", agents={"Captain": {"kind": "codex"}, "Envoy": {"kind": "pi"}},
+                                         relays=[])
         report = report_mod.Report()
         setup_agents.check_names(settings, report)
         setup_agents.check_envoy(settings, report)
