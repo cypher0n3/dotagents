@@ -85,7 +85,19 @@ def percent(tick: Tick) -> list[dict]:
     for scope in ["", *sorted(scoped)]:
         result.extend(_percent_scope(tick, scope, scoped if not scope else set()))
     result.extend(_jump(tick))
+    result.extend(_spill(tick))
     return result
+
+
+def _spill(tick: Tick) -> list[dict]:
+    """Tell who now spends money once a model-scoped pool is used up (Fleet Budget, Spills to Paid Use)."""
+    target = tick.pool.get("spills_to")
+    if not target or tick.current.used < 100:
+        return []
+    found = alert(tick, "SPILL", {"used": tick.current.used, "spills_to": target}, tick.audience.spill(tick.pool))
+    found["text"] += (f"\nFurther use of {', '.join(tick.pool['models'])} now charges the money pool {target}. "
+                      "Move seats off those models or ask the quartermaster for a grant on that pool.")
+    return [found]
 
 
 def _percent_scope(tick: Tick, scope: str, excluded: set[str]) -> list[dict]:

@@ -121,6 +121,25 @@ def _membership_errors(where: str, pool: dict) -> list[str]:
     return errors
 
 
+def _spill_errors(declared: list[dict]) -> list[str]:
+    """Check that spills_to names another declared amount pool and comes with models (Pools in Policy)."""
+    units = {pool["name"]: pool.get("unit", "percent") for pool in declared if "meter" in pool}
+    errors = []
+    for index, pool in enumerate(declared):
+        where = f"$.budget.pools[{index}]"
+        if "spills_to" not in pool:
+            if "models" in pool:
+                errors.append(f"{where}.models: only a pool with spills_to takes models")
+            continue
+        if not pool.get("models"):
+            errors.append(f"{where}.models: required and non-empty with spills_to")
+        target = pool["spills_to"]
+        if target == pool["name"] or units.get(target) != "amount":
+            candidates = ", ".join(name for name, unit in units.items() if unit == "amount") or "none"
+            errors.append(f"{where}.spills_to: must name another declared amount pool; candidates: {candidates}")
+    return errors
+
+
 def _quiet_day_errors(days: list[str]) -> list[str]:
     """Validate local calendar dates (Fleet Budget, Pools in Policy)."""
     errors = []
@@ -149,6 +168,7 @@ def budget_errors(policy: dict) -> list[str]:
         errors.append("$.budget.pools: pool names must be unique")
     for index, pool in enumerate(pools(policy)):
         errors.extend(_pool_errors(index, pool))
+    errors.extend(_spill_errors(pools(policy)))
     if "grants" in budget:
         errors.append("$.budget.grants is retired; use fleet-budget add grant")
     return errors
