@@ -44,7 +44,8 @@ The inbox listing SHALL show daemon wake files, marked as such, so a captain see
 
 ### R-MAIL-009: Tolerant Input and Readable Output
 
-The tool SHALL take its input as the other fleet tools do, including batches from a YAML or JSON document, and SHALL print YAML.
+The tool SHALL take its input as the other fleet tools do, including batches from a YAML or JSON document, and SHALL print YAML that parses as one document.
+Its inbox listing SHALL follow the [Agent-Friendly Output Requirements](cli-output-requirements.md).
 
 ### R-MAIL-010: Draining an Inbox
 
