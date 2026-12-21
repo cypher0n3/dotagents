@@ -1,6 +1,7 @@
 """Run printed input examples with dry-run fixtures or the actual no-effect batch preflight."""
 
 import contextlib
+import dataclasses
 import importlib
 import io
 import json
@@ -24,6 +25,46 @@ def _fleet_reads(argv):
 
 def _forbidden(*_args, **_kwargs):
     raise AssertionError("a printed example tried to perform a side effect")
+
+
+@contextlib.contextmanager
+def _budget_fixture(stack, *, dry_run=False):
+    """Run the budget example in an isolated home; only dry-run METER writes are allowed."""
+    support = importlib.import_module("fleet_budget_test_support")
+    records = importlib.import_module("agent_fleet_lib.budget_records")
+    eventlog = importlib.import_module("agent_fleet_lib.eventlog")
+    base = Path(stack.enter_context(tempfile.TemporaryDirectory()))
+    env = {"HOME": str(base), "XDG_CONFIG_HOME": str(base / "cfg"), "XDG_STATE_HOME": str(base / "state")}
+    path = base / "cfg" / "agent-fleet" / "fleets" / "example" / "policy.yaml"
+    data = support.base_policy()
+    data["captains"][0]["work_area"] = str(base / "work")
+    data["quartermaster"] = {"name": "boss", "inbox": str(base / "q"), "operator_inbox": str(base / "o"),
+                             "hygiene": {"branch_cap": 3, "worktree_cap": 3}}
+    path.parent.mkdir(parents=True)
+    path.write_text(support.yamlio.dump_yaml(data), encoding="utf-8")
+    stack.enter_context(mock.patch.dict(os.environ, env, clear=True))
+    stack.enter_context(mock.patch.object(records.Store, "add", _forbidden))
+    cli = importlib.import_module("agent_fleet_lib.budget_cli")
+    original_main = cli.main
+
+    def budget_main(argv, edges):
+        return original_main(argv, dataclasses.replace(edges, env=env, home=base,
+                             now=lambda: support.NOW, herdr_run=_fleet_reads))
+
+    stack.enter_context(mock.patch.object(cli, "main", budget_main))
+    if dry_run:
+        meter = importlib.import_module("agent_fleet_lib.meter")
+        sender = importlib.import_module("agent_fleet_lib.sender")
+        state = importlib.import_module("agent_fleet_lib.budget_watch_state")
+        delivery = importlib.import_module("agent_fleet_lib.budget_watch_delivery")
+        reading = meter.Reading(support.NOW, 0, support.NOW, support.NOW + support.timedelta(days=7))
+        stack.enter_context(mock.patch.object(meter, "read", return_value=reading))
+        stack.enter_context(mock.patch.object(sender, "proc_runner", _forbidden))
+        stack.enter_context(mock.patch.object(state, "save", _forbidden))
+        stack.enter_context(mock.patch.object(delivery.Delivery, "send", _forbidden))
+    else:
+        stack.enter_context(mock.patch.object(eventlog, "append", _forbidden))
+    yield
 
 
 # git subcommands, with the argument that keeps each one a read, that fleet_meta.py may run in its example.
@@ -112,6 +153,8 @@ def _dry_run_fixture(name, run):
 
             stack.enter_context(mock.patch.object(lifecycle, "config_dir", read_config))
             stack.enter_context(mock.patch.object(frontend, "_append", _forbidden))
+        elif name == "fleet_budget.py":
+            stack.enter_context(_budget_fixture(stack, dry_run=True))
         elif name == "fleet_meta.py":
             stack.enter_context(_meta_fixture(stack))
         elif name == "skills_sync.py":
@@ -157,7 +200,10 @@ def main():
             return ([{"op": operation.label, "status": "checked"} for operation in operations], 0)
 
         output = io.StringIO()
-        with mock.patch.object(batch, "_run_all", checked), contextlib.redirect_stdout(output):
+        with (contextlib.ExitStack() as stack, mock.patch.object(batch, "_run_all", checked),
+              contextlib.redirect_stdout(output)):
+            if script.name == "fleet_budget.py":
+                stack.enter_context(_budget_fixture(stack))
             code = original_input(run, argv, **options)
         if code:
             return code

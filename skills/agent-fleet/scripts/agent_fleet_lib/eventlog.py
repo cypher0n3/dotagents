@@ -1,7 +1,9 @@
-"""The quartermaster event log's one writer: append one quoted line, validate, restore on failure, rotate."""
+"""The log's one writer and baseline carry (Fleet Budget: Event Log Rotation)."""
 
 from __future__ import annotations
 
+import importlib
+import sys
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
@@ -61,8 +63,8 @@ def quoted_line(text: str) -> str:
     return f'- "{escaped}"\n'
 
 
-def _rotate(path: Path, current: list[str], now: float, keep: int) -> str:
-    """Rename the log to a backup, start the new log with the carried ladder lines, then prune; return its text.
+def _rotate(path: Path, current: list[str], now: float, keep: int, line: str) -> None:
+    """Prepare the carry, copy a backup, atomically replace the log with the carry and new event, then prune.
 
     The backup is named by its second and a sequence, so same-second rotations sort and never clash.
     """
@@ -71,11 +73,18 @@ def _rotate(path: Path, current: list[str], now: float, keep: int) -> str:
              for old in path.parent.glob(f"{second}-*-rotate")]
     sequence = max((int(number) for number in taken if number.isdigit()), default=-1) + 1
     backup = path.with_name(f"{second}-{sequence:06d}-rotate")
-    path.replace(backup)
-    carried = "".join(quoted_line(line) for line in noidle_log.carry(current, backup.name))
-    atomic_write(path, carried)
+    # Policy loading also uses this log writer; defer its rotation-only consumer until the write.
+    budget_carry = importlib.import_module(f"{__package__}.budget_carry")
+    extra = budget_carry.indices(current, path, datetime.fromtimestamp(now, timezone.utc), sys.stderr)
+    carried = "".join(quoted_line(item) for item in noidle_log.carry(current, backup.name, extra))
+    original = path.read_text(encoding="utf-8")
+    atomic_write(backup, original)
+    try:
+        atomic_write(path, carried + line)
+    except (OSError, FleetError):
+        backup.unlink()
+        raise
     prune_backups(path, keep)
-    return carried
 
 
 def append(path: Path, text: str, now: float, bounds: Limits) -> str:
@@ -137,8 +146,9 @@ def decide_append(path: Path, decide: Callable[[list[str]], str | None], now: fl
         quoted_line(text)
         line = quoted_line(f"{stamp(now)} {text}")
         if len(current) >= bounds.max_entries:
-            before = _rotate(path, current, now, bounds.keep)
-        atomic_write(path, before + ("" if before.endswith("\n") or not before else "\n") + line)
+            _rotate(path, current, now, bounds.keep, line)
+        else:
+            atomic_write(path, before + ("" if before.endswith("\n") or not before else "\n") + line)
         try:
             entries(path.read_text(encoding="utf-8"))
         except FleetError as error:

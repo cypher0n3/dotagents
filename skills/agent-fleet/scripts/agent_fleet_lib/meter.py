@@ -1,4 +1,4 @@
-"""The meter reader's logic: run a pool's meter, check its output, and keep METER lines (spec: Meter Reader)."""
+"""Read meters and keep METER lines (spec: Fleet Budget, Windows and Readings; Agent Fleet, Meter Reader)."""
 
 from __future__ import annotations
 
@@ -6,13 +6,14 @@ import math
 import subprocess
 import tempfile
 from dataclasses import dataclass
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone, tzinfo
 
 from . import cli_tolerance, yaml_lite
 from .bounded import run_bounded
 
 MAX_OUTPUT_BYTES = 65536
-KEYS = ("used_percent", "window_start", "resets_at")
+KEYS = ("window_start", "resets_at")
+VALUE_KEYS = ("used_percent", "used_amount", "balance_amount")
 STAMP = "%Y-%m-%dT%H:%M:%SZ"
 
 
@@ -25,6 +26,8 @@ class Reading:
     start: datetime | None = None
     resets: datetime | None = None
     error: str = ""
+    value_kind: str = "used_percent"
+    dry_run: bool = False
 
     @property
     def ok(self) -> bool:
@@ -70,15 +73,21 @@ def parse_output(text: str, read_at: datetime) -> Reading:
     missing = [key for key in KEYS if key not in data]
     if missing:
         raise Unreadable(f"output omits {', '.join(missing)}")
-    used = data["used_percent"]
-    if isinstance(used, bool) or not isinstance(used, (int, float)) or not math.isfinite(used) or not 0 <= used <= 100:
-        raise Unreadable("used_percent is not a number from 0 to 100")
+    values = [key for key in VALUE_KEYS if key in data]
+    if len(values) != 1:
+        raise Unreadable("output must name exactly one of used_percent, used_amount, balance_amount")
+    key = values[0]
+    used = data[key]
+    if isinstance(used, bool) or not isinstance(used, (int, float)) or not math.isfinite(used) or used < 0:
+        raise Unreadable(f"{key} is not a finite nonnegative number")
+    if key == "used_percent" and used > 1000:
+        raise Unreadable("used_percent is not a number from 0 to 1000")
     start, resets = _timestamp("window_start", data["window_start"]), _timestamp("resets_at", data["resets_at"])
     if resets <= start:
         raise Unreadable("resets_at is not later than window_start")
     if resets <= read_at:
         raise Unreadable("resets_at is not in the future")
-    return Reading(read_at=read_at, used=float(used), start=start, resets=resets)
+    return Reading(read_at=read_at, used=float(used), start=start, resets=resets, value_kind=key)
 
 
 def run_command(argv: list[str], timeout: float) -> str:
@@ -110,18 +119,15 @@ def read(argv: list[str], timeout: float, read_at: datetime) -> Reading:
         return Reading(read_at=read_at, error=str(error))
 
 
-def meter_text(pool: str, reading: Reading) -> str:
+def meter_text(pool: str, reading: Reading, *, dry_run: bool = False) -> str:
     """Return the event text of a METER line for this reading."""
     head = f"METER {pool} {fmt(reading.read_at)}"
+    suffix = " dry-run" if dry_run or reading.dry_run else ""
     if not reading.ok:
-        return f"{head} unreadable: {reading.error}"
-    return f"{head} ok used={number(reading.used)} start={fmt(reading.start)} resets={fmt(reading.resets)}"
-
-
-def _body(text: str) -> str:
-    """Return a METER event text without its read_at, for comparing readings."""
-    words = text.split(" ", 3)
-    return " ".join(words[:2] + words[3:])
+        return f"{head} unreadable: {reading.error}{suffix}"
+    kind = f" kind={reading.value_kind}" if reading.value_kind != "used_percent" else ""
+    return (f"{head} ok used={number(reading.used)} start={fmt(reading.start)} "
+            f"resets={fmt(reading.resets)}{kind}{suffix}")
 
 
 def event_text(entry: str) -> str:
@@ -135,12 +141,47 @@ def meter_lines(entries: list[str], pool: str) -> list[str]:
     return [text for text in map(event_text, entries) if text.startswith(prefix)]
 
 
-def should_record(entries: list[str], pool: str, reading: Reading, decided: bool) -> bool:
-    """A METER line is written when the gate decides for the pool or the reading differs from the last line."""
-    if decided:
+def pending(reading: Reading) -> bool:
+    """Return whether a readable window is waiting for its first use (Fleet Budget, Window Objects)."""
+    return (reading.ok and not reading.used and reading.start is not None
+            and timedelta(0) <= reading.read_at - reading.start <= timedelta(minutes=15))
+
+
+def tolerance(reading: Reading, expected_hours: float | None = None) -> timedelta:
+    """Return the shared window-time tolerance (Fleet Budget, Window Objects)."""
+    length = timedelta(hours=expected_hours) if expected_hours is not None else reading.resets - reading.start
+    return min(timedelta(hours=1), length / 10)
+
+
+def spent(readings: list[Reading], current: Reading) -> float:
+    """Return usage, or first balance minus current balance (Fleet Budget, Windows and Readings)."""
+    if current.value_kind != "balance_amount":
+        return current.used
+    delta = tolerance(current)
+    balances = [item for item in readings if item.ok and item.value_kind == "balance_amount"
+                and item.start is not None and item.resets is not None and item.read_at <= current.read_at
+                and abs(item.start - current.start) <= delta and abs(item.resets - current.resets) <= delta]
+    first = min(balances, key=lambda item: item.read_at) if balances else current
+    return first.used - current.used
+
+
+def should_record(entries: list[str], pool: str, reading: Reading, decided: bool,
+                  zone: tzinfo | None = None, *, expected_hours: float | None = None) -> bool:
+    """Record decisions, changes beyond tolerance, and the first reading of each supplied local day."""
+    lines = meter_lines(entries, pool)
+    last = parse_meter_text(lines[-1]) if lines else None
+    if decided or last is None:
         return True
-    last = meter_lines(entries, pool)
-    return not last or _body(last[-1]) != _body(meter_text(pool, reading))
+    if zone is not None and last.read_at.astimezone(zone).date() != reading.read_at.astimezone(zone).date():
+        return True
+    if not reading.ok or not last.ok:
+        return last.error != reading.error
+    if (last.used, last.value_kind) != (reading.used, reading.value_kind):
+        return True
+    if pending(last) and pending(reading):
+        return False
+    delta = tolerance(reading, expected_hours)
+    return abs(last.start - reading.start) > delta or abs(last.resets - reading.resets) > delta
 
 
 def parse_stamp(text: str) -> datetime:
@@ -150,16 +191,20 @@ def parse_stamp(text: str) -> datetime:
 
 def parse_meter_text(text: str) -> Reading | None:
     """Parse a METER event text back to a reading; return None when it is not a well-formed line."""
+    text = text.split(" carried-from ", 1)[0]
+    dry_run = text.endswith(" dry-run")
+    text = text.removesuffix(" dry-run")
     words = text.split(" ")
     try:
         read_at = parse_stamp(words[2])
         if words[3] == "unreadable:":
-            return Reading(read_at=read_at, error=text.split(" unreadable: ", 1)[1])
-        if words[3] != "ok" or len(words) != 7:
+            return Reading(read_at=read_at, error=text.split(" unreadable: ", 1)[1], dry_run=dry_run)
+        if words[3] != "ok" or len(words) not in (7, 8):
             return None
         fields = dict(word.split("=", 1) for word in words[4:])
         return Reading(read_at=read_at, used=float(fields["used"]), start=parse_stamp(fields["start"]),
-                       resets=parse_stamp(fields["resets"]))
+                       resets=parse_stamp(fields["resets"]), value_kind=fields.get("kind", "used_percent"),
+                       dry_run=dry_run)
     except (IndexError, KeyError, ValueError):
         return None
 
@@ -175,7 +220,7 @@ def recorded(entries: list[str], pool: str, now: datetime, max_age: int) -> Read
     return reading
 
 
-def mark(now: datetime, start: datetime, resets: datetime) -> float:
-    """Return the straight-line mark from window_start to resets_at, limited to 0 through 100; the one shared copy."""
-    share = 100 * (now - start).total_seconds() / (resets - start).total_seconds()
-    return min(100.0, max(0.0, share))
+def mark(now: datetime, start: datetime, resets: datetime, target: float = 100) -> float:
+    """Return the target-aware window mark (Fleet Budget, Window Mark for the Gate)."""
+    share = target * (now - start).total_seconds() / (resets - start).total_seconds()
+    return min(target, max(0.0, share))
