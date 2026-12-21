@@ -145,7 +145,8 @@ def _role_step(roles: dict, name: str, default: str = "builder") -> dict:
     recommended = chr(ord("A") + list(roles).index(default)) if default in roles else "A"
     question = step("Unique names help you tell agents apart and make the fleet more fun to work with.",
                     f"Which role should the agent named {name} have?", *options, recommended=recommended)
-    question.update(name_question="What should this agent be called?", suggested_name=name)
+    question.update(name_question="What should this agent be called? The name is your choice; "
+                    f"{name} is only a suggestion.", suggested_name=name)
     return question
 
 
