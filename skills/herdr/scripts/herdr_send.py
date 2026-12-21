@@ -11,6 +11,7 @@ from herdr_lib import cli_tolerance, pending
 from herdr_lib.cli_parser import setup_arg_parser
 from herdr_lib.commands import (
     error_report,
+    pending_list_yaml,
     run_check,
     run_pending_drop,
     run_pending_list,
@@ -99,7 +100,11 @@ def main(argv: list[str] | None = None) -> int:
     except SendError as e:
         report, code = error_report(command, e)
 
-    print(render(report, args.yaml))
+    if command == "pending list" and args.yaml and not code:
+        cli_tolerance.output.emit(pending_list_yaml(report, args.all), sys.stdout, sys.stderr, "herdr_send.py",
+                                  os.environ)
+    else:
+        print(render(report, args.yaml))
     if code:
         print(summary_line(report), file=sys.stderr)
     return code
