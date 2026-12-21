@@ -189,7 +189,7 @@ def _goes_down(state: dict, threshold: int) -> bool:
         # State from before failure counts has no METER-DOWN it can pair with.
         state["down"] = False
     state["failures"] = state.get("failures", 0) + 1
-    if state["down"] or state["failures"] < threshold:
+    if state.get("down") or state["failures"] < threshold:
         return False
     state["down"] = True
     return True
