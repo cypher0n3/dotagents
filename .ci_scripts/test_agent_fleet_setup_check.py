@@ -332,6 +332,21 @@ class SetupCheckTest(unittest.TestCase):
         self.assertEqual(item(document, "names", "role-captain")["status"], "wrong")
         self.assertEqual(item(document, "names", "captain")["status"], "missing")
 
+    def test_admiral_acts_as_captain_when_there_is_none(self) -> None:
+        self.world.write_config(CONFIG.replace("  captain:\n    role: captain\n", "  flagship:\n    role: admiral\n"))
+        _, document, _, _ = self.world.run("--fleet", "demo")
+        entry = item(document, "names", "captain")
+        self.assertEqual(entry["status"], "present")
+        self.assertIn("admiral flagship acts as captain", entry["detail"])
+
+    def test_missing_captain_names_both_options(self) -> None:
+        self.world.write_config(CONFIG.replace("role: captain", "role: chief"))
+        _, document, _, _ = self.world.run("--fleet", "demo")
+        entry = item(document, "names", "captain")
+        self.assertEqual(entry["status"], "missing")
+        self.assertIn("role captain", entry["detail"])
+        self.assertIn("role admiral", entry["detail"])
+
     def test_project_role_is_accepted(self) -> None:
         self.world.write_config(CONFIG.replace("role: captain", "role: chief")
                                 + "roles:\n  chief:\n    purpose: Leads project work.\n"
