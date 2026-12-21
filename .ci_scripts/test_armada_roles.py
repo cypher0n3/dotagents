@@ -9,7 +9,7 @@ from pathlib import Path
 
 from agent_fleet_test_support import agent, lib
 from fleet_daemon_test_support import QuartermasterCase
-from fleet_budget_test_support import GrantCase
+from fleet_budget_test_support import CheckinCase
 
 role = lib("quartermaster_role")
 
@@ -158,19 +158,22 @@ class ArmadaPolicyTests(QuartermasterCase):
         self.assertIn("hygiene-count", self.daemon.state["quartermaster"]["duties"])
 
 
-class ArmadaGrantTests(GrantCase):
+class ArmadaGrantTests(CheckinCase):
     """Use the existing real policy writer for the admiral resource audit record."""
 
     def test_admiral_resource_move_is_recorded_under_its_actual_role(self) -> None:
         yamlio = lib("yamlio")
         data = yamlio.load_yaml(self.policy_path)
         del data["captains"][0]["quartermaster"], data["captains"][0]["quartermaster_inbox"]
+        data.pop("quartermaster")
         data["admiral"] = {"name": "boss", "inbox": "/w/admiral", "operator_inbox": "/w/operator",
                            "urgent_push": []}
         self.policy_path.write_text(yamlio.dump_yaml(data), encoding="utf-8")
-        code, _, err = self.run_cli("add", "pro", "5", "--until", "1h", pane="w9:p1")
+        self.env["HERDR_PANE_ID"] = "w9:p1"
+        code, _, err = self.command("add", "grant", "pro", "5", "--until", "1h", "--quartermaster-call")
         self.assertEqual(code, 0, err)
-        self.assertEqual(self.grants()[0]["granted_by"]["role"], "admiral")
+        saved = yamlio.load_yaml(self.state / "budget-records.yaml")["records"]
+        self.assertEqual(saved[0]["set_by"]["role"], "admiral")
 
 
 if __name__ == "__main__":

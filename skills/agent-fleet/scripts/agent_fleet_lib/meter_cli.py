@@ -1,18 +1,19 @@
 """meter-read and fleet-monitor-policy notional-gate: the process edges around the meter and the gate.
 
-Spec: Meter Reader and Notional Work Gate.
+Spec: Agent Fleet, Meter Reader and Notional Work Gate; Fleet Budget, Tool and Files.
 """
 
 from __future__ import annotations
 
 import argparse
+import copy
 from collections.abc import Callable, Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import TextIO
 
-from . import backends, board, budget, cli_tolerance, eventlog, meter
+from . import backends, board, budget, budget_context, budget_records, cli_tolerance, eventlog, meter
 from .errors import EXIT_ERROR, FleetError
 from .grants import is_word
 from .names import FLEET_SYNONYMS, default_fleet, require_fleet
@@ -35,6 +36,7 @@ class Io:
     now: Callable[[], datetime]
     out: TextIO
     err: TextIO
+    herdr_run: Callable[[list[str]], str] | None = None
 
 
 @dataclass
@@ -44,6 +46,8 @@ class Fleet:
     policy: dict
     log: Path
     registry_path: Path
+    budget_policy: dict | None
+    fleet: str
 
 
 INPUT_EXAMPLE = """fleet: "alpha"
@@ -51,13 +55,19 @@ pool: "local"
 """
 
 
-def load_fleet(name: str | None, io: Io, *, policy: dict | None = None) -> Fleet:
+def load_fleet(name: str | None, io: Io, *, policy: dict | None = None, resource: bool = True) -> Fleet:
     """Return the fleet's validated policy, event log path, and backend registry path."""
     fleet = require_fleet(name, io.env)
     directory = find_config_dir(io.env, io.home, fleet)
     loaded = PolicyStore(directory).load_valid() if policy is None else policy
-    return Fleet(loaded, state_dir(io.env, io.home, fleet) / eventlog.EVENT_LOG,
-                 backends.registry_path(loaded, io.env, io.home))
+    if not resource:
+        return Fleet(loaded, state_dir(io.env, io.home, fleet) / eventlog.EVENT_LOG,
+                     backends.registry_path(loaded, io.env, io.home), None, fleet)
+    resource = budget_context.resolve(fleet, io.env, io.home)
+    combined = copy.deepcopy(loaded)
+    combined["budget"] = copy.deepcopy(resource.policy["budget"])
+    combined["budget"]["pools"] = resource.pools
+    return Fleet(combined, resource.log, backends.registry_path(loaded, io.env, io.home), resource.policy, fleet)
 
 
 def log_entries(log: Path) -> list[str]:
@@ -78,7 +88,8 @@ def log_started(log: Path) -> datetime | None:
 
 def appender(fleet: Fleet, now: Callable[[], datetime]) -> Callable[[str], None]:
     """Return a function that appends one event through the event log writer."""
-    return lambda text: eventlog.append(fleet.log, text, now().timestamp(), eventlog.limits(fleet.policy))
+    limits = eventlog.limits(fleet.budget_policy or fleet.policy)
+    return lambda text: eventlog.append(fleet.log, text, now().timestamp(), limits)
 
 
 def read_pool(pool: dict, now: Callable[[], datetime]) -> meter.Reading:
@@ -112,13 +123,17 @@ def meter_main(argv: list[str], io: Io) -> int:
 
 def gate_io(fleet: Fleet, io: Io) -> GateIo:
     """Wire the gate to the fleet's event log, board, and meters."""
-    config = resolve_config(io.env, io.cwd)
     now = io.now().astimezone(timezone.utc)
-    return GateIo(policy=fleet.policy, now=now, local_time=io.now().astimezone().time(),
+    records = budget_records.Store(budget_records.state_directory(io.env, io.home) / "budget-records.yaml",
+                                   io.err).load() if fleet.budget_policy is not None else []
+    return GateIo(records=records, fleet=fleet.fleet, policy=fleet.policy, now=now,
+                  local_time=io.now().astimezone().time(),
                   entries=lambda: log_entries(fleet.log), log_started=lambda: log_started(fleet.log),
                   read_meter=lambda pool: read_pool(pool, io.now), append=appender(fleet, io.now),
-                  tasks=lambda: board.load_board(board_path(fleet.policy, config)), env=io.env,
-                  registry_path=fleet.registry_path)
+                  tasks=lambda: board.load_board(board_path(fleet.policy, resolve_config(io.env, io.cwd))), env=io.env,
+                  registry_path=fleet.registry_path, herdr_run=io.herdr_run,
+                  resource=(lambda: gate_io(load_fleet(fleet.fleet, io), io))
+                  if fleet.budget_policy is None else None)
 
 
 def gate_word_error(args: argparse.Namespace) -> str | None:
@@ -132,9 +147,11 @@ def gate_word_error(args: argparse.Namespace) -> str | None:
 
 def gate_main(args: argparse.Namespace, io: Io, *, policy: dict | None = None) -> int:
     """notional-gate: print allowed and reason as YAML; exit 0 when allowed, 3 when not."""
+    fleet = require_fleet(args.fleet, io.env)
+    io = replace(io, env={**io.env, "FLEET_MONITOR_FLEET": fleet})
     facts = Facts(seat=args.seat, kind=args.kind, model=args.model, effort=args.effort, pool=args.pool)
-    decision = decide(gate_io(load_fleet(args.fleet, io, policy=policy), io), facts)
-    result = {"allowed": decision.allowed, "reason": decision.reason}
+    decision = decide(gate_io(load_fleet(args.fleet, io, policy=policy, resource=False), io), facts)
+    result = {"allowed": decision.allowed, "reason": decision.reason, "cost_hint": decision.cost_hint}
     if decision.grant_command is not None:
         result["grant_command"] = decision.grant_command
     io.out.write(dump_yaml(result))

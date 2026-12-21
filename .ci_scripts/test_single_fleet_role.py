@@ -41,7 +41,7 @@ class SingleFleetRoleTests(BackendsCase):
         return [{"name": name, "pane_id": pane} for name, pane in self.panes.items()]
 
     def _write_fleet(self, fleet: str, captains: list[str], quartermaster_captain: str | None = None) -> Path:
-        data = base_policy(pool_entry(), {**pool_entry(), "name": "cash", "money": True})
+        data = base_policy(pool_entry(), pool_entry(name="cash", money=True))
         captain_entries = []
         for idx, name in enumerate(captains):
             entry = policy.new_captain("work_area", str(self.home / f"{fleet}_{name}"), NO_XDG_ENV)
@@ -56,18 +56,20 @@ class SingleFleetRoleTests(BackendsCase):
         path.write_text(yamlio.dump_yaml(data), encoding="utf-8")
         return path
 
+    def grant_caller(self, fleet: str, pool: str, pane: str) -> dict:
+        """Exercise the shared record-writer guard independently of resource-policy lookup."""
+        data = policy.PolicyStore(self.cfg / "agent-fleet" / "fleets" / fleet).load_valid()
+        return lib("grant_cli").guard(data, pool, {**self.env, "HERDR_PANE_ID": pane},
+                                      herdr.Herdr(self.herdr_run), self.home)
+
     def test_single_fleet_requires_explicit_resource_authority_except_money(self) -> None:
         self._write_fleet("alpha", ["captain-a"], quartermaster_captain="captain-a")
         # Explicit legacy authority permits grants; no implicit role is assigned.
         # Captain-a can grant on non-money pool, cannot grant on money pool; worker cannot grant.
-        code, _, err = self.policy_cli("alpha", "grant", "add", "pro", "10", "--until", "1h", pane="w1:p1")
-        self.assertEqual(code, 0, err)
-        code, _, err = self.policy_cli("alpha", "grant", "add", "cash", "10", "--until", "1h", pane="w1:p1")
-        self.assertEqual(code, 1)
-        self.assertIn("captain-a", err)
-        code, _, err = self.policy_cli("alpha", "grant", "add", "pro", "10", "--until", "1h", pane="w1:p3")
-        self.assertEqual(code, 1)
-        self.assertIn("captain-a", err)
+        self.assertEqual(self.grant_caller("alpha", "pro", "w1:p1")["name"], "captain-a")
+        for pool, pane in (("cash", "w1:p1"), ("pro", "w1:p3")):
+            with self.assertRaisesRegex(lib("errors").FleetError, "captain-a"):
+                self.grant_caller("alpha", pool, pane)
 
         # Captain-a can mutate registry status/notes without --ruling; worker cannot.
         code, _, err = self.backends_cli("set", "example-cloud", "status", "reserved", pane="w1:p1")
@@ -87,9 +89,8 @@ class SingleFleetRoleTests(BackendsCase):
     def test_single_fleet_multi_captain_requires_quartermaster_captain(self) -> None:
         self._write_fleet("alpha", ["captain-a", "captain-b"])
         # No quartermaster_captain -> neither captain can grant or mutate registry, and check reports it.
-        code, _, err = self.policy_cli("alpha", "grant", "add", "pro", "10", "--until", "1h", pane="w1:p1")
-        self.assertEqual(code, 1)
-        self.assertIn("the operator", err)
+        with self.assertRaisesRegex(lib("errors").FleetError, "the operator"):
+            self.grant_caller("alpha", "pro", "w1:p1")
         code, _, _ = self.backends_cli("set", "example-cloud", "status", "reserved", pane="w1:p1")
         self.assertEqual(code, 1)
         code, out, _ = self.policy_cli("alpha", "check")
@@ -98,14 +99,9 @@ class SingleFleetRoleTests(BackendsCase):
 
         # Designate captain-a -> captain-a can grant and mutate registry, captain-b cannot.
         self._write_fleet("alpha", ["captain-a", "captain-b"], quartermaster_captain="captain-a")
-        self.assertEqual(
-            self.policy_cli("alpha", "grant", "add", "pro", "10", "--until", "1h", pane="w1:p1")[0],
-            0,
-        )
-        self.assertEqual(
-            self.policy_cli("alpha", "grant", "add", "pro", "10", "--until", "1h", pane="w1:p2")[0],
-            1,
-        )
+        self.assertEqual(self.grant_caller("alpha", "pro", "w1:p1")["name"], "captain-a")
+        with self.assertRaisesRegex(lib("errors").FleetError, "captain-a"):
+            self.grant_caller("alpha", "pro", "w1:p2")
         self.assertEqual(
             self.backends_cli("set", "example-cloud", "status", "reserved", pane="w1:p1")[0],
             0,
@@ -127,9 +123,8 @@ class SingleFleetRoleTests(BackendsCase):
     def test_two_fleets_without_quartermaster_ends_single_fleet_rule(self) -> None:
         self._write_fleet("alpha", ["captain-a"])
         self._write_fleet("beta", ["captain-b"])
-        code, _, err = self.policy_cli("alpha", "grant", "add", "pro", "10", "--until", "1h", pane="w1:p1")
-        self.assertEqual(code, 1)
-        self.assertIn("the operator", err)
+        with self.assertRaisesRegex(lib("errors").FleetError, "the operator"):
+            self.grant_caller("alpha", "pro", "w1:p1")
         code, _, _ = self.backends_cli("set", "example-cloud", "status", "reserved", pane="w1:p1")
         self.assertEqual(code, 1)
         code, out, _ = self.policy_cli("alpha", "check")

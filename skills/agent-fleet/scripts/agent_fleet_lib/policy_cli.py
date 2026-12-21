@@ -1,8 +1,13 @@
-"""fleet-monitor-policy: the one validating writer for the policy and the hang watch list (R-FLEET-034)."""
+"""Policy and hang-list writer (Agent Fleet: Policy Tool; Fleet Budget: Meter Commands)."""
 
 from __future__ import annotations
 
 import argparse
+import copy
+import math
+import os
+import shlex
+import shutil
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
 from datetime import datetime
@@ -11,15 +16,15 @@ from io import StringIO
 from pathlib import Path
 from typing import TextIO
 
-from . import cli_tolerance, quartermaster_role, eventlog, file_repair, grant_cli, meter_cli, repair_kinds
+from . import budget, budget_context, cli_tolerance, quartermaster_role, eventlog, file_repair, meter_cli, repair_kinds
 from .errors import EXIT_ERROR, FleetError
 from .herdr import Herdr, Runner, caller_pane, subprocess_runner
 from .names import FLEET_SYNONYMS, default_fleet, require_fleet, require_name
-from .paths import config_dir, state_dir
+from .paths import config_dir
 from .policy import (PolicyStore, get_key, ignored_settings, parse_value, render_wake_sample, with_defaults,
                      require_valid, set_key, unset_key)
 from .watchlist import WatchEdit, edit_watch, load_watch, require_watch_entry
-from .yamlio import dump_yaml, plain
+from .yamlio import dump_yaml, load_yaml, plain
 
 
 @dataclass
@@ -79,8 +84,92 @@ def build_parser() -> cli_tolerance.TolerantParser:
     gate.add_argument("--model", required=True)
     gate.add_argument("--effort", required=True)
     gate.add_argument("--pool", help="The budget pool a cloud seat draws on")
-    grant_cli.add_arguments(sub.add_parser("grant", help="List, add, or remove budget grants"))
     return parser
+
+
+METER_ALLOWLIST = Path(__file__).resolve().parents[2] / "references" / "meter-allowlist.yaml"
+
+
+def _commands(policy: dict) -> dict[str, list[str]]:
+    """Snapshot meter argv by pool for an atomic policy change."""
+    return {pool["name"]: list(pool["meter"]["command"]) for pool in budget.pools(policy) if "meter" in pool}
+
+
+def _command_error(word: str) -> FleetError:
+    return FleetError(f"the meter command {word} is not on the allowlist; the operator sets it")
+
+
+def _allowed_command(command: list[str], policy: dict, env: Mapping[str, str]) -> list[str]:
+    """Validate exact switches and typed values, resolving only the executable's base name on PATH."""
+    readers = load_yaml(METER_ALLOWLIST)["readers"]
+    name = Path(command[0]).name if command else "<empty>"
+    if name not in readers:
+        raise _command_error(name)
+    executable = shutil.which(name, path=env.get("PATH", os.defpath))
+    if executable is None:
+        raise _command_error(name)
+    switches = readers[name]["switches"]
+    index = 1
+    while index < len(command):
+        switch = command[index]
+        if switch not in switches:
+            raise _command_error(switch)
+        form = switches[switch]
+        index += 1
+        if form == "none":
+            continue
+        if index == len(command):
+            raise _command_error(switch)
+        value = command[index]
+        if not _meter_value(value, form, policy):
+            raise _command_error(value)
+        index += 1
+    return [executable, *command[1:]]
+
+
+def _meter_value(value: str, form: str | list[str], policy: dict) -> bool:
+    """Accept only a declared pool, finite number, or listed word."""
+    if isinstance(form, list):
+        return value in form
+    if form == "pool":
+        return value in _commands(policy)
+    if form == "number":
+        try:
+            return math.isfinite(float(value))
+        except ValueError:
+            return False
+    return False
+
+
+def _meter_changes(policy: dict, old: dict[str, list[str]], edges: Io,
+                   keys: tuple[str, ...] = ()) -> list[tuple[budget_context.Context, str]]:
+    """Guard every changed meter, including new pools, before committing; return the audit events."""
+    new = _commands(policy)
+    written = set()
+    for index, pool in enumerate(budget.pools(policy)):
+        prefix = f"budget.pools.{index}.meter.command"
+        if any(key == prefix or key.startswith(prefix + ".") for key in keys):
+            written.add(pool["name"])
+    changes = [(pool, new.get(pool, [])) for pool in dict.fromkeys([*old, *new])
+               if old.get(pool) != new.get(pool) or pool in written]
+    if not changes:
+        return []
+    context = budget_context.resolve(require_fleet(None, edges.env), edges.env, edges.home)
+    holder = quartermaster_role.resolve_role_holder(context.policy, edges.env, edges.home)
+    refusal = f"budget decisions belong to the admiral or configured quartermaster ({holder or 'the operator'})"
+    caller = quartermaster_role.check_pane_caller(edges.env, Herdr(edges.herdr_run), holder, refusal)
+    events = []
+    for name, command in changes:
+        if caller.role != "operator" and name in new:
+            command = _allowed_command(command, policy, edges.env)
+            budget.find_pool(policy, name)["meter"]["command"] = command
+
+        def words(argv):
+            return shlex.join([" ".join(word.split()) for word in argv])
+        if old.get(name) != command:
+            events.append((context, f"METER-COMMAND {name} by {caller.name} "
+                                    f"{words(old.get(name, []))} -> {words(command)}"))
+    return events
 
 
 def _is_operator_only_key(key: str) -> bool:
@@ -99,35 +188,43 @@ def _refuse_operator_key(key: str, env: Mapping[str, str]) -> None:
         raise FleetError(f"{key} is an operator-only setting and cannot be changed from inside a herdr pane")
 
 
-def _set(store: PolicyStore, args: argparse.Namespace, env: Mapping[str, str]) -> str:
+def _set(store: PolicyStore, args: argparse.Namespace, env: Mapping[str, str], edges: Io | None = None) -> str:
     """Set every KEY VALUE pair in one validated write, so a bad pair leaves the policy unchanged."""
-    if args.file is not None:
-        _refuse_operator_key(args.assignments[0], env)
-        return _set_file(store, args.assignments[0], args.file, env)
-    pairs = []
-    for key, raw in zip(args.assignments[0::2], args.assignments[1::2], strict=True):
-        _refuse_grant_key(key)
-        _refuse_operator_key(key, env)
-        pairs.append((key, parse_value(key, raw)))
-    store.edit(lambda policy: _apply_pairs(policy, pairs, env))
+    pairs = _assignment_pairs(args, env)
+    audit = []
+
+    def apply(policy: dict) -> None:
+        old = _commands(policy)
+        _apply_pairs(policy, pairs, env)
+        require_valid(policy, "(not written)")
+        if edges:
+            audit.extend(_meter_changes(policy, old, edges, tuple(key for key, _ in pairs)))
+
+    store.edit(apply)
+    for context, text in audit:
+        eventlog.append(context.log, text, edges.now().timestamp(), eventlog.limits(context.policy))
     return "".join(f"set {key} in {store.policy_path}\n" for key, _ in pairs)
 
 
-def _set_file(store: PolicyStore, key: str, path: Path, env: Mapping[str, str]) -> str:
-    """Set one key from a file, the same way a single KEY VALUE pair is set."""
-    _refuse_grant_key(key)
-    try:
-        value: object = path.read_text(encoding="utf-8")
-    except OSError as error:
-        raise FleetError(f"cannot read {path}: {error.strerror}") from error
-    store.update(key, value, env)
-    return f"set {key} in {store.policy_path}\n"
+def _assignment_pairs(args: argparse.Namespace, env: Mapping[str, str]) -> list[tuple[str, object]]:
+    """Read file values and argument pairs through the same guarded write path."""
+    keys = args.assignments[0::2]
+    for key in keys:
+        _refuse_grant_key(key)
+        _refuse_operator_key(key, env)
+    if args.file is not None:
+        try:
+            return [(keys[0], args.file.read_text(encoding="utf-8"))]
+        except OSError as error:
+            raise FleetError(f"cannot read {args.file}: {error.strerror}") from error
+    return [(key, parse_value(key, raw)) for key, raw in
+            zip(args.assignments[0::2], args.assignments[1::2], strict=True)]
 
 
 def _refuse_grant_key(key: str) -> None:
-    """Refuse a set of budget.grants, which only the guarded grant commands write."""
+    """Refuse a set of budget.grants, which grant records replace."""
     if key == "budget.grants" or key.startswith("budget.grants."):
-        raise FleetError("budget.grants is written only by: grant add and grant remove")
+        raise FleetError("budget.grants is retired; use fleet-budget add grant")
 
 
 def _apply_pairs(policy: dict, pairs: list[tuple[str, object]], env: Mapping[str, str]) -> None:
@@ -136,15 +233,24 @@ def _apply_pairs(policy: dict, pairs: list[tuple[str, object]], env: Mapping[str
         set_key(policy, key, value, env)
 
 
-def _unset(store: PolicyStore, keys: list[str], env: Mapping[str, str]) -> str:
+def _unset(store: PolicyStore, keys: list[str], env: Mapping[str, str], edges: Io | None = None) -> str:
     """Remove every key, in the order given, in one validated write; keys the policy does not hold change nothing."""
     for key in keys:
         _refuse_grant_key(key)
         _refuse_operator_key(key, env)
     probe = store.load() if store.exists() else {}
     held = [key for key in keys if unset_key(probe, key)]
+    audit = []
     if held:
-        store.edit(lambda policy: [unset_key(policy, key) for key in held])
+        def remove(policy):
+            old = _commands(policy)
+            for key in held:
+                unset_key(policy, key)
+            if edges:
+                audit.extend(_meter_changes(policy, old, edges))
+        store.edit(remove)
+    for context, text in audit:
+        eventlog.append(context.log, text, edges.now().timestamp(), eventlog.limits(context.policy))
     return "".join(f"unset {key} in {store.policy_path}\n" if key in held else
                    f"{key} is not set in {store.policy_path}\n" for key in keys)
 
@@ -174,6 +280,25 @@ def _watch(store: PolicyStore, args: argparse.Namespace, now: datetime, stream: 
     return dump_yaml(watch) if watch else "{}\n"
 
 
+def _preflight_set(store: PolicyStore, args: argparse.Namespace, edges: Io) -> None:
+    """Refuse a meter write before even a repair can change the policy file."""
+    if args.command != "set":
+        return
+    for key in args.assignments[0::2]:
+        _refuse_grant_key(key)
+        _refuse_operator_key(key, edges.env)
+    if not store.exists():
+        return
+    if not any(".meter.command" in key for key in args.assignments[0::2]):
+        return
+    policy = copy.deepcopy(store.load())
+    old = _commands(policy)
+    pairs = _assignment_pairs(args, edges.env)
+    _apply_pairs(policy, pairs, edges.env)
+    require_valid(policy, "(not written)")
+    _meter_changes(policy, old, edges, tuple(key for key, _ in pairs))
+
+
 def _set_usage(parser: cli_tolerance.TolerantParser, args: argparse.Namespace) -> None:
     """Reject an odd assignment list, and --file combined with anything but one key."""
     if args.command != "set":
@@ -195,7 +320,7 @@ def _check_arguments(parser: cli_tolerance.TolerantParser, args: argparse.Namesp
 
 def _writes_policy(args: argparse.Namespace) -> bool:
     """Return whether the command explicitly changes policy.yaml."""
-    return args.command in ("set", "unset") or (args.command == "grant" and args.grant_command != "list")
+    return args.command in ("set", "unset")
 
 
 def _writes_watch(args: argparse.Namespace) -> bool:
@@ -221,21 +346,8 @@ def _policy_store(args: argparse.Namespace, edges: Io, fleet: str) -> PolicyStor
     return PolicyStore(directory, reader=reader)
 
 
-def _grant(parser: cli_tolerance.TolerantParser, args: argparse.Namespace, store: PolicyStore, io: Io,
-           log: Path) -> str:
-    """Run a grant command; a grant add's argument errors are usage errors keeping exit code 1."""
-    now = io.now()
-    if args.grant_command == "add":
-        error = grant_cli.add_error(store.load_valid(), args, now)
-        if error:
-            parser.error(error, EXIT_ERROR)
-    herdr = Herdr(io.herdr_run)
-    return grant_cli.run(args, store, now,
-                         lambda policy, pool: grant_cli.guard(policy, pool, io.env, herdr, io.home), log)
-
-
 def run(args: argparse.Namespace, store: PolicyStore, now: datetime, env: Mapping[str, str],
-        home: Path | None = None, *, err: TextIO | None = None) -> str:
+        home: Path | None = None, *, err: TextIO | None = None, edges: Io | None = None) -> str:
     """Run one command and return what it prints."""
     if args.command == "show":
         return dump_yaml(store.load())
@@ -243,9 +355,9 @@ def run(args: argparse.Namespace, store: PolicyStore, now: datetime, env: Mappin
         value = plain(get_key(plain(store.load()), args.key))
         return dump_yaml(value) if isinstance(value, (dict, list)) else f"{value}\n"
     if args.command == "set":
-        return _set(store, args, env)
+        return _set(store, args, env, edges)
     if args.command == "unset":
-        return _unset(store, args.keys, env)
+        return _unset(store, args.keys, env, edges)
     if args.command == "prompt":
         return render_wake_sample(store.load_valid())
     if args.command == "check":
@@ -262,15 +374,15 @@ def main(argv: list[str], io: Io) -> int:
     cli_tolerance.arguments_checked()
     try:
         fleet = require_fleet(args.fleet, io.env)
+        io.env = {**io.env, "FLEET_MONITOR_FLEET": fleet}
         store = _policy_store(args, io, fleet)
+        _preflight_set(store, args, io)
         _repair(store, args, io.err)
         if args.command == "notional-gate":
             return meter_cli.gate_main(args, meter_cli.Io(env=io.env, home=io.home, cwd=io.cwd, now=io.now,
-                                                          out=io.out, err=io.err), policy=store.load_valid())
-        if args.command == "grant":
-            io.out.write(_grant(parser, args, store, io, state_dir(io.env, io.home, fleet) / eventlog.EVENT_LOG))
-        else:
-            io.out.write(run(args, store, io.now(), io.env, io.home, err=io.err))
+                                                          out=io.out, err=io.err, herdr_run=io.herdr_run),
+                                       policy=store.load_valid())
+        io.out.write(run(args, store, io.now(), io.env, io.home, err=io.err, edges=io))
     except (FleetError, file_repair.RepairError) as error:
         print(f"Error: {error}", file=io.err)
         return EXIT_ERROR if isinstance(error, file_repair.RepairError) else error.exit_code

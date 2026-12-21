@@ -33,7 +33,7 @@ class PolicyReadTests(CliCase):
         content = self.policy_bytes()
         path = self.dir / "policy.yaml"
         for command in (("show",), ("get", "prompting"), ("prompt",), ("check",),
-                        ("watch", "show"), ("grant", "list")):
+                        ("watch", "show")):
             with self.subTest(command=command):
                 path.write_bytes(content)
                 before = path.stat()
@@ -111,7 +111,7 @@ class PolicyReadTests(CliCase):
         (old / "policy.yaml").write_bytes(content)
         edges = meter_cli.Io(env=self.env, home=self.home, cwd=self.home, now=lambda: NOW,
                              out=io.StringIO(), err=io.StringIO())
-        self.assertTrue(meter_cli.load_fleet("alpha", edges).policy)
+        self.assertTrue(meter_cli.load_fleet("alpha", edges, resource=False).policy)
         self.assertTrue(old.is_dir())
         self.assertFalse(self.dir.exists())
         self.assertEqual((old / "policy.yaml").read_bytes(), content)

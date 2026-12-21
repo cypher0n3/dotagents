@@ -58,13 +58,16 @@ def add_error(policy: dict, args: argparse.Namespace, now: datetime) -> str | No
     return None
 
 
-def guard(policy: dict, pool: str, env: Mapping[str, str], herdr: Herdr, home: Path) -> dict:
+def guard(policy: dict, pool: str, env: Mapping[str, str], herdr: Herdr, home: Path,
+          *, kind: str = "grant") -> dict:
     """Return granted_by for an allowed caller, or raise FleetError naming who decides budget.
 
     A money pool is the operator's alone, so only a caller outside herdr may grant from it.
     """
     name = quartermaster_role.resolve_role_holder(policy, env, home)
-    holder = None if budget.find_pool(policy, pool).get("money") else name
+    operator_only = kind == "cap" or (kind in ("target", "day-target", "ceiling", "grant")
+                                      and budget.find_pool(policy, pool).get("money"))
+    holder = None if operator_only else name
     refusal = f"budget decisions belong to the admiral or configured quartermaster ({name or 'the operator'})"
     caller = quartermaster_role.check_pane_caller(env, herdr, holder, refusal)
     if caller.role == "operator":
