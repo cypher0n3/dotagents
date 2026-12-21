@@ -68,8 +68,13 @@ class Audience:
 
 
 def _matches(seat: Seat, rule: dict) -> bool:
-    return (bool(rule) and ("name_pattern" not in rule or re.fullmatch(rule["name_pattern"], seat.name) is not None)
-            and ("agent_kind" not in rule or rule["agent_kind"] == seat.kind))
+    return matches_member(rule, seat.name, seat.kind)
+
+
+def matches_member(rule: dict, name: str, kind: str) -> bool:
+    """Match one members entry on the whole name and the agent kind together (Fleet Budget, Pools in Policy)."""
+    return (bool(rule) and ("name_pattern" not in rule or re.fullmatch(rule["name_pattern"], name) is not None)
+            and ("agent_kind" not in rule or rule["agent_kind"] == kind))
 
 
 def read(policy: dict, env: Mapping[str, str], home: Path, herdr: Herdr) -> Audience:

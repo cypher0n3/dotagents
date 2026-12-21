@@ -31,6 +31,15 @@ class GateRecordsTests(unittest.TestCase):
         self.assertIn(expiry, answer.reason)
         self.assertEqual(fake.log, [])
 
+    def test_standing_hold_and_disallowed_model_deny(self):
+        answer = self.fake(record("hold")).decide()
+        self.assertFalse(answer.allowed)
+        self.assertIn("standing", answer.reason)
+        policy = base_policy(pool_entry(allowed_models=[{"model": "big"}]))
+        answer = self.fake(policy=policy).decide()
+        self.assertFalse(answer.allowed)
+        self.assertIn("allows only big", answer.reason)
+
     def test_scopes_expiry_and_supersession(self):
         for scope in ({"agent": "other"}, {"model": ["big"]}, {"effort": "high"}, {"fleet": "beta"}):
             with self.subTest(scope=scope):

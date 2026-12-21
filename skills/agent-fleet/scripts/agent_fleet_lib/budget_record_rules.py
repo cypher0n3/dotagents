@@ -77,7 +77,7 @@ def _value_scope(record: dict) -> None:
 
 def _dates(record: dict, pool: dict) -> None:
     kind = record["kind"]
-    if kind in ("grant", "hold", "day-target") and "until" not in record:
+    if kind in ("grant", "day-target") and "until" not in record:
         raise FleetError(f"{kind} requires until")
     if kind == "day-target":
         if pool.get("unit", "percent") != "percent" or not valid_date(record.get("day")):

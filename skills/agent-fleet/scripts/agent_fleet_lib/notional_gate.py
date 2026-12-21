@@ -8,7 +8,8 @@ from datetime import datetime, time
 from pathlib import Path
 
 from . import (backend_allocation, backend_seats, backend_start, backends, paths, board, budget,
-               budget_checkin, budget_records, cli_tolerance, grants, meter, noidle_log, wallclock)
+               budget_checkin, budget_records, budget_seat_rules, cli_tolerance, grants, meter, noidle_log,
+               wallclock)
 from .errors import FleetError
 from .noidle_outcome import NOTIONAL_TAG
 
@@ -233,15 +234,8 @@ def _burn(io: GateIo, pool: str, allowance: dict | None, reading: meter.Reading,
 
 def matching(io: GateIo, facts: Facts, kind: str) -> list[dict]:
     """Match active seat rules, preferring fleet rules over unscoped rules of that kind."""
-    matches = []
-    for row in budget_records.active(io.records, io.now, pool=facts.pool, fleet=io.fleet):
-        scope = row["scope"]
-        if row["kind"] == kind and scope.get("agent", facts.seat) == facts.seat \
-                and facts.model in scope.get("model", [facts.model]) \
-                and scope.get("effort", facts.effort) == facts.effort:
-            matches.append(row)
-    scoped = [row for row in matches if row["scope"].get("fleet") == io.fleet]
-    return scoped or matches
+    return budget_seat_rules.scoped(io.records, io.now, kind, pool=facts.pool, fleet=io.fleet, seat=facts.seat,
+                                    model=facts.model, effort=facts.effort)
 
 
 def _decide(io: GateIo, facts: Facts) -> str:
@@ -249,7 +243,10 @@ def _decide(io: GateIo, facts: Facts) -> str:
     pool = _pool(io.policy, facts)
     holds = matching(io, facts, "hold")
     if holds:
-        raise Denied(f"hold {holds[0]['id']} until {holds[0]['until']}")
+        raise Denied(budget_seat_rules.hold_reason(holds[0]))
+    refusal = budget_seat_rules.model_refusal(pool, facts.model, facts.effort)
+    if refusal:
+        raise Denied(refusal)
     grant = grants.find_grant(matching(io, facts, "grant"))
     allowance = budget.effective_allowance(pool) if grant else _no_grant_limits(io, pool)
     reading = _read(io, pool, grant)
