@@ -6,11 +6,16 @@ from . import refs
 from .models import Todo, parse_datetime, parse_todo
 
 
+def task_line(todo: Todo, prefix: str) -> str:
+    """Return the status, priority, ID, and assignee line, then the title, without a final line break."""
+    status_marker = {"blocked": "⚠", "done": "✓", "cancelled": "✗"}.get(todo.status, "○")
+    return (f"{prefix}{status_marker} [{todo.priority:8}] {todo.status:12} {todo.id:20} ({todo.assignee_display})\n"
+            f"{prefix}  {todo.title}")
+
+
 def print_task_line(todo: Todo, prefix: str) -> None:
     """Print the status, priority, ID, and assignee line, then the title."""
-    status_marker = {"blocked": "⚠", "done": "✓", "cancelled": "✗"}.get(todo.status, "○")
-    print(f"{prefix}{status_marker} [{todo.priority:8}] {todo.status:12} {todo.id:20} ({todo.assignee_display})")
-    print(f"{prefix}  {todo.title}")
+    print(task_line(todo, prefix))
 
 
 def print_task_tree(task: dict[str, Any], indent: int = 0, show_subtasks: bool = True,

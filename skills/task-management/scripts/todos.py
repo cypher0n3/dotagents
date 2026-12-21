@@ -55,7 +55,7 @@ def run_command(args: argparse.Namespace) -> int:
         "init": lambda: init_file(path, args.title),
         "list": lambda: list_todos(path, args.kind, status_filter=args.status, priority_filter=args.priority,
                                    tag_filter=args.tag, repo_filter=args.repo, ref_filter=args.ref,
-                                   any_ref=args.any, search=args.search),
+                                   any_ref=args.any, search=args.search, show_all=args.all),
         "show": lambda: show_todo(path, args.task_id),
         "add": lambda: add_todo(path, args, args.dry_run),
         "update": lambda: update_todo(path, args.task_id, args, args.dry_run),

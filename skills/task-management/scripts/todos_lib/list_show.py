@@ -2,13 +2,14 @@
 
 from __future__ import annotations
 
+import os
 import sys
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
-from . import ref_config, refs
-from .display import print_task_line, print_task_tree
+from . import cli_tolerance, ref_config, refs
+from .display import print_task_tree, task_line
 from .errors import TodosError
 from .loading import load_view
 from .models import OPEN_STATUSES, TaskFilters, Todo, ancestors, parse_todo, priority_sort_key, require_task
@@ -18,6 +19,7 @@ def list_todos(
     file_path: Path, kind_filter: str, *, status_filter: str | None = None,
     priority_filter: str | None = None, tag_filter: str | None = None, repo_filter: str | None = None,
     ref_filter: list[refs.Spec] | None = None, any_ref: bool = False, search: str | None = None,
+    show_all: bool = False,
 ) -> int:
     """List tasks matching the filters; only open tasks unless a status is given."""
     data = load_view(file_path)
@@ -45,15 +47,15 @@ def list_todos(
         [f"search={search}"] if search else [])
     label = "Todos" if status_filter else "Open todos"
     if not todos:
-        print(f"No {label.lower()} found ({', '.join(filter_parts)})")
-        return 0
-    print(f"{label} ({', '.join(filter_parts)}):\n")
-
-    for todo in todos:
-        print_task_line(todo, "")
-        if todo.blocked_reason:
-            print(f"  BLOCKED: {todo.blocked_reason}")
-        print()
+        line = cli_tolerance.output.summary("no tasks match")
+        text = f"No {label.lower()} found ({', '.join(filter_parts)})\n{line}\n"
+    else:
+        blocks = [task_line(todo, "") + (f"\n  BLOCKED: {todo.blocked_reason}" if todo.blocked_reason else "")
+                  for todo in todos]
+        shown = "\n\n".join(cli_tolerance.output.cap(blocks, show_all, str(file_path)))
+        line = cli_tolerance.output.summary(f"{len(todos)} tasks listed")
+        text = f"{label} ({', '.join(filter_parts)}):\n\n{shown}\n\n{line}\n"
+    cli_tolerance.output.emit(text, sys.stdout, sys.stderr, "todos.py", os.environ)
     return 0
 
 
