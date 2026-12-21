@@ -43,6 +43,7 @@ Peers of a worker lane SHALL keep the lane folders of the peer agents proposal.
 ### R-SETUP-008: Skills Checkout Sync
 
 Fleet setup SHALL ask the operator whether and how to keep the skills checkout current with its upstream or private fork, and SHALL record the answer.
+Before its own scheduled job is installed, the check SHALL list existing user scheduler jobs whose names contain `dotagents` and that `install` did not write, and SHALL ask whether to replace them, so the host does not run two syncs.
 
 ### R-SETUP-009: Skills Checkout Sync Target
 

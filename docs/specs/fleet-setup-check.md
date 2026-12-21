@@ -168,6 +168,9 @@ The answer is recorded in the selected fleet configuration as `setup.skills_sync
 The `skills-sync` item is `missing`, with that step, when no answer is recorded; it is `wrong` when the value is not one of the three or a scheduled answer has no valid time.
 For a scheduled answer on macOS or Linux, the item is `missing` until the scheduler file exists, with a step that names the install command; the check only looks for the file and starts nothing.
 On any other system a scheduled answer is an `info` item that says to schedule `skills_sync.py pull` by hand.
+While no answer is recorded, or a scheduled answer's file does not exist, the item also lists hand-made sync jobs, so installing does not add a second sync.
+A hand-made sync job is a systemd user timer under `${XDG_CONFIG_HOME:-~/.config}/systemd/user/` on Linux, or a launchd agent plist under `~/Library/LaunchAgents/` on macOS, whose file name contains `dotagents` and does not start with the `dotagents-skills-sync-` or `com.dotagents.skills-sync.` names that `install` writes.
+With hand-made jobs listed, a scheduled answer's step asks whether to replace them: stop and remove them by hand, then run the install command.
 A checkout that is not a git clone is an `info` item, since there is nothing to pull.
 
 ### The Command
