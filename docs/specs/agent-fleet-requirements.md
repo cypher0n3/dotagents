@@ -1298,6 +1298,7 @@ Rationale: Short operational notes capture human guidance such as peak-hour slow
 One command-line tool (`fleet_backends.py`) SHALL create, read, update, and delete registry entries and limits, replacing `fleet_monitor_policy.py backends` with no alias, as the registry's only writer apart from the operator's direct edits (R-FLEET-020).
 Each mutating command SHALL validate the resulting registry before an atomic write under the shared lock, SHALL leave the file untouched when invalid, SHALL preserve comments and untouched keys, and SHALL log each change to the event log with the old and new values and without endpoints.
 `add` SHALL refuse a name that already exists and name `set`; the other commands SHALL refuse an unknown name and list the known names.
+`add` and `set` SHALL set a `cloud` entry's `kinds` list (one `--kind` per kind) and SHALL refuse it on a `local` entry.
 `remove` SHALL refuse while any agent entry names the backend, listing those agents.
 A limit move (`limit NAME --move N --from FLEET --to FLEET --ruling LOG:N`) SHALL lower one fleet's limit and raise the other's in one atomic write so the total never changes.
 
