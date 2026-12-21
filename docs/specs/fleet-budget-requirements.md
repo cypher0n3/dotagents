@@ -165,3 +165,56 @@ Rationale: Two live watchers send every stop twice, and turning the old one off 
 The setup check SHALL report a fleet whose policy declares budget pools and which has no active budget watch timer.
 
 Rationale: A declared pool with no watch looks guarded and is not.
+
+### R-FLEET-196: A Free Reset Still Available is Reported
+
+A pool's meter MAY report the free resets the account can still apply and whether one can be applied now, and every check-in SHALL show them for the pool.
+The watch SHALL tell the quartermaster once per window when a reset can be applied and the pool is at or near its limit or is projected to reach it before the reset, and once per day while an available reset is within a configured number of days of its expiry.
+
+Rationale: A free reset that is not applied before it expires is lost, and checking each vendor by hand every day is a chore that gets skipped.
+
+### R-FLEET-197: A Paid Overage Stop Can Quiet Every Seat
+
+A pool, or its hard cap, SHALL be able to make its stop cover every seat on the pool, coordinators included, limiting them to landings, failures, and operator items.
+An amount pool SHALL accept its own alert shares and a fixed amount at which the quartermaster is warned, and a record SHALL be able to expire at another pool's reset.
+
+Rationale: Paid overage is often allowed only up to a small amount until the plan resets, and once it is spent even coordination costs money.
+
+### R-FLEET-198: An Amount Pool to Be Spent in Full is Paced
+
+An amount pool with a window and a target SHALL have a day line, a mark, a behind-pace flag, and projections in its own unit, alongside its cap stop.
+
+Rationale: Credit that does not roll over is lost when it is not spent, and threshold alerts alone never say that spending is falling behind.
+
+### R-FLEET-199: Each Window's and Day's Unused Share is Recorded
+
+The watch SHALL record, at each reset of a pool's window, normal or early, how far the pool ended below its target, and at each local midnight how far it ended below the day's target, and every check-in SHALL show the last window's result for each pool.
+
+Rationale: When unused quota counts as a miss, a shortfall kept in hand-written comments is lost and cannot be compared across windows.
+
+### R-FLEET-200: A Pool Shared Outside the Fleet is Marked
+
+A pool SHALL be able to be marked as shared with users outside the fleet.
+For such a pool, learned cost hints SHALL NOT include its rises, a jump SHALL go only to the quartermaster when no member seat is working, and its stops and check-in entries SHALL say that its usage includes outside use.
+
+Rationale: Outside use otherwise sends jumps to captains who did nothing, inflates cost hints, and makes a stop look like the fleet's own doing.
+
+### R-FLEET-201: A Model Limit That Starts Billing is Alerted
+
+A pool SHALL be able to name the models it limits and the money pool that is charged once it runs out.
+When it reaches its limit, the watch SHALL tell the quartermaster and the captains of the working seats on those models, once per window, naming the money pool now being charged.
+
+Rationale: Seats left on a model whose included limit is spent keep working and quietly spend money with no stop.
+
+### R-FLEET-202: Seat Start Honors Holds and Allowed Models
+
+A hold SHALL be able to stand with no expiry until it is ended, and a pool SHALL be able to list the models and efforts every seat on it may use.
+The seat start command SHALL refuse a seat on a held pool, or with a model or effort the pool does not allow, unless the operator overrides the refusal, in which case it SHALL warn and record the override.
+
+Rationale: Rules such as "never start seats on this pool" bind directed seats too, and a rule nothing checks at seat start is broken without anyone noticing.
+
+### R-FLEET-203: A Host With No Fleet Keeps a Budget
+
+A quartermaster policy that holds only the quartermaster section and its budget SHALL be valid with no fleet, and the budget tool SHALL run records, the check-in, and the watch from it through the same lookup a fleet uses.
+
+Rationale: Pools exist before any fleet does, and declaring them once in the quartermaster's policy lets later fleets refer to them by name.
