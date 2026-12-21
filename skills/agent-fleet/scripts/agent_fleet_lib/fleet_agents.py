@@ -13,7 +13,8 @@ from typing import TextIO
 
 from fleet_config import unique_named
 
-from . import agent_run, backends, cli_tolerance, eventlog, fleet_config, kinds, lane_entry, yaml_lite
+from . import (agent_run, backend_allocation, backends, cli_tolerance, eventlog, fleet_config, kinds,
+               lane_entry, yaml_lite)
 from .errors import EXIT_ERROR, EXIT_USAGE, FleetError
 from .names import FLEET_SYNONYMS, require_fleet
 from .paths import config_dir, state_dir
@@ -37,6 +38,8 @@ class Io:
     now: Callable[[], float]
     out: TextIO
     err: TextIO
+    backend_choice: str | None = None
+    allocation_override: bool = False
     herdr_run: Callable[[list[str]], str] | None = None
     send_run: Callable[[list[str]], tuple[int, str, str]] | None = None
     mono: Callable[[], float] | None = None
@@ -234,12 +237,14 @@ def _agent_parser(agent) -> None:
     launch.add_argument("name")
     launch.add_argument("pane", nargs="?")
     launch.add_argument("--dry-run", action="store_true")
+    launch.add_argument("--over-allocation", action="store_true")
     relaunch = _fleet(commands.add_parser("relaunch", help="Exit an agent and start it again in the same pane"))
     relaunch.add_argument("name")
     relaunch.add_argument("--fresh", action="store_true")
     relaunch.add_argument("--session")
     relaunch.add_argument("--wait", type=float, help="Seconds to wait for a working turn to end")
     relaunch.add_argument("--dry-run", action="store_true")
+    relaunch.add_argument("--over-allocation", action="store_true")
     stop = _fleet(commands.add_parser("stop", help="Exit an agent and leave its tab open"))
     stop.add_argument("name")
     stop.add_argument("--wait", type=float, help="Seconds to wait for a working turn to end")
@@ -299,12 +304,12 @@ def _set(io: Io, args, fleet: str) -> None:
 
 def _metadata_value(key: str, value: str) -> object:
     """Read a specialization list without interpreting its contents or changing launch settings."""
-    if key != "specializations" or not value.startswith("["):
+    if key not in ("specializations", "backend") or not value.startswith("["):
         return value
     try:
         return yaml_lite.loads("value: " + value)["value"]
     except yaml_lite.YamlLiteError as error:
-        raise FleetError(f"invalid specializations list: {error}") from error
+        raise FleetError(f"invalid {key} list: {error}") from error
 
 
 def _assign(io: Io, fleet: str, args, value: object) -> None:
@@ -476,26 +481,31 @@ def _entry_problems(entries: dict, merged: dict, registry: list[dict] | None) ->
         for setting in SETTINGS:
             if not entry.get(setting) or templates.get(setting):
                 continue
-            if setting == "backend" and backends.local_backend(entry, registry) is None:
+            if setting == "backend" and not any(
+                    backends.local_backend({"backend": backend}, registry) is not None
+                    for backend in backend_allocation.names(entry)):
                 continue
             problems.append(f"{name}: kind {entry.get('kind')} has no template for {setting}")
     return problems
 
 
 def _load_registry_and_problems(entries: dict, io: Io, fleet: str) -> tuple[list[dict] | None, list[str]]:
-    wanted = [backend for entry in entries.values() if (backend := backends.entry_backend(entry)) is not None]
-    if not wanted:
-        return None, []
+    wanted = [name for entry in entries.values() for name in backend_allocation.names(entry)]
     try:
         registry = _registry(io, fleet)
     except FleetError as error:
-        return None, [str(error)]
+        return None, [str(error)] if wanted and not io.allocation_override else []
     names = {item["name"] for item in registry}
     problems = []
     for agent, entry in entries.items():
-        backend = backends.entry_backend(entry)
-        if backend is not None and backend not in names:
-            problems.append(f"{agent}: backend {backend} is not in the registry")
+        try:
+            wanted = backend_allocation.candidates(entry, registry)
+        except FleetError as error:
+            problems.append(f"{agent}: {error}")
+            continue
+        for backend in wanted:
+            if backend not in names:
+                problems.append(f"{agent}: backend {backend} is not in the registry")
     return registry, problems
 
 

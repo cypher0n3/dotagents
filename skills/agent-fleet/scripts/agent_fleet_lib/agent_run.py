@@ -12,7 +12,8 @@ from dataclasses import replace
 from pathlib import Path
 from typing import NoReturn
 
-from . import (agent_check, agent_live, agent_permit, backends, cli_tolerance, command_gen, eventlog, kinds,
+from . import (agent_check, agent_live, agent_permit, backend_start, backends, cli_tolerance, command_gen,
+               eventlog, kinds,
                session_move, trust)
 from .agent_target import Api, Plan, Target
 from .errors import FleetError
@@ -41,6 +42,13 @@ class NeedsTrust(cli_tolerance.ToolError):
 
 def run(io, args, fleet: str, api: Api) -> int:
     """Run one agent subcommand."""
+    if args.agent_command in {"launch", "relaunch"}:
+        return backend_start.run(io, args, fleet, api, lambda selected: _with_trust(selected, args, fleet, api))
+    return _with_trust(io, args, fleet, api)
+
+
+def _with_trust(io, args, fleet: str, api: Api) -> int:
+    """A trust dialog is a live start, so retain its backend allocation."""
     try:
         return _run(io, args, fleet, api)
     except NeedsTrust as stop:
@@ -209,6 +217,8 @@ def _load(io, api: Api, name: str, fleet: str) -> Target:
     entries = api.entries(document)
     key = api.find(entries, name)
     entry = dict(entries[key])
+    if io.backend_choice:
+        entry["backend"] = io.backend_choice
     merged = kinds.load_kinds(config.kinds)
     spec = api.kind(merged, str(entry.get("kind", "")))
     if spec is None:

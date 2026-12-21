@@ -1,6 +1,6 @@
 """Agent entries, the backend registry, and the backend section of review wakes (No-Idle Protocol).
 
-Lane limits are visibility only: nothing here leases, locks, or refuses a dispatch by capacity (R-FLEET-054).
+Lane limits inform; agent allocations are enforced at seat start (R-FLEET-054, R-FLEET-194).
 Whether an agent is local comes from its entry, not from the policy (R-FLEET-052, R-FLEET-137).
 """
 
@@ -19,7 +19,7 @@ from urllib.parse import urlsplit
 
 from fleet_config import unique_named
 
-from . import config_paths, fleet_config, schema_lite
+from . import backend_allocation, config_paths, fleet_config, schema_lite
 from .errors import FleetError
 from .paths import REFERENCES, new_place, note_moved
 from .yamlio import load_mapping, plain_mapping
@@ -69,6 +69,8 @@ def _backend_errors(index: int, backend: dict) -> list[str]:
             errors.extend(f"{where}.endpoint: {problem}" for problem in endpoint_problems(backend["endpoint"]))
         if not backend.get("models"):
             errors.append(f"{where}.models: at least one model is required for local backends")
+        if "kinds" in backend:
+            errors.append(f"{where}.kinds: not allowed for local backends")
         load = backend.get("load") or {}
         if load.get("kind") == "prometheus" and not load.get("metric"):
             errors.append(f"{where}.load: kind prometheus requires metric")
@@ -181,6 +183,8 @@ def entry_backend(entry: object) -> str | None:
     if not isinstance(entry, dict):
         return None
     backend = entry.get("backend")
+    if isinstance(backend, list):
+        return backend[0] if len(backend) == 1 else None
     return str(backend) if backend else None
 
 
@@ -226,23 +230,29 @@ def entry_backend_problems(policy: dict, registry: Iterable[dict], path: Path, e
 
     A missing project file has no entries to report.
     """
-    known = {item["name"] for item in registry}
+    registry = list(registry)
     problems: list[str] = []
     for captain in policy["captains"]:
-        problems.extend(_captain_backend_problems(captain, known, path, env))
+        problems.extend(_captain_backend_problems(captain, registry, path, env))
     return problems
 
 
-def _captain_backend_problems(captain: dict, known: set[str], path: Path, env: Mapping[str, str]) -> list[str]:
+def _captain_backend_problems(captain: dict, registry: list[dict], path: Path, env: Mapping[str, str]) -> list[str]:
     """Return one captain's invalid-file or unknown-backend problems."""
     entries, error = work_area_entries(env, captain["work_area"])
     if error:
         return [] if error.startswith(f"no {fleet_config.CONFIG_NAME}") else [error]
+    known = {item["name"] for item in registry}
     problems = []
     for name, entry in entries.items():
-        backend = entry_backend(entry)
-        if backend is not None and backend not in known:
-            problems.append(f"{name} names backend {backend} not in {path}")
+        try:
+            wanted = backend_allocation.candidates(entry, registry)
+        except FleetError as problem:
+            problems.append(f"{name}: {problem}")
+            continue
+        for backend in wanted:
+            if backend not in known:
+                problems.append(f"{name} names backend {backend} not in {path}")
     return problems
 
 
@@ -350,7 +360,8 @@ def backend_line(backend: dict, load: float | None, seats: list[SeatView], limit
     """Return one backend line; it never names the endpoint or notes (R-FLEET-055, R-FLEET-145)."""
     working = working_count(seats) if counts_known else None
     limit_phrase = "no limit" if limit is None else f"limit {limit}"
-    total = len(seats) if counts_known else "unknown"
+    total = backend_allocation.count_live(seats, {seat.name.casefold(): backend["name"] for seat in seats}).get(
+        backend["name"], 0) if counts_known else "unknown"
     agents_phrase = f"agents {total} ({'unknown' if working is None else working} working)"
     if local_backend({"backend": backend["name"]}, [backend]) is None:
         line = f"  {backend['name']}: status {backend['status']}, {agents_phrase}, {limit_phrase}"
@@ -375,7 +386,8 @@ def working_count(seats: list[SeatView]) -> int | None:
 def unassigned_line(seats: list[SeatView]) -> str:
     """Return the unassigned agents line for agents with no backend."""
     working = working_count(seats)
-    return f"  unassigned: agents {len(seats)} ({'unknown' if working is None else working} working)"
+    total = backend_allocation.count_live(seats, {}).get(None, 0)
+    return f"  unassigned: agents {total} ({'unknown' if working is None else working} working)"
 
 
 @dataclass(frozen=True)

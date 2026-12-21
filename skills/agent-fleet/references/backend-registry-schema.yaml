@@ -13,7 +13,7 @@
 #   each local endpoint is an http or https URL with a host and a valid numeric port;
 #   a prometheus load reading names its metric;
 #   lane_limits holders are unique within a backend.
-# The sum of the lane limits need not equal lanes, because limits are visibility only.
+# The sum of the lane limits need not equal lanes; a holder's agents allocation is enforced at seat start.
 
 $schema: https://json-schema.org/draft/2020-12/schema
 title: Backend Registry
@@ -53,6 +53,11 @@ properties:
           description: Models served by a local backend; required and non-empty for local and refused for cloud.
           items:
             type: string
+        kinds:
+          type: array
+          items:
+            type: string
+            minLength: 1
         lanes:
           type: integer
           minimum: 1
@@ -105,6 +110,9 @@ properties:
                 type: integer
                 minimum: 0
                 description: The holder's limit.
+              agents:
+                type: integer
+                minimum: 0
               ruling:
                 type: string
                 pattern: ^[^:\s]+:[0-9]+$

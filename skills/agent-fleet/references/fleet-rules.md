@@ -64,7 +64,7 @@ Wrapper behavior to expect:
 
 ## Lane Limits
 
-- Lane limits are visibility only.
+- Lane limits inform; a fleet's agent allocation on a backend is enforced only when a seat starts.
   Nothing leases, locks, or refuses a dispatch by backend capacity, and nothing enforces your limit.
 - Stay within your fleet's lane limit on each backend, counting your own subagents.
   Read the limit from the `Backends:` section of a wake.

@@ -159,8 +159,14 @@ class BackendUsageTests(unittest.TestCase):
         self.assertEqual(cloud["spare"], 4)
         fleets = {f["fleet"]: f for f in cloud["fleets"]}
         # alpha: t1, t2, t6 (depends on done t7) => 3 ready_tasks
-        self.assertEqual(fleets["alpha"], {"fleet": "alpha", "limit": 4, "working": 1, "spare": 3, "ready_tasks": 3})
-        self.assertEqual(fleets["beta"], {"fleet": "beta", "limit": 2, "working": 1, "spare": 1, "ready_tasks": 0})
+        self.assertEqual(
+            fleets["alpha"],
+            {"fleet": "alpha", "limit": 4, "allocation": 4, "live": 2, "working": 1, "spare": 3, "ready_tasks": 3},
+        )
+        self.assertEqual(
+            fleets["beta"],
+            {"fleet": "beta", "limit": 2, "allocation": 2, "live": 1, "working": 1, "spare": 1, "ready_tasks": 0},
+        )
 
         # Local backends report honest load; Ollama reports unknown + models_loaded.
         self.assertEqual(by_name["gpu-a"]["load"], 2)
