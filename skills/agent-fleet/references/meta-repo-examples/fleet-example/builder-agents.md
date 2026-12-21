@@ -12,7 +12,7 @@ You never review your own work.
 
 ## Task Pickup
 
-- Run kickoff from your own folder; it identifies you from that folder.
+- From your own folder, run the `agent-fleet` skill's `scripts/kickoff.py`, then its `scripts/agent_mail.py drain` until it reports none; kickoff identifies you from that folder.
 - Start only a task that no peer has started; the start is refused when a peer claimed it.
 - Name the child and the branch in your first report.
 

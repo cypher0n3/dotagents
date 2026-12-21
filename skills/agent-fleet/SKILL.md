@@ -49,7 +49,7 @@ When a launch reports `needs_trust`, accept the dialog in the pane, then run the
 
 On first use in a work area, run `fleet_setup_check.py` before kickoff and follow its questions.
 Use `grill-me` to ask its questions one at a time; never assume answers, and rerun the check until it is clean.
-Run `kickoff.py` from your agent folder at the start of every task and after any compaction; identity comes from the folder.
+From your agent folder, run this skill's `scripts/kickoff.py` at the start of every task and after any compaction; identity comes from the folder.
 Run `fleet_agents.py agent check` too, and settle each difference before dispatching.
 Trust kickoff's YAML over memory; `references/kickoff-usage.md` explains it.
 Update your board items with the `task-management` CLI at pickup and at completion.

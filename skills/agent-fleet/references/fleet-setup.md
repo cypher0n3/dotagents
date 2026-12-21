@@ -47,7 +47,11 @@ Follow [Safe-Send Integration](~/.agents/skills/agent-fleet/references/fleet-rul
 
 ## Kickoff
 
-Run `python3 ~/.agents/skills/agent-fleet/scripts/kickoff.py` from your agent folder at task start and after compaction.
+Load the `agent-fleet` skill before any fleet work, and again after compaction; it governs kickoff, inboxes, sending, reporting, and worktrees here.
+
+Re-read every instruction file that applies to you (the user-wide one, the root `AGENTS.md`, your agent folder's `AGENTS.md`, and any `meta.md` or `AGENTS.override.md` for your work) at kickoff, after compaction, and before each task, since they may have changed.
+
+From your agent folder, run the `agent-fleet` skill's `scripts/kickoff.py`, then its `scripts/agent_mail.py drain` until it reports none, at task start and after compaction.
 ```
 
 ## Agent Home Templates
