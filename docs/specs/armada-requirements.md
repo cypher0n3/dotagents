@@ -56,3 +56,9 @@ Tools SHALL accept old lead and coordinator input names permanently as aliases f
 ### R-ARMADA-012: Admiral Resource Boundary
 
 While a quartermaster is present, the admiral SHALL NOT hold or move shared resources.
+
+### R-ARMADA-013: Grand Admiral Precedence
+
+Where a grand admiral is declared, its instructions SHALL win over another admiral's where the two differ.
+A fleet whose owner differs from the grand admiral's owner SHALL follow the grand admiral only after its own owner agrees, and that owner MAY decline.
+A grand admiral SHALL NOT grant escalation or hold authority over another owner's agents, budgets, or machines, and each owner's direction SHALL win for their own fleet.

@@ -14,7 +14,7 @@ from dataclasses import replace
 from pathlib import Path
 from typing import TextIO
 
-from . import lanes, layout, meta, name_repair, names, roles
+from . import captain, lanes, layout, meta, name_repair, names, roles
 from .layout import FleetConfigError, FleetSelectionError
 from .model import DEFAULTS, KEY_NAMES, FleetConfig, validate_layout as _validate
 
@@ -111,6 +111,7 @@ def check_document(path: Path, data: dict, project: Path | None = None) -> None:
     fleet_terms.config(data)
     check_config_path(path)
     _check_schema(path, data)
+    captain.relays(path, data.get("relays"))
     entries = data.get("agents") or {}
     if not isinstance(entries, dict):
         raise FleetConfigError(f"{path}: agents must be a mapping")
@@ -178,6 +179,8 @@ def _layer(path: Path, project: bool = False, fleet: str | None = None, notes: T
             "roles": _mapping(path, "roles", data.get("roles")),
             "meta": meta.parse(path, data.get("meta")), "mail": _mapping(path, "mail", data.get("mail")),
             "work_log": _work_log(path, data.get("work_log")),
+            "relays": captain.relays(path, data.get("relays")),
+            "routine_work": captain.routine_work(data.get("routine_work")),
             "setup": _mapping(path, "setup", data.get("setup")), "kinds": _mapping(path, "kinds", data.get("kinds")),
             "entries": entries, "project": project}
 
@@ -346,7 +349,8 @@ def load(env: Mapping[str, str], cwd: Path, flag: str | None = None,
                          entries, project_path, settings.get("fleet_name"), settings.get("fleet"),
                          settings.get("roles", {}), settings.get("setup", {}),
                          meta=settings.get("meta"), mail=settings.get("mail") or {},
-                         work_log=settings.get("work_log") or {})
+                         work_log=settings.get("work_log") or {}, relays=settings.get("relays") or [],
+                         routine_work=settings.get("routine_work", captain.ROUTINE_WORK))
     _check_roles(project_path, {"roles": config.roles}, entries, work_root)
     return replace(config, entries=lanes.derived_entries(config)) if work_root is not None and entries else config
 

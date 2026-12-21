@@ -22,10 +22,13 @@ from .yamlio import load_mapping
 WORK_LOG_ROOT_FILE = "work-log.yaml"
 
 
-def check_task_board(layout: Layout, report: Report) -> None:
-    """Report agents/_data/todos.yaml: present when it parses as a task file."""
+def check_task_board(layout: Layout, report: Report, standalone: bool = False) -> None:
+    """Report agents/_data/todos.yaml: present when it parses as a task file, optional for a standalone captain."""
     path = layout.data_dir / "todos.yaml"
     relative = path.relative_to(layout.work_root).as_posix()
+    if not path.is_file() and standalone:
+        report.add("task-board", "todos", INFO, f"{relative} is absent; a standalone captain needs no board")
+        return
     if not path.is_file():
         report.add("task-board", "todos", MISSING, f"{relative} is missing",
                    step("The captain dispatches work from the task board.", "Create the task board now?",

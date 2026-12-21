@@ -47,6 +47,11 @@ def planned(spec: dict, cwd: str, home: Path, *, name: str) -> Move | None:
     return Move(old, new, dict(files))
 
 
+def transcripts_folder(files: dict, user_home: Path, folder: Path) -> Path:
+    """Return where a kind with these session_files keeps the sessions it started in folder."""
+    return _expand(files["transcripts"], user_home, folder)
+
+
 def move(plan: Move, user_home: Path, session: str, *, name: str) -> tuple[Path, Path]:
     """Move <id>.jsonl and any <id>/ folder to the home's folder and return both folders. Never overwrite."""
     if not _UUID.fullmatch(session or ""):

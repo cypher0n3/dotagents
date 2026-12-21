@@ -143,6 +143,7 @@ class FleetWorld:
         self.tabs: list[dict] | None = []
         self.workspaces: list[dict] | None = []
         self.rename_ok = True
+        self.rename_error = ""
         self.herdr_calls: list[list[str]] = []
         self.tails: dict[str, str] = {}
         self.screens: dict[str, str] = {}
@@ -181,10 +182,8 @@ class FleetWorld:
         self.herdr_calls.append(list(argv))
         if self.herdr_down:
             raise herdr.HerdrUnavailable("connection refused")
-        if argv[:3] == ["agent", "rename", "--help"]:
-            if not self.rename_ok:
-                raise herdr.HerdrUnavailable("unknown command rename")
-            return "usage\n"
+        if argv[:2] == ["agent", "rename"]:
+            return self.rename(argv[2:])
         if argv[:2] == ["status", "--json"]:
             return json.dumps({"server": {"socket": str(self.base / "herdr.sock")}})
         if argv[:2] == ["workspace", "list"] and self.workspaces is None:
@@ -208,6 +207,21 @@ class FleetWorld:
                 raise herdr.HerdrUnavailable(f"no pane {argv[2]}")
             return self.tails[argv[2]]
         raise herdr.HerdrUnavailable(f"unexpected herdr call {argv}")
+
+    def rename(self, args: list[str]) -> str:
+        """Answer `herdr agent rename --help`, or give the agent on a pane a new name, failing with rename_error."""
+        herdr = lib("herdr")
+        if not self.rename_ok:
+            raise herdr.HerdrUnavailable("unknown command rename")
+        if args == ["--help"]:
+            return "usage\n"
+        if self.rename_error or len(args) != 2:
+            raise herdr.HerdrUnavailable(self.rename_error or f"unexpected herdr call {args}")
+        pane, name = args
+        for record in self.agents:
+            if record["pane_id"] == pane:
+                record["name"] = name
+        return "{}\n"
 
     def proc(self, argv: list[str], env: dict | None) -> tuple[int, str, str]:
         self.calls.append(list(argv))

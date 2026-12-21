@@ -101,3 +101,38 @@ The hang watch SHALL NOT flag a watcher's idleness as a hang, and SHALL still fl
 The architect role SHALL record a ruling made without an operator decision as a decision card's recommendation and silent default, and SHALL NOT answer that card.
 Work SHALL be allowed to proceed on that silent default while the fleet is within its budget pace.
 A draft specification written from an interim ruling SHALL carry an interim note with the ruling's date and no reference to the decision log.
+
+### R-ROLE-023: Standalone Captain
+
+A fleet configuration whose agents map holds a captain and no other agent SHALL be a valid fleet led by a standalone captain, which keeps the `captain` role, its `name@fleet` identity, and its inbox.
+The setup check and the configuration check SHALL accept it without a fleet monitor, a task board, or an envoy, and adding seats later SHALL NOT move the captain's folder.
+
+Rationale: A host that runs one long-lived agent needs the captain's tooling and rules without pretending to have a fleet.
+
+### R-ROLE-024: Standalone Captain Duties
+
+The rules SHALL state that a standalone captain applies rollouts, keeps its host current, takes directed tasks, and reports, and that it does not dispatch, review a board, or wake seats.
+
+### R-ROLE-025: Task Force
+
+A standalone captain that deploys a task force SHALL run the full fleet machinery for the task force's lifetime: seats in the normal layout, the task board, inboxes, the fleet monitor, and the dispatch rules.
+The owner, or the admiral the captain reports to, SHALL be able to direct it to deploy one; that direction SHALL NOT count as routine work and SHALL NOT be limited by the relays or routine work lists, and anyone else SHALL be told to ask the owner.
+Teardown SHALL close every seat, stop the fleet monitor, and return the captain to zero seats, and there SHALL be no lighter supervision mode.
+
+### R-ROLE-026: Host Captain Skills Sync Default
+
+For a standalone captain with no recorded skills sync answer, the setup check SHALL take the daily scheduled pull instead of asking, by default 30 minutes after the daily private fork sync when one is configured and otherwise at 05:00 local time, and SHALL ask only to install that job.
+The operator SHALL be able to set another time with `setup.skills_sync_at` and opt out by recording `kickoff` or `manual`.
+
+### R-ROLE-027: Trusted Relays
+
+Every captain's fleet configuration SHALL accept a `relays` list of `name@fleet` identities that may hand the captain routine work, empty by default so that only the owner may.
+The setup check SHALL ask for the list while the key is absent.
+A captain SHALL answer work from anyone not listed with "ask the owner", and a relay SHALL never grant an approval.
+
+### R-ROLE-028: Routine Work List
+
+The fleet configuration SHALL accept a `routine_work` list naming what relays may hand a captain, from a closed vocabulary.
+Its default SHALL be status reports, read-only checks, written plans, and syncing the dotagents checkout, and a list that is set SHALL replace the default so that the operator can remove any entry.
+Any other work, such as stopping seats, changing configuration, patching, or rebooting, SHALL go to the owner.
+Kickoff SHALL show a captain its relays and routine work.

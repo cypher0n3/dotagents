@@ -6,6 +6,7 @@ import hashlib
 import re
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import TextIO
 
@@ -14,6 +15,11 @@ from .hygiene import GitRunner
 
 ANSWERS = ("scheduled", "kickoff", "manual")
 TIME_PATTERN = re.compile(r"^([01][0-9]|2[0-3]):[0-5][0-9]$")
+# A standalone captain's daily pull time when setup records none (spec: fleet-roles.md, Standalone Captain).
+STANDALONE_AT = "05:00"
+_CRON = re.compile(r"cron:\s*[\"']?([0-5]?[0-9])\s+([01]?[0-9]|2[0-3])\s")
+_PLIST_TIME = re.compile(r"<key>Hour</key>\s*<integer>(\d+)</integer>\s*<key>Minute</key>\s*<integer>(\d+)</integer>")
+_TIMER_TIME = re.compile(r"^OnCalendar=\*-\*-\* (\d\d):(\d\d)", re.MULTILINE)
 SCRIPTS = Path(__file__).resolve().parents[1]
 SCRIPT = SCRIPTS / "skills_sync.py"
 REFERENCES = SCRIPTS.parent / "references"
@@ -148,6 +154,50 @@ def recorded(setup: Mapping) -> tuple[str, str, str]:
     if answer == "scheduled" and not (isinstance(at, str) and TIME_PATTERN.match(at)):
         return answer, "", f"setup.skills_sync_at is {at!r}, not a 24-hour HH:MM time"
     return answer, at if answer == "scheduled" else "", ""
+
+
+def effective(setup: Mapping, standalone: bool, default_at: str = STANDALONE_AT) -> tuple[str, str, str]:
+    """Return recorded() for the answer in force: a standalone captain with no answer is scheduled daily."""
+    if not standalone or setup.get("skills_sync") is not None:
+        return recorded(setup)
+    return recorded({"skills_sync": "scheduled", "skills_sync_at": setup.get("skills_sync_at", default_at)})
+
+
+def standalone_at(checkout: Path, system: str, env: Mapping[str, str]) -> str:
+    """Return 30 minutes after the private-fork sync's daily time, in local time, else STANDALONE_AT.
+
+    The fork sync's time is the checkout's GitHub workflow cron, in UTC, else the local runner's installed time.
+    """
+    workflow = checkout / ".github" / "workflows" / "private-fork-sync.yml"
+    found = _CRON.search(workflow.read_text(encoding="utf-8")) if workflow.is_file() else None
+    if found:
+        minute, hour = int(found[1]), int(found[2])
+        start = datetime.now(timezone.utc).replace(hour=hour, minute=minute, second=0, microsecond=0).astimezone()
+    else:
+        local = _runner_time(system, env)
+        if local is None:
+            return STANDALONE_AT
+        start = datetime.now().replace(hour=local[0], minute=local[1], second=0, microsecond=0)
+    return (start + timedelta(minutes=30)).strftime("%H:%M")
+
+
+def _runner_time(system: str, env: Mapping[str, str]) -> tuple[int, int] | None:
+    """Return the hour and minute of the installed local private-fork runner, read from its scheduler file."""
+    if not env.get("HOME"):
+        return None
+    if system == "Darwin":
+        for path in sorted((Path(env["HOME"]) / "Library" / "LaunchAgents").glob(
+                "com.dotagents.private-fork-sync.*.plist")):
+            found = _PLIST_TIME.search(path.read_text(encoding="utf-8"))
+            if found:
+                return int(found[1]), int(found[2])
+    if system == "Linux":
+        base = Path(env.get("XDG_CONFIG_HOME") or Path(env["HOME"]) / ".config") / "systemd" / "user"
+        for path in sorted(base.glob("dotagents-private-fork-sync-*.timer")):
+            found = _TIMER_TIME.search(path.read_text(encoding="utf-8"))
+            if found:
+                return int(found[1]), int(found[2])
+    return None
 
 
 @dataclass(frozen=True)

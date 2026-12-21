@@ -107,7 +107,7 @@ def _fallback(ctx: Context, captain: dict, seats: list[Seat]) -> CaptainLookup:
     return CaptainLookup(None, [ambiguous_warning(found)] if found.seats else [])
 
 
-def _refreshed_anchor(ctx: Context, name: str, seat: Seat) -> dict | None:
+def refreshed_anchor(ctx: Context, name: str, seat: Seat) -> dict | None:
     """Return the anchor to save after a name match, or None when the saved one is current.
 
     The server instance is read only when the pane, terminal, kind, or cwd changed, or when the saved anchor has
@@ -140,7 +140,7 @@ def find_captain(ctx: Context, captain: dict) -> CaptainLookup:
     seats = [seat for seat in ctx.seats if workspace and seat.workspace == workspace]
     exact = unique_named_seat(seats, name)
     if exact is not None:
-        return CaptainLookup(exact, notes, _refreshed_anchor(ctx, name, exact))
+        return CaptainLookup(exact, notes, refreshed_anchor(ctx, name, exact))
     anchored = _anchored(ctx, name)
     if anchored is not None and anchored.seat is not None:
         return CaptainLookup(anchored.seat, notes + anchored.warnings, anchored.anchor)

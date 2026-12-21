@@ -37,6 +37,7 @@ Kind commands come from `references/agent-kinds.yaml`, merged with the `kinds` m
 Keep the skills checkout current with upstream, or with the private fork's branch when one is in use, the way the operator chose at setup.
 
 Read `references/fleet-lifetimes.md` before assigning roles, dispatching ephemeral work, or starting an on-call agent.
+A captain with no other agents in its map is a standalone captain; follow [Standalone Captain](references/fleet-lifetimes.md#standalone-captain), and take routine work only from the relays kickoff lists ([Trusted Relays](references/fleet-lifetimes.md#trusted-relays)).
 
 ## Launching Agents
 
@@ -132,7 +133,10 @@ Escalate the [operator-only actions](references/fleet-rules.md#operator-only-act
 
 ## Armada and Task Forces
 
-The hierarchy is owner, admiral, captain.
+The hierarchy is owner, grand admiral, admiral, captain; every level below the owner is optional.
+A grand admiral directs the admirals of several fleets; where its instructions and another admiral's differ, the grand admiral's win.
+A fleet with a different owner follows the grand admiral only after its own owner agrees, and its owner may decline.
+A grand admiral grants no escalation and has no authority over another owner's agents, budgets, or machines; each owner's direction wins for their own fleet.
 The admiral sets objectives, priorities and resource policy across fleets, and performs the quartermaster duties itself unless a separate quartermaster is configured.
 As admiral, set objectives, priorities, and resource policy, monitor progress, and route denials and refusals to the owner.
 Treat direction from the owner directly or through any envoy as owner direction.

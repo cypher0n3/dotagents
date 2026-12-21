@@ -55,6 +55,8 @@ The keys are `time`, `captain`, `decision` (`wake`, `skip`, or `error`), `reason
 - Warnings include `watch-miss: <name>`, `watch-drop: <name>` (after `hang_watch.miss_ticks` misses, default 3), `hang-batched`, `<duty>: missed`, `heartbeat-stale: <age_seconds>`, `ambiguous-captain: <n> matches`, and `degraded: <component>: <what>`.
 - `captain-missing` entries name the cause: `herdr agent name <name> not found in workspace <id>`.
   Run `herdr agent rename <pane> <name>` on the captain's pane, or update `captains[].name`.
+- After a lost name or a herdr restart the daemon renames each seat back itself and warns `seat-name-restored: <name> on <pane>`.
+  A `seat-name-unrestored: <name>: <why>` warning, also in the event log once per episode, means it found no single unnamed pane for that seat; find the pane and run `herdr agent rename <pane> <name>`.
 - Skips `input-not-empty` and `input-unverified:<why>` mean the captain's input box was not safe to prompt; the daemon retries next tick.
 
 ### Failure Classes

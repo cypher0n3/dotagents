@@ -46,7 +46,7 @@ class WorkspaceLabelTests(InstanceCase):
         self.world.tails["w7:p1"] = "out\n"
         self.tick()
         self.assertEqual(self.last()["decision"], "wake")
-        self.assertEqual(self.daemon.state["captain_anchor"]["captain"]["pane_id"], "w7:p1")
+        self.assertEqual(self.daemon.state["seat_anchor"]["captain"]["pane_id"], "w7:p1")
 
     def test_an_unknown_label_is_missing(self) -> None:
         self.policy["captains"][0]["workspace_label"] = "gone"
@@ -78,7 +78,7 @@ class AnchorTests(InstanceCase):
 
     def test_a_name_match_records_the_anchor(self) -> None:
         self.tick()
-        self.assertEqual(self.daemon.state["captain_anchor"]["captain"],
+        self.assertEqual(self.daemon.state["seat_anchor"]["captain"],
                          {"server_instance": INSTANCE, "pane_id": "w1:p1", "terminal_id": "term_1", "kind": "claude",
                           "cwd": "/work", "session": "s1"})
 
@@ -89,18 +89,18 @@ class AnchorTests(InstanceCase):
         self.world.agents[0] = anchored("w1:p1", session="s2")
         self.tick(4000)
         self.assertEqual(server_instance.instance.call_count, 1)
-        self.assertEqual(self.daemon.state["captain_anchor"]["captain"]["session"], "s2")
+        self.assertEqual(self.daemon.state["seat_anchor"]["captain"]["session"], "s2")
         self.world.agents[0] = anchored("w1:p1", cwd="/moved")
         self.tick(4000)
         self.assertEqual(server_instance.instance.call_count, 2)
-        self.assertEqual(self.daemon.state["captain_anchor"]["captain"]["cwd"], "/moved")
+        self.assertEqual(self.daemon.state["seat_anchor"]["captain"]["cwd"], "/moved")
 
     def test_an_anchor_without_an_instance_retries_once_per_window(self) -> None:
         self.instance = ""
         self.tick()
-        self.assertEqual(set(self.daemon.state["captain_anchor"]["captain"]),
+        self.assertEqual(set(self.daemon.state["seat_anchor"]["captain"]),
                          {"server_instance", "pane_id", "terminal_id", "kind", "cwd", "session"})
-        self.assertEqual(self.daemon.state["captain_anchor"]["captain"]["server_instance"], "")
+        self.assertEqual(self.daemon.state["seat_anchor"]["captain"]["server_instance"], "")
         restarted = self.live_daemon()
         restarted.tick()
         self.assertEqual(server_instance.instance.call_count, 2)
@@ -111,14 +111,16 @@ class AnchorTests(InstanceCase):
         self.instance = INSTANCE
         self.tick(WINDOW)
         self.assertEqual(server_instance.instance.call_count, 4)
-        self.assertEqual(self.daemon.state["captain_anchor"]["captain"]["server_instance"], INSTANCE)
+        self.assertEqual(self.daemon.state["seat_anchor"]["captain"]["server_instance"], INSTANCE)
         self.tick(WINDOW)
         self.assertEqual(server_instance.instance.call_count, 4)
+        self.world.rename_error = "rename refused"
         self.drop_name()
         self.tick(4000)
         self.assertEqual(self.world.prompts()[-1][3], "w1:p1")
 
     def test_the_anchor_finds_a_captain_whose_name_was_dropped(self) -> None:
+        self.world.rename_error = "rename refused"
         self.tick()
         self.drop_name()
         self.tick(4000)
@@ -136,14 +138,16 @@ class AnchorTests(InstanceCase):
         self.assertNotIn("herdr agent rename", self.wake_text())
 
     def test_a_new_session_on_the_anchor_is_the_same_captain_and_logged(self) -> None:
+        self.world.rename_error = "rename refused"
         self.tick()
         self.drop_name(session="s2")
         self.tick(4000)
         self.assertEqual(self.last()["decision"], "wake")
         self.assertIn("captain-session-changed: captain: s1 -> s2", self.last()["warnings"])
-        self.assertEqual(self.daemon.state["captain_anchor"]["captain"]["session"], "s2")
+        self.assertEqual(self.daemon.state["seat_anchor"]["captain"]["session"], "s2")
 
     def test_a_server_change_voids_the_anchor(self) -> None:
+        self.world.rename_error = "rename refused"
         self.tick()
         self.instance = "5151:7"
         self.drop_name()
@@ -151,6 +155,7 @@ class AnchorTests(InstanceCase):
         self.assertTrue(self.last()["skip_reason"].startswith("captain-missing:"))
 
     def test_an_unknown_server_instance_voids_the_anchor_with_a_note(self) -> None:
+        self.world.rename_error = "rename refused"
         self.instance = ""
         self.tick()
         self.drop_name()

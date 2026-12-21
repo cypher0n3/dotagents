@@ -2,7 +2,7 @@
 
 ## Promotion and Terms
 
-Traces To: R-ARMADA-001 through R-ARMADA-012 in [Armada Requirements](armada-requirements.md)
+Traces To: R-ARMADA-001 through R-ARMADA-013 in [Armada Requirements](armada-requirements.md)
 
 This specification promotes the armada draft and its eight owner answers from revision `f6e44ee`.
 The captain brief authorizes the shipped renames now, superseding the draft's earlier instruction to wait for the pending batch change.
@@ -14,6 +14,7 @@ The existing [fleet specification](agent-fleet.md) defines individual fleet tool
 - Armada: cooperating fleets.
 - Quartermaster: an optional seat that takes from the admiral the duty of managing shared finite resources across fleets: compute, API rate limits and quotas, tokens, coding subscription budgets, model availability, and concurrent execution capacity.
 - Admiral: the standing role giving strategic direction: cross-fleet priorities, objectives, competing-priority resolution, resource policy, progress monitoring, and task-force formation and dissolution; it also performs the quartermaster duties unless a separate quartermaster is configured.
+- Grand admiral: an optional role above the admirals of several fleets; see [Grand Admiral](#grand-admiral).
 - Task force: a temporary group of agents from several fleets for one objective.
 
 The envoy stays an agent role, not a hierarchy level, and works with the owner inside one fleet.
@@ -35,6 +36,15 @@ With neither an admiral nor a quartermaster, fleets keep configured shares and n
 
 Repository hygiene counts, seat watching, cross-host messaging support, and the shared repository update relay belong to the admiral as shared infrastructure, or to a configured quartermaster.
 This assigns operational responsibility without adding a cross-host transport.
+
+## Grand Admiral
+
+Traces To: R-ARMADA-013
+
+A grand admiral directs the admirals of several fleets.
+Where its instructions and another admiral's differ, the grand admiral's win.
+A fleet with a different owner follows the grand admiral only after its own owner agrees, and its owner may decline.
+A grand admiral grants no escalation and has no authority over another owner's agents, budgets, or machines; each owner's direction wins for their own fleet.
 
 ## Messaging
 
