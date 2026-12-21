@@ -243,6 +243,22 @@ class Scheduler:
         return bool(files) and all(path.is_file() for path in files)
 
 
+def hand_made_jobs(system: str, env: Mapping[str, str]) -> list[Path]:
+    """Return user scheduler jobs named for dotagents that install did not write (docs/specs/fleet-setup-check.md)."""
+    home = Path(env["HOME"])
+    if system == "Darwin":
+        folder, suffix, own = home / "Library" / "LaunchAgents", ".plist", "com.dotagents.skills-sync."
+    elif system == "Linux":
+        folder = Path(env.get("XDG_CONFIG_HOME") or home / ".config") / "systemd" / "user"
+        suffix, own = ".timer", "dotagents-skills-sync-"
+    else:
+        return []
+    if not folder.is_dir():
+        return []
+    return sorted(path for path in folder.iterdir() if path.suffix == suffix and "dotagents" in path.name
+                  and not path.name.startswith(own))
+
+
 def _template(path: Path) -> Path:
     """Return the template a scheduler file is rendered from."""
     return REFERENCES / "skills-sync" / f"{path.suffix[1:]}.tmpl"

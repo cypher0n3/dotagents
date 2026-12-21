@@ -242,12 +242,14 @@ The tool supports these subcommands:
 
 - `list [--type local|cloud]`: prints the entries in YAML, with limits and notes, optionally filtered by type.
 - `show NAME`: prints one entry in YAML, with its limits and notes.
-- `add NAME --type TYPE --lanes N [--ruling LOG:N] [--status S] [--notes TEXT] [--endpoint URL] [--model M ...]`: creates a new entry, with `status` defaulting to `available`.
+- `add NAME --type TYPE --lanes N [--ruling LOG:N] [--status S] [--notes TEXT] [--endpoint URL] [--model M ...] [--kind KIND ...]`: creates a new entry, with `status` defaulting to `available`.
   Refuses a name that already exists and names `set`.
+  `--kind` sets the entry's `kinds` list, and the registry validation refuses it on a `local` entry.
 - `set NAME KEY VALUE`: changes one scalar setting (`lanes`, `status`, `notes`, `endpoint`, or `type`).
   `set NAME lanes N [--ruling LOG:N]` updates total lanes.
   `set NAME models --model M [--model M ...]` replaces the model list.
-  `set NAME load --kind KIND --path PATH [--metric NAME]` sets how live load is read for a local backend.
+  `set NAME load --kind KIND --path PATH [--metric NAME]` sets how live load is read for a local backend, and takes exactly one `--kind`.
+  `set NAME kinds --kind KIND [--kind KIND ...]` replaces a cloud entry's `kinds` list, and the registry validation refuses it on a `local` entry.
 - `unset NAME KEY`: clears an optional setting (`notes` or `load`).
 - `limit NAME FLEET N --ruling LOG:N`: sets one fleet's limit on the backend.
 - `limit NAME FLEET --remove`: removes one fleet's limit from the backend.

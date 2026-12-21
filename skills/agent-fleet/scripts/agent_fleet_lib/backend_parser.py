@@ -37,13 +37,15 @@ def build_parser() -> cli_tolerance.TolerantParser:
     add.add_argument("--notes")
     add.add_argument("--endpoint")
     add.add_argument("--model", action="append", dest="models")
+    add.add_argument("--kind", action="append", dest="kinds", help="Agent kind a cloud entry serves; repeatable")
 
     setter = sub.add_parser("set", help="Change one setting on a backend entry")
     setter.add_argument("name")
     setter.add_argument("key")
     setter.add_argument("value", nargs="?")
     setter.add_argument("--model", action="append", dest="models")
-    setter.add_argument("--kind")
+    setter.add_argument("--kind", action="append", dest="kinds",
+                        help="One load kind for `load`, or each agent kind for `kinds`")
     setter.add_argument("--path")
     setter.add_argument("--metric")
     setter.add_argument("--ruling")

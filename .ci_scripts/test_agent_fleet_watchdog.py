@@ -29,13 +29,22 @@ class FakeUnits:
     def __init__(self) -> None:
         self.enabled = "enabled"
         self.active = "active"
+        self.etime = "1-00:00:00"
+        self.pid = "4242"
+        self.launchd = ""
         self.calls: list[list[str]] = []
 
     def __call__(self, argv: list[str]) -> tuple[int, str, str]:
         self.calls.append(list(argv))
+        if argv == ["ps", "-o", "etime=", "-p", self.pid]:
+            return 0, f"  {self.etime}\n", ""
         if argv[:2] == ["launchctl", "print"] and len(argv) == 3:
+            if self.launchd:
+                return 0, f"{argv[2]} = {{\n\tstate = {self.launchd}\n\tpid = {self.pid}\n}}\n", ""
             label = argv[2].rsplit("/", 1)[1]
             return 113, "", f'Could not find service "{label}" in domain for user gui'
+        if argv[:5] == ["systemctl", "--user", "show", "-p", "MainPID"]:
+            return 0, f"{self.pid}\n", ""
         verb = argv[2]
         if argv[:2] != ["systemctl", "--user"] or verb not in ("is-enabled", "is-active"):
             raise AssertionError(f"state-changing or unknown scheduler call: {argv}")
@@ -239,6 +248,71 @@ class EpisodeTests(WatchdogCase):
         (self.config / "policy.yaml").unlink()
         self.assertEqual(self.check()[0], 1)
         self.assertIn("Error:", self.err)
+
+
+class StartupGraceTests(WatchdogCase):
+    """A missing heartbeat right after the daemon starts is not stale until the startup grace passes (issue #129)."""
+
+    def setUp(self) -> None:
+        super().setUp()
+        (self.state / "state.yaml").unlink()
+
+    def test_missing_heartbeat_within_default_grace_raises_nothing(self) -> None:
+        self.units.etime = "00:25"
+        code, report = self.check()
+        self.assertEqual((code, report["actions"], self.alerts()), (0, [], []))
+        self.assertEqual(report["startup_grace"], f"daemon started 25s ago; grace {2 * TICK}s")
+        self.assertIn(["systemctl", "--user", "show", "-p", "MainPID", "--value", "fleet-monitor@alpha.service"],
+                      self.units.calls)
+
+    def test_missing_heartbeat_after_grace_opens_the_card(self) -> None:
+        self.units.etime = "20:01"
+        code, report = self.check()
+        self.assertEqual((code, report["actions"]), (3, ["opened daemon-stale:alpha"]))
+        self.assertNotIn("startup_grace", report)
+
+    def test_policy_sets_the_grace(self) -> None:
+        self.policy["watchdog_startup_grace_seconds"] = 20
+        self.write_policy()
+        self.units.etime = "00:25"
+        self.assertEqual(self.check()[0], 3)
+        self.policy["watchdog_startup_grace_seconds"] = 3700
+        self.write_policy()
+        self.units.etime = "01:01:00"
+        self.assertEqual(self.check()[0], 0)
+
+    def test_old_heartbeat_within_grace_opens_the_card(self) -> None:
+        self.units.etime = "00:25"
+        self.beat(2 * TICK + 1)
+        self.assertEqual(self.check()[1]["actions"], ["opened daemon-stale:alpha"])
+
+    def test_unit_down_within_grace_opens_the_card(self) -> None:
+        self.units.etime = "00:25"
+        self.units.active = "failed"
+        self.assertEqual(self.check()[1]["actions"], ["opened daemon-stale:alpha"])
+        self.assertIn("Episode: daemon-down", self.alerts()[0].read_text(encoding="utf-8"))
+
+    def test_unreadable_age_stays_stale(self) -> None:
+        for etime in ("", "soon", "1-2-3:00"):
+            with self.subTest(etime=etime):
+                self.units.etime = etime
+                self.assertEqual(self.check()[0], 3)
+        self.units.etime, self.units.pid = "00:25", "0"
+        self.assertEqual(self.check()[0], 3)
+
+    def test_macos_reads_the_launchd_pid(self) -> None:
+        self.units.launchd = "running"
+        self.units.etime = "00:25"
+        code, report = self.check("Darwin")
+        self.assertEqual((code, report["actions"]), (0, []))
+        self.assertIn(["ps", "-o", "etime=", "-p", "4242"], self.units.calls)
+        self.units.etime = "02:00:00"
+        self.assertEqual(self.check("Darwin")[0], 3)
+
+    def test_etime_forms(self) -> None:
+        for text, seconds in (("05", None), ("01:05", 65), ("02:01:05", 7265), ("3-02:01:05", 266465)):
+            with self.subTest(text=text):
+                self.assertEqual(units.elapsed_seconds(text), seconds)
 
 
 class ReviewFixTests(WatchdogCase):

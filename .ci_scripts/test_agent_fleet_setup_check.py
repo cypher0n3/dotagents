@@ -332,6 +332,21 @@ class SetupCheckTest(unittest.TestCase):
         self.assertEqual(item(document, "names", "role-captain")["status"], "wrong")
         self.assertEqual(item(document, "names", "captain")["status"], "missing")
 
+    def test_admiral_acts_as_captain_when_there_is_none(self) -> None:
+        self.world.write_config(CONFIG.replace("  captain:\n    role: captain\n", "  flagship:\n    role: admiral\n"))
+        _, document, _, _ = self.world.run("--fleet", "demo")
+        entry = item(document, "names", "captain")
+        self.assertEqual(entry["status"], "present")
+        self.assertIn("admiral flagship acts as captain", entry["detail"])
+
+    def test_missing_captain_names_both_options(self) -> None:
+        self.world.write_config(CONFIG.replace("role: captain", "role: chief"))
+        _, document, _, _ = self.world.run("--fleet", "demo")
+        entry = item(document, "names", "captain")
+        self.assertEqual(entry["status"], "missing")
+        self.assertIn("role captain", entry["detail"])
+        self.assertIn("role admiral", entry["detail"])
+
     def test_project_role_is_accepted(self) -> None:
         self.world.write_config(CONFIG.replace("role: captain", "role: chief")
                                 + "roles:\n  chief:\n    purpose: Leads project work.\n"
@@ -411,6 +426,39 @@ class SetupCheckTest(unittest.TestCase):
         self.world.units = {"is-enabled": "enabled", "is-active": "failed"}
         _, document, _, _ = self.world.run("--fleet", "demo")
         self.assertEqual(item(document, "daemon", "fleet-monitor")["status"], "wrong")
+
+    def test_boot_order_cycle_is_wrong_and_names_the_unit_and_fix(self) -> None:
+        self.world.units = {"is-enabled": "enabled", "is-active": "active", "verify": (
+            "default.target: Found ordering cycle on fleet-monitor@demo.service/start\n"
+            "default.target: Found dependency on herdr.service/start\n"
+            "default.target: Found dependency on default.target/start\n"
+            "default.target: Job fleet-monitor@demo.service/start deleted to break ordering cycle")}
+        _, document, _, _ = self.world.run("--fleet", "demo")
+        entry = item(document, "daemon", "boot-order")
+        self.assertEqual(entry["status"], "wrong")
+        self.assertIn("herdr.service", entry["detail"])
+        self.assertIn("fleet-monitor@demo.service", entry["detail"])
+        self.assertIn("After=default.target", entry["detail"])
+
+    def test_boot_order_without_a_cycle_is_present(self) -> None:
+        self.world.units = {"is-enabled": "enabled", "is-active": "active", "verify": ""}
+        _, document, _, _ = self.world.run("--fleet", "demo")
+        self.assertEqual(item(document, "daemon", "boot-order")["status"], "present")
+
+    def test_boot_order_is_not_applicable_without_systemd(self) -> None:
+        calls: list[list[str]] = []
+        for system, code in (("Darwin", 0), ("Linux", 127)):
+            with self.subTest(system=system):
+                report = lib("setup_report").Report()
+
+                def run(argv: list[str], code: int = code) -> tuple[int, str, str]:
+                    calls.append(argv)
+                    return code, "", ""
+                lib("setup_agents").check_boot_order(system, run, "demo", report)
+                entry = item({"items": report.items}, "daemon", "boot-order")
+                self.assertEqual(entry["status"], "info")
+                self.assertIn("not applicable", entry["detail"])
+        self.assertEqual([argv[0] for argv in calls], ["systemd-analyze"])
 
     def test_daemon_needs_a_fleet_name(self) -> None:
         code, document, _, _ = self.world.run()

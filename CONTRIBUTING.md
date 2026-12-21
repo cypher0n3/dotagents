@@ -66,6 +66,8 @@ See [`.ci_scripts/README.md`](.ci_scripts/README.md) for what each validator che
 
 Run `just setup` once in every fresh clone or worktree: the custom markdownlint rules it fetches into `.markdownlint-rules/` and the `.venv` it creates are not committed, so a new worktree has neither and `just ci` fails its Markdown lint until they exist.
 
+Commit every file that starts with `#!` as executable, Git mode `100755`, with `git update-index --chmod=+x <path>` or `chmod +x`; `just ci` fails on one that is not.
+
 Do not modify [`.markdownlint.yml`](.markdownlint.yml), [`.markdownlint-cli2.jsonc`](.markdownlint-cli2.jsonc), [`.flake8`](.flake8), [`.pylintrc`](.pylintrc), or [`bandit.yaml`](bandit.yaml), and do not add lint suppressions, to make a check pass.
 If a rule is genuinely wrong for a case, raise that as its own discussion.
 

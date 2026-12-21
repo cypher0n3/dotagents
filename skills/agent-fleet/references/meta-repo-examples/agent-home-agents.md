@@ -18,7 +18,7 @@ The more specific file wins.
 
 ## Task Pickup
 
-- Run the kickoff script at the start of every task and after any compaction.
+- From your agent folder, run the `agent-fleet` skill's `scripts/kickoff.py`, then its `scripts/agent_mail.py drain` until it reports none, at the start of every task and after any compaction.
 - Take the tasks on the board assigned to Builder, and start only one that no peer has started.
 - Name the child and the branch in your first report.
 
@@ -31,7 +31,7 @@ The more specific file wins.
 
 ## Inbox
 
-Read briefs from your own inbox folder only, move each to its `read/` folder after you act on it, and send replies by the fleet's send tool.
+Read briefs from your own inbox folder only, with the `agent-fleet` skill's `scripts/agent_mail.py drain`, which moves each to its `read/` folder, and send replies by the fleet's send tool.
 
 ## Reporting
 
