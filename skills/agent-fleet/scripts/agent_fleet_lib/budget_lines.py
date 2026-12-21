@@ -138,7 +138,7 @@ def _baseline(readings: list[Reading], current: Reading, window: Window, line: D
 
 
 def projection(readings: list[Reading], current: Reading, window: Window, line: DayLine,
-               step: float = 1) -> Projection:
+               step: float = 1, *, limit: float = 100) -> Projection:
     """Project from the value in force three hours ago, or state the shorter available baseline."""
     baseline, at = _baseline(readings, current, window, line)
     hours = (current.read_at - at).total_seconds() / 3600
@@ -149,10 +149,10 @@ def projection(readings: list[Reading], current: Reading, window: Window, line: 
     daily = _project(current, line.end, rate, step)
     whole = _project(current, window.resets_at, rate, step)
     exhausts = None
-    if current.used + step >= 100:
+    if current.used + step >= limit:
         exhausts = current.read_at
     elif rate.high > 0:
-        exhausts = current.read_at + timedelta(hours=(100 - current.used - step) / rate.high)
+        exhausts = current.read_at + timedelta(hours=(limit - current.used - step) / rate.high)
     if exhausts is not None and exhausts >= window.resets_at:
         exhausts = None
     return Projection("ok", hours, rate, daily, whole, _flag(daily, line.day_target),

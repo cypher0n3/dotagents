@@ -70,8 +70,9 @@ class CheckinTests(CheckinCase):
         self.assertNotIn("behind_pace", pro["flags"])
         self.assertEqual((cash["used"], cash["unit"], cash["budget"]), (30, "amount", 50))
         self.assertEqual(cash["thresholds"], [{"percent": 50, "amount": 25}, {"percent": 90, "amount": 45}])
-        for field in ("day_target", "mark", "pace"):
-            self.assertNotIn(field, cash)
+        # An amount pool with a target is paced in its own unit (Fleet Budget, Amount Pools).
+        self.assertEqual(cash["target"], 80)
+        self.assertIn(cash["pace"], ("on the mark", "over", "behind"))
 
     def test_window_command_and_drift_preserve_stop_line(self):
         data = yamlio.load_yaml(self.policy_path)
