@@ -234,9 +234,10 @@ A pool whose newest reading is unreadable, or whose last readable reading is old
 The last readable reading is the newer of the pool's last readable METER line and its `last_sample` in `budget-watch.yaml`, since a live watch tick moves `last_sample` while it logs no METER line for an unchanged value.
 The pool is never dropped from a result, and its usage is never taken as zero or as the last value without the marker.
 The watch counts each pool's failed reads in a row in `budget-watch.yaml`, and a readable, fresh reading sets the count to 0.
-When the count reaches `meter_down_reads`, the watch logs `METER-DOWN <pool> <reason>` and tells the quartermaster, once in a local day, and marks the pool down (R-FLEET-205).
-Failed reads before that send nothing.
-The first readable reading after a pool is marked down logs `METER-UP <pool>`, tells the quartermaster, and clears the mark; a readable reading of a pool not marked down sends nothing.
+When the count reaches `meter_down_reads`, the watch logs `METER-DOWN <pool> <reason>`, tells the quartermaster, and marks the pool down, once for each outage (R-FLEET-205).
+Failed reads before that, and after it while the pool is marked down, send nothing.
+The first readable reading after a METER-DOWN logs `METER-UP <pool>`, tells the quartermaster, and clears the mark, so each outage gets one of each; a readable reading of a pool not marked down sends nothing.
+Watch state written before failure counts existed is read as not down.
 The watch waits for each pool's meter for its `meter.timeout_seconds` ([Meter Reader](agent-fleet.md#meter-reader)), which the operator sets for each pool (R-FLEET-206).
 Alerts that need a current reading are skipped for a pool that has none, and the exit code of the run is 3.
 

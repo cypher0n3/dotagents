@@ -93,8 +93,18 @@ class ErrorTests(WatchCase):
             self.failures(3)
             self.advance(40)
             self.tick()
-        self.assertEqual(self.names("METER-DOWN"), ["boss"])
+        self.assertEqual(self.names("METER-DOWN"), ["boss", "boss"])
         self.assertEqual(self.names("METER-UP"), ["boss", "boss"])
+
+    def test_old_down_mark_without_failure_count_sends_no_up(self):
+        self.tick()
+        state = yamlio.load_yaml(self.state_path)
+        state["pools"]["pro"]["down"] = True
+        state["pools"]["pro"].pop("failures")
+        self.state_path.write_text(yamlio.dump_yaml(state), encoding="utf-8")
+        self.advance(40)
+        self.tick()
+        self.assertEqual(self.names("METER-UP"), [])
 
     def test_failures_below_the_threshold_send_nothing(self):
         self.tick()
