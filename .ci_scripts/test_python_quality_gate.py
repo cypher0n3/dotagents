@@ -5,11 +5,12 @@ from __future__ import annotations
 
 import contextlib
 import io
+import subprocess
 import unittest
 from unittest import mock
 
 import python_quality_gate
-from python_quality_gate import uncovered_python_paths
+from python_quality_gate import scripts_without_exec_bit, uncovered_python_paths
 from scratch_env import make_temp_dir
 
 ROOTS = [".ci_scripts", "scripts", "skills"]
@@ -33,6 +34,59 @@ class PythonQualityGateTest(unittest.TestCase):
         self.assertEqual(uncovered_python_paths(paths, [*ROOTS, "extra/tool"]), ["extra/other.py"])
 
 
+class ExecBitTest(unittest.TestCase):
+    STARTS = {"run.sh": b"#!", "lib.py": b"\"\"", "tool.py": b"#!", "empty": b""}
+
+    def test_only_plain_files_that_start_with_a_shebang_are_reported(self) -> None:
+        entries = [("100644", "tool.py"), ("100644", "run.sh"), ("100644", "lib.py"), ("100644", "empty"),
+                   ("100755", "tool.py"), ("120000", "run.sh")]
+        self.assertEqual(scripts_without_exec_bit(entries, self.STARTS.__getitem__), ["run.sh", "tool.py"])
+
+    def test_executable_scripts_pass(self) -> None:
+        self.assertEqual(scripts_without_exec_bit([("100755", "run.sh")], self.STARTS.__getitem__), [])
+
+
+class ExecBitRepositoryTest(unittest.TestCase):
+    """Runs the check against a real throwaway Git repository."""
+
+    def setUp(self) -> None:
+        self.base = make_temp_dir(self)
+        subprocess.run(["git", "init", "-q"], cwd=self.base, check=True)
+        (self.base / "run.sh").write_text("#!/bin/sh\necho hi\n", encoding="utf-8")
+        (self.base / "notes.md").write_text("# notes\n", encoding="utf-8")
+        subprocess.run(["git", "add", "run.sh", "notes.md"], cwd=self.base, check=True)
+        subprocess.run(["git", "update-index", "--chmod=-x", "run.sh"], cwd=self.base, check=True)
+
+    def check(self) -> tuple[int, str, str]:
+        out, err = io.StringIO(), io.StringIO()
+        with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+            code = python_quality_gate.check_exec_bits(self.base)
+        return code, out.getvalue(), err.getvalue()
+
+    def test_a_script_without_the_bit_fails_naming_it_and_the_fix(self) -> None:
+        code, _, err = self.check()
+        self.assertEqual(code, 1)
+        self.assertIn("  run.sh\n", err)
+        self.assertNotIn("notes.md", err)
+        self.assertIn("git update-index --chmod=+x", err)
+
+    def test_setting_the_bit_passes(self) -> None:
+        subprocess.run(["git", "update-index", "--chmod=+x", "run.sh"], cwd=self.base, check=True)
+        code, out, _ = self.check()
+        self.assertEqual(code, 0)
+        self.assertIn("mode 100755", out)
+
+    def test_a_tracked_file_missing_from_the_work_tree_is_skipped(self) -> None:
+        (self.base / "run.sh").unlink()
+        self.assertEqual(self.check()[0], 0)
+
+    def test_without_git_it_fails_with_a_message(self) -> None:
+        with mock.patch.object(python_quality_gate.subprocess, "run", side_effect=FileNotFoundError("git")):
+            code, _, err = self.check()
+        self.assertEqual(code, 1)
+        self.assertIn("cannot list tracked files", err)
+
+
 class PythonQualityGateMainTest(unittest.TestCase):
     def setUp(self) -> None:
         self.base = make_temp_dir(self)
@@ -47,6 +101,7 @@ class PythonQualityGateMainTest(unittest.TestCase):
     def run_main(self, tracked: list[str]) -> tuple[int, str, str]:
         out, err = io.StringIO(), io.StringIO()
         with mock.patch.object(python_quality_gate, "tracked_python_paths", return_value=tracked), \
+                mock.patch.object(python_quality_gate, "tracked_modes", return_value=[]), \
                 contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
             code = python_quality_gate.main()
         return code, out.getvalue(), err.getvalue()
@@ -61,6 +116,18 @@ class PythonQualityGateMainTest(unittest.TestCase):
         code, _, err = self.run_main(["extra/b.py"])
         self.assertEqual(code, 1)
         self.assertIn("  extra/b.py", err)
+
+    def test_a_script_without_the_bit_fails_main_even_when_the_roots_pass(self) -> None:
+        (self.base / ".ci_scripts/a.py").write_text("#!/usr/bin/env python3\n", encoding="utf-8")
+        out, err = io.StringIO(), io.StringIO()
+        plain = [("100644", ".ci_scripts/a.py")]
+        with mock.patch.object(python_quality_gate, "tracked_python_paths", return_value=[".ci_scripts/a.py"]), \
+                mock.patch.object(python_quality_gate, "tracked_modes", return_value=plain), \
+                contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+            code = python_quality_gate.main()
+        self.assertEqual(code, 1)
+        self.assertIn("all tracked Python files covered", out.getvalue())
+        self.assertIn("  .ci_scripts/a.py", err.getvalue())
 
     def test_missing_git_fails_with_a_message(self) -> None:
         err = io.StringIO()
