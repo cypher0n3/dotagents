@@ -6,7 +6,7 @@ This specification defines how the fleet records, reads, paces, and enforces the
 It builds on the existing [Meter Reader](agent-fleet.md#meter-reader), [Notional Work Gate](agent-fleet.md#notional-work-gate), fleet event log, inbox paths, and sender, and adds no second reader, log, or delivery path.
 The requirements are in [Budget Records and Watch Requirements](fleet-budget-requirements.md#budget-records-and-watch-requirements).
 
-Traces To: R-FLEET-101 through R-FLEET-117, R-FLEET-188 through R-FLEET-193
+Traces To: R-FLEET-101 through R-FLEET-117, R-FLEET-188 through R-FLEET-193, R-FLEET-196
 
 Status: being built; the policy grants in [Budget Allowance Policy](agent-fleet.md#budget-allowance-policy) stay in force until `fleet_budget.py` lands.
 
@@ -67,6 +67,8 @@ The shared `budget` mapping gains:
 - `jump_points`: number, minimum 0, default 5; the rise between two watch readings that counts as a jump.
 - `restop_points`: number, minimum 0, default 0.5; how far the day's target must move, up or down, to arm a second STOP or BREACH on the same day.
 - `amount_alert_percents`: list of numbers, default `[50, 90]`; the shares of an amount pool's budget at which the watch alerts.
+- `reset_near_points`: number, minimum 0, default 5; how close to 100 a pool must be for a free reset to be worth applying, as [Early and Free Resets](#early-and-free-resets) states.
+- `reset_expiry_days`: number, minimum 0, default 3; how many days before an available reset expires the watch starts to remind the quartermaster of it.
 - `quiet_days`: list of local dates, optional; days on which the pool is not expected to spend (speculative, see [Optional Parts](#optional-parts)).
 
 `budget.quiet_hours` is unchanged and now also shapes the day line.
@@ -161,6 +163,9 @@ The [Meter Reader](agent-fleet.md#meter-reader) changes in these ways.
 - The reader accepts `used_percent` that is lower than the previous one, and a meter whose vendor interface returns alternating windows is made reliable by its own command, which samples more than once and prints the highest reading of the window it reports.
 - A meter whose vendor reports no reset for a window that has not started prints the read time as `window_start` and the read time plus the window's length as `resets_at`.
 - Two window times that differ by no more than the window tolerance are the same time, since a vendor may compute them anew on each request; the reader writes a METER line for a change of window only past that tolerance, and not for the moving times of a [pending window](#window-objects).
+- A meter may also print `resets_available`, an integer of at least 0, the free resets the account can still apply itself; `resets_applicable`, a boolean, true when one can be applied now; and `resets_expire_at`, a timestamp with a time zone, when the first available reset expires.
+  Each is optional and stands alone, and a value of the wrong type makes the reading unreadable.
+  The METER line carries them after `resets=` as `free_resets=<n>`, `applicable=<true or false>`, and `free_expires=<timestamp>`, each only when the meter printed it, and a change in any of them is a change of the reading.
 - A reading that is unreadable or stale stays visible, as [Unreadable and Stale Pools](#unreadable-and-stale-pools) states.
 
 ### Window Objects
@@ -288,11 +293,13 @@ pools:
     rate_per_hour: {low: 0.4, high: 1.1}
     projected: {low: 71, high: 96}
     flags: []
+    free_resets: {available: 1, applicable: false, expires_at: 2026-12-20T00:00:00Z}
 alerts_today: []
 ```
 
 - `records` lists every active record with its expiry, so every quartermaster check-in shows the rules in force.
 - `pools` has one entry for every pool in the policy, with `status` `ok`, `stale`, or `unknown`, and `flags` from `over_pace`, `behind_pace`, `reset_mismatch`, `stale`, `unknown`, `early_reset`, and `stop_pending`.
+- `free_resets` is present when the pool's last readable reading reports any of the free reset values, with `available`, `applicable`, and `expires_at`, each null when the meter did not print it.
 - `stop_pending` is set for a pool at or past D whose STOP marker the watch has not set, so a blocked or failed delivery shows in the next check-in as an action.
 - `alerts_today` lists the alerts the watch logged today, with each one's recipients and outcomes.
 - An amount pool has `used`, `unit`, its budget, and its thresholds, and no day line, mark, or pace flags.
@@ -366,6 +373,13 @@ When the window object reports `early_reset`, the watch logs `EARLY-RESET <pool>
 This replaces the daily early-reset check, since the watch sees it within five minutes.
 The quartermaster decides the spend-before plan.
 
+A free reset the meter reports as available is the account's own to apply, so the watch tells the quartermaster when one is worth using:
+
+- RESET-USABLE: when `resets_applicable` is true on a percent pool and usage is at or past `100 - reset_near_points`, or the high end of the pool's projection at `resets_at` of [Projections](#projections) reaches 100, the watch logs `RESET-USABLE <pool> used=<u> available=<n> resets=<resets_at>` and tells the quartermaster, once for each window.
+- RESET-EXPIRING: when `resets_available` is above 0 and the meter reports `resets_expire_at` no more than `reset_expiry_days` days ahead, the watch logs `RESET-EXPIRING <pool> available=<n> expires=<resets_expire_at>` and tells the quartermaster, once for each local day.
+
+A meter that reports neither value gets neither alert, and the quartermaster, not the watch, applies a reset.
+
 ### Delivery Book
 
 Every message the watch sends goes through the daemon's sender, as every other herdr prompt does, and its outcome is recorded in `budget-watch.yaml` under the alert's key and the recipient: `delivered`, `blocked`, `missing`, or the error code.
@@ -389,7 +403,7 @@ It takes the same lock as a live tick and uses the same exit codes.
 
 The first line of every alert names who was prompted and who relays:
 `STOP <pool> used=<u> day_target=<D> cap=<c or none> prompted=<names or nobody> relays=<quartermaster name>`.
-The `BREACH`, `FLOOR`, `JUMP`, `AMOUNT`, `AMOUNT-STOP`, `EARLY-RESET`, `WINDOW-DRIFT`, `METER-DOWN`, `METER-UP`, `CARRIED`, `DELIVERY`, and `BUDGET-ADD` lines are written through the event log writer like every other line.
+The `BREACH`, `FLOOR`, `JUMP`, `AMOUNT`, `AMOUNT-STOP`, `EARLY-RESET`, `RESET-USABLE`, `RESET-EXPIRING`, `WINDOW-DRIFT`, `METER-DOWN`, `METER-UP`, `CARRIED`, `DELIVERY`, and `BUDGET-ADD` lines are written through the event log writer like every other line.
 
 ### Timers and Setup
 
@@ -488,3 +502,4 @@ These parts are speculative, and each can be cut without touching the rest:
 - [R-FLEET-191: One Day's Line Can Be Set](fleet-budget-requirements.md#r-fleet-191-one-days-line-can-be-set)
 - [R-FLEET-192: The Watch Can Be Compared Before It Takes Over](fleet-budget-requirements.md#r-fleet-192-the-watch-can-be-compared-before-it-takes-over)
 - [R-FLEET-193: A Pool Without a Running Watch Is Reported](fleet-budget-requirements.md#r-fleet-193-a-pool-without-a-running-watch-is-reported)
+- [R-FLEET-196: A Free Reset Still Available Is Reported](fleet-budget-requirements.md#r-fleet-196-a-free-reset-still-available-is-reported)

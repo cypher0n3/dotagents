@@ -1009,7 +1009,7 @@ Rationale: The quartermaster decides budget, and a card would put budget trackin
 
 ## Budget Records and Watch Requirements
 
-These requirements, R-FLEET-101 through R-FLEET-117 and R-FLEET-188 through R-FLEET-193, are in [Fleet Budget Requirements](fleet-budget-requirements.md).
+These requirements, R-FLEET-101 through R-FLEET-117, R-FLEET-188 through R-FLEET-193, and R-FLEET-196, are in [Fleet Budget Requirements](fleet-budget-requirements.md).
 
 ### R-FLEET-194: A Fleet's Agent Allocation is Enforced at Seat Start
 

@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import os
 from dataclasses import asdict, dataclass
-from datetime import date, datetime, timezone, tzinfo
+from datetime import date, datetime, timedelta, timezone, tzinfo
 from pathlib import Path
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
@@ -159,6 +159,32 @@ def _amount_scope(tick: Tick, scope: str, excluded: set[str]) -> list[dict]:
         result.append(alert(tick, "AMOUNT-STOP", {"spent": used, "cap": cap},
                             tick.audience.stop(tick.pool, scope, excluded), scope=scope))
     return result
+
+
+def free_resets(tick: Tick) -> list[dict]:
+    """Tell the quartermaster when a free reset is worth applying or is about to expire."""
+    current, settings = tick.current, tick.policy["budget"]
+    result = []
+    if current.resets_applicable and tick.pool.get("unit", "percent") == "percent" and _near_limit(tick):
+        values = {"used": current.used, "available": current.resets_available
+                  if current.resets_available is not None else "unknown", "resets": meter.fmt(tick.window.resets_at)}
+        result.append(alert(tick, "RESET-USABLE", values, [tick.audience.holder]))
+    expires = current.resets_expire_at
+    if (current.resets_available and expires is not None
+            and expires - current.read_at <= timedelta(days=settings.get("reset_expiry_days", 3))):
+        values = {"available": current.resets_available, "expires": meter.fmt(expires)}
+        result.append(alert(tick, "RESET-EXPIRING", values, [tick.audience.holder]))
+    return result
+
+
+def _near_limit(tick: Tick) -> bool:
+    if tick.current.used >= 100 - tick.policy["budget"].get("reset_near_points", 5):
+        return True
+    line = budget_lines.day_line(tick.window, baseline(tick), rules_for(tick, ""), tick.current.read_at,
+                                 tick.calendar)
+    projected = budget_lines.projection(tick.history, tick.current, tick.window, line,
+                                        tick.pool["meter"].get("step", 1)).window_projected
+    return projected is not None and projected.high >= 100
 
 
 def window_alerts(tick: Tick) -> list[dict]:

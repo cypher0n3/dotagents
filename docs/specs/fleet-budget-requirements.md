@@ -165,3 +165,10 @@ Rationale: Two live watchers send every stop twice, and turning the old one off 
 The setup check SHALL report a fleet whose policy declares budget pools and which has no active budget watch timer.
 
 Rationale: A declared pool with no watch looks guarded and is not.
+
+### R-FLEET-196: A Free Reset Still Available is Reported
+
+A pool's meter MAY report the free resets the account can still apply and whether one can be applied now, and every check-in SHALL show them for the pool.
+The watch SHALL tell the quartermaster once per window when a reset can be applied and the pool is at or near its limit or is projected to reach it before the reset, and once per day while an available reset is within a configured number of days of its expiry.
+
+Rationale: A free reset that is not applied before it expires is lost, and checking each vendor by hand every day is a chore that gets skipped.
