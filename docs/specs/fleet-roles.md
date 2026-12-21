@@ -202,6 +202,50 @@ A watcher is an agent with the `watcher` role: it watches seats, notifications, 
 It is normally `persistent`, always running and waiting, and it is idle by design.
 The hang watch never flags a watcher's idleness as a hang, though it still flags a missing pane and a watcher that stops mid-task.
 
+## Standalone Captain
+
+Traces To: R-ROLE-023, R-ROLE-024, R-ROLE-025, R-ROLE-026, R-ARMADA-010
+
+A standalone captain is a captain with zero seats, not a new role.
+Its fleet configuration's `agents` map holds exactly one entry, the captain, found by `role: captain` or, in a map with no `role` keys, by the name `captain` without regard to case; the shared reader's `standalone_captain` returns that name, else nothing.
+It keeps its `name@fleet` identity, inbox, and home, so coordinators relay to it as to any captain.
+
+What changes with no seats:
+
+- The setup check reports the `daemon` area's fleet monitor, a missing task board, and a missing envoy as `info`, not as findings; a board that exists is still checked.
+- Kickoff treats a missing board as no tasks rather than an error, and leaves out the captain's `evergreen` section.
+- The rules keep its duties to rollouts, upkeep of its host's checkouts, timers, and services, directed tasks from the owner or a trusted relay, and reports; dispatch, board review, and seat wakes have nothing to act on.
+  An optional local task list uses the task-management skill without the fleet board.
+
+The host-captain skills sync default: with no `setup.skills_sync` answer recorded, a standalone captain's answer is `scheduled` at `setup.skills_sync_at`, and the `skills-sync` item asks only to install the job with `skills_sync.py install --at <time>`.
+Without `setup.skills_sync_at`, the time is 30 minutes after the daily [private fork sync](private-forks.md#scheduling), in local time, so the pull follows it: the `cron` of `.github/workflows/private-fork-sync.yml` in the skills checkout, read as UTC, else the hour and minute of an installed local runner's launchd plist or systemd timer.
+With neither, the time is `05:00` local.
+Recording `kickoff` or `manual` opts out, and kickoff reports the same effective answer.
+
+### Task Force
+
+A task force is a set of seats a standalone captain deploys for one piece of work, using the lifetimes that already exist: on-call entries in the `agents` map or ephemeral seats under [Ephemeral Agents](#ephemeral-agents).
+The owner directs a deployment, or the admiral the captain reports to, named by `captains[].admiral` in the fleet policy ([Optional Hierarchy and Role Resolution](agent-fleet.md#optional-hierarchy-and-role-resolution)), as for an armada task force under R-ARMADA-010.
+An admiral's direction is not routine work, and the `relays` and `routine_work` lists do not limit it; a request from anyone else gets "ask the owner".
+While it is deployed the captain runs the full fleet: seats in the normal layout, the board, inboxes, a fleet monitor policy and running unit as [Fleet Monitor Setup](../../skills/agent-fleet/references/fleet-monitor-setup.md) describes, and the dispatch rules.
+Teardown runs the clean close for every seat, stops the fleet monitor unit, and removes the task force's on-call entries, which returns the captain to zero seats; the captain's folder never moves.
+Growing into a full fleet is the same first step without the teardown.
+
+## Trusted Relays and Routine Work
+
+Traces To: R-ROLE-027, R-ROLE-028
+
+Two optional top-level keys of the [fleet configuration](fleet-config.md#configuration-schema) apply to every captain of the fleet:
+
+- `relays`: a list of `name@fleet` identities, each part a safe name, unique without regard to case.
+  Unset or empty, only the owner hands the captain work.
+- `routine_work`: a list of distinct items from `status-report`, `read-only-check`, `written-plan`, and `dotagents-sync` (a fast-forward of the dotagents checkout plus its reinstall).
+  Unset, it is all four; a set list replaces the default, and any other item is a configuration error.
+
+A captain takes an item on its routine list from a listed relay as from the owner, answers anything else from a relay, and any work from a sender who is not listed, with "ask the owner", and treats no relay message as an approval.
+The setup check's `names` area reports `relays` as `missing` while the key is absent, with a step asking who may relay, recommending only the owner (`relays: []`).
+Kickoff prints a `relays` section for the captain with both lists.
+
 ## Architect Interim Rulings
 
 Traces To: R-ROLE-022

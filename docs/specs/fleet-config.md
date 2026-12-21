@@ -16,7 +16,7 @@ The built-in agent kinds stay in `skills/agent-fleet/references/agent-kinds.yaml
 
 ## Configuration Schema
 
-Traces To: R-FLEET-067, R-FLEET-068, R-FLEET-126, R-PEER-008, R-ROLE-002, R-ROLE-011, R-ROLE-019
+Traces To: R-FLEET-067, R-FLEET-068, R-FLEET-126, R-PEER-008, R-ROLE-002, R-ROLE-011, R-ROLE-019, R-ROLE-027, R-ROLE-028
 
 The file is a YAML mapping.
 Every key is optional, and the block shows each default, for every fleet:
@@ -38,6 +38,7 @@ kinds: {}
 - `setup`: setup answers, including `envoy: declined` under [Fleet Setup Check](fleet-setup-check.md), and `skills_sync` with `skills_sync_at` under [Skills Sync](fleet-setup-check.md#skills-sync).
 - `agents`: the optional map of intended agent setup, defined in [Agents Map](#agents-map).
   It is read from the selected file.
+- `relays` and `routine_work`: who may hand the fleet's captains routine work and what that work may be, defined in [Trusted Relays and Routine Work](fleet-roles.md#trusted-relays-and-routine-work).
 - `meta`: the optional block that makes the fleet a meta fleet, defined in [Meta and Fleet Keys](#meta-and-fleet-keys).
 - `mail`: the optional block of [Agent Mail](agent-mail.md) settings; its one key, `drain_limit`, an integer of at least 1, is how many messages `agent_mail.py drain` prints at most, 10 when unset.
 - `work_log`: the optional block of [Work Log](work-log.md#storage) settings; its one key, `root`, an absolute path or a path starting with `~/`, is the work log root, the default root when unset.
