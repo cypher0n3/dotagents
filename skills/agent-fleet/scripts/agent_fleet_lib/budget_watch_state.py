@@ -15,7 +15,8 @@ from .yamlio import atomic_write, dump_yaml, plain
 NUMBER = {"type": "number"}
 TEXT = {"type": "string"}
 SAMPLE = {"type": "object", "required": ["used", "read_at", "window"], "additionalProperties": False,
-          "properties": {"used": NUMBER, "read_at": TEXT, "window": TEXT}}
+          "properties": {"used": NUMBER, "read_at": TEXT, "window": TEXT, "target": NUMBER, "day_target": NUMBER,
+                         "spent": NUMBER}}
 ALERT = {"type": "object", "required": ["day", "kind", "pool", "window", "scope", "line", "values", "text",
                                         "recipients", "outcomes", "complete", "logged", "inbox"],
          "additionalProperties": False,

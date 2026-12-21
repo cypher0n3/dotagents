@@ -384,7 +384,7 @@ Any other placeholder in a template is a configuration error that names the temp
 
 `agent` commands:
 
-- `agent launch NAME [PANE]` starts a listed agent that is not running.
+- `agent launch NAME [PANE]` starts a listed agent that is not running; it and `agent relaunch` take `--over-allocation` and `--budget-override`, the operator's overrides.
 - `agent relaunch NAME [--fresh] [--session ID]` exits the agent and starts it again in the same pane, resuming its session by default.
 - `agent stop NAME` exits the agent and leaves its tab open.
 - `agent check [--all]` reports differences between the map and what is running, faults first and the rest counted unless `--all` is given, as [Agent-Friendly Output](cli-tolerance.md#agent-friendly-output) describes.
@@ -413,7 +413,7 @@ A kind with `verified: false` gets that dry-run output only.
 
 `agent launch` proceeds in this order:
 
-1. Refuse when the agent is already running, or when no backend it can use has room in the fleet's allocation ([Allocation at Seat Start](backend-capacity.md#allocation-at-seat-start)).
+1. Refuse when the agent is already running, when a budget rule of [Seat Start](fleet-budget.md#seat-start) refuses it, or when no backend it can use has room in the fleet's allocation ([Allocation at Seat Start](backend-capacity.md#allocation-at-seat-start)).
 2. Use PANE when it is given, and that pane must be at a shell prompt.
    Otherwise use the agent's existing tab, or else a new tab named after the agent.
 3. Read the kind's trust step before starting.

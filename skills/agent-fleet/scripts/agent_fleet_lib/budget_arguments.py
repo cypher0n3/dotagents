@@ -13,6 +13,7 @@ EXAMPLES = """Worked examples (the operator runs outside herdr):
   fleet-budget add target pro 100.5 --due start+95h --source 'use the window'
   fleet-budget add day-target pro 83 --day 2026-12-13 --source '83 that day'
   fleet-budget add cap cash 25 --source 'spend at most 25'
+  fleet-budget add cap extra 30 --warn 25 --stop-scope all --until reset:pro --source '30 until the reset'
   fleet-budget add ceiling pro 90 --source 'no need to reach it'
   fleet-budget add grant pro 5 --until 2h --quartermaster-call
   fleet-budget add hold pro --until 1h --quartermaster-call
@@ -46,6 +47,8 @@ def build_parser(handlers: Mapping[str, Callable[..., int]]) -> cli_tolerance.To
     for switch in ("source-date", "until", "due", "day", "scope-fleet", "agent", "effort"):
         add.add_argument(f"--{switch}")
     add.add_argument("--model", action="append", help="Model name (repeatable)")
+    add.add_argument("--warn", help="On a cap of an amount pool: also record a warn at this amount")
+    add.add_argument("--stop-scope", choices=["all"], help="On a cap: quiet every seat, coordinators included")
     end = commands.add_parser("end", help="End ID or exactly one POOL KIND", epilog=EXAMPLES,
                               formatter_class=argparse.RawDescriptionHelpFormatter)
     end.add_argument("id", metavar="ID_OR_POOL")

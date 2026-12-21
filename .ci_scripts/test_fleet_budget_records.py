@@ -85,8 +85,9 @@ class RecordsTests(RecordsCase):
                 if kind in ("target", "day-target", "ceiling", "cap"):
                     with self.assertRaises(errors.FleetError):
                         records.validate_record({**data, "scope": {"agent": "worker"}}, pool_entry())
-        for data in (entry("hold"), entry("grant"), entry("cost-hint"), entry("target", due="bad"),
-                     entry("cap", day="2026-12-12"), entry("hold", value=1), entry(value=float("nan"))):
+        records.validate_record(entry("hold"), pool_entry())
+        for data in (entry("grant"), entry("cost-hint"), entry("target", due="bad"),
+                     entry("cap", day="2026-12-12"), {**entry("hold"), "value": 1}, entry(value=float("nan"))):
             with self.subTest(data=data), self.assertRaises(errors.FleetError):
                 records.validate_record(data, pool_entry())
         with self.assertRaises(errors.FleetError):

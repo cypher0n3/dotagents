@@ -10,8 +10,8 @@ from typing import TextIO
 from . import budget_carry_sources, budget_records, meter, noidle_log
 from .paths import user_home
 
-_MARKERS = {"STOP", "BREACH", "FLOOR", "CARRIED", "AMOUNT", "AMOUNT-STOP", "EARLY-RESET"}
-_BUDGET = _MARKERS | {"METER", "GRANT-START", "NOTIONAL-START", "BURN", "BUDGET-ADD"}
+_MARKERS = {"STOP", "BREACH", "FLOOR", "CARRIED", "AMOUNT", "AMOUNT-WARN", "AMOUNT-STOP", "EARLY-RESET"}
+_BUDGET = _MARKERS | {"METER", "GRANT-START", "NOTIONAL-START", "BURN", "BUDGET-ADD", "WINDOW-END"}
 
 
 def indices(lines: list[str], log: Path, now: datetime, notes: TextIO) -> set[int]:
@@ -40,7 +40,9 @@ def _baselines(lines: list[str], now: datetime, active: set[str], running: dict[
             continue
         kind, pool = words[:2]
         local_day = _today(lines[index], now)
-        if kind == "METER":
+        if kind == "WINDOW-END":
+            latest[(kind, pool)] = index
+        elif kind == "METER":
             latest[(kind, pool)] = index
             if local_day:
                 first.setdefault(pool, index)

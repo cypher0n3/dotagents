@@ -56,7 +56,10 @@ def _add_record(args: argparse.Namespace, io: Io, context: budget_context.Contex
     pool = _pool(context.policy, args.pool)
     caller = grant_cli.guard(context.policy, args.pool, io.env, Herdr(io.herdr_run), io.home, kind=args.kind)
     entries = budget_context.entries(context.log)
-    record = budget_write.build(args, pool, caller, now, notes=io.err, entries=entries)
+    record = budget_write.build(args, pool, caller, now, notes=io.err, entries=entries, policy=context.policy)
+    warn = budget_write.warn_record(args, record) if args.warn is not None else None
+    if warn:
+        budget_write.validate_record(warn, pool)
     if args.quartermaster_call:
         budget_write.check_call(record, store.load(), context.policy, pool, now, entries=entries)
     cli_tolerance.arguments_checked()
@@ -68,6 +71,10 @@ def _add_record(args: argparse.Namespace, io: Io, context: budget_context.Contex
     text = (f"BUDGET-ADD {saved['id']} {saved['kind']} {saved['pool']} "
             f"{saved.get('value', 'none')} by {caller['name']}")
     _written(saved, text, context, now, io)
+    if warn:
+        saved = store.add(warn, now)
+        _written(saved, f"BUDGET-ADD {saved['id']} warn {saved['pool']} {saved['value']} by {caller['name']}",
+                 context, now, io)
     return 0
 
 

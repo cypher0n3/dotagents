@@ -96,7 +96,7 @@ class BudgetCliTests(GrantCase):
                      ("ceiling", "pro", "101", "--due", "start+1h", "--quartermaster-call"),
                      ("cap", "pro", "10", "--quartermaster-call"),
                      ("day-target", "pro", "20", "--day", "2026-12-11"),
-                     ("hold", "pro"), ("grant", "pro", "3"), ("target", "pro", "bad"),
+                     ("hold", "pro", "1"), ("grant", "pro", "3"), ("target", "pro", "bad"),
                      ("cost-hint", "pro", "3", "--model", "a", "--model", "b"),
                      ("target", "missing", "2"), ("nonsense", "pro", "2")):
             code, _, err = self.command("add", *argv)

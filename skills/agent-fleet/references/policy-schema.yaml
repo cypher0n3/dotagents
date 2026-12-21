@@ -400,6 +400,16 @@ properties:
         minimum: 0
         default: 0.5
         description: Change in the day target that arms another STOP or BREACH that day.
+      reset_near_points:
+        type: number
+        minimum: 0
+        default: 5
+        description: Points below 100 at which an applicable free reset is reported as worth using.
+      reset_expiry_days:
+        type: number
+        minimum: 0
+        default: 3
+        description: Days before an available free reset expires at which the watch starts to remind the quartermaster.
       amount_alert_percents:
         type: array
         default:
@@ -462,6 +472,45 @@ properties:
             coordination_only:
               type: boolean
               default: false
+            spills_to:
+              type: string
+              description: The declared amount pool charged once this pool reaches 100.
+            models:
+              type: array
+              items:
+                type: string
+              description: The models this pool limits; required with spills_to.
+            allowed_models:
+              type: array
+              description: The only models, and efforts, any seat on the pool may use.
+              items:
+                type: object
+                additionalProperties: false
+                required:
+                  - model
+                properties:
+                  model:
+                    type: string
+                  efforts:
+                    type: array
+                    items:
+                      type: string
+            shared:
+              type: boolean
+              default: false
+              description: True when users outside the fleet also spend the pool.
+            stop_scope:
+              type: string
+              enum:
+                - workers
+                - all
+              default: workers
+              description: With all, every stop on the pool is a quiet-mode stop that reaches coordinators too.
+            amount_alert_percents:
+              type: array
+              items:
+                type: number
+              description: The pool's own alert shares, in place of budget.amount_alert_percents.
             money:
               type: boolean
               default: false

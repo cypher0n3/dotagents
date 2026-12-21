@@ -10,8 +10,8 @@ from .errors import FleetError
 from .grants import is_word
 from .meter import parse_stamp
 
-KINDS = ("target", "day-target", "cap", "ceiling", "grant", "hold", "cost-hint")
-POOL_KINDS = ("target", "day-target", "cap", "ceiling")
+KINDS = ("target", "day-target", "cap", "ceiling", "grant", "hold", "cost-hint", "warn")
+POOL_KINDS = ("target", "day-target", "cap", "ceiling", "warn")
 RELATIVE_DUE = re.compile(r"start\+(\d+)h")
 _STRING = {"type": "string", "minLength": 1}
 _SCOPE = {"type": "object", "additionalProperties": False, "properties": {
@@ -24,7 +24,8 @@ PROPERTIES = {"id": _STRING, "pool": _STRING, "kind": {"enum": list(KINDS)}, "va
               "set_by": {"type": "object", "required": ["role", "name", "pane"],
                          "additionalProperties": False, "properties": {
                              "role": {"enum": ["quartermaster", "admiral", "operator"]},
-                             "name": _STRING, "pane": _STRING}}, "set_at": _STRING, "supersedes": _STRING}
+                             "name": _STRING, "pane": _STRING}}, "set_at": _STRING, "supersedes": _STRING,
+              "stop_scope": {"enum": ["all"]}}
 RECORD_SCHEMA = {
     "type": "object", "additionalProperties": False,
     "required": ["id", "pool", "kind", "scope", "source", "set_by", "set_at"], "properties": PROPERTIES}
@@ -49,6 +50,8 @@ def validate_record(record: dict, pool: dict) -> None:
         raise FleetError("pool must be one printable word")
     _value_scope(record)
     _dates(record, pool)
+    if "stop_scope" in record and kind != "cap":
+        raise FleetError("stop_scope is only for a cap")
 
 
 def _value_scope(record: dict) -> None:
@@ -74,7 +77,7 @@ def _value_scope(record: dict) -> None:
 
 def _dates(record: dict, pool: dict) -> None:
     kind = record["kind"]
-    if kind in ("grant", "hold", "day-target") and "until" not in record:
+    if kind in ("grant", "day-target") and "until" not in record:
         raise FleetError(f"{kind} requires until")
     if kind == "day-target":
         if pool.get("unit", "percent") != "percent" or not valid_date(record.get("day")):

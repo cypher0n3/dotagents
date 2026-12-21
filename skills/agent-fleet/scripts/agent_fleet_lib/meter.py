@@ -15,6 +15,7 @@ MAX_OUTPUT_BYTES = 65536
 KEYS = ("window_start", "resets_at")
 VALUE_KEYS = ("used_percent", "used_amount", "balance_amount")
 STAMP = "%Y-%m-%dT%H:%M:%SZ"
+LINE_KEYS = frozenset(("used", "start", "resets", "free_resets", "applicable", "free_expires", "kind"))
 
 
 @dataclass(frozen=True)
@@ -28,6 +29,9 @@ class Reading:
     error: str = ""
     value_kind: str = "used_percent"
     dry_run: bool = False
+    resets_available: int | None = None
+    resets_applicable: bool | None = None
+    resets_expire_at: datetime | None = None
 
     @property
     def ok(self) -> bool:
@@ -87,7 +91,35 @@ def parse_output(text: str, read_at: datetime) -> Reading:
         raise Unreadable("resets_at is not later than window_start")
     if resets <= read_at:
         raise Unreadable("resets_at is not in the future")
-    return Reading(read_at=read_at, used=float(used), start=start, resets=resets, value_kind=key)
+    return Reading(read_at=read_at, used=float(used), start=start, resets=resets, value_kind=key, **_free(data))
+
+
+def _free(data: dict) -> dict:
+    """Check the optional free reset values (Fleet Budget, Windows and Readings)."""
+    result = {}
+    if "resets_available" in data:
+        count = data["resets_available"]
+        if isinstance(count, bool) or not isinstance(count, int) or count < 0:
+            raise Unreadable("resets_available is not a whole number of at least 0")
+        result["resets_available"] = count
+    if "resets_applicable" in data:
+        if not isinstance(data["resets_applicable"], bool):
+            raise Unreadable("resets_applicable is not true or false")
+        result["resets_applicable"] = data["resets_applicable"]
+    if "resets_expire_at" in data:
+        result["resets_expire_at"] = _timestamp("resets_expire_at", data["resets_expire_at"])
+    return result
+
+
+def _free_fields(reading: Reading) -> str:
+    fields = []
+    if reading.resets_available is not None:
+        fields.append(f" free_resets={reading.resets_available}")
+    if reading.resets_applicable is not None:
+        fields.append(f" applicable={str(reading.resets_applicable).lower()}")
+    if reading.resets_expire_at is not None:
+        fields.append(f" free_expires={fmt(reading.resets_expire_at)}")
+    return "".join(fields)
 
 
 def run_command(argv: list[str], timeout: float) -> str:
@@ -127,7 +159,7 @@ def meter_text(pool: str, reading: Reading, *, dry_run: bool = False) -> str:
         return f"{head} unreadable: {reading.error}{suffix}"
     kind = f" kind={reading.value_kind}" if reading.value_kind != "used_percent" else ""
     return (f"{head} ok used={number(reading.used)} start={fmt(reading.start)} "
-            f"resets={fmt(reading.resets)}{kind}{suffix}")
+            f"resets={fmt(reading.resets)}{_free_fields(reading)}{kind}{suffix}")
 
 
 def event_text(entry: str) -> str:
@@ -176,12 +208,17 @@ def should_record(entries: list[str], pool: str, reading: Reading, decided: bool
         return True
     if not reading.ok or not last.ok:
         return last.error != reading.error
-    if (last.used, last.value_kind) != (reading.used, reading.value_kind):
+    if _values(last) != _values(reading):
         return True
     if pending(last) and pending(reading):
         return False
     delta = tolerance(reading, expected_hours)
     return abs(last.start - reading.start) > delta or abs(last.resets - reading.resets) > delta
+
+
+def _values(reading: Reading) -> tuple:
+    return (reading.used, reading.value_kind, reading.resets_available, reading.resets_applicable,
+            reading.resets_expire_at)
 
 
 def parse_stamp(text: str) -> datetime:
@@ -199,12 +236,18 @@ def parse_meter_text(text: str) -> Reading | None:
         read_at = parse_stamp(words[2])
         if words[3] == "unreadable:":
             return Reading(read_at=read_at, error=text.split(" unreadable: ", 1)[1], dry_run=dry_run)
-        if words[3] != "ok" or len(words) not in (7, 8):
-            return None
         fields = dict(word.split("=", 1) for word in words[4:])
+        if words[3] != "ok" or set(fields) - LINE_KEYS or len(fields) != len(words) - 4:
+            return None
+        applicable = fields.get("applicable")
+        if applicable not in (None, "true", "false"):
+            return None
         return Reading(read_at=read_at, used=float(fields["used"]), start=parse_stamp(fields["start"]),
                        resets=parse_stamp(fields["resets"]), value_kind=fields.get("kind", "used_percent"),
-                       dry_run=dry_run)
+                       dry_run=dry_run,
+                       resets_available=int(fields["free_resets"]) if "free_resets" in fields else None,
+                       resets_applicable=None if applicable is None else applicable == "true",
+                       resets_expire_at=parse_stamp(fields["free_expires"]) if "free_expires" in fields else None)
     except (IndexError, KeyError, ValueError):
         return None
 

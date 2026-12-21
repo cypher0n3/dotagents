@@ -17,6 +17,7 @@ from . import armada_policy, budget, file_repair, fleet_config, schema_lite, yam
 from .errors import FleetError
 from .lockfile import locked
 from .names import NAME_PATTERN, is_safe_name
+from .paths import configured_fleets
 from .policy_defaults import policy_schema, with_defaults
 from .wakefile import WakeBody, render
 from .yamlio import atomic_write, dump_yaml, load_mapping, load_yaml, plain_mapping
@@ -94,9 +95,36 @@ def _schedule_errors(schedule: dict) -> list[str]:
     return errors
 
 
+def budget_only(policy: dict) -> bool:
+    """Return whether policy holds a quartermaster and no fleet (Fleet Budget, Budget-Only Policies)."""
+    return "quartermaster" in policy and not policy.get("captains") and "admiral" not in policy
+
+
+def crew_fleets(env: Mapping[str, str], home: Path, *, adopt: bool = False) -> list[tuple[str, Path]]:
+    """Return the configured fleets that have a crew: budget-only policies are left out, and so counted by no
+    one-fleet rule; an unreadable policy is kept so its reader still reports it."""
+    found = []
+    for name, directory in configured_fleets(env, home, adopt=adopt):
+        try:
+            raw = PolicyStore(directory).load()
+        except FleetError:
+            raw = {}
+        if not budget_only(raw):
+            found.append((name, directory))
+    return found
+
+
+def _filled(policy: dict) -> dict:
+    """Return policy with a budget-only policy's missing fleet keys taken from their defaults."""
+    if not budget_only(policy):
+        return policy
+    return {**copy.deepcopy(DEFAULT_POLICY), **policy}
+
+
 def _semantic_errors(policy: dict) -> list[str]:
     """Return the rules the JSON Schema subset cannot state."""
-    errors = _captain_errors(armada_policy.captains(policy)) + armada_policy.errors(policy)
+    captains = [] if budget_only(policy) else _captain_errors(armada_policy.captains(policy))
+    errors = captains + armada_policy.errors(policy)
     hang_file = policy["hang_watch"]["file"]
     if not hang_file or Path(hang_file).name != hang_file:
         errors.append(f"$.hang_watch.file: {hang_file!r} must be a file name inside the policy directory")
@@ -133,7 +161,7 @@ def ignored_settings(policy: dict) -> list[str]:
 
 def policy_errors(policy: dict) -> list[str]:
     """Return every way policy breaks the schema or its extra rules; the one validation every reader shares."""
-    data = fleet_terms.policy(plain_mapping(policy))
+    data = _filled(fleet_terms.policy(plain_mapping(policy)))
     for section, key in IGNORED_SETTINGS:
         if isinstance(data.get(section), dict):
             data[section].pop(key, None)
@@ -147,6 +175,7 @@ def require_valid(policy: dict, source: str) -> dict:
     errors = policy_errors(policy)
     if errors:
         raise FleetError(f"invalid policy {source}: " + "; ".join(errors))
+    policy = _filled(policy)
     policy["captains"] = armada_policy.captains(policy)
     return with_defaults(plain_mapping(policy))
 

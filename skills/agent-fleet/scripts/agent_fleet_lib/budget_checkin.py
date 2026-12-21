@@ -12,8 +12,9 @@ from typing import TextIO
 from . import budget, budget_lines, budget_records, budget_window, meter, noidle_log
 from . import budget_watch_delivery, budget_watch_rules, budget_watch_state
 
-ALERTS = frozenset(("STOP", "BREACH", "FLOOR", "JUMP", "AMOUNT", "AMOUNT-STOP", "EARLY-RESET",
-                    "WINDOW-DRIFT", "METER-DOWN", "METER-UP", "CARRIED", "DELIVERY"))
+ALERTS = frozenset(("STOP", "BREACH", "FLOOR", "JUMP", "AMOUNT", "AMOUNT-WARN", "AMOUNT-STOP", "EARLY-RESET",
+                    "WINDOW-DRIFT", "METER-DOWN", "METER-UP", "CARRIED", "DELIVERY",
+                    "RESET-USABLE", "RESET-EXPIRING", "SPILL"))
 
 
 def _events(entries: list[str]) -> list[str]:
@@ -61,19 +62,22 @@ def _percent(pool: dict, rows: list[dict], history: list[meter.Reading], current
     name = pool["name"]
     local = budget_watch_rules.calendar(now, policy)
     target, due = budget_records.effective_target(rows, name, now, fleet=fleet)
+    unit = pool.get("unit", "percent")
+    scale = 1.0 if unit == "percent" else target / 100
     rules = budget_lines.Rules(target, budget_records.due_value(due), budget_records.day_target(
         rows, name, now.astimezone(local.timezone).date().isoformat(), now, fleet=fleet),
         budget_records.effective_cap(rows, name, now, fleet=fleet))
     today = [row for row in history if row.ok and row.read_at.astimezone(local.timezone).date()
              == now.astimezone(local.timezone).date() and row.read_at >= window.start]
     line = budget_lines.day_line(window, today[0] if today else current, rules, now, local)
-    projection = budget_lines.projection(history, current, window, line, pool["meter"].get("step", 1))
+    limit = 100 if unit == "percent" else rules.cap if rules.cap is not None else target
+    projection = budget_lines.projection(history, current, window, line, pool["meter"].get("step", 1), limit=limit)
     difference = current.used - line.mark
     flags = []
-    if difference > policy["budget"]["over_pace_percent"]:
+    if difference > policy["budget"]["over_pace_percent"] * scale:
         flags.append("over_pace")
     ceiling = budget_records.selected(rows, name, "ceiling", now, fleet=fleet)
-    if difference < -policy["budget"]["behind_pace_percent"] and ceiling is None:
+    if difference < -policy["budget"]["behind_pace_percent"] * scale and ceiling is None:
         flags.append("behind_pace")
     resolved_due = window.start + rules.due if isinstance(rules.due, timedelta) else rules.due
     return {"target": target, "cap": rules.cap, "due": meter.fmt(resolved_due) if resolved_due else None,
@@ -81,6 +85,19 @@ def _percent(pool: dict, rows: list[dict], history: list[meter.Reading], current
             "window_mark": budget_lines.window_mark(now, window.start, window.resets_at, target),
             "pace": "on the mark" if abs(difference) <= 1 else "over" if difference > 0 else "behind",
             "late_start": line.late_start, "flags": flags, **_projection(projection)}
+
+
+def _paced(pool: dict, records: list[dict], now: datetime, fleet: str) -> bool:
+    """A percent pool always has a line; an amount pool only with a target or ceiling (Fleet Budget, Amount Pools)."""
+    if pool.get("unit", "percent") == "percent":
+        return True
+    return any(budget_records.selected(records, pool["name"], kind, now, fleet=fleet) for kind in ("target", "ceiling"))
+
+
+def _spent(history: list[meter.Reading]) -> list[meter.Reading]:
+    """Express every readable reading as the amount spent, so the shared line arithmetic applies."""
+    return [replace(row, used=meter.spent(history, row), value_kind="used_amount") if row.ok else row
+            for row in history]
 
 
 def _projection(projection: budget_lines.Projection) -> dict:
@@ -98,7 +115,9 @@ def pool_result(pool: dict, records: list[dict], entries: list[str], policy: dic
     history = readings(entries, pool["name"], now)
     sample = (watch or {}).get("pools", {}).get(pool["name"], {}).get("last_sample")
     result, current = _status(history, now, budget.meter_settings(pool)[2], sample)
-    result = {"pool": pool["name"], **result}
+    result = {"pool": pool["name"], **result, "last_window": last_window(entries, pool["name"])}
+    if pool.get("shared"):
+        result.update(shared=True, note="usage includes use outside the fleet")
     unit = pool.get("unit", "percent")
     if unit == "percent" and result["status"] != "ok":
         target, due = budget_records.effective_target(records, pool["name"], now, fleet=fleet)
@@ -114,10 +133,13 @@ def pool_result(pool: dict, records: list[dict], entries: list[str], policy: dic
         result.update(unit=unit, budget=amount, thresholds=[{"percent": share, "amount": amount * share / 100}
                       for share in shares] if amount is not None else [])
     if current:
+        result.update(_free_resets(current))
         window = budget_window.resolve(history, current, pool.get("window_hours"))
         result["window"] = window_object(window)
-        if result["status"] == "ok" and unit == "percent":
-            result.update(_percent(pool, records, history, current, window, policy=policy, now=now, fleet=fleet))
+        if result["status"] == "ok" and _paced(pool, records, now, fleet):
+            spent = _spent(history) if unit == "amount" else history
+            used = replace(current, used=result["used"], value_kind="used_amount") if unit == "amount" else current
+            result.update(_percent(pool, records, spent, used, window, policy=policy, now=now, fleet=fleet))
         if window.drift != "none":
             result["flags"].append("reset_mismatch")
         if window.early_reset:
@@ -127,6 +149,29 @@ def pool_result(pool: dict, records: list[dict], entries: list[str], policy: dic
     if result["flags"]:
         result["flag"] = result["flags"][0]
     return result
+
+
+def _free_resets(current: meter.Reading) -> dict:
+    """Show the free reset values of the last readable reading (Fleet Budget, Check-In)."""
+    values = (current.resets_available, current.resets_applicable, current.resets_expire_at)
+    if values == (None, None, None):
+        return {}
+    return {"free_resets": {"available": values[0], "applicable": values[1],
+                            "expires_at": meter.fmt(values[2]) if values[2] else None}}
+
+
+def last_window(entries: list[str], pool: str) -> dict | None:
+    """Return the pool's newest WINDOW-END line (Fleet Budget, Shortfall Lines), or None."""
+    for entry in reversed(_events(entries)):
+        stamp, _, text = entry.partition(" ")
+        words = text.split()
+        if words[:2] == ["WINDOW-END", pool]:
+            fields = dict(word.split("=", 1) for word in words[2:] if "=" in word)
+            try:
+                return {"at": stamp, **{key: float(fields[key]) for key in ("used", "target", "short")}}
+            except (KeyError, ValueError):
+                continue
+    return None
 
 
 def alerts_today(entries: list[str], now: datetime) -> list[dict]:
@@ -160,7 +205,7 @@ def check_in(policy: dict, records: list[dict], entries: list[str], now: datetim
              for pool in budget.pools(policy)]
     for pool, declaration in zip(pools, budget.pools(policy)):
         if (pool["status"] == "ok" and "day_target" in pool and pool["used"] >= pool["day_target"]
-                and not declaration.get("coordination_only")
+                and not declaration.get("coordination_only") and declaration.get("unit", "percent") == "percent"
                 and not _stopped(pool, watch, policy, now, fleet=fleet, records=records)):
             pool["flags"].append("stop_pending")
             pool.setdefault("flag", "stop_pending")
@@ -214,7 +259,7 @@ def _burn_samples(pool: str, entries: list[str]) -> dict[tuple[str, str | None],
 
 def hints(pool: dict, records: list[dict], entries: list[str], now: datetime) -> list[dict]:
     """Prefer active records to medians of the last ten valid BURN samples, with explicit missing hints."""
-    samples = _burn_samples(pool["name"], entries)
+    samples = {} if pool.get("shared") else _burn_samples(pool["name"], entries)
     manual = [row for row in budget_records.active(records, now, pool=pool["name"]) if row["kind"] == "cost-hint"]
     cheap = (pool.get("allowance") or {}).get("cheap_models") or []
     keys = list(dict.fromkeys((row["model"], row.get("effort")) for row in cheap))
