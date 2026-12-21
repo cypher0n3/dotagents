@@ -79,7 +79,7 @@ notes:
 
 ## Areas
 
-Traces To: R-SETUP-002, R-SETUP-008
+Traces To: R-SETUP-002, R-SETUP-008, R-SETUP-011
 
 Each area uses the tools' own validators; only the documented automatic registration and path repairs write to disk.
 The areas are checked in this order:
@@ -89,6 +89,7 @@ The areas are checked in this order:
    Dry runs report proposed additions without writing.
 2. `agent-clis`: for each agent in the `agents` map, the command its kind starts with, from the merged agent kinds, is on the path: the kind's `command` value when it has one, else the kind's name.
 3. `names`: the `agents` map has a captain and, when the user wants one, an envoy, each found by its `role` key, else by its default name: `captain` for the captain, matched without regard to case, and `Envoy` for the envoy.
+   With no captain, an entry with `role: admiral` acts as captain, as [Armada](armada.md) allows, and the item names the admiral as acting captain; with neither, the item is `missing` and names both a captain and an admiral acting as captain.
    A detected entry with `lifetime: persistent` but no `role` is missing its role; ask which role it should have.
    Every other configured agent also needs one role, except the legacy captain and envoy name fallback.
    An entry with a `role` that is not in the merged role list of [Fleet Roles](fleet-roles.md) is `wrong`.
@@ -112,6 +113,7 @@ The areas are checked in this order:
    A root with day files and no root file is `wrong`, with a step that points to the repair of [Root File Repair](fleet-setup-check.md#work-log-root-repair).
 11. `daemon`: the fleet monitor unit for this fleet, `fleet-monitor@<fleet>.service` under systemd or the matching launchd job from the skill's templates, is installed, enabled, and running, found with read-only `systemctl --user` or `launchctl` calls.
     A missing unit is a step that names the template and the setup guide, because no tool installs or enables a job.
+    A second item, `boot-order`, runs the read-only `systemd-analyze --user verify default.target fleet-monitor@<fleet>.service` and is `wrong` when its output reports an ordering cycle, naming the units in the cycle and the fix in [Boot Order](../../skills/agent-fleet/references/fleet-monitor-setup.md#boot-order); it is `present` when no cycle is reported, and `info`, not applicable, on any system other than Linux or when `systemd-analyze` is not on the path.
 12. `skills-sync`: the operator's recorded answer for keeping the skills checkout current, as [Skills Sync](#skills-sync) defines.
 13. `meta`: only when the configuration has a `meta` block or the work root holds a meta repository (a `.gitmodules` file), the script runs `fleet_meta.py check` and lists each of its findings as an item of this area, with the same ids; it does not repeat any of that check's logic, and a missing inbox the meta check creates is reported once.
     The call is in process and skips the meta check's inbox step, because the `inboxes` area already creates the inboxes, as [Meta Repository Needs](meta-repos.md#meta-repository-needs) says.
@@ -168,6 +170,9 @@ The answer is recorded in the selected fleet configuration as `setup.skills_sync
 The `skills-sync` item is `missing`, with that step, when no answer is recorded; it is `wrong` when the value is not one of the three or a scheduled answer has no valid time.
 For a scheduled answer on macOS or Linux, the item is `missing` until the scheduler file exists, with a step that names the install command; the check only looks for the file and starts nothing.
 On any other system a scheduled answer is an `info` item that says to schedule `skills_sync.py pull` by hand.
+While no answer is recorded, or a scheduled answer's file does not exist, the item also lists hand-made sync jobs, so installing does not add a second sync.
+A hand-made sync job is a systemd user timer under `${XDG_CONFIG_HOME:-~/.config}/systemd/user/` on Linux, or a launchd agent plist under `~/Library/LaunchAgents/` on macOS, whose file name contains `dotagents` and does not start with the `dotagents-skills-sync-` or `com.dotagents.skills-sync.` names that `install` writes.
+With hand-made jobs listed, a scheduled answer's step asks whether to replace them: stop and remove them by hand, then run the install command.
 A checkout that is not a git clone is an `info` item, since there is nothing to pull.
 
 ### The Command
