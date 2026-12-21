@@ -172,6 +172,26 @@ class ReadTests(WorkLogTestCase):
         self.assertLess(len(calls), 10, calls)
         self.assertEqual(len(self.ok("list", "--from", "2026-12-18", "--to", "2027-01-31")["entries"]), 1)
 
+    def test_list_ends_with_a_summary_and_caps_long_lists(self) -> None:
+        _, out, _ = self.run_cli("list", now=NOW + timedelta(minutes=3))
+        self.assertEqual(out.splitlines()[-1], "Summary: 2 entries listed")
+        _, out, _ = self.run_cli("list", "--date", "2026-12-01")
+        self.assertEqual(out.splitlines()[-1], "Summary: no entries match")
+        for number in range(23):
+            self.add(f"Item {number}", now=NOW + timedelta(minutes=3))
+        listed = self.ok("list", now=NOW + timedelta(minutes=4))["entries"]
+        self.assertEqual(len(listed), 21)
+        self.assertEqual(listed[-1], "... 5 more; rerun with --all")
+        self.assertEqual(len(self.all_entries(now=NOW + timedelta(minutes=4))), 25)
+
+    def test_very_long_list_is_saved_to_a_file(self) -> None:
+        for number in range(30):
+            self.add(f"Item {number}", now=NOW + timedelta(minutes=3))
+        _, out, _ = self.run_cli("list", "--full", now=NOW + timedelta(minutes=4))
+        first, last = out.splitlines()
+        self.assertRegex(first, r"^Output: \d+ lines saved to .*work_log\.py-.*\.txt$")
+        self.assertEqual(last, "Summary: 32 entries listed")
+
     def test_list_refuses_bad_dates_and_mixed_day_switches(self) -> None:
         for argv in (("--date", "2026-13-01"), ("--from", "2026-12-18", "--to", "2026-12-17"),
                      ("--date", "today", "--from", "2026-12-01"), ("--to", "2026-12-01")):
@@ -359,7 +379,7 @@ class ConcurrencyAndAccessTests(WorkLogTestCase):
             _, err = run.communicate(timeout=60)
             self.assertEqual(run.returncode, 0, err)
         # The writers use the real clock, so read every date rather than up to the test's fixed today.
-        listed = self.ok("list", "--from", "2000-01-01", "--to", "9999-12-31")["entries"]
+        listed = self.all_entries("--from", "2000-01-01", "--to", "9999-12-31")
         return {entry["title"] for entry in listed}
 
     def test_parallel_adds_to_a_new_root_lose_no_entry(self) -> None:

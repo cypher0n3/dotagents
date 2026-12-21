@@ -75,6 +75,7 @@ def build_parser() -> TolerantParser:
 
     listing = sub.add_parser("list", parents=[common], help="List entry summaries", synonyms=_FILTER_SYNONYMS)
     _add_filters(listing)
+    cli_tolerance.output.add_output_switches(listing)
 
     show = sub.add_parser("show", parents=[common], help="Show one entry with its appends",
                           synonyms={"--day": "--date"})
