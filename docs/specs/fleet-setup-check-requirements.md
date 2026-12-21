@@ -39,6 +39,7 @@ First-time setup of a fleet, including the meta repository questions and the env
 
 First-time setup SHALL ask the user what to name their agents and what role each has, including the captain and the envoy, one question at a time with a suggested default, and SHALL say in plain friendly words why unique names help.
 Peers of a worker lane SHALL keep the lane folders of the peer agents proposal.
+The check SHALL accept an admiral acting as captain when no agent is the captain, as [Armada](armada-requirements.md) allows, and SHALL name the seat that fills the captain role; with neither, it SHALL name both options.
 
 ### R-SETUP-008: Skills Checkout Sync
 

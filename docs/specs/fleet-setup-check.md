@@ -89,6 +89,7 @@ The areas are checked in this order:
    Dry runs report proposed additions without writing.
 2. `agent-clis`: for each agent in the `agents` map, the command its kind starts with, from the merged agent kinds, is on the path: the kind's `command` value when it has one, else the kind's name.
 3. `names`: the `agents` map has a captain and, when the user wants one, an envoy, each found by its `role` key, else by its default name: `captain` for the captain, matched without regard to case, and `Envoy` for the envoy.
+   With no captain, an entry with `role: admiral` acts as captain, as [Armada](armada.md) allows, and the item names the admiral as acting captain; with neither, the item is `missing` and names both a captain and an admiral acting as captain.
    A detected entry with `lifetime: persistent` but no `role` is missing its role; ask which role it should have.
    Every other configured agent also needs one role, except the legacy captain and envoy name fallback.
    An entry with a `role` that is not in the merged role list of [Fleet Roles](fleet-roles.md) is `wrong`.
