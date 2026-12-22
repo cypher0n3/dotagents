@@ -311,21 +311,30 @@ class FleetSettings:
     board: str = ""
 
 
-def fleet_settings(fleet: str | None, env: Mapping[str, str], work_root: Path, cwd: Path) -> FleetSettings:
-    """Return the captain and board for work_root from the fleet policy, else the defaults.
+def fleet_settings(name: str, env: Mapping[str, str], work_root: Path) -> FleetSettings:
+    """Return the fleet and the captain and board for work_root from the named fleet's policy, else the defaults.
 
-    The fleet is found as names.fleet_name finds it from cwd. The defaults apply when no fleet is found or no
-    captain of the fleet works there; an unusable policy raises FleetError.
+    The defaults apply when name is empty or no captain of the fleet works there; an unusable policy raises
+    FleetError.
     """
-    try:
-        name, _ = fleet_name(fleet, env, cwd)
-    except NoFleetName:
+    if not name:
         return FleetSettings()
     policy = PolicyStore(config_dir(env, user_home(env), name)).load_valid()
     for captain in policy["captains"]:
         if Path(captain["work_area"]).resolve() == work_root.resolve():
             return FleetSettings(name, captain_name=captain["name"], board=policy["work"].get("todos", ""))
     return FleetSettings(name)
+
+
+def _fleet_name(flag: str | None, io: Io, errors: list[str]) -> str:
+    """Return the fleet as names.fleet_name finds it from io.cwd, or "" when none is found or the lookup fails."""
+    try:
+        return fleet_name(flag, io.env, io.cwd)[0]
+    except NoFleetName:
+        return ""
+    except FleetError as error:
+        errors.append(f"fleet configuration unusable, using the defaults: {error}")
+        return ""
 
 
 @dataclass
@@ -381,11 +390,12 @@ def main(argv: list[str], io: Io) -> int:
         return error.exit_code
     work_root = config.require_work_root()
     errors = []
+    name = _fleet_name(args.fleet, io, errors)
     try:
-        settings = fleet_settings(args.fleet, io.env, work_root, io.cwd)
+        settings = fleet_settings(name, io.env, work_root)
     except FleetError as error:
         errors.append(f"fleet policy unusable, using the defaults: {error}")
-        settings = FleetSettings(args.fleet or "")
+        settings = FleetSettings(name)
     fleet = settings.fleet
     event_log = state_dir(io.env, user_home(io.env), fleet) / eventlog.EVENT_LOG if fleet else None
     ctx = Context(config=config, work_root=work_root, agent=agent, identity_from="cwd",
