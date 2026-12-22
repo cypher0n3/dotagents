@@ -46,6 +46,10 @@ The check SHALL accept an admiral acting as captain when no agent is the captain
 
 Fleet setup SHALL ask the operator whether and how to keep the skills checkout current with its upstream or private fork, and SHALL record the answer.
 Before its own scheduled job is installed, the check SHALL list existing user scheduler jobs whose names contain `dotagents` and that `install` did not write, and SHALL ask whether to replace them, so the host does not run two syncs.
+The scheduled job SHALL rerun the checkout's own install after every successful pull, SHALL skip the install and fail when the pull fails, and SHALL fail naming the install when the install fails.
+The scheduled job SHALL leave a checkout with local changes, tracked or untracked, or on a branch other than its target's, untouched, and SHALL fail naming the reason and the fix.
+After a scheduled run whose pull moved the checkout and whose install succeeded, the job SHALL send one notice to the admiral and to every captain of each fleet configured on the host, naming the commit range, the commit subjects, and the skills and docs touched, and asking them to review the updates and tell their fleets what matters; it SHALL send none when nothing changed.
+A failed scheduled run SHALL send a short failure notice to the admiral only.
 
 ### R-SETUP-009: Skills Checkout Sync Target
 
