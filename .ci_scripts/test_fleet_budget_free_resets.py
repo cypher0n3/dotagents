@@ -27,9 +27,16 @@ class FreeResetReadingTests(unittest.TestCase):
         self.assertEqual((partial.resets_available, partial.resets_applicable), (None, False))
         self.assertEqual(meter.parse_meter_text(meter.meter_text("pro", partial)), partial)
 
+    def test_a_count_of_applicable_resets_reads_as_a_flag(self):
+        for count, expected in (("0", False), ("1", True), ("2", True)):
+            with self.subTest(count=count):
+                got = meter.parse_output(TIMES + f"resets_applicable: {count}\n", NOW)
+                self.assertIs(got.resets_applicable, expected)
+
     def test_wrong_free_reset_values_are_unreadable(self):
         for extra in ("resets_available: -1", "resets_available: 1.5", "resets_available: true",
-                      "resets_applicable: 1", "resets_expire_at: soon", "resets_expire_at: 2026-12-14T00:00:00"):
+                      "resets_applicable: -1", "resets_applicable: 1.5", "resets_applicable: yes",
+                      "resets_applicable: null", "resets_expire_at: soon", "resets_expire_at: 2026-12-14T00:00:00"):
             with self.subTest(extra=extra), self.assertRaises(meter.Unreadable):
                 meter.parse_output(TIMES + extra + "\n", NOW)
 
