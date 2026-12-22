@@ -303,7 +303,9 @@ def build_parser() -> cli_tolerance.TolerantParser:
 
 @dataclass(frozen=True)
 class FleetSettings:
-    """What the fleet policy says about one work root: its captain's name and the board path."""
+    """What the fleet policy says about one work root: the fleet found, its captain's name, and the board path."""
+
+    fleet: str = ""
 
     captain_name: str = "captain"
     board: str = ""
@@ -322,8 +324,8 @@ def fleet_settings(fleet: str | None, env: Mapping[str, str], work_root: Path, c
     policy = PolicyStore(config_dir(env, user_home(env), name)).load_valid()
     for captain in policy["captains"]:
         if Path(captain["work_area"]).resolve() == work_root.resolve():
-            return FleetSettings(captain_name=captain["name"], board=policy["work"].get("todos", ""))
-    return FleetSettings()
+            return FleetSettings(name, captain_name=captain["name"], board=policy["work"].get("todos", ""))
+    return FleetSettings(name)
 
 
 @dataclass
@@ -383,8 +385,9 @@ def main(argv: list[str], io: Io) -> int:
         settings = fleet_settings(args.fleet, io.env, work_root, io.cwd)
     except FleetError as error:
         errors.append(f"fleet policy unusable, using the defaults: {error}")
-        settings = FleetSettings()
-    event_log = state_dir(io.env, user_home(io.env), args.fleet) / eventlog.EVENT_LOG if args.fleet else None
+        settings = FleetSettings(args.fleet or "")
+    fleet = settings.fleet
+    event_log = state_dir(io.env, user_home(io.env), fleet) / eventlog.EVENT_LOG if fleet else None
     ctx = Context(config=config, work_root=work_root, agent=agent, identity_from="cwd",
                   captain_name=args.captain_name or settings.captain_name, herdr=io.herdr, git=io.git, env=io.env,
                   now=io.now, kinds=kinds, board=settings.board or f"{config.root}/_data/todos.yaml", errors=errors,

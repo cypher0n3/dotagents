@@ -1,11 +1,38 @@
 """Kickoff finds the fleet from the work root's fleet key, as every other tool does (R-FLEET-218)."""
 
 import unittest
+from pathlib import Path
 
 import test_agent_fleet_kickoff as kickoff_tests
+from agent_fleet_test_support import lib
 
 
 class KickoffFleetKeyTests(kickoff_tests.KickoffCase):
+    def name_fleet_by_key(self) -> Path:
+        """Give the fleet a policy, name it only by the work root's fleet key, and return the captain's home."""
+        agents = self.root / "agents"
+        kickoff_tests.KickoffTests.fleet_policy(self)
+        del self.env["FLEET_MONITOR_FLEET"]
+        path = agents / "fleet-config.yaml"
+        data = kickoff_tests.yamlio.yaml_lite.load(path)
+        data["fleet"] = "alpha"
+        path.write_text(kickoff_tests.yamlio.dump_yaml(data), encoding="utf-8")
+        (agents / "boss" / "_inbox" / "read").mkdir(parents=True)
+        (agents / "boss" / "_inbox" / ".gitignore").write_text("*\n", encoding="utf-8")
+        return agents / "boss"
+
+    def test_event_log_of_a_fleet_named_by_the_fleet_key_documents_exceptions(self) -> None:
+        home = self.name_fleet_by_key()
+        (home / "notes.md").write_text("herdr agent prompt captain hi # fleet-send-exception: x1\n", encoding="utf-8")
+        log = lib("paths").state_dir(self.env, Path(self.env["HOME"]), "alpha") / lib("eventlog").EVENT_LOG
+        log.parent.mkdir(parents=True)
+        lib("eventlog").append(log, 'fleet-send-exception: "x1"; target: "captain"; wrapper_error: "down"; '
+                               'result: "delivered"', 1_700_000_000.0, lib("eventlog").limits(None))
+        code, out, err = self.kick([], cwd=home)
+        self.assertEqual(code, 0, err)
+        found = self.parsed(out)["evergreen"]["audit"]
+        self.assertEqual([hit.get("id") for hit in found["documented_exceptions"]], ["x1"], found)
+
     def test_fleet_named_only_by_the_work_root_fleet_key_gives_policy_settings(self) -> None:
         agents = self.root / "agents"
         (agents / "_data" / "todos.yaml").rename(agents / "board.yaml")
