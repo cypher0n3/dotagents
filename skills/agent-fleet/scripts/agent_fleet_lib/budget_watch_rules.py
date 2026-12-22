@@ -14,6 +14,8 @@ from .budget_watch_recipients import Audience
 STOP_TEXT = ("This is an automated budget alert, not the operator. The stop covers workers and routine subagents "
              "only. Captains and coordinators keep coordinating and open no new seat on this pool. The "
              "quartermaster's work is not stopped; the quartermaster relays a request for a grant.")
+FINISH_TEXT = ("This is an automated budget alert, not the operator. Budget stop for workers: finish your current "
+               "unit (commit, gate, push, report), take nothing new, then close.")
 SHARED_TEXT = "This pool is shared with users outside the fleet, so its usage includes use outside the fleet."
 QUIET_STOP_TEXT = ("This is an automated budget alert, not the operator. This is a quiet-mode stop: every seat on this "
                    "pool, captains and coordinators included, now does only landings, failures, and operator items, "
@@ -42,7 +44,7 @@ class Tick:
 
 
 def alert(tick: Tick, kind: str, values: dict, recipients: list[str], *, line: float | None = None,
-          scope: str = "", window: str | None = None, quiet: bool = False) -> dict:
+          scope: str = "", window: str | None = None, quiet: bool = False, workers: list[str] | None = None) -> dict:
     """Create the durable message, including the prompted names and relay on its first log line."""
     positional = {"AMOUNT": "percent", "WINDOW-DRIFT": "drift"}.get(kind)
     fields = " ".join(("" if key == positional else f"{key}=") +
@@ -50,15 +52,17 @@ def alert(tick: Tick, kind: str, values: dict, recipients: list[str], *, line: f
                       for key, value in values.items())
     text = (f"{kind} {tick.pool['name']} {fields} prompted={','.join(recipients) or 'nobody'} "
             f"relays={tick.audience.holder or 'unconfigured'}")
+    extra = {}
     if kind in ("STOP", "AMOUNT-STOP"):
-        text += f"\n{QUIET_STOP_TEXT if quiet else STOP_TEXT}"
-        if tick.pool.get("shared"):
-            text += f" {SHARED_TEXT}"
+        shared = f" {SHARED_TEXT}" if tick.pool.get("shared") else ""
+        if workers:
+            extra = {"workers": list(workers), "worker_text": f"{text}\n{FINISH_TEXT}{shared}"}
+        text += f"\n{QUIET_STOP_TEXT if quiet else STOP_TEXT}{shared}"
     if kind == "FLOOR":
         text += "\nThe projected range is what coordination alone reaches."
     return {"day": tick.day, "kind": kind, "pool": tick.pool["name"], "window": window or tick.window_key,
             "scope": scope, "line": line, "values": values, "text": text, "recipients": recipients,
-            "outcomes": {}, "complete": kind == "CARRIED", "logged": False, "inbox": False}
+            "outcomes": {}, "complete": kind == "CARRIED", "logged": False, "inbox": False, **extra}
 
 
 def baseline(tick: Tick) -> meter.Reading:
@@ -119,7 +123,8 @@ def _percent_scope(tick: Tick, scope: str, excluded: set[str]) -> list[dict]:
             result.append(alert(tick, "CARRIED", values, [], line=daily, scope=scope))
         else:
             result.append(alert(tick, "STOP", values, tick.audience.stop(tick.pool, scope, excluded),
-                                line=daily, scope=scope, quiet=tick.pool.get("stop_scope") == "all"))
+                                line=daily, scope=scope, quiet=tick.pool.get("stop_scope") == "all",
+                                workers=tick.audience.stop_workers(tick.pool, scope, excluded)))
     breach = rules.cap if rules.cap is not None else daily + tick.policy["budget"].get("breach_margin_points", 1)
     can_breach = not tick.pool.get("coordination_only") or rules.cap is not None
     if line.start_value <= breach < used and can_breach:
@@ -183,7 +188,8 @@ def _amount_scope(tick: Tick, scope: str, excluded: set[str]) -> list[dict]:
     if cap is not None and used >= cap:
         quiet = tick.pool.get("stop_scope") == "all" or cap_record.get("stop_scope") == "all"
         result.append(alert(tick, "AMOUNT-STOP", {"spent": used, "cap": cap},
-                            tick.audience.stop(tick.pool, scope, excluded), scope=scope, quiet=quiet))
+                            tick.audience.stop(tick.pool, scope, excluded), scope=scope, quiet=quiet,
+                            workers=tick.audience.stop_workers(tick.pool, scope, excluded)))
     return result
 
 

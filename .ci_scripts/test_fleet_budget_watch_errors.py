@@ -130,6 +130,23 @@ class ErrorTests(WatchCase):
         self.assertEqual(self.names("METER-UP"), ["boss"])
         self.assertEqual(yamlio.load_yaml(self.state_path)["pools"]["pro"]["failures"], 0)
 
+    def test_a_rule_failing_after_a_recovery_read_keeps_the_pool_down(self):
+        """R-FLEET-216: a failed tick saves the pool as it was, so the next good tick sends the METER-UP."""
+        self.tick()
+        self.failures(3)
+        self.assertEqual(self.names("METER-DOWN"), ["boss"])
+        self.advance(40)
+        # A fake: no real rule can be made to raise on demand.
+        with mock.patch.object(lib("budget_watch_rules"), "window_alerts", side_effect=ValueError("broken rule")):
+            self.assertEqual(self.tick()[0], 1)
+        saved = yamlio.load_yaml(self.state_path)["pools"]["pro"]
+        self.assertEqual((saved["down"], saved["failures"]), (True, 3))
+        self.assertEqual(self.names("METER-UP"), [])
+        self.advance(40)
+        self.tick()
+        self.tick()
+        self.assertEqual(self.names("METER-UP"), ["boss"])
+
     def test_down_threshold_is_a_budget_setting(self):
         self.change_policy(lambda data: data["budget"].update(meter_down_reads=1))
         self.tick()

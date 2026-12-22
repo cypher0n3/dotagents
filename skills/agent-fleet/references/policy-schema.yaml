@@ -511,6 +511,13 @@ properties:
                 - all
               default: workers
               description: With all, every stop on the pool is a quiet-mode stop that reaches coordinators too.
+            stop_mode:
+              type: string
+              enum:
+                - finish
+                - hard
+              default: finish
+              description: With hard, a stop tells worker seats they are stopped now instead of to finish their unit.
             amount_alert_percents:
               type: array
               items:

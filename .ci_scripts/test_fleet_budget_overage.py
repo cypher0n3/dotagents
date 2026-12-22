@@ -8,6 +8,7 @@ from fleet_budget_test_support import WatchCase, yamlio
 
 meter = lib("meter")
 QUIET = "landings, failures, and operator items"
+FINISH = "finish your current unit (commit, gate, push, report), take nothing new, then close"
 
 
 class OverageTests(WatchCase):
@@ -19,7 +20,7 @@ class OverageTests(WatchCase):
     def records(self):
         code, out, err = self.command("list")
         self.assertEqual(code, 0, err)
-        return yamlio.yaml_lite.loads(out)
+        return yamlio.yaml_lite.loads(out)["records"]
 
     def test_warn_amount_on_a_cap_warns_once_per_window(self):
         self.amount_pool()
@@ -46,14 +47,15 @@ class OverageTests(WatchCase):
         self.tick()
         stops = [(name, text) for name, text in self.sent if text.startswith("AMOUNT-STOP ")]
         self.assertCountEqual([name for name, _ in stops], ["worker", "captain", "coord", "boss"])
-        self.assertTrue(all(QUIET in text and "keep coordinating" not in text for _, text in stops))
+        leads = [text for name, text in stops if name != "worker"]
+        self.assertTrue(all(QUIET in text and "keep coordinating" not in text for text in leads))
 
     def test_pool_stop_scope_all_quiets_a_percent_stop(self):
         self.change_policy(lambda data: data["budget"]["pools"][0].update(stop_scope="all"))
         self.tick()
         self.advance(50)
         self.tick()
-        stops = [text for _, text in self.sent if text.startswith("STOP ")]
+        stops = [text for name, text in self.sent if text.startswith("STOP ") and name != "worker"]
         self.assertTrue(stops and all(QUIET in text for text in stops))
 
     def test_ordinary_stop_keeps_coordination(self):
@@ -61,8 +63,42 @@ class OverageTests(WatchCase):
         self.add_record_args("cap", "30")
         self.advance(30)
         self.tick()
-        stops = [text for _, text in self.sent if text.startswith("AMOUNT-STOP ")]
+        stops = [text for name, text in self.sent if text.startswith("AMOUNT-STOP ") and name != "worker"]
         self.assertTrue(stops and all(QUIET not in text and "keep coordinating" in text for text in stops))
+
+    def stop_texts(self, prefix: str) -> dict:
+        return {name: text for name, text in self.sent if text.startswith(prefix)}
+
+    def test_default_stop_tells_workers_to_finish_their_unit(self):
+        """R-FLEET-217: workers get the finish text; captains, coordinators, and the quartermaster get STOP."""
+        self.tick()
+        self.advance(50)
+        self.tick()
+        stops = self.stop_texts("STOP ")
+        self.assertIn("worker", stops)
+        self.assertIn(FINISH, stops["worker"])
+        self.assertNotIn("keep coordinating", stops["worker"])
+        leads = {name: text for name, text in stops.items() if name != "worker"}
+        self.assertTrue({"captain", "boss"} <= set(leads))
+        self.assertTrue(all("keep coordinating" in text and FINISH not in text for text in leads.values()))
+
+    def test_hard_stop_mode_stops_workers_now(self):
+        self.change_policy(lambda data: data["budget"]["pools"][0].update(stop_mode="hard"))
+        self.tick()
+        self.advance(50)
+        self.tick()
+        stops = self.stop_texts("STOP ")
+        self.assertIn("worker", stops)
+        self.assertTrue(all("keep coordinating" in text and FINISH not in text for text in stops.values()))
+
+    def test_default_amount_stop_tells_workers_to_finish_their_unit(self):
+        self.amount_pool()
+        self.add_record_args("cap", "30")
+        self.advance(30)
+        self.tick()
+        stops = self.stop_texts("AMOUNT-STOP ")
+        self.assertIn(FINISH, stops["worker"])
+        self.assertNotIn(FINISH, stops["captain"])
 
     def test_pool_alert_percents_replace_the_shared_ones(self):
         self.amount_pool(amount_alert_percents=[80])

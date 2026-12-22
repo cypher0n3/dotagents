@@ -52,6 +52,13 @@ class PolicyTests(unittest.TestCase):
             with self.subTest(entry=entry, keys=keys):
                 self.assertTrue(policy.policy_errors(base_policy(entry, **keys)))
 
+    def test_stop_mode_accepts_finish_or_hard_only(self):
+        """R-FLEET-217: the policy check refuses any other stop_mode."""
+        for mode in ("finish", "hard"):
+            with self.subTest(mode=mode):
+                self.assertEqual(policy.policy_errors(base_policy(pool_entry(stop_mode=mode))), [])
+        self.assertTrue(policy.policy_errors(base_policy(pool_entry(stop_mode="soft"))))
+
     def test_urgent_push_optional_for_both_roles(self):
         data = base_policy()
         data["admiral"] = {"name": "boss", "inbox": "/i", "operator_inbox": "/o"}
