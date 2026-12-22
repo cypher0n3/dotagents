@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import hashlib
 import re
+import subprocess
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
@@ -23,6 +24,8 @@ _TIMER_TIME = re.compile(r"^OnCalendar=\*-\*-\* (\d\d):(\d\d)", re.MULTILINE)
 SCRIPTS = Path(__file__).resolve().parents[1]
 SCRIPT = SCRIPTS / "skills_sync.py"
 REFERENCES = SCRIPTS.parent / "references"
+# The scheduled run's bound on scripts/install.sh (spec: fleet-setup-check.md#the-command).
+INSTALL_TIMEOUT_SECONDS = 600
 SchedulerRunner = Callable[[list[str]], tuple[int, str, str]]
 
 
@@ -98,6 +101,30 @@ def target(git: GitRunner, checkout: Path) -> Target:
 def is_clone(checkout: Path) -> bool:
     """Return whether the checkout is a git clone."""
     return (checkout / ".git").exists()
+
+
+def local_changes(git: GitRunner, checkout: Path) -> str:
+    """Return a short count of tracked and untracked local changes from git status --porcelain, or ''."""
+    lines = git(["status", "--porcelain"], checkout).splitlines()
+    untracked = sum(line.startswith("??") for line in lines)
+    if not lines:
+        return ""
+    return f"{len(lines) - untracked} tracked, {untracked} untracked"
+
+
+def head(git: GitRunner, checkout: Path) -> str:
+    """Return the checkout's HEAD commit."""
+    return git(["rev-parse", "HEAD"], checkout).strip()
+
+
+def run_install(checkout: Path) -> int:
+    """Run the checkout's scripts/install.sh, what just install runs, with output to this process's; return its exit."""
+    try:
+        return subprocess.run(["bash", str(checkout / "scripts" / "install.sh")], cwd=checkout, check=False,
+                              timeout=INSTALL_TIMEOUT_SECONDS).returncode
+    except subprocess.TimeoutExpired as error:
+        raise FleetError(f"{checkout / 'scripts' / 'install.sh'} did not finish within "
+                         f"{INSTALL_TIMEOUT_SECONDS} seconds; run just install by hand to see why") from error
 
 
 def _count(git: GitRunner, checkout: Path, revisions: str) -> int:
@@ -309,7 +336,7 @@ class Job:
             path.write_text(self.render(path), encoding="utf-8")
             print(f"wrote {path}", file=out)
         if dry_run:
-            print(f"would: pull the skills checkout daily at {self.at}", file=out)
+            print(f"would: pull and reinstall the skills checkout daily at {self.at}", file=out)
             return
         if self.scheduler.system == "Darwin":
             self.scheduler.log.parent.mkdir(parents=True, exist_ok=True)
