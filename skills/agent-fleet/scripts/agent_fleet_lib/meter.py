@@ -103,9 +103,10 @@ def _free(data: dict) -> dict:
             raise Unreadable("resets_available is not a whole number of at least 0")
         result["resets_available"] = count
     if "resets_applicable" in data:
-        if not isinstance(data["resets_applicable"], bool):
-            raise Unreadable("resets_applicable is not true or false")
-        result["resets_applicable"] = data["resets_applicable"]
+        flag = data["resets_applicable"]
+        if not isinstance(flag, bool) and (not isinstance(flag, int) or flag < 0):
+            raise Unreadable("resets_applicable is not true, false, or a whole number of at least 0")
+        result["resets_applicable"] = flag if isinstance(flag, bool) else flag > 0
     if "resets_expire_at" in data:
         result["resets_expire_at"] = _timestamp("resets_expire_at", data["resets_expire_at"])
     return result
