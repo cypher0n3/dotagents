@@ -127,7 +127,7 @@ def _relaunch_up(io, args, fleet: str, api: Api, target: Target, *, caller: str,
                                       need_session=not pending, waited=waited)
     if problem:
         raise FleetError(problem)
-    move = None if args.fresh else session_move.planned(spec, live.cwd, target.home, name=target.name)
+    move, shown = _planned_move(io, target, spec, live, session=session, fresh=args.fresh, pending=pending)
     agent_live.prepare_home(target, create=not _previewing(args, target))
     prelude = (command_gen.cd_line(live.pane, str(target.home)),)
     logged = _PENDING if pending else session
@@ -136,8 +136,8 @@ def _relaunch_up(io, args, fleet: str, api: Api, target: Target, *, caller: str,
     agent_live.require_rename(io, target.spec)
     checks = {"caller": caller, "running": True, "state": live.state, "pane": live.pane, "session": logged,
               "input": "empty", "dialog": False}
-    if move:
-        checks["session_move"] = {"from": str(move.old), "to": str(move.new)}
+    if shown:
+        checks["session_move"] = shown
     if _previewing(args, target):
         _show(io, api, checks, plan, target.spec)
         return 0
@@ -152,6 +152,28 @@ def _relaunch_up(io, args, fleet: str, api: Api, target: Target, *, caller: str,
         folders = _move_session(io, api, fleet, target, live=live, move=move, session=session)
         return _finish_moved(io, api, fleet, target, plan, session=session, move=move, folders=folders)
     return _finish_relaunch(io, api, fleet, target, plan, session=session, fresh=args.fresh, opened="exit sent")
+
+
+def _planned_move(io, target: Target, spec: dict, live: Seat, *, session: str, fresh: bool,
+                  pending: bool) -> tuple[session_move.Move | None, dict | None]:
+    """Plan the move and, when the id is known, check the transcript and the move before the exit (R-FLEET-214).
+
+    A kind filed by start folder is checked from the home even when no move is planned; a transcript already in
+    the home's folder needs no move.
+    """
+    if fresh:
+        return None, None
+    move = session_move.planned(spec, live.cwd, target.home, name=target.name)
+    checked = move or (None if pending else session_move.at_home(spec, target.home))
+    if checked is None:
+        return None, None
+    shown = {"from": str(checked.old), "to": str(checked.new)} if move else None
+    if pending:
+        return move, shown
+    source = session_move.source_folder(checked, io.home, session, name=target.name)
+    if shown:
+        shown["source"] = str(source)
+    return (checked if session_move.needs_move(checked, io.home, source) else None), shown
 
 
 def _relaunch_down(io, args, fleet: str, api: Api, target: Target, *, caller: str, fallback: str) -> int:
@@ -348,8 +370,10 @@ def _finish_moved(io, api: Api, fleet: str, target: Target, plan: Plan, *, sessi
         raise FleetError(f"{target.name} started in {target.home}, but session {session} was not seen running there, "
                          f"so this is not a resume. Run agent relaunch {target.name} --session {session}")
     _record(io, api, fleet, "relaunch", target.name, pane=final, session=session)
-    api.emit(io, {"action": "relaunch", "name": target.name, "pane": final, "session": session,
-                  "moved": {"from": str(folders[0]), "to": str(folders[1])}})
+    shown = {"action": "relaunch", "name": target.name, "pane": final, "session": session}
+    if folders[0] != folders[1]:
+        shown["moved"] = {"from": str(folders[0]), "to": str(folders[1])}
+    api.emit(io, shown)
     return 0
 
 

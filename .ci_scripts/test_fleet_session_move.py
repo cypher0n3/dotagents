@@ -37,8 +37,8 @@ class Tree(unittest.TestCase):
     def store(self, folder: Path) -> Path:
         return self.user / ".claude" / "projects" / session_move.folder_slug(folder)
 
-    def seed(self, *, with_folder: bool = True) -> None:
-        source = self.store(self.old)
+    def seed(self, *, with_folder: bool = True, folder: Path | None = None) -> None:
+        source = self.store(folder or self.old)
         source.mkdir(parents=True)
         (source / f"{UUID}.jsonl").write_text("transcript\n", encoding="utf-8")
         if with_folder:
@@ -139,6 +139,100 @@ class MoveTests(Tree):
             session_move.move(self.plan(), self.user, UUID, name="Coder")
         self.assertTrue((self.store(self.old) / f"{UUID}.jsonl").is_file())
         self.assertFalse((self.store(self.new) / f"{UUID}.jsonl").exists())
+
+
+class SourceTests(Tree):
+    """R-FLEET-214 and R-FLEET-215: the source is found, and every check runs, before anything moves."""
+
+    def test_the_old_folder_is_the_source_when_it_holds_the_transcript(self) -> None:
+        self.seed()
+        self.assertEqual(session_move.source_folder(self.plan(), self.user, UUID, name="Coder"), self.store(self.old))
+
+    def test_a_transcript_under_another_project_folder_is_found_and_moved(self) -> None:
+        other = self.old.parent / "renamed_before"
+        self.seed(folder=other)
+        self.assertEqual(session_move.source_folder(self.plan(), self.user, UUID, name="Coder"), self.store(other))
+        moved = session_move.move(self.plan(), self.user, UUID, name="Coder")
+        self.assertEqual(moved, (self.store(other), self.store(self.new)))
+        self.assertTrue((self.store(self.new) / f"{UUID}.jsonl").is_file())
+        self.assertTrue((self.store(self.new) / UUID / "tool.txt").is_file())
+        self.assertFalse((self.store(other) / f"{UUID}.jsonl").exists())
+
+    def test_two_copies_refuse_and_name_both_paths(self) -> None:
+        first, second = self.old.parent / "first", self.old.parent / "second"
+        self.seed(folder=first)
+        self.seed(folder=second)
+        with self.assertRaises(errors.FleetError) as caught:
+            session_move.source_folder(self.plan(), self.user, UUID, name="Coder")
+        for path in (first, second):
+            self.assertIn(str(self.store(path) / f"{UUID}.jsonl"), str(caught.exception))
+        self.assertIn("agent relaunch Coder", str(caught.exception))
+
+    def test_no_copy_refuses_and_names_where_it_looked(self) -> None:
+        with self.assertRaises(errors.FleetError) as caught:
+            session_move.source_folder(self.plan(), self.user, UUID, name="Coder")
+        text = str(caught.exception)
+        self.assertIn(str(self.user / ".claude" / "projects" / "*" / f"{UUID}.jsonl"), text)
+        self.assertIn("nothing was moved", text)
+
+    def test_an_occupied_target_refuses_before_anything_moves(self) -> None:
+        self.seed()
+        target = self.store(self.new) / f"{UUID}.jsonl"
+        target.parent.mkdir(parents=True)
+        target.write_text("keep\n", encoding="utf-8")
+        with self.assertRaises(errors.FleetError) as caught:
+            session_move.source_folder(self.plan(), self.user, UUID, name="Coder")
+        self.assertIn(str(target), str(caught.exception))
+        self.assertTrue((self.store(self.old) / f"{UUID}.jsonl").is_file())
+
+    def test_a_single_copy_already_in_the_home_folder_needs_no_move(self) -> None:
+        self.seed(folder=self.new)
+        source = session_move.source_folder(self.plan(), self.user, UUID, name="Coder")
+        self.assertEqual(source, self.store(self.new))
+        self.assertFalse(session_move.needs_move(self.plan(), self.user, source))
+        self.assertEqual(session_move.move(self.plan(), self.user, UUID, name="Coder"),
+                         (self.store(self.new), self.store(self.new)))
+        self.assertTrue((self.store(self.new) / UUID / "tool.txt").is_file())
+
+    def test_a_copy_in_the_old_folder_and_the_home_folder_refuses(self) -> None:
+        self.seed()
+        self.seed(folder=self.new)
+        with self.assertRaises(errors.FleetError) as caught:
+            session_move.source_folder(self.plan(), self.user, UUID, name="Coder")
+        self.assertIn("already exists", str(caught.exception))
+
+    def test_an_id_that_is_not_a_uuid_is_refused(self) -> None:
+        with self.assertRaises(errors.FleetError):
+            session_move.source_folder(self.plan(), self.user, "../x", name="Coder")
+
+
+class AtHomeTests(Tree):
+    """R-FLEET-214: an agent already in its home still has its transcript checked."""
+
+    def test_only_a_kind_filed_by_folder_with_session_files_is_checked(self) -> None:
+        at_home = session_move.at_home(SPEC, self.new)
+        self.assertEqual((at_home.old, at_home.new), (self.new, self.new))
+        for spec in ({"session_scope": "global"}, {"session_scope": "start_folder"}, {}):
+            with self.subTest(spec=spec):
+                self.assertIsNone(session_move.at_home(spec, self.new))
+
+    def test_a_transcript_in_the_home_folder_passes_and_needs_no_move(self) -> None:
+        self.seed(folder=self.new)
+        at_home = session_move.at_home(SPEC, self.new)
+        source = session_move.source_folder(at_home, self.user, UUID, name="Coder")
+        self.assertFalse(session_move.needs_move(at_home, self.user, source))
+
+    def test_a_missing_transcript_refuses(self) -> None:
+        with self.assertRaises(errors.FleetError) as caught:
+            session_move.source_folder(session_move.at_home(SPEC, self.new), self.user, UUID, name="Coder")
+        self.assertIn(str(self.store(self.new) / f"{UUID}.jsonl"), str(caught.exception))
+
+    def test_a_transcript_elsewhere_is_moved_into_the_home_folder(self) -> None:
+        self.seed()
+        at_home = session_move.at_home(SPEC, self.new)
+        source = session_move.source_folder(at_home, self.user, UUID, name="Coder")
+        self.assertEqual(source, self.store(self.old))
+        self.assertTrue(session_move.needs_move(at_home, self.user, source))
 
 
 class RunningTests(Tree):

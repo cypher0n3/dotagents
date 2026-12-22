@@ -597,7 +597,7 @@ A kind with no `session_files` gets a `sessions` note that its sessions stay fil
 
 ## Relaunch Into the Configured Home
 
-Traces To: R-FLEET-184, R-FLEET-185, R-FLEET-186, R-FLEET-187
+Traces To: R-FLEET-184, R-FLEET-185, R-FLEET-186, R-FLEET-187, R-FLEET-214, R-FLEET-215
 
 The requirements are in [Relaunch Into the Configured Home Requirements](relaunch-home-requirements.md).
 
@@ -620,19 +620,28 @@ This applies to an up relaunch that resumes, so not to `--fresh` or to a down re
    A move is planned when the kind's `session_scope` is `start_folder`, the `cwd` is set, and it resolves to a folder other than the resolved home.
 2. A planned move for a kind with no `session_files` stops before the exit, with an `Error:` line that says nothing was closed and names `agent relaunch NAME --fresh`.
 3. `--dry-run` and the pre-exit checks show `session_move` with the `from` folder and the `to` home.
-4. After the exit and the existing wait for the shell and the released name, and once the session id is known, the tool checks again that the pane's shell is the foreground and herdr no longer lists the name.
+   When the session id is known before the exit, they also show `source`, the transcripts folder the move takes the session from (step 7).
+4. When the session id is known before the exit, the tool runs the checks of steps 6 and 7 before it sends anything to the pane (R-FLEET-214).
+   For a `start_folder` kind with `session_files`, it runs them even when no move is planned, with the home as the old folder, so a missing transcript is caught for an agent already in its home.
+   When the one transcript found is already in the home's `transcripts`, no move is needed: the relaunch resumes as one without a move, and the pre-exit checks show `session_move` with that `source` only when a move was planned.
+   A failed check stops with an `Error:` line, sends nothing, records nothing, and leaves the agent running.
+   When the id comes from the exit line, it is not known until after the exit, so these checks run only after it.
+5. After the exit and the existing wait for the shell and the released name, and once the session id is known, the tool checks that the pane's shell is the foreground and herdr no longer lists the name.
    When either fails, it stops: `NAME is not offline in PANE; nothing was moved`, naming `agent stop NAME` and then `agent relaunch NAME`.
-5. The id must have the UUID form 8-4-4-4-12 of hex digits, so it cannot name another path.
-6. The source is `<id>.jsonl` in the old folder's `transcripts`, with the `<id>/` folder beside it when one exists.
+6. The id must have the UUID form 8-4-4-4-12 of hex digits, so it cannot name another path.
+7. The source is `<id>.jsonl` in the old folder's `transcripts`, with the `<id>/` folder beside it when one exists.
+   When that file does not exist, the tool looks for `<id>.jsonl` in every folder the `transcripts` template names, with `{folder}` matching any one folder name, such as `~/.claude/projects/*/<id>.jsonl` (R-FLEET-215).
+   Exactly one match is the source; no match, or more than one, stops the relaunch, and the `Error:` line names each match.
    The target is the same names in the home's `transcripts`.
-   A missing source file, or a target file or folder that already exists, stops the relaunch.
-7. The tool creates the target folder, renames the file, and then renames the folder.
+   A source that is the target needs no move; otherwise a target file or folder that already exists stops the relaunch.
+   The move checks these again after the exit.
+8. The tool creates the target folder, renames the file, and then renames the folder.
    When the folder rename fails, the file is renamed back before the stop.
-8. The start runs in the home as before.
+9. The start runs in the home as before.
    After it reaches ready and the naming send took, the tool polls, within the exit-seen bound, the `running` folder for a record whose `sessionId` is the id and whose `cwd` resolves to the home.
    The record is written by the process and removed when it exits, so a match is the started agent.
 
-A stop at steps 4 through 7 comes after the exit, so the tool appends `agents stop NAME pane=PANE session=ID` first; a later `agent relaunch NAME` then resumes that id as a down relaunch, which does not move files.
+A stop at steps 5 through 8 comes after the exit, so the tool appends `agents stop NAME pane=PANE session=ID` first; a later `agent relaunch NAME` then resumes that id as a down relaunch, which does not move files.
 The `Error:` line names the path at fault and the remedy, and no session file is overwritten or deleted.
 
 A confirmed resume reports the session, as before, and adds `moved` with the `from` and `to` transcript folders.
