@@ -67,7 +67,7 @@ def main(argv: list[str], io: Io) -> int:
     _check_arguments(io, args, rejected)
     cli_tolerance.arguments_checked()
     try:
-        fleet = require_fleet(args.fleet, io.env)
+        fleet = require_fleet(args.fleet, io.env, io.cwd)
         io = replace(io, env={**io.env, "FLEET_MONITOR_FLEET": fleet})
         if args.group == "agent":
             return _agent(io, args, fleet)

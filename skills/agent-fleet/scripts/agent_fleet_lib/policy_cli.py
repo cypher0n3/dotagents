@@ -369,11 +369,11 @@ def main(argv: list[str], io: Io) -> int:
     """Run the command; print `Error:` and return 1 on any failure."""
     parser = build_parser()
     args = cli_tolerance.parse(parser, argv)
-    default_fleet(parser, args, io.env, io.err, EXIT_ERROR)
+    default_fleet(parser, args, io.env, io.err, EXIT_ERROR, cwd=io.cwd)
     _check_arguments(parser, args)
     cli_tolerance.arguments_checked()
     try:
-        fleet = require_fleet(args.fleet, io.env)
+        fleet = require_fleet(args.fleet, io.env, io.cwd)
         io.env = {**io.env, "FLEET_MONITOR_FLEET": fleet}
         store = _policy_store(args, io, fleet)
         _preflight_set(store, args, io)

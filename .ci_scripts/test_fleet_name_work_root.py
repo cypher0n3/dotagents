@@ -1,6 +1,7 @@
 """Fleet name from the work root's fleet configuration (R-FLEET-218)."""
 
 import io
+import os
 import unittest
 from pathlib import Path
 
@@ -74,3 +75,28 @@ class FleetNameWorkRootTests(ReaderCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class FleetNameCallerFolderTests(ReaderCase):
+    def setUp(self) -> None:
+        super().setUp()
+        self.write(self.work / "agents" / "fleet-config.yaml",
+                   "fleet: alpha\nagents:\n  coder:\n    purpose: Works.\n    kind: pi\n")
+
+    def test_deleted_process_folder_names_no_fleet(self):
+        gone = self.base / "gone"
+        gone.mkdir()
+        here = os.getcwd()
+        self.addCleanup(os.chdir, here)
+        os.chdir(gone)
+        gone.rmdir()
+        with self.assertRaises(lib("errors").FleetError) as caught:
+            lib("names").require_fleet(None, self.env)
+        self.assertIn("pass --fleet or set FLEET_MONITOR_FLEET", str(caught.exception))
+
+    def test_fleet_agents_reads_the_fleet_from_its_own_folder(self):
+        module = lib("fleet_agents")
+        out, err = io.StringIO(), io.StringIO()
+        edges = module.Io(self.env, self.work, Path(self.env["HOME"]), lambda: 1_700_000_000.0, out, err)
+        self.assertEqual(module.main(["entry", "list"], edges), 0, err.getvalue())
+        self.assertIn("coder", out.getvalue())

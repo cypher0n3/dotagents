@@ -28,6 +28,10 @@ def require_name(label: str, name: str) -> str:
     return name
 
 
+class NoFleetName(FleetError):
+    """No --fleet, no $FLEET_MONITOR_FLEET, and no fleet key in the work root's configuration."""
+
+
 def require_fleet(flag: str | None, env: Mapping[str, str], cwd: Path | None = None) -> str:
     """Return the fleet name as fleet_name finds it, or raise FleetError naming --fleet and the variable."""
     return fleet_name(flag, env, cwd)[0]
@@ -40,14 +44,21 @@ def fleet_name(flag: str | None, env: Mapping[str, str], cwd: Path | None = None
     """
     name, source = flag or env.get("FLEET_MONITOR_FLEET", ""), None
     if not name:
-        name, source = _work_root_fleet(env, Path.cwd() if cwd is None else cwd)
+        name, source = _work_root_fleet(env, cwd)
     if not name:
-        raise FleetError("no fleet name: pass --fleet or set FLEET_MONITOR_FLEET")
+        raise NoFleetName("no fleet name: pass --fleet or set FLEET_MONITOR_FLEET")
     return require_name("fleet", name), source
 
 
-def _work_root_fleet(env: Mapping[str, str], cwd: Path) -> tuple[str, Path | None]:
-    """Return the fleet key of the configuration found from cwd and its file, or ("", None) when it names none."""
+def _work_root_fleet(env: Mapping[str, str], cwd: Path | None) -> tuple[str, Path | None]:
+    """Return the fleet key of the configuration found from cwd and its file, or ("", None) when it names none.
+
+    cwd None means the process's folder; a folder that cannot be read, such as a deleted one, names none.
+    """
+    try:
+        cwd = Path.cwd() if cwd is None else cwd
+    except OSError:
+        return "", None
     try:
         config = workroot.config_for(env, cwd)
     except FleetError as error:
@@ -65,7 +76,7 @@ def default_fleet(parser: cli_tolerance.TolerantParser, args: argparse.Namespace
     fleet, source = env.get("FLEET_MONITOR_FLEET", ""), None
     if not fleet:
         try:
-            fleet, source = _work_root_fleet(env, Path.cwd() if cwd is None else cwd)
+            fleet, source = _work_root_fleet(env, cwd)
         except FleetError as error:
             parser.error(str(error), exit_code)
     if not fleet:

@@ -16,7 +16,7 @@ from .audit import raw_herdr_hits
 from .errors import FleetError
 from .herdr import Herdr, seats
 from .kinds import load_kinds
-from .names import FLEET_SYNONYMS, require_fleet
+from .names import FLEET_SYNONYMS, NoFleetName, fleet_name
 from .paths import agents_root, config_dir, state_dir, user_home
 from .policy import PolicyStore
 from .wakefile import NO_IDLE
@@ -309,15 +309,17 @@ class FleetSettings:
     board: str = ""
 
 
-def fleet_settings(fleet: str | None, env: Mapping[str, str], work_root: Path) -> FleetSettings:
+def fleet_settings(fleet: str | None, env: Mapping[str, str], work_root: Path, cwd: Path) -> FleetSettings:
     """Return the captain and board for work_root from the fleet policy, else the defaults.
 
-    The defaults apply when no fleet is named or no captain of the fleet works there; an unusable policy raises
-    FleetError.
+    The fleet is found as names.fleet_name finds it from cwd. The defaults apply when no fleet is found or no
+    captain of the fleet works there; an unusable policy raises FleetError.
     """
-    if not fleet and not env.get("FLEET_MONITOR_FLEET"):
+    try:
+        name, _ = fleet_name(fleet, env, cwd)
+    except NoFleetName:
         return FleetSettings()
-    policy = PolicyStore(config_dir(env, user_home(env), require_fleet(fleet, env))).load_valid()
+    policy = PolicyStore(config_dir(env, user_home(env), name)).load_valid()
     for captain in policy["captains"]:
         if Path(captain["work_area"]).resolve() == work_root.resolve():
             return FleetSettings(captain_name=captain["name"], board=policy["work"].get("todos", ""))
@@ -378,7 +380,7 @@ def main(argv: list[str], io: Io) -> int:
     work_root = config.require_work_root()
     errors = []
     try:
-        settings = fleet_settings(args.fleet, io.env, work_root)
+        settings = fleet_settings(args.fleet, io.env, work_root, io.cwd)
     except FleetError as error:
         errors.append(f"fleet policy unusable, using the defaults: {error}")
         settings = FleetSettings()
