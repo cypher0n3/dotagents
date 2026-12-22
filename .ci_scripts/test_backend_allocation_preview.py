@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import unittest
 
-from fleet_query_test_support import QueryFiles
+from fleet_query_test_support import UNVERIFIED_GROK, QueryFiles
 
 
 class PreviewTests(unittest.TestCase):
@@ -14,7 +14,8 @@ class PreviewTests(unittest.TestCase):
         for kind in ("pi", "grok"):
             for operation in ("launch", "relaunch"):
                 with self.subTest(kind=kind, operation=operation):
-                    with QueryFiles("legacy", pending=True, kind=kind) as files:
+                    with QueryFiles("legacy", pending=True, kind=kind,
+                                    extra=UNVERIFIED_GROK) as files:
                         argv = ["agent", operation, "worker"]
                         if operation == "relaunch":
                             argv.append("--fresh")

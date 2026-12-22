@@ -317,7 +317,7 @@ Each agent kind defines:
 
 A kind's delivery and relaunch commands count as verified only after a live run against a test agent of that kind, which catches integration problems that mock profiles miss.
 The verification agent runs those live checks, may propose changes to the kinds or commands, and accepted proposals are folded into `agent-kinds.yaml`.
-Each kind's `verified` flag and `notes` in `agent-kinds.yaml` are the compatibility matrix; pi, claude, codex, cursor, agy, and xorc are all verified; grok delivery is verified, while its broader lifecycle remains unverified.
+Each kind's `verified` flag and `notes` in `agent-kinds.yaml` are the compatibility matrix; pi, claude, codex, cursor, agy, xorc, and grok are all verified.
 A kind may be marked `verified: true` only when its `stall_ignore` list is non-empty or a `stall_ignore_reason` records why none is needed.
 
 The standard header used by [Safe-Send Integration](#safe-send-integration) is:

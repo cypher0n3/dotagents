@@ -38,13 +38,14 @@ class ShippedDataTests(unittest.TestCase):
         loaded = kinds.load_kinds(None)
         self.assertEqual(sorted(loaded), ["agy", "claude", "codex", "cursor", "grok", "pi", "xorc"])
         self.assertEqual(sorted(name for name, spec in loaded.items() if spec["verified"]),
-                         ["agy", "claude", "codex", "cursor", "pi", "xorc"])
+                         ["agy", "claude", "codex", "cursor", "grok", "pi", "xorc"])
 
-    def test_grok_delivery_does_not_claim_verified_lifecycle(self) -> None:
+    def test_grok_is_verified_with_a_stall_sample_and_prompt_delivery(self) -> None:
         spec = kinds.load_kinds(None)["grok"]
-        self.assertFalse(spec["verified"])
+        self.assertTrue(spec["verified"])
+        self.assertTrue(spec["stall_ignore"])
         self.assertEqual(spec["delivery"], {"mode": "prompt"})
-        self.assertIn("unverified", spec["notes"])
+        self.assertIn("2.0.25", spec["notes"])
 
     def test_non_goal_loop_kinds_dispatch_with_task_prefix(self) -> None:
         for spec in kinds.load_kinds(None).values():
@@ -62,7 +63,7 @@ class ShippedDataTests(unittest.TestCase):
                     self.assertEqual(result, [entry["stripped"]] if entry["stripped"] else [])
                     self.assertEqual(entry["apply"] == "line", entry["stripped"] == "")
                     checked += 1
-        self.assertEqual(checked, 16)
+        self.assertEqual(checked, 17)
 
     def test_built_in_kinds_carry_their_task_relaunch_interrupt_and_trust_commands(self) -> None:
         loaded = kinds.load_kinds(None)
@@ -79,13 +80,16 @@ class ShippedDataTests(unittest.TestCase):
         self.assertEqual(loaded["cursor"]["session_args"], ["--resume", "{session_uuid}"])
         self.assertNotIn("effort", loaded["cursor"]["setting_args"])
         self.assertEqual(loaded["agy"]["session_args"], ["--conversation={session_uuid}"])
-        for name in ("xorc", "grok"):
-            self.assertNotIn("session_args", loaded[name])
+        self.assertNotIn("session_args", loaded["xorc"])
+        self.assertEqual(loaded["grok"]["session_args"], ["--resume", "{session_uuid}"])
         self.assertEqual({name: spec.get("interrupt_key", "")[:6] for name, spec in loaded.items() if name != "pi"},
-                         {"claude": "Esc", "codex": "Esc", "cursor": "Esc", "agy": "Esc", "xorc": "Ctrl+C", "grok": ""})
+                         {"claude": "Esc", "codex": "Esc", "cursor": "Esc", "agy": "Esc", "xorc": "Ctrl+C",
+                          "grok": "Ctrl+C"})
         self.assertEqual({name: spec["trust"]["step"] for name, spec in loaded.items() if "trust" in spec},
                          {"claude": "prompt_per_folder", "codex": "prompt_per_folder", "cursor": "prompt_per_folder",
-                          "agy": "trusted_workspaces", "xorc": "none"})
+                          "agy": "trusted_workspaces", "xorc": "none", "grok": "none"})
+        self.assertEqual(loaded["grok"]["start_args"], ["--trust"])
+        self.assertTrue(loaded["grok"]["trust"]["record"].startswith("~/.grok/trusted_folders.toml,"))
         self.assertIn("XDG_DATA_HOME", loaded["xorc"]["launch_env"])
 
     def test_blocked_patterns_catch_the_herdr_detection_gaps(self) -> None:
@@ -94,6 +98,8 @@ class ShippedDataTests(unittest.TestCase):
         self.assertRegex(status, loaded["xorc"]["blocked_pattern"])
         self.assertNotRegex("| session: 6d997f5c | [GOAL DONE]", loaded["xorc"]["blocked_pattern"])
         self.assertRegex("  │  ▶ [a] Trust this workspace        │", loaded["cursor"]["blocked_pattern"])
+        self.assertRegex("   Do you trust the contents of this directory?", loaded["grok"]["blocked_pattern"])
+        self.assertNotRegex("❯ Do you trust the contents of this directory?", loaded["grok"]["blocked_pattern"])
 
     def test_cursor_trust_box_left_on_screen_after_accept_is_not_blocked(self) -> None:
         pattern = kinds.load_kinds(None)["cursor"]["blocked_pattern"]
@@ -184,7 +190,9 @@ class ValidationTests(unittest.TestCase):
             setting_args={"model": ["--model", "{model}"], "effort": ["--effort", "{effort}"],
                           "backend": ["--backend", "{backend}"]},
             launch={"command": ["xorc"], "env": {"XDG_DATA_HOME": "{seat_dir}/data"}, "final_args": ["{home}"]},
+            start_args=["--trust"],
         )}})
+        self.assert_invalid(valid_kind(start_args=[""]), "start_args")
 
 
 class OverrideTests(unittest.TestCase):
