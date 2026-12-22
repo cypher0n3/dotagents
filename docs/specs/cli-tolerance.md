@@ -553,7 +553,7 @@ Command synonyms:
 - `--fleet-config` resolves to `--config`; there is no identity option or synonym.
 
 Letter arguments: none.
-Derived defaults: `--fleet` from `FLEET_MONITOR_FLEET` and `--config` from `AGENT_FLEET_CONFIG`, each reported with `note_default` when used.
+Derived defaults: `--fleet` from `FLEET_MONITOR_FLEET`, else the work root's `fleet` key ([Fleet Name](fleet-config.md#fleet-name)), and `--config` from `AGENT_FLEET_CONFIG`, each reported with `note_default` when used.
 Agent identity comes only from [the agent folder](fleet-config.md#inferring-the-agent-from-the-working-directory).
 
 ### `fleet_monitor_policy.py`
@@ -569,7 +569,7 @@ Command synonyms:
 - `grant add`: `--expires` and `--expiry` resolve to `--until`.
 
 Letter arguments: none.
-Derived defaults: `--fleet` from `FLEET_MONITOR_FLEET`, as before, reported with `note_default` when used.
+Derived defaults: `--fleet` from `FLEET_MONITOR_FLEET`, else the work root's `fleet` key ([Fleet Name](fleet-config.md#fleet-name)), reported with `note_default` when used.
 Argument errors, each a usage error that keeps exit code `1`: a `notional-gate` seat name, `--kind`, `--model`, or `--effort` that is not one word of printable characters.
 A `set` with an odd number of KEY VALUE arguments, or with `--file` and anything but one key, is a usage error that keeps exit code `1`.
 The tool declares `--fleet` on the root parser only, so `show --fleet NAME` is made valid by relocation.
@@ -577,7 +577,7 @@ Argument errors, each a usage error that keeps exit code `1`: a `grant add` amou
 
 ### Fleet Tools With Only Tool-Wide Synonyms
 
-`meter_reader.py`, `event_log.py`, `fleet_monitor_watchdog.py`, and `seat_watch.py` add `--fleet-name`, resolving to `--fleet`, and nothing else; `--fleet` from `FLEET_MONITOR_FLEET` is reported with `note_default` when used.
+`meter_reader.py`, `event_log.py`, `fleet_monitor_watchdog.py`, and `seat_watch.py` add `--fleet-name`, resolving to `--fleet`, and nothing else; `--fleet` from `FLEET_MONITOR_FLEET` or the work root's `fleet` key ([Fleet Name](fleet-config.md#fleet-name)) is reported with `note_default` when used.
 `event_log.py` declares `--fleet` on its `append` command only, so `--fleet NAME append TEXT` is made valid by relocation.
 Its free-text argument is the `TEXT` of `append`, which is read as [Escaped Line Breaks](#escaped-line-breaks) orders and then folded as [Single-Line Text](#single-line-text) orders.
 
@@ -587,13 +587,13 @@ Its free-text argument is the `TEXT` of `append`, which is read as [Escaped Line
 
 ### `fleet_agents.py` and `fleet_backends.py`
 
-`fleet_agents.py` adds `--fleet-name`, resolving to `--fleet`, and reads `--fleet` from `FLEET_MONITOR_FLEET` when it is absent, as [Fleet Configuration and Agent File Layout](fleet-config.md) defines.
+`fleet_agents.py` adds `--fleet-name`, resolving to `--fleet`, and reads `--fleet` when it is absent as [Fleet Name](fleet-config.md#fleet-name) defines.
 Its `--arg` takes the next word as its value even when that word starts with a dash, before the rewrite sees the vector.
 `fleet_backends.py` adds no synonym, letter argument, or derived default.
 
 ### `fleet_notify.py`
 
-`fleet_notify.py` adds `--fleet-name`, resolving to `--fleet`, and reads `--fleet` from `FLEET_MONITOR_FLEET` when it is absent, reported with `note_default`.
+`fleet_notify.py` adds `--fleet-name`, resolving to `--fleet`, and reads `--fleet` when it is absent as [Fleet Name](fleet-config.md#fleet-name) defines, reported with `note_default`.
 Its `note` command declares its message switches as `--body`, which takes the text, and `-`, which reads standard input, so piped plain text is the body, and a piped mapping whose keys are all `note` options, one of them `body`, is a document, as [Message on Standard Input](#message-on-standard-input) orders.
 Letter arguments: none.
 Free-text switches: `--body`.

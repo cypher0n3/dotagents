@@ -791,6 +791,10 @@ The supported files are per-user `${XDG_CONFIG_HOME:-~/.config}/agent-fleet/flee
 Each location permits only one of the two filenames, and setup creates neither when the other exists.
 Setup prefers the per-user file; there is no old-layout fallback, root-level tracked configuration discovery, or move tool.
 
+### R-FLEET-218: Fleet Name From the Work Root
+
+A fleet tool that needs a fleet name SHALL take it from `--fleet`, else `FLEET_MONITOR_FLEET`, else the `fleet` key of the fleet configuration found from cwd by R-FLEET-070, report a defaulted name as a note naming its source, and fail as before only when none of the three gives one.
+
 ### R-FLEET-071: Reject Removed Kinds Files
 
 Every fleet configuration reader SHALL refuse a legacy `agent-kinds.yaml` with a nonzero exit and an `Error:` diagnostic directing the user to move its kinds into `fleet-config.yaml`.

@@ -158,6 +158,16 @@ The same exclusivity holds in the per-user directory; report both paths when bot
 There is no fallback to `agent_files/`, no discovery of a root-level tracked fleet file, and no move tool.
 The owner migrates the old personal layout by hand.
 
+## Fleet Name
+
+Traces To: R-FLEET-218
+
+A fleet tool that needs a fleet name and is not given one takes it from, highest first, `--fleet`, `FLEET_MONITOR_FLEET`, and the `fleet` key of the configuration that [Discovery and Precedence](#discovery-and-precedence) selects from cwd.
+A `fleets.yaml` that holds several fleets and no `fleet` key names no fleet.
+A defaulted name is reported with `note_default`; one from the configuration also names the file it came from.
+With none of the three, the tool fails as before, naming `--fleet` and `FLEET_MONITOR_FLEET`; a configuration that fails to load is reported as its own error.
+The lookup is the shared reader's, and `agent_mail.py` keeps its own order, which [Agent Mail](agent-mail.md) defines.
+
 ## Unchanged Paths
 
 - The board path stays the fleet policy's `work.todos`, which wins when set, and the layout has no board key.
