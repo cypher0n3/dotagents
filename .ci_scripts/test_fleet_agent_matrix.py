@@ -32,9 +32,16 @@ class KindLifecycleTests(RealRunCase):
         self.assertEqual((code, err), (0, ''), kind)
         pane = self.shown(out)['pane']
         self.assertTrue(any(row.get('agent') == kind and row['pane_id'] == pane for row in self.rows('agent')))
-        code, out, err = self.command('agent', 'relaunch', name, '--session', 'matrix-session')
+        session = 'matrix-session'
+        if kind == 'claude':
+            # A kind filed by start folder needs its transcript in place before the exit (R-FLEET-214).
+            session = '6f1d2c3b-4a5e-4f60-8a7b-9c0d1e2f3a4b'
+            store = self.home / '.claude' / 'projects' / lib('session_move').folder_slug(home)
+            store.mkdir(parents=True, exist_ok=True)
+            (store / f'{session}.jsonl').write_text('transcript\n', encoding='utf-8')
+        code, out, err = self.command('agent', 'relaunch', name, '--session', session)
         self.assertEqual((code, err), (0, ''), kind)
-        self.assertEqual(self.shown(out)['session'], 'matrix-session')
+        self.assertEqual(self.shown(out)['session'], session)
         self.assertEqual(self.shown(out)['pane'], pane)
         code, out, err = self.command('agent', 'stop', name)
         self.assertEqual((code, err), (0, ''), kind)

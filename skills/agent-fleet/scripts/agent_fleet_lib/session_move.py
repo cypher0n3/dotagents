@@ -47,28 +47,65 @@ def planned(spec: dict, cwd: str, home: Path, *, name: str) -> Move | None:
     return Move(old, new, dict(files))
 
 
+def at_home(spec: dict, home: Path) -> Move | None:
+    """Return a plan with the home as both folders for a kind filed by start folder in a place the tool reads."""
+    if spec.get("session_scope") != START_FOLDER or not spec.get("session_files"):
+        return None
+    folder = Path(home).resolve()
+    return Move(folder, folder, dict(spec["session_files"]))
+
+
+def needs_move(plan: Move, user_home: Path, source: Path) -> bool:
+    """Return whether the transcripts folder found for the session is not already the home's."""
+    return source != _expand(plan.files["transcripts"], user_home, plan.new)
+
+
 def transcripts_folder(files: dict, user_home: Path, folder: Path) -> Path:
     """Return where a kind with these session_files keeps the sessions it started in folder."""
     return _expand(files["transcripts"], user_home, folder)
 
 
-def move(plan: Move, user_home: Path, session: str, *, name: str) -> tuple[Path, Path]:
-    """Move <id>.jsonl and any <id>/ folder to the home's folder and return both folders. Never overwrite."""
+def source_folder(plan: Move, user_home: Path, session: str, *, name: str) -> Path:
+    """Return the transcripts folder that holds the session, after every check the move needs. Moves nothing."""
     if not _UUID.fullmatch(session or ""):
         raise FleetError(f"session {session!r} is not a UUID; nothing was moved. "
                          f"Run agent relaunch {name} --session ID with the id of the session to resume")
-    source = _expand(plan.files["transcripts"], user_home, plan.old)
+    source = _find(plan, user_home, session, name=name)
     target = _expand(plan.files["transcripts"], user_home, plan.new)
-    transcript, folder = source / f"{session}.jsonl", source / session
-    if not transcript.is_file():
-        raise FleetError(f"{transcript} does not exist; nothing was moved. "
-                         f"Find {session}.jsonl, then run agent relaunch {name}")
-    for path in (target / transcript.name, target / session):
+    if source == target:
+        return source
+    for path in (target / f"{session}.jsonl", target / session):
         if path.exists() or path.is_symlink():
             raise FleetError(f"{path} already exists; nothing was moved or overwritten. "
                              f"Move it aside, then run agent relaunch {name}")
-    _rename_both(transcript, folder, target)
+    return source
+
+
+def move(plan: Move, user_home: Path, session: str, *, name: str) -> tuple[Path, Path]:
+    """Move <id>.jsonl and any <id>/ folder to the home's folder and return both folders. Never overwrite."""
+    source = source_folder(plan, user_home, session, name=name)
+    target = _expand(plan.files["transcripts"], user_home, plan.new)
+    if source != target:
+        _rename_both(source / f"{session}.jsonl", source / session, target)
     return source, target
+
+
+def _find(plan: Move, user_home: Path, session: str, *, name: str) -> Path:
+    """Return the old folder when it holds the transcript, else the one transcripts folder that does."""
+    source = _expand(plan.files["transcripts"], user_home, plan.old)
+    if (source / f"{session}.jsonl").is_file():
+        return source
+    pattern = _expand(plan.files["transcripts"].replace("{folder}", "*"), user_home, plan.old) / f"{session}.jsonl"
+    found = sorted(path for path in Path(pattern.anchor).glob(str(pattern.relative_to(pattern.anchor)))
+                   if path.is_file())
+    if len(found) == 1:
+        return found[0].parent
+    if not found:
+        raise FleetError(f"{source / (session + '.jsonl')} does not exist, and no file matches {pattern}; "
+                         f"nothing was moved. Find {session}.jsonl, then run agent relaunch {name}")
+    listed = ", ".join(str(path) for path in found)
+    raise FleetError(f"{session}.jsonl is in more than one folder: {listed}; nothing was moved. "
+                     f"Keep one, then run agent relaunch {name}")
 
 
 def running_here(files: dict, user_home: Path, home: Path, session: str) -> bool:

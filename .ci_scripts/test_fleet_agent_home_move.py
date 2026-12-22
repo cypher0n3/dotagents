@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
-"""Real-herdr relaunch of a Claude seat running outside its home (R-FLEET-184 through R-FLEET-186).
+"""Real-herdr relaunch of a Claude seat running outside its home (R-FLEET-184 through R-FLEET-186, R-FLEET-214,
+R-FLEET-215).
 
 The pane folder, the user home, and its .claude folder are all under the test's temporary folder.
 """
@@ -33,7 +34,7 @@ class HomeMoveTests(RealRunCase):
     def store(self, folder: Path) -> Path:
         return self.home / ".claude" / "projects" / session_move.folder_slug(folder)
 
-    def claude_elsewhere(self, *, record: bool = True) -> None:
+    def claude_elsewhere(self, *, record: bool = True, cwd: Path | None = None) -> None:
         """Start the inert Claude program in the old folder, with its session filed there."""
         self.write_config(config_text("Coder", "claude"))
         trust = self.home / ".claude.json"
@@ -42,10 +43,24 @@ class HomeMoveTests(RealRunCase):
                          encoding="utf-8")
         running = str(self.home / ".claude" / "sessions") if record else ""
         self.configure_stub("claude", quit_output="claude\n" + QUIT_LINE, running_dir=running)
-        self.start(kind="claude", name="Coder", session=HERDR_UUID, cwd=self.old)
-        source = self.store(self.old)
+        self.start(kind="claude", name="Coder", session=HERDR_UUID, cwd=cwd or self.old)
+        self.file_session(cwd or self.old)
+
+    def file_session(self, folder: Path) -> None:
+        source = self.store(folder)
         (source / QUIT_UUID).mkdir(parents=True)
         (source / f"{QUIT_UUID}.jsonl").write_text("transcript\n", encoding="utf-8")
+
+    def remove_session(self, folder: Path) -> None:
+        source = self.store(folder)
+        (source / QUIT_UUID).rmdir()
+        (source / f"{QUIT_UUID}.jsonl").unlink()
+
+    def assert_left_running(self, logged: list[str]) -> None:
+        """Nothing reached the pane, nothing was logged, and the agent is still listed."""
+        self.assertEqual(self.sends, [])
+        self.assertEqual(self.log_lines(), logged)
+        self.assertTrue([row for row in self.rows("agent") if row.get("agent") == "claude"])
 
     def test_relaunch_moves_the_session_and_resumes_it_in_the_home(self) -> None:
         self.claude_elsewhere()
@@ -108,6 +123,91 @@ class HomeMoveTests(RealRunCase):
         self.assertIsNone(shown["session"])
         self.assertIn(f"agent relaunch Coder --session {QUIT_UUID}", err)
         self.assertTrue(self.log_lines()[-1].endswith("session=unknown"))
+
+    def test_a_missing_transcript_refuses_before_the_exit(self) -> None:
+        self.claude_elsewhere()
+        self.remove_session(self.old)
+        logged, began = self.log_lines(), len(self.starts())
+        code, _out, err = self.command("agent", "relaunch", "Coder", "--session", QUIT_UUID)
+        self.assertEqual(code, 1)
+        self.assertIn("Error:", err)
+        self.assertIn(f"{QUIT_UUID}.jsonl", err)
+        self.assertIn("agent relaunch Coder", err)
+        self.assertEqual(len(self.starts()), began)
+        self.assert_left_running(logged)
+
+    def test_a_transcript_under_another_project_folder_is_moved_and_resumed(self) -> None:
+        self.claude_elsewhere()
+        self.remove_session(self.old)
+        before = self.base / "renamed_before"
+        self.file_session(before)
+        code, out, err = self.command("agent", "relaunch", "Coder", "--session", QUIT_UUID)
+        self.assertEqual((code, err), (0, ""))
+        shown = self.shown(out)
+        self.assertEqual(shown["session"], QUIT_UUID)
+        self.assertEqual(shown["moved"], {"from": str(self.store(before)), "to": str(self.store(self.home_of()))})
+        self.assertTrue((self.store(self.home_of()) / f"{QUIT_UUID}.jsonl").is_file())
+        self.assertTrue((self.store(self.home_of()) / QUIT_UUID).is_dir())
+        self.assertFalse((self.store(before) / f"{QUIT_UUID}.jsonl").exists())
+        self.assertIn(QUIT_UUID, self.starts()[-1])
+
+    def test_two_transcripts_refuse_before_the_exit_and_name_both(self) -> None:
+        self.claude_elsewhere()
+        self.remove_session(self.old)
+        first, second = self.base / "first", self.base / "second"
+        self.file_session(first)
+        self.file_session(second)
+        logged = self.log_lines()
+        code, _out, err = self.command("agent", "relaunch", "Coder", "--session", QUIT_UUID)
+        self.assertEqual(code, 1)
+        for folder in (first, second):
+            self.assertIn(str(self.store(folder) / f"{QUIT_UUID}.jsonl"), err)
+            self.assertTrue((self.store(folder) / f"{QUIT_UUID}.jsonl").is_file())
+        self.assert_left_running(logged)
+
+    def test_dry_run_with_a_session_shows_the_resolved_source(self) -> None:
+        self.claude_elsewhere()
+        self.remove_session(self.old)
+        before = self.base / "renamed_before"
+        self.file_session(before)
+        code, out, err = self.command("agent", "relaunch", "Coder", "--session", QUIT_UUID, "--dry-run")
+        self.assertEqual((code, err), (0, ""))
+        self.assertEqual(self.shown(out)["checks"]["session_move"],
+                         {"from": str(self.old), "to": str(self.home_of()), "source": str(self.store(before))})
+        self.assertTrue((self.store(before) / f"{QUIT_UUID}.jsonl").is_file())
+
+    def test_a_transcript_already_in_the_home_folder_resumes_without_a_move(self) -> None:
+        self.claude_elsewhere()
+        self.remove_session(self.old)
+        self.file_session(self.home_of())
+        code, out, err = self.command("agent", "relaunch", "Coder", "--session", QUIT_UUID)
+        self.assertEqual((code, err), (0, ""))
+        shown = self.shown(out)
+        self.assertEqual(shown["session"], QUIT_UUID)
+        self.assertNotIn("moved", shown)
+        self.assertTrue((self.store(self.home_of()) / f"{QUIT_UUID}.jsonl").is_file())
+        self.assertIn(QUIT_UUID, self.starts()[-1])
+
+    def test_an_unknown_id_already_in_the_home_folder_reports_no_move(self) -> None:
+        self.claude_elsewhere()
+        self.remove_session(self.old)
+        self.file_session(self.home_of())
+        code, out, err = self.command("agent", "relaunch", "Coder")
+        self.assertEqual((code, err), (0, ""))
+        shown = self.shown(out)
+        self.assertEqual(shown["session"], QUIT_UUID)
+        self.assertNotIn("moved", shown)
+        self.assertTrue((self.store(self.home_of()) / f"{QUIT_UUID}.jsonl").is_file())
+
+    def test_a_missing_transcript_in_the_home_refuses_before_the_exit(self) -> None:
+        self.claude_elsewhere(cwd=self.home_of())
+        self.remove_session(self.home_of())
+        logged, began = self.log_lines(), len(self.starts())
+        code, _out, err = self.command("agent", "relaunch", "Coder", "--session", QUIT_UUID)
+        self.assertEqual(code, 1)
+        self.assertIn(str(self.store(self.home_of()) / f"{QUIT_UUID}.jsonl"), err)
+        self.assertEqual(len(self.starts()), began)
+        self.assert_left_running(logged)
 
 
 if __name__ == "__main__":
