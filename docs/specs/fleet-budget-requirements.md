@@ -237,3 +237,16 @@ Rationale: One failed read, such as a timeout under load, is common and clears i
 The operator SHALL be able to set how long the watch waits for each pool's meter.
 
 Rationale: One meter can be slower than the others under load.
+
+### R-FLEET-216: A Failed Tick Keeps a Pool's Outage Open
+
+When a pool's tick fails before its alerts are queued, the watch SHALL save that pool's state as it was before the tick, so a pool marked down stays marked down and the next good tick reports it up.
+
+Rationale: A tick that clears the down mark and then fails never sends the report that the meter is up, and the outage stays open for whoever was told it went down.
+
+### R-FLEET-217: A Stopped Worker Finishes its Unit
+
+By default, a budget stop SHALL tell each worker seat it reaches to finish its current unit, commit, gate, push, and report, take nothing new, and then close, while captains, coordinators, and the quartermaster get the stop as before.
+A pool SHALL be able to choose an immediate stop for its worker seats instead, and the policy check SHALL refuse any other choice.
+
+Rationale: A worker halted mid-unit leaves uncommitted or ungated work before its captain can pass on what to do, and a pool where any further spend is unacceptable still needs the immediate stop.

@@ -49,6 +49,12 @@ class Audience:
         coordinators = [live[name.casefold()] for name in pool.get("coordinators", []) if name.casefold() in live]
         return unique([*[seat.name for seat in working], *self.leads(working), *coordinators, self.holder])
 
+    def stop_workers(self, pool: dict, scope: str = "", excluded: set[str] | None = None) -> list[str]:
+        """Return the working member seats a stop tells to finish their unit, or none with stop_mode hard."""
+        if pool.get("stop_mode") == "hard":
+            return []
+        return unique([seat.name for seat in self.members(pool, scope, excluded) if seat.state == "working"])
+
     def leads(self, members: list[Seat]) -> list[str]:
         """Return the hang watch captain of each member, retaining absent captains for a missing outcome."""
         return unique([name for seat in members for name in self.captains.get(seat.name.casefold(), [])])

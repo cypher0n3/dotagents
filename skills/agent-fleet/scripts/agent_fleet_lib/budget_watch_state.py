@@ -22,7 +22,8 @@ ALERT = {"type": "object", "required": ["day", "kind", "pool", "window", "scope"
          "additionalProperties": False,
          "properties": {**{key: TEXT for key in ("day", "kind", "pool", "window", "scope", "text")},
                         "line": {"type": ["number", "null"]}, "values": {"type": "object"},
-                        "recipients": {"type": "array", "items": TEXT},
+                        "recipients": {"type": "array", "items": TEXT}, "workers": {"type": "array", "items": TEXT},
+                        "worker_text": TEXT,
                         "outcomes": {"type": "object", "additionalProperties": TEXT},
                         **{key: {"type": "boolean"} for key in ("complete", "logged", "inbox")}}}
 MARKER = {"type": "object", "additionalProperties": False, "required": ["day", "window"],

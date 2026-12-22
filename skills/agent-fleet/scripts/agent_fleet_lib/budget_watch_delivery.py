@@ -98,7 +98,8 @@ class Delivery:
         live = next((seat for seat in self.audience.live if seat.name.casefold() == name.casefold()), None)
         if live is None:
             return "missing"
-        text = entry["text"]
+        worker = name in entry.get("workers", ())
+        text = entry["worker_text"] if worker else entry["text"]
         if name == self.audience.holder:
             text += f"\nRecipients and outcomes: {entry['outcomes']}"
         try:

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import copy
 from collections.abc import Callable
 from dataclasses import replace
 from datetime import datetime
@@ -65,8 +66,9 @@ def _tick(dry_run: bool, io: object, context: budget_context.Context, directory:
     for pool in budget.pools(context.policy):
         pool_state = state["pools"].setdefault(pool["name"], {"book": {}})
         try:
-            row, candidates = _pool(pool, context, records, calendar, audience,
-                                    now=now, state=pool_state, log=log, dry_run=dry_run)
+            row, candidates = _pool_or_restore(state["pools"], pool, context, records, calendar,
+                                               audience=audience, now=now, log=log, dry_run=dry_run)
+            pool_state = state["pools"][pool["name"]]
             output["pools"].append(row)
             if row["status"] != "ok" and code != 1:
                 code = 3
@@ -85,6 +87,19 @@ def _tick(dry_run: bool, io: object, context: budget_context.Context, directory:
         budget_watch_state.save(path, state)
     io.out.write(dump_yaml(output))
     return code
+
+
+def _pool_or_restore(states: dict, pool: dict, context: budget_context.Context, records: list[dict],
+                     calendar: object, *, audience: budget_watch_recipients.Audience, now: datetime,
+                     log: Callable[[str], None], dry_run: bool) -> tuple[dict, list[dict]]:
+    """Run the pool's rules; when one fails before its alerts are queued, put its state back (R-FLEET-216)."""
+    before = copy.deepcopy(states[pool["name"]])
+    try:
+        return _pool(pool, context, records, calendar, audience, now=now, state=states[pool["name"]],
+                     log=log, dry_run=dry_run)
+    except (FleetError, OSError, ValueError):
+        states[pool["name"]] = before
+        raise
 
 
 def _handle(candidates: list[dict], state: dict, delivery: budget_watch_delivery.Delivery, policy: dict,

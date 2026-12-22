@@ -65,6 +65,7 @@ A declaration gains these optional keys, set once with `fleet-monitor-policy set
 - `models`: list of model names, required and non-empty with `spills_to` and refused without it; the models whose use this pool limits, matched against the `model` of the seat's agent entry in its fleet configuration.
 - `allowed_models`: list of mappings, each with `model` and an optional `efforts` list; when present, the only models, and for an entry with `efforts` the only efforts, any seat on the pool may use, directed or notional, as [Seat Start](#seat-start) states.
 - `stop_scope`: `workers` (default) or `all`; with `all`, every stop on the pool is a quiet-mode stop, as [Amount Pools](#amount-pools) states.
+- `stop_mode`: `finish` (default) or `hard`; with `hard`, a stop tells worker seats they are stopped now instead of to finish their unit, as [Stops and Breaches](#stops-and-breaches) states.
 - `amount_alert_percents`: list of numbers; the pool's own alert shares, in place of the shared `budget.amount_alert_percents`.
 
 The shared `budget` mapping gains:
@@ -238,6 +239,7 @@ When the count reaches `meter_down_reads`, the watch logs `METER-DOWN <pool> <re
 Failed reads before that, and after it while the pool is marked down, send nothing.
 The first readable reading after a METER-DOWN logs `METER-UP <pool>`, tells the quartermaster, and clears the mark, so each outage gets one of each; a readable reading of a pool not marked down sends nothing.
 Watch state written before failure counts existed is read as not down.
+When a pool's tick fails before its alerts are queued, the watch saves the pool's state as it was when the tick began, so the down mark and the failure count stay as they were, and the next good tick sends the METER-UP (R-FLEET-216).
 The watch waits for each pool's meter for its `meter.timeout_seconds` ([Meter Reader](agent-fleet.md#meter-reader)), which the operator sets for each pool (R-FLEET-206).
 Alerts that need a current reading are skipped for a pool that has none, and the exit code of the run is 3.
 
@@ -369,6 +371,12 @@ Recipients of a STOP are, each once:
 A seat that is a captain, the admiral, or the quartermaster of any fleet on the host, or a coordinator of the pool, is never counted as a member seat, so an `agent_kind` entry does not stop a lead as a worker.
 The text says that it is not the operator, names the pool, usage, and D, and says the stop covers workers and routine subagents only, that captains and coordinators keep coordinating and open no new seat on the pool, that the quartermaster's work is not stopped, and that the quartermaster relays a request for a grant.
 The quartermaster is told the same alert with the recipients and outcomes, and is the one who relays to the operator.
+
+The working member seats, the workers, get the worker text in place of the stop text, unless the pool's `stop_mode` is `hard` (R-FLEET-217).
+The worker text keeps the alert's first line, says that it is not the operator, and tells the seat to finish its current unit (commit, gate, push, report), take nothing new, and then close; for a shared pool it also says that usage includes use outside the fleet.
+Captains, coordinators, and the quartermaster get the stop text as above.
+This holds for every `STOP` and `AMOUNT-STOP`, a quiet-mode stop included.
+With `stop_mode: hard`, every recipient gets the stop text.
 
 ### Urgent Push
 
@@ -590,3 +598,5 @@ These parts are speculative, and each can be cut without touching the rest:
 - [R-FLEET-204: A Reset With Nothing Used Is Not Reported](fleet-budget-requirements.md#r-fleet-204-a-reset-with-nothing-used-is-not-reported)
 - [R-FLEET-205: A Meter Is Reported Down Only After Repeated Failures](fleet-budget-requirements.md#r-fleet-205-a-meter-is-reported-down-only-after-repeated-failures)
 - [R-FLEET-206: The Operator Sets Each Meter's Timeout](fleet-budget-requirements.md#r-fleet-206-the-operator-sets-each-meters-timeout)
+- [R-FLEET-216: A Failed Tick Keeps a Pool's Outage Open](fleet-budget-requirements.md#r-fleet-216-a-failed-tick-keeps-a-pools-outage-open)
+- [R-FLEET-217: A Stopped Worker Finishes its Unit](fleet-budget-requirements.md#r-fleet-217-a-stopped-worker-finishes-its-unit)
