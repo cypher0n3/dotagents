@@ -13,6 +13,8 @@ from herdr_lib.errors import SendError
 from herdr_lib.exit_codes import EXIT_BLOCKED, EXIT_BUSY, EXIT_SUCCESS
 
 EMPTY = ("idle", "working", "welcome", "narrow_welcome", "narrow_working")
+# Captured live on grok 2.0.25, 2026-12-22: a --trust launch, a resume, and a seat named with /rename.
+LIVE_EMPTY = ("launch_ready", "resume_ready", "named_idle", "named_working", "named_done")
 DRAFTS = ("typed", "multiline", "narrow_typed")
 MODES = ("normal", "plan", "ask", "auto-review", "always-approve")
 EFFORTS = ("low", "medium", "high", "xhigh")
@@ -81,6 +83,24 @@ class GrokProfileTests(unittest.TestCase):
             with self.subTest(screen=screen), self.assertRaises(SendError) as caught:
                 check_screen(screen, "grok")
             self.assertEqual(caught.exception.exit_code, EXIT_BUSY)
+
+    def test_live_launch_resume_and_named_boxes_pass(self) -> None:
+        for state in LIVE_EMPTY:
+            with self.subTest(state=state):
+                check_screen(fixture(f"grok_{state}"), "grok")
+
+    def test_live_named_draft_refuses_as_typed_text(self) -> None:
+        with self.assertRaises(SendError) as caught:
+            check_screen(fixture("grok_named_typed"), "grok")
+        self.assertEqual(caught.exception.reason, "typed_text")
+
+    def test_box_characters_that_are_not_a_full_top_border_are_not_a_frame(self) -> None:
+        screen = fixture("grok_named_idle")
+        top = next(line for line in screen.splitlines() if "GrokSmoke ─╮" in line)
+        for replacement in ("  ❯ " + top.strip(), "  ╭── GrokSmoke ─╮", top.replace(" GrokSmoke ─╮", " ─╮")):
+            with self.subTest(replacement=replacement), self.assertRaises(SendError) as caught:
+                check_screen(screen.replace(top, replacement), "grok")
+            self.assertEqual(caught.exception.reason, "no_input_frame")
 
     def test_unknown_placeholder_and_blank_first_line_with_continuation_refuse(self) -> None:
         screen = fixture("grok_idle")
