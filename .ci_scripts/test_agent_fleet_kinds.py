@@ -46,6 +46,13 @@ class ShippedDataTests(unittest.TestCase):
         self.assertTrue(spec["stall_ignore"])
         self.assertEqual(spec["delivery"], {"mode": "prompt"})
         self.assertIn("2.0.25", spec["notes"])
+        self.assertGreaterEqual(sum(isinstance(entry, dict) for entry in spec["stall_ignore"]), 3)
+
+    def test_grok_compacting_matches_its_spinner_line_only(self) -> None:
+        pattern = kinds.load_kinds(None)["grok"]["compacting"]
+        self.assertTrue(screen.is_compacting(["   ⠙ Compacting…   1.6s ⇣27.4k [stop]"], pattern))
+        self.assertFalse(screen.is_compacting(["     Compacting conversation…", "     Compaction completed in 5.3s.",
+                                               "     Context compacted"], pattern))
 
     def test_non_goal_loop_kinds_dispatch_with_task_prefix(self) -> None:
         for spec in kinds.load_kinds(None).values():
@@ -63,7 +70,7 @@ class ShippedDataTests(unittest.TestCase):
                     self.assertEqual(result, [entry["stripped"]] if entry["stripped"] else [])
                     self.assertEqual(entry["apply"] == "line", entry["stripped"] == "")
                     checked += 1
-        self.assertEqual(checked, 17)
+        self.assertEqual(checked, 21)
 
     def test_built_in_kinds_carry_their_task_relaunch_interrupt_and_trust_commands(self) -> None:
         loaded = kinds.load_kinds(None)
