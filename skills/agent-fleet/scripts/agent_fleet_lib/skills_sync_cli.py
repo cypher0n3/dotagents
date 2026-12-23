@@ -2,15 +2,16 @@
 
 from __future__ import annotations
 
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from pathlib import Path
 from typing import TextIO
 
-from . import cli_tolerance
+from . import cli_tolerance, skills_sync_notice
 from .errors import EXIT_ERROR, FleetError
 from .hygiene import GitRunner
-from .skills_sync import Job, Scheduler, SchedulerRunner, behind, is_clone, pull, target
+from .skills_sync import (Job, Scheduler, SchedulerRunner, behind, head, is_clone, local_changes, pull, standalone_at,
+                          target)
 
 
 @dataclass
@@ -26,6 +27,8 @@ class Io:
     uid: int
     out: TextIO
     err: TextIO
+    installer: Callable[[Path], int]
+    now: Callable[[], float]
 
 
 def build_parser() -> cli_tolerance.TolerantParser:
@@ -37,13 +40,48 @@ def build_parser() -> cli_tolerance.TolerantParser:
     parser.add_argument("command", choices=("pull", "behind", "install", "uninstall"),
                         help="pull: fetch and fast-forward; behind: count commits behind, without fetching; "
                              "install/uninstall: the daily scheduled pull")
-    parser.add_argument("--at", help="Daily local time for install, 24-hour HH:MM")
+    parser.add_argument("--install", action="store_true",
+                        help="pull only: refuse a checkout with local changes, then rerun scripts/install.sh after "
+                             "the pull and notify the fleet leads (the scheduled run)")
+    parser.add_argument("--at", help="Daily local time for install, 24-hour HH:MM; default 30 minutes after the "
+                                     "private fork sync, else 05:00")
     parser.add_argument("--dry-run", action="store_true", help="Print what install or uninstall would do")
     return parser
 
 
+def _sync(io: Io) -> None:
+    """The scheduled run: guard, pull, install, then notify the leads; a failure tells the admiral and raises."""
+    try:
+        if not is_clone(io.checkout):
+            raise FleetError(f"the skills checkout {io.checkout} is not a git clone; nothing to sync")
+        changes = local_changes(io.git, io.checkout)
+        if changes:
+            raise FleetError(f"the skills checkout {io.checkout} has local changes ({changes}), so the scheduled "
+                             "sync left it untouched; commit or discard them, then run again")
+        old = head(io.git, io.checkout)
+        print(pull(io.git, io.checkout), file=io.out)
+        io.out.flush()
+        code = io.installer(io.checkout)
+        if code:
+            raise FleetError(f"{io.checkout / 'scripts' / 'install.sh'} failed with exit {code} after the pull; "
+                             "read its output above, fix the cause, then run just install")
+    except FleetError as error:
+        skills_sync_notice.send(io.env, skills_sync_notice.FAILURE_SUBJECT,
+                                skills_sync_notice.failure_text(io.checkout, str(error)), now=io.now(), out=io.out,
+                                err=io.err, admiral_only=True)
+        raise
+    new = head(io.git, io.checkout)
+    if new != old:
+        skills_sync_notice.send(io.env, skills_sync_notice.UPDATE_SUBJECT,
+                                skills_sync_notice.update_text(io.git, io.checkout, old, new), now=io.now(),
+                                out=io.out, err=io.err)
+
+
 def _run(args, io: Io) -> None:
     """Run one command; a failure raises FleetError."""
+    if args.command == "pull" and args.install:
+        _sync(io)
+        return
     if args.command in ("pull", "behind") and not is_clone(io.checkout):
         raise FleetError(f"the skills checkout {io.checkout} is not a git clone; nothing to sync")
     if args.command in ("pull", "behind"):
@@ -57,9 +95,8 @@ def _run(args, io: Io) -> None:
             print(goal.warning, file=io.err)
         print(f"{behind(io.git, io.checkout, goal)} commit(s) behind {goal.ref} as last fetched", file=io.out)
         return
-    if args.command == "install" and not args.at:
-        raise FleetError("install needs --at HH:MM, the daily local time")
-    job = Job(Scheduler(io.system, io.env, io.checkout), args.at or "", io.python, io.scheduler_run, io.uid)
+    at = args.at or (standalone_at(io.checkout, io.system, io.env) if args.command == "install" else "")
+    job = Job(Scheduler(io.system, io.env, io.checkout), at, io.python, io.scheduler_run, io.uid)
     if args.command == "install":
         job.install(io.out, args.dry_run)
     else:
