@@ -17,10 +17,14 @@ NOW = datetime(2026, 12, 17, 12, tzinfo=timezone.utc)
 LAYOUTS = ("legacy", "mixed", "new")
 
 
+# grok is verified in the shipped kinds; this override keeps it unverified for the preview-only tests.
+UNVERIFIED_GROK = "kinds:\n  grok:\n    verified: false\n"
+
+
 class QueryFiles:
     """Two fleet policies and pending move records; every external operation is injected."""
 
-    def __init__(self, layout, *, pending=True, kind="pi"):
+    def __init__(self, layout, *, pending=True, kind="pi", extra=""):
         self.resources = ExitStack()
         self.home = Path(self.resources.enter_context(tempfile.TemporaryDirectory()))
         self.work = make_work_root(self.home, ("captain", "worker"))
@@ -34,7 +38,8 @@ class QueryFiles:
         self.project = self.work / "agents" / "fleet-config.yaml"
         self.project.write_text(
             "root: agents\nagents:\n  captain:\n    purpose: Captains work.\n    kind: pi\n"
-            f"  worker:\n    purpose: Checks work.\n    kind: {kind}\n    backend: cloud\n    captain: captain\n")
+            f"  worker:\n    purpose: Checks work.\n    kind: {kind}\n    backend: cloud\n    captain: captain\n"
+            + extra)
         self.registry = self.cfg / "agent-fleet" / "backends.yaml"
         registry = ("# shared cloud only; no network request\nbackends:\n  - name: cloud\n    type: cloud\n"
                     "    lanes: 2\n    status: available\n    lane_limits:\n"

@@ -8,6 +8,7 @@ import json
 from agent_fleet_test_support import lib
 
 from fleet_agent_real_support import RealRunCase, config_text
+from fleet_query_test_support import UNVERIFIED_GROK
 import test_fleet_agent_trust as trust_cases
 
 
@@ -91,7 +92,7 @@ class KindLifecycleTests(RealRunCase):
         self.lifecycle('agy')
 
     def test_unverified_grok_is_only_previewed(self) -> None:
-        self.write_config(config_text('Implementer', 'grok'))
+        self.write_config(config_text('Implementer', 'grok') + UNVERIFIED_GROK)
         for action, flags in (('launch', []), ('relaunch', ['--fresh'])):
             if action == 'relaunch':
                 self.session.command(['tab', 'create', '--workspace', self.session.workspace,
