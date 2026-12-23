@@ -4,18 +4,18 @@ from __future__ import annotations
 
 import unittest
 
-from fleet_query_test_support import LAYOUTS, QueryFiles
+from fleet_query_test_support import LAYOUTS, UNVERIFIED_GROK, QueryFiles
 from agent_fleet_test_support import lib
 
 
 class QueryPathTests(unittest.TestCase):
     """Exercise public handlers with selected/peer fleets at old and new paths."""
 
-    def query(self, operation, argv, *, expected=0, kind="pi", caller=False):
+    def query(self, operation, argv, *, expected=0, kind="pi", caller=False, extra=""):
         for layout in LAYOUTS:
             for pending in (False, True):
                 with self.subTest(operation=operation, argv=argv, layout=layout, pending=pending, caller=caller):
-                    with QueryFiles(layout, pending=pending, kind=kind) as files:
+                    with QueryFiles(layout, pending=pending, kind=kind, extra=extra) as files:
                         files.caller = caller
                         if caller:
                             files.env["HERDR_PANE_ID"] = "%captain"
@@ -72,7 +72,7 @@ class QueryPathTests(unittest.TestCase):
     def test_automatic_unverified_kind_previews_do_not_adopt_or_recover(self):
         for argv in (("agent", "launch", "worker"), ("agent", "relaunch", "worker", "--fresh"),
                      ("agent", "stop", "worker")):
-            self.query("agents", argv, kind="grok")
+            self.query("agents", argv, kind="grok", extra=UNVERIFIED_GROK)
 
     def test_preview_permission_policy_queries_do_not_adopt_or_recover(self):
         self.query("agents", ("agent", "launch", "worker", "--dry-run"), caller=True)

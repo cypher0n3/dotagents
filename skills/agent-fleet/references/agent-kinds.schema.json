@@ -57,6 +57,13 @@
               }
             }
           },
+          "start_args": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "minLength": 1
+            }
+          },
           "session_args": {
             "type": "array",
             "items": {

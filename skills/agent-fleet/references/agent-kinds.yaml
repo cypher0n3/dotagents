@@ -6,7 +6,7 @@
 # The legacy agent_files/agent-kinds.yaml is read with a deprecation warning when no fleet-config.yaml exists.
 # Live verification of each kind is run by the verification agent, which may propose changes; accepted proposals
 # are folded into this file and the compatibility matrix. claude, codex, cursor, agy, and xorc were verified live
-# on 2026-12-11; pi was verified earlier.
+# on 2026-12-11, and grok on 2026-12-22; pi was verified earlier.
 # A quit-line relaunch logs the id taken from that line, or unknown when the line has none.
 # It does not log the display text "from the exit line".
 # An up relaunch takes herdr's id when trusted and present, else the quit line.
@@ -291,25 +291,43 @@ agent_kinds:
     notes: "Verified live 2026-12-11. The ready wait is unverified because no idle fixture was taken from a real pane, so a launch fails at once instead of waiting out the bound. A launch with no launch template is refused before start, so that wait is not reached. Sends go through herdr_send.py --tui xorc (pane send-text and Enter); herdr agent prompt and agent start refuse xorc. A bare /goal prints status, so a draft is a plain message such as 'Draft a plan for X; do not edit files', and plain text steers a running goal (while blocked, '/goal <text>' queues a follow-up goal instead). After a cancel the audit worker may keep retrying and refuse resume ('another goal inference cycle is active'); /goal clear stops it. A goal may end GOAL BLOCK missing_goal_audit_result. While the Pending send (FIFO) list shows, typed text and Enter can join a queued row (Ctrl+Up selects a row, Esc deletes it), and Up or Down leaves the transcript scrolled so visible reads show stale text. On a saturated model host the provider stream timeout is 5 minutes."
 
   grok:
-    verified: false
+    verified: true
+    start_args:
+      - "--trust"
+    session_args:
+      - "--resume"
+      - "{session_uuid}"
     task_commands:
       new_precise: "TASK: {brief}"
       new_draft: "TASK: {brief}"
       redirect_running: "TASK: {brief}"
       resume_idle: "TASK: continue"
     session_naming: "/rename {name}"
-    title: "{name}"
+    title: "{name} - grok"
     exit_command: "/quit"
     state_field: "agent_status"
-    stall_ignore: []
-    stall_ignore_reason: "Lifecycle and stall detection are unverified; this entry enables tested safe-send delivery only."
+    stall_ignore:
+      - regex: '^\s*[\u2800-\u28ff]\s+.*…\s+\d+(\.\d+)?[smh]\s.*\[stop\]\s*$'
+        sample: "⠴ Wait 25 seconds as requested… 17s 24s ⇣30.3k [↓][stop]"
+        stripped: ""
+        apply: line
     compacting: ""
     goal_loop: false
     delivery:
       mode: prompt
-    session_source: "Unverified; confirm the session UUID before resuming."
+    session_source: "the /quit line 'grok --resume <uuid>'; herdr agent get has no session for grok"
+    quit_line:
+      pattern: "grok --resume <uuid>"
+    interrupt_key: "Ctrl+C"
+    trust:
+      step: none
+      detail: "start_args passes --trust, which skips the folder-trust dialog. Use it only in folders of a repository the operator has already trusted, as the herdr skill requires the user to verify a repository before trusting it. Each git worktree counts as its own workspace, so every new seat folder would otherwise prompt."
+      record: "~/.grok/trusted_folders.toml, [folders.\"<path>\"] trusted = true; grok writes it when started with --trust"
+    blocked_pattern: '^\s*Do you trust the contents of this directory\?\s*$'
+    detection_gaps:
+      - "Started without --trust in a new folder, the trust dialog is reported as idle; blocked_pattern keys on its question line."
     session_scope: start_folder
-    notes: "Safe-send delivery tested; lifecycle remains unverified. session_scope start_folder is from Grok's own user guide (sessions, 2026-12-19), not a live resume: sessions are stored under ~/.grok/sessions/<url-encoded cwd>/<id>/, and a session that cannot be resumed from this directory opens the picker. It has no session_files, so a relaunch that would move a grok session refuses. See skills/herdr/references/safe-send.md#grok for supported frames and delivery limits."
+    notes: "Verified live 2026-12-22 on grok 2.0.25 in a throwaway repo. Without --trust a new folder shows 'Do you trust the contents of this directory?' and herdr reports idle; trust covers subfolders of the same repository, and each git worktree is its own workspace (control-epsilon, 2026-12-22, grok 2.0.13). herdr agent start --kind grok -- --trust skips the dialog and records the folder in ~/.grok/trusted_folders.toml (2.0.13 and 2.0.25). The empty box shows about 1 s after a --trust start or a resume and passes the grok profile's empty-box check, the check the ready wait uses; the fleet tool's own launch was not run live. /rename <name> printed 'Session renamed to' and set the terminal title to '<name> - grok'; the input frame's top border then carries the name, and a resume drops it until the naming line runs again. Through herdr_send.py prompt --tui grok a named seat accepted a TASK: brief and went idle, working, then done with the task carried out; a typed draft was refused as typed_text; a resumed seat accepted a brief. Ctrl+C cancelled a running turn ('Turn cancelled by user') and left it done. /quit printed 'grok --resume <uuid>'; --trust --resume <uuid> restored the transcript and a later /quit printed the same id. No compacting line was seen. Sessions also sit under ~/.grok/agent-host/sessions/<id> and ~/.grok/agent-host/projects/<slug>/agent-transcripts/<id>; resume from another folder was not checked, so session_scope start_folder rests on Grok's user guide (2026-12-19). It has no session_files, so a relaunch that would move a grok session refuses. Steering a running turn is unverified; see skills/herdr/references/safe-send.md#grok."
 
 # Field descriptions:
 #
@@ -321,6 +339,8 @@ agent_kinds:
 #   redirect_running: Template for redirecting a running goal.
 #   resume_idle: Template for resuming an idle goal.
 #   Placeholders: {brief}, {guidance}
+#
+# start_args: optional fixed arguments passed first on every start and resume, such as a kind's own trust flag.
 #
 # session_args, setting_args, launch: optional argument templates. A generated command uses them.
 #   setting_args and launch ship only after a live check. session_args may also come from the kind's
@@ -344,7 +364,8 @@ agent_kinds:
 #
 # interrupt_key: string - The key that interrupts a running turn.
 #
-# trust: object - First-run trust handling. The tool never writes a trust record and never answers a dialog.
+# trust: object - First-run trust handling. The tool never writes a trust record and never answers a dialog;
+#   a kind's own trust flag in start_args makes the kind write its record, only in an operator-trusted repository.
 #   step: none, prompt_per_folder (when the record is absent, stop at the dialog with needs_trust; the operator
 #   accepts it and runs the remaining command), or trusted_workspaces (read the list before start and refuse
 #   when the home is absent). detail: how. record: optional, where the kind records that a folder is trusted.

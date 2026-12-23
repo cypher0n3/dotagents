@@ -61,7 +61,7 @@ def fill(template: str, text: str, values: Mapping[str, str], *, allowed: frozen
 def start_lines(gen: Gen) -> tuple[str, ...]:
     """Return the herdr start lines for gen, session arguments omitted when fresh."""
     values = _values(gen)
-    tail = [*_session(gen, values), *_settings(gen, values), *_extra(gen.entry)]
+    tail = [*_start(gen.spec, values), *_session(gen, values), *_settings(gen, values), *_extra(gen.entry)]
     launch = gen.spec.get("launch")
     if launch:
         return _launch_lines(gen, values, tail, launch)
@@ -128,12 +128,13 @@ def start_echoes(kind: str, spec: Mapping, entry: Mapping) -> tuple[str, re.Patt
     values = {key: str(entry[key]) for key in SETTINGS if entry.get(key)}
     # A local backend with no template never starts, so skipping it here cannot match a wrong echo.
     tail = [*_setting_parts(kind, spec, values, backend_is_local=False), *_extra(entry)]
-    fresh = shlex.join([executable, *tail])
+    start = _start(spec, values)
+    fresh = shlex.join([executable, *start, *tail])
     session = spec.get("session_args") or []
     if not session:
         return fresh, None
     filled = [_ECHO_UUID if str(item) == "{session_uuid}" else str(item) for item in session]
-    joined = shlex.join([executable, *filled, *tail])
+    joined = shlex.join([executable, *start, *filled, *tail])
     body = re.escape(joined).replace(re.escape(_ECHO_UUID), r"[0-9a-fA-F-]{8,}")
     return fresh, re.compile(body)
 
@@ -161,6 +162,11 @@ def _values(gen: Gen) -> dict[str, str]:
         if gen.entry.get(key):
             values[key] = str(gen.entry[key])
     return values
+
+
+def _start(spec: Mapping, values: Mapping[str, str]) -> list[str]:
+    """Return the kind's fixed arguments, passed first on every start."""
+    return [fill("start_args", str(item), values) for item in spec.get("start_args") or []]
 
 
 def _session(gen: Gen, values: Mapping[str, str]) -> list[str]:

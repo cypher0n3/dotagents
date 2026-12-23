@@ -10,6 +10,7 @@ from unittest import mock
 
 from agent_fleet_test_support import lib
 from fleet_agent_real_support import MAP, XORC, RealRunCase
+from fleet_query_test_support import UNVERIFIED_GROK
 
 fleet_agents = lib("fleet_agents")
 command_gen = lib("command_gen")
@@ -75,13 +76,27 @@ class LaunchTests(RealRunCase):
         self.assertIn("already running", err)
 
     def test_verified_false_is_a_dry_run_without_the_flag(self) -> None:
-        self.write_config("root: agents\nagents:\n  GrokSeat:\n    purpose: Tries grok.\n    kind: grok\n")
+        self.write_config("root: agents\nagents:\n  GrokSeat:\n    purpose: Tries grok.\n    kind: grok\n"
+                          + UNVERIFIED_GROK)
         code, out, err = self.command("agent", "launch", "GrokSeat")
         self.assertEqual((code, err), (0, ""))
         self.assertEqual((self.shown(out)["dry_run"], self.shown(out)["verified"]), (True, False))
         self.assertTrue(any("agent start" in line for line in self.shown(out)["commands"]))
+        self.assertTrue(any(line.endswith("--kind grok -- --trust") for line in self.shown(out)["commands"]))
         self.assertEqual(self.starts(), [])
         self.assertEqual(self.sends, [])
+
+    def test_start_args_lead_the_arguments_and_the_start_echoes(self) -> None:
+        spec = {"start_args": ["--trust"], "session_args": ["--resume", "{session_uuid}"],
+                "setting_args": {"model": ["--model", "{model}"]}}
+        entry = {"model": "m", "args": ["--x"]}
+        gen = command_gen.Gen(name="G", herdr_name="g", kind="grok", pane="p1", home="/h", entry=entry,
+                              spec=spec, session="0123abcd-0000", fresh=False)
+        self.assertEqual(command_gen.start_lines(gen), (
+            "herdr agent start g --pane p1 --kind grok -- --trust --resume 0123abcd-0000 --model m --x",))
+        fresh, resume = command_gen.start_echoes("grok", spec, entry)
+        self.assertEqual(fresh, "grok --trust --model m --x")
+        self.assertIsNotNone(resume.fullmatch("grok --trust --resume 0123abcd-0000 --model m --x"))
 
     def test_a_missing_template_and_an_unknown_placeholder_are_errors(self) -> None:
         self.write_config("root: agents\nagents:\n  Painter:\n    purpose: Draws.\n"
