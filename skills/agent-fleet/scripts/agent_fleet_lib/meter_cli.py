@@ -57,7 +57,7 @@ pool: "local"
 
 def load_fleet(name: str | None, io: Io, *, policy: dict | None = None, resource: bool = True) -> Fleet:
     """Return the fleet's validated policy, event log path, and backend registry path."""
-    fleet = require_fleet(name, io.env)
+    fleet = require_fleet(name, io.env, io.cwd)
     directory = find_config_dir(io.env, io.home, fleet)
     loaded = PolicyStore(directory).load_valid() if policy is None else policy
     if not resource:
@@ -106,7 +106,7 @@ def meter_main(argv: list[str], io: Io) -> int:
     parser.add_argument("--fleet", help="Fleet name (default: $FLEET_MONITOR_FLEET)")
     parser.add_argument("pool")
     args = cli_tolerance.parse(parser, argv)
-    default_fleet(parser, args, io.env, io.err, EXIT_ERROR)
+    default_fleet(parser, args, io.env, io.err, EXIT_ERROR, cwd=io.cwd)
     cli_tolerance.arguments_checked()
     try:
         fleet = load_fleet(args.fleet, io)
@@ -147,7 +147,7 @@ def gate_word_error(args: argparse.Namespace) -> str | None:
 
 def gate_main(args: argparse.Namespace, io: Io, *, policy: dict | None = None) -> int:
     """notional-gate: print allowed and reason as YAML; exit 0 when allowed, 3 when not."""
-    fleet = require_fleet(args.fleet, io.env)
+    fleet = require_fleet(args.fleet, io.env, io.cwd)
     io = replace(io, env={**io.env, "FLEET_MONITOR_FLEET": fleet})
     facts = Facts(seat=args.seat, kind=args.kind, model=args.model, effort=args.effort, pool=args.pool)
     decision = decide(gate_io(load_fleet(args.fleet, io, policy=policy, resource=False), io), facts)
