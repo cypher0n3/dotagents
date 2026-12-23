@@ -1,10 +1,9 @@
 # Daily (and on-demand) sync of main from the parent repository.
-# Runs only on GitHub forks; skipped on the primary. Not paired with
-# GitLab: this uses GitHub's merge-upstream API, which GitLab does not have.
+# Runs only on GitHub forks; skipped on the primary.
+# Not paired with GitLab: this uses GitHub's merge-upstream API, which GitLab does not have.
 #
-# Default GITHUB_TOKEN cannot apply upstream commits that change workflow
-# files. Forks that need those updates set a SYNC_FORK_TOKEN secret to a
-# PAT with contents and workflows write permission.
+# Default GITHUB_TOKEN cannot apply upstream commits that change workflow files.
+# Forks that need those updates set a SYNC_FORK_TOKEN secret to a PAT with contents and workflows write permission.
 
 name: Sync fork
 

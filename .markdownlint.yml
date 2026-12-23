@@ -33,9 +33,8 @@ MD060: false
 # -----------------------------------------------------------------------------
 # ascii-only (custom)
 # -----------------------------------------------------------------------------
-# Skill files are prompt content and may carry the emphasis characters agents
-# respond to, so they get the allowlist. The README may use badge and highlight
-# emoji freely.
+# Skill files are prompt content and may carry the emphasis characters agents respond to, so they get the allowlist.
+# The README may use badge and highlight emoji freely.
 ascii-only:
   anyUnicodePathPatterns:
     - "README.md"
@@ -69,8 +68,8 @@ heading-title-case:
 # -----------------------------------------------------------------------------
 # no-h1-content (custom)
 # -----------------------------------------------------------------------------
-# Repository documentation puts only badges or a table of contents between the
-# H1 and the first H2. A SKILL.md body legitimately starts right under its H1.
+# Repository documentation puts only badges or a table of contents between the H1 and the first H2.
+# A SKILL.md body legitimately starts right under its H1.
 no-h1-content:
   excludePathPatterns:
     - "skills/**"
@@ -89,8 +88,8 @@ no-empty-heading:
 # -----------------------------------------------------------------------------
 # no-heading-like-lines (custom)
 # -----------------------------------------------------------------------------
-# Bold pseudo-headings become real headings in documentation. Skill files use
-# bold labels deliberately as inline emphasis for agents.
+# Bold pseudo-headings become real headings in documentation.
+# Skill files use bold labels deliberately as inline emphasis for agents.
 no-heading-like-lines:
   convertToHeading: true
   excludePathPatterns:

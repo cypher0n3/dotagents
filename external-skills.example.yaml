@@ -13,5 +13,4 @@ sources:
     prefix: team-
     # Optional: skill names from this source not to install.
     exclude: [scratch]
-  # Git sources (url:, with optional ref: and subdir:) are the specification's
-  # second step and are not supported yet; the installer rejects them.
+    # Git sources (url:, with optional ref: and subdir:) are the specification's second step and are not supported yet; the installer rejects them.

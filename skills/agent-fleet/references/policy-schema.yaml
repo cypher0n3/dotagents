@@ -370,7 +370,9 @@ properties:
   budget:
     type: object
     additionalProperties: false
-    description: The fleet budget, the one home of every budget setting; admiral and quartermaster hold no budget mapping. The gate, the pace check, and the meter reader read it.
+    description: >-
+      The fleet budget, the one home of every budget setting; admiral and quartermaster hold no budget mapping.
+      The gate, the pace check, and the meter reader read it.
     properties:
       over_pace_percent:
         type: integer

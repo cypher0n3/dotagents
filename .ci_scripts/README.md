@@ -31,6 +31,9 @@ Only [Python Lint](#python-lint) needs third-party tools, and those check the co
 - [`python_lint_roots.py`](python_lint_roots.py) - prints the paths `just lint-python` and `just test-python` walk, expanding `skills/` to the subdirectories [`tracked_skills.py`](tracked_skills.py) reports as tracked, without `skills/synced/`.
   It appends the roots listed in the optional `extra_python_roots` file in this directory: one path per line, relative to the repository root, with blank lines and `#` comments ignored.
   A missing file adds no roots, and a listed path that does not exist is an error naming it.
+- [`check_yaml_prose.py`](check_yaml_prose.py) - fails when a YAML line holds more than one sentence, or a quoted string runs past 120 characters, so long prose goes in a `>-` block with one sentence per line.
+  A quoted string with escapes is captured data, such as a tool's output, and is not checked for length.
+  `just lint-yaml` runs it after yamllint, with the settings in [`.yamllint.yml`](../.yamllint.yml).
 - [`python_quality_gate.py`](python_quality_gate.py) - fails when Git tracks a Python file outside the Python roots, so no Python file escapes the lint gates.
   The roots are the justfile's `python_roots` plus the `extra_python_roots` entries, read through `python_lint_roots.py`, so the gate and the lint recipes always agree.
   It also fails when a tracked file that starts with `#!` is not Git mode `100755`, naming each file and the `git update-index --chmod=+x` fix, as [Contributing](../CONTRIBUTING.md#before-opening-a-request) requires.
