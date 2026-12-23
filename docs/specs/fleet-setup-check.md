@@ -183,21 +183,32 @@ A checkout that is not a git clone is an `info` item, since there is nothing to 
 `skills/agent-fleet/scripts/skills_sync.py` does the work, with the Python standard library only:
 
 ```text
-skills_sync.py pull
+skills_sync.py pull [--install]
 skills_sync.py behind
-skills_sync.py install --at HH:MM [--dry-run]
+skills_sync.py install [--at HH:MM] [--dry-run]
 skills_sync.py uninstall [--dry-run]
 ```
 
 - `pull` fetches the target branch and fast-forwards the checkout to it with `git merge --ff-only`.
   It never commits, resets, stashes, or discards anything, and git keeps uncommitted changes to files the pull does not update.
   When it cannot fast-forward it changes nothing, prints one `Error:` line that names the cause and the remedy, and exits 1: the checkout is on another branch or detached (switch to the target branch; under the `origin/main` fallback the remedy also names the private fork setting and giving the branch an upstream), it has local commits the target lacks (push or move them to a branch, then reset to the target), or git refused for local changes to files the pull updates (commit or discard them).
+- `pull --install` is the scheduled run: it first refuses, changing nothing, a checkout that `git status --porcelain` shows with local changes, tracked or untracked (commit or discard them, then run again), or that is not on the target's branch, as `pull` refuses it.
+  Then it pulls, and after a successful pull, whether or not it moved, it runs the checkout's own `scripts/install.sh` with `bash`, the script `just install` runs, so the job does not need `just` on its `PATH`.
+  The install's output goes to the job's standard output and error, so the job's log holds it.
+  A refused or failed pull skips the install; an install that exits non-zero, or does not finish within 10 minutes, prints an `Error:` line that names `scripts/install.sh` and its exit status; either way the run exits 1.
+  When the pull moved `HEAD` and the install succeeded, the run writes one [agent mail](agent-mail.md) message from `skills-sync`, subject `Skills checkout updated`, to the admiral and to every captain of each fleet with a crew configured on the host, each lead once.
+  The message names the `<old>..<new>` range, lists the one-line commit subjects and the skills (`skills/<name>`) and `docs/` files touched, each capped by the agent-friendly output helper with a pointer to `git log`, and asks the reader to review the updates and tell its fleet what matters.
+  A captain's message goes through its own work area's fleet configuration, and the admiral's through the first captain's, as other admiral notices do; the fleet monitor wakes a lead on inbox delivery.
+  When nothing moved, no message is sent.
+  A failed run, whether refused, a failed pull, or a failed install, writes one message with subject `Skills checkout sync failed` and the `Error:` reason to the admiral only.
+  A fleet whose policy cannot be read, or a lead that cannot be reached, is a `Warning:` line in the job's log and the rest are still notified; no lead to notify is a `Note:` line; neither changes the exit status.
 - `behind` prints how many commits the checkout is behind the last fetched target, naming the target ref, without fetching.
 - `install` follows the [Local Runner](private-forks.md#scheduling) scheduling of the private fork sync: it renders the scheduler files from the skill's `references/skills-sync/` templates (`plist.tmpl`, or `service.tmpl` and `timer.tmpl`), and starts them, and it runs only when the operator runs it.
   macOS gets `~/Library/LaunchAgents/com.dotagents.skills-sync.<id>.plist`, loaded with `launchctl bootstrap gui/<uid>`, logging to `~/Library/Logs/dotagents-skills-sync.<id>.log`.
   Linux gets `dotagents-skills-sync-<id>.service` and `.timer` under `${XDG_CONFIG_HOME:-~/.config}/systemd/user/`, with `Persistent=true`, enabled with `systemctl --user enable --now`.
   `<id>` is the first 12 hex digits of the SHA-1 of the checkout's absolute path.
-  The job runs `skills_sync.py pull` with the Python interpreter and the `PATH` of the shell that installed it, daily at `--at`; a time that is not a 24-hour `HH:MM` fails before anything is written.
+  The job runs `skills_sync.py pull --install` with the Python interpreter and the `PATH` of the shell that installed it, daily at `--at`; a time that is not a 24-hour `HH:MM` fails before anything is written.
+  Without `--at`, the time is the standalone captain's default from [Fleet Roles](fleet-roles.md): 30 minutes after the daily private fork sync, else `05:00`.
   `install` replaces its own files, and any other system fails with a message to schedule `skills_sync.py pull` by hand.
 - `uninstall` stops the job and removes only the files `install` writes.
 - `--dry-run` prints what `install` or `uninstall` would write or remove and changes nothing.
