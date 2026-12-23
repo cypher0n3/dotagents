@@ -1,8 +1,8 @@
 # Written by `skills_sync.py install`; see docs/specs/fleet-setup-check.md#skills-sync.
 [Unit]
-Description=Fast-forward the dotagents skills checkout
+Description=Fast-forward and reinstall the dotagents skills checkout
 
 [Service]
 Type=oneshot
 Environment="PATH={{PATH}}"
-ExecStart="{{PYTHON}}" "{{SCRIPT}}" pull
+ExecStart="{{PYTHON}}" "{{SCRIPT}}" pull --install

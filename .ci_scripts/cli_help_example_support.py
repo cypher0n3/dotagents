@@ -165,7 +165,8 @@ def _dry_run_fixture(name, run):
             def sync_io(**edges):
                 return io_type(env={"HOME": str(base), "XDG_CONFIG_HOME": str(base / "cfg"), "PATH": ""},
                                checkout=base / "checkout", git=_forbidden, scheduler_run=_forbidden,
-                               system="Linux", python=sys.executable, uid=0, out=edges["out"], err=edges["err"])
+                               system="Linux", python=sys.executable, uid=0, out=edges["out"], err=edges["err"],
+                               installer=_forbidden, now=lambda: 0.0)
 
             stack.enter_context(mock.patch.object(cli, "Io", sync_io))
         else:
