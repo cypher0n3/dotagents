@@ -30,6 +30,20 @@ Retain its entry, home, inbox, and todos for the next launch; remove only a sepa
 Never treat an absent on-call agent as an alarm; watch it only while running.
 Do not put `ephemeral` in an entry.
 
+## Relaunch Into a New Home
+
+An agent cannot relaunch itself, because `/exit` would land in its own pane; another agent or the operator runs `fleet_agents.py agent relaunch`.
+Before the relaunch:
+
+1. The agent writes a handoff file in its home with its current task, next step, and open questions.
+2. The agent stops its subagents and background shells, so `/exit` does not stop at a "Background work is running" prompt.
+3. The relauncher checks that the kind already trusts the new home; if unsure, the operator stays present to accept the trust dialog, since the relaunch stops with `needs_trust` until then.
+4. The relauncher copies the agent's memory folder into the new home's project folder, since the relaunch moves only the session transcript.
+
+If the relaunch reports the session as unknown, rerun it with `--session <id>` from the fleet event log.
+After the resume, the relauncher tells the agent to read its handoff file; the agent then runs kickoff, drains its inbox, reloads its skills, and runs `agent check` to confirm its herdr name.
+Tool gaps in this flow are tracked in [dotagents issue 157](https://github.com/cypher0n3/dotagents/issues/157).
+
 ## Standalone Captain
 
 A captain whose `agents` map holds only itself is a standalone captain: it keeps the `captain` role, `name@fleet` identity, inbox, and home, and runs no fleet monitor, board, or envoy.
