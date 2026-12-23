@@ -625,6 +625,8 @@ Each kind in `skills/agent-fleet/references/agent-kinds.yaml` may set these keys
   `running` is the folder that holds one JSON record per running process, with `sessionId` and `cwd` fields.
   A leading `~` is the user's home.
   `{folder}` is the resolved start folder with each character other than an ASCII letter or digit replaced by one `-`, so `/.` becomes `--`.
+A `start_folder` kind whose start folder is held where moving files cannot change it has no `session_files`, so its relaunch into a new home refuses (R-FLEET-185).
+Grok is such a kind: checked live on 2026-12-22 on grok 2.0.25, a resume from another folder opens in the old folder even after its transcript and `meta.json` were moved or rewritten, because grok also keeps the folder in its own databases; its `notes` give the paths.
 
 ### Order
 
@@ -828,5 +830,5 @@ Keep a fake only for a failure the real dependency cannot produce, and state the
 
 The lane count, over-limit, and notional gate tests run from agent entries, and a policy holding `seats.local` is refused.
 A live run on scratch agents launches, resumes, starts fresh, and stops each verified kind, and confirms that each shipped template applies the model and effort on a resume and on a fresh start.
-Grok was checked live on 2026-12-22 with a fresh start and a resume; it has no setting templates.
+Grok was checked live on 2026-12-22 with a fresh start and a resume, and with this tool's `agent launch`, ready wait, `agent relaunch` resume in the same folder, and `agent stop`; it has no setting templates.
 Codex effort, and agy and xorc setting flags, are not given templates until that live check records them.
