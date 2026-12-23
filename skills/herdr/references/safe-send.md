@@ -55,7 +55,7 @@ Use the `grok` profile for detected Grok Build seats or pass `--tui grok` for ti
 The profile checks the whole visible screen for queued follow-ups or an `Enter:send now` footer before proving the framed input empty.
 Either sign refuses as `unsafe_submit` with exit 10 on both tiers, even with an empty prompt row, because the submitting Enter could force a queued message and cancel the turn.
 Wait for Grok to drain the follow-up; never press send-now or clear queued input to bypass this check.
-Welcome, idle, working, and narrow empty boxes are supported; typed and multi-line drafts, unknown frame labels, and the folder-trust dialog refuse.
+Welcome, idle, working, and narrow empty boxes are supported, including a top border that carries the session name after `/rename`; typed and multi-line drafts, unknown frame labels, and the folder-trust dialog refuse.
 Grok steering is unverified: never send a second Enter, because its send-now action can cancel the turn.
 When an operator wants next-step steering, recommend `[ui].follow_up_behavior = "steer"` in Grok's user config, as its [configuration reference](https://github.com/xai-org/grok-build/blob/main/crates/codegen/xai-grok-pager/docs/user-guide/26-config-reference.md) documents; never edit configuration while sending.
 Both wrapper tiers fold Grok line breaks.
