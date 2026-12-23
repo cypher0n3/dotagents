@@ -73,7 +73,7 @@
   },
   "grok": {
     "steer": "none_verified",
-    "frame_rule_regex": "^\\s*(╭─{20,}╮|╰─+ Grok [A-Za-z0-9. -]+ \\((low|medium|high|xhigh)\\)( · (plan|ask|auto-review|always-approve))? ─╯)\\s*$",
+    "frame_rule_regex": "^\\s*(╭─{20,}( [^\\s│╭╮╰╯─][^│╭╮╰╯]*? ─)?╮|╰─+ Grok [A-Za-z0-9. -]+ \\((low|medium|high|xhigh)\\)( · (plan|ask|auto-review|always-approve))? ─╯)\\s*$",
     "idle_chrome_patterns": [
       "^\\s*│ ❯\\s*│\\s*$"
     ],
