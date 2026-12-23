@@ -1,14 +1,9 @@
 # Paired with .github/workflows/ci.yml - keep the two in sync when either
 # changes (checks run, container images, trigger scope).
 #
-# Jobs call justfile recipes so CI and the local gate stay on the same checks,
-# in the same upstream images as the GitHub jobs, pinned to the newest stable
-# release line. The read-only PowerShell job is the exception: `just ci` skips
-# those tests when pwsh is missing, and check:powershell must not, so it runs
-# just test-powershell-readonly, which fails without pwsh and runs the tests
-# from a writable copy of a read-only source. It uses the Linux PowerShell
-# image, for which Microsoft publishes nothing newer than 7.5; the Windows-only
-# junction-migration test runs on GitHub's Windows runner instead.
+# Jobs call justfile recipes so CI and the local gate stay on the same checks, in the same upstream images as the GitHub jobs, pinned to the newest stable release line.
+# The read-only PowerShell job is the exception: `just ci` skips those tests when pwsh is missing, and check:powershell must not, so it runs just test-powershell-readonly, which fails without pwsh and runs the tests from a writable copy of a read-only source.
+# It uses the Linux PowerShell image, for which Microsoft publishes nothing newer than 7.5; the Windows-only junction-migration test runs on GitHub's Windows runner instead.
 
 workflow:
   rules:
@@ -35,7 +30,7 @@ check:python-lint:
     - apt-get update && apt-get install -y --no-install-recommends ca-certificates git just
     - pip install --root-user-action=ignore --no-cache-dir -r .ci_scripts/requirements-lint.txt
   script:
-    - just lint-python
+    - just lint-python lint-yaml
 
 check:docs:
   stage: check

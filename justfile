@@ -27,7 +27,7 @@ setup: install-markdownlint venv
 
 # Local CI: everything that gates a merge in this repository. Agents are
 # generated first, so every later check sees the current generated files.
-ci: generate-agents docs-check validate-skills validate-agents validate-skills-spec lint-python test-python smoke-todos smoke-herdr-send test-powershell lint-sh
+ci: generate-agents docs-check validate-skills validate-agents validate-skills-spec lint-python test-python smoke-todos smoke-herdr-send test-powershell lint-sh lint-yaml
     @:
 
 # Generate every tool's agent files from agent_sources/ into generated/, which is not committed.
@@ -335,6 +335,23 @@ lint-sh:
     fi
     shellcheck scripts/*.sh claude/*.sh cursor/*.sh .ci_scripts/*.sh templates/private-fork/*.sh \
         templates/private-fork/hooks/pre-push
+
+# YAML lint over every tracked .yaml and .yml file: yamllint (.yamllint.yml), then the prose check,
+# which wants one sentence per line and long strings in >- blocks.
+# Uses .venv when present, else yamllint on PATH; run `just venv` to install it.
+lint-yaml:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    cd "{{ root_dir }}"
+    for bin in .venv/bin .venv/Scripts; do
+        if [ -d "$bin" ]; then PATH="$PWD/$bin:$PATH"; fi
+    done
+    command -v yamllint >/dev/null 2>&1 || { echo "Error: yamllint not found. Run: just venv" >&2; exit 1; }
+    # CI containers run as another user than the checkout's owner, so trust this checkout for the listing.
+    mapfile -t files < <(git -c safe.directory="$PWD" ls-files '*.yml' '*.yaml')
+    [ "${#files[@]}" -gt 0 ] || { echo "Error: git listed no tracked YAML files." >&2; exit 1; }
+    yamllint --strict -c .yamllint.yml "${files[@]}"
+    python3 .ci_scripts/check_yaml_prose.py "${files[@]}"
 
 # Generate the agents, link them, the skills, and the global AGENTS.md into each tool, and register Hermes skills and personalities.
 install *ARGS:

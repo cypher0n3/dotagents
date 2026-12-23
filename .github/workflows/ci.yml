@@ -1,18 +1,12 @@
 # Paired with .gitlab-ci.yml - keep the two in sync when either changes
 # (checks run, container images, trigger scope).
 #
-# Jobs call justfile recipes so CI and the local gate stay on the same
-# checks. The read-only PowerShell job is the exception: `just ci` skips
-# those tests when pwsh is missing, and this job must not. The Linux jobs
-# run in the same upstream images as their GitLab counterparts, pinned to
-# the newest stable release line (Python 3.14 and Node 24 LTS on Debian
-# trixie, ShellCheck 0.11.0), rather than the older tools the Ubuntu runner
-# ships. The PowerShell installer tests run twice: from a read-only source in
-# the Linux PowerShell image, the same image and recipe GitLab uses, and on a
-# Windows runner, which ships PowerShell 7 and is the only place the
-# junction-migration test can run. Either job fails when pwsh is missing.
-# Bump the pins, the markdownlint-cli2 version, and the action majors
-# together when a newer stable release lands.
+# Jobs call justfile recipes so CI and the local gate stay on the same checks.
+# The read-only PowerShell job is the exception: `just ci` skips those tests when pwsh is missing, and this job must not.
+# The Linux jobs run in the same upstream images as their GitLab counterparts, pinned to the newest stable release line (Python 3.14 and Node 24 LTS on Debian trixie, ShellCheck 0.11.0), rather than the older tools the Ubuntu runner ships.
+# The PowerShell installer tests run twice: from a read-only source in the Linux PowerShell image, the same image and recipe GitLab uses, and on a Windows runner, which ships PowerShell 7 and is the only place the junction-migration test can run.
+# Either job fails when pwsh is missing.
+# Bump the pins, the markdownlint-cli2 version, and the action majors together when a newer stable release lands.
 
 name: CI
 
@@ -58,7 +52,7 @@ jobs:
       - name: Install the Python lint tools
         run: pip install --root-user-action=ignore --no-cache-dir -r .ci_scripts/requirements-lint.txt
       - name: Lint Python
-        run: just lint-python
+        run: just lint-python lint-yaml
 
   docs:
     name: Lint Markdown

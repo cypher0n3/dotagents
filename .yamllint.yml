@@ -1,0 +1,19 @@
+extends: default
+
+rules:
+  # Prose wraps one sentence per line and a sentence is never broken, so a length limit does not apply;
+  # .ci_scripts/check_yaml_prose.py checks the sentence layout instead.
+  line-length: disable
+  # Files in this repository do not start with a document marker.
+  document-start: disable
+  # The repository mixes indented and non-indented sequences under a key;
+  # each file only has to be consistent within itself.
+  indentation:
+    spaces: consistent
+    indent-sequences: whatever
+  # One space before an inline comment is the style already in use.
+  comments:
+    min-spaces-from-content: 1
+  # Keys such as "on" and "yes" are plain words here, so only values are checked.
+  truthy:
+    check-keys: false
