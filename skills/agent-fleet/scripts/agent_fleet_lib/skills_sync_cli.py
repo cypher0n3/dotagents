@@ -7,11 +7,10 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import TextIO
 
-from . import cli_tolerance, skills_sync_notice
+from . import cli_tolerance, skills_sync_run
 from .errors import EXIT_ERROR, FleetError
 from .hygiene import GitRunner
-from .skills_sync import (Job, Scheduler, SchedulerRunner, behind, head, is_clone, local_changes, pull, standalone_at,
-                          target)
+from .skills_sync import Job, Scheduler, SchedulerRunner, behind, is_clone, pull, standalone_at, target
 
 
 @dataclass
@@ -50,31 +49,9 @@ def build_parser() -> cli_tolerance.TolerantParser:
 
 
 def _sync(io: Io) -> None:
-    """The scheduled run: guard, pull, install, then notify the leads; a failure tells the admiral and raises."""
-    try:
-        if not is_clone(io.checkout):
-            raise FleetError(f"the skills checkout {io.checkout} is not a git clone; nothing to sync")
-        changes = local_changes(io.git, io.checkout)
-        if changes:
-            raise FleetError(f"the skills checkout {io.checkout} has local changes ({changes}), so the scheduled "
-                             "sync left it untouched; commit or discard them, then run again")
-        old = head(io.git, io.checkout)
-        print(pull(io.git, io.checkout), file=io.out)
-        io.out.flush()
-        code = io.installer(io.checkout)
-        if code:
-            raise FleetError(f"{io.checkout / 'scripts' / 'install.sh'} failed with exit {code} after the pull; "
-                             "read its output above, fix the cause, then run just install")
-    except FleetError as error:
-        skills_sync_notice.send(io.env, skills_sync_notice.FAILURE_SUBJECT,
-                                skills_sync_notice.failure_text(io.checkout, str(error)), now=io.now(), out=io.out,
-                                err=io.err, admiral_only=True)
-        raise
-    new = head(io.git, io.checkout)
-    if new != old:
-        skills_sync_notice.send(io.env, skills_sync_notice.UPDATE_SUBJECT,
-                                skills_sync_notice.update_text(io.git, io.checkout, old, new), now=io.now(),
-                                out=io.out, err=io.err)
+    """The scheduled run: install after every successful pull, moved or not."""
+    skills_sync_run.run(skills_sync_run.SyncIo(io.env, io.checkout, io.git, io.installer, io.now, io.out, io.err),
+                        "scheduled", install_unmoved=True)
 
 
 def _run(args, io: Io) -> None:

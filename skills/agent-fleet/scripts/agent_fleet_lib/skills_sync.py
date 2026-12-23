@@ -117,11 +117,14 @@ def head(git: GitRunner, checkout: Path) -> str:
     return git(["rev-parse", "HEAD"], checkout).strip()
 
 
-def run_install(checkout: Path) -> int:
-    """Run the checkout's scripts/install.sh, what just install runs, with output to this process's; return its exit."""
+def run_install(checkout: Path, stdout: TextIO | None = None) -> int:
+    """Run the checkout's scripts/install.sh, what just install runs; return its exit.
+
+    Its output goes to this process's, or its standard output to stdout when given, as kickoff keeps its YAML clean.
+    """
     try:
         return subprocess.run(["bash", str(checkout / "scripts" / "install.sh")], cwd=checkout, check=False,
-                              timeout=INSTALL_TIMEOUT_SECONDS).returncode
+                              stdout=stdout, timeout=INSTALL_TIMEOUT_SECONDS).returncode
     except subprocess.TimeoutExpired as error:
         raise FleetError(f"{checkout / 'scripts' / 'install.sh'} did not finish within "
                          f"{INSTALL_TIMEOUT_SECONDS} seconds; run just install by hand to see why") from error

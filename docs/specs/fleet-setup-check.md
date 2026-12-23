@@ -202,6 +202,8 @@ skills_sync.py uninstall [--dry-run]
   When nothing moved, no message is sent.
   A failed run, whether refused, a failed pull, or a failed install, writes one message with subject `Skills checkout sync failed` and the `Error:` reason to the admiral only.
   A fleet whose policy cannot be read, or a lead that cannot be reached, is a `Warning:` line in the job's log and the rest are still notified; no lead to notify is a `Note:` line; neither changes the exit status.
+- A captain's kickoff under the `kickoff` answer runs the same sync, in the same code, as `pull --install`, with these differences: it reruns the install only when the pull moved `HEAD`, so a pull that moved nothing installs nothing and sends nothing; the install's standard output goes to kickoff's standard error, so kickoff's YAML stays clean; and its messages call it the kickoff sync.
+  A refusal or failure is shown under `pull` as `not pulled:` with the reason and a `Note:` line, the admiral gets the same failure notice, and kickoff goes on.
 - `behind` prints how many commits the checkout is behind the last fetched target, naming the target ref, without fetching.
 - `install` follows the [Local Runner](private-forks.md#scheduling) scheduling of the private fork sync: it renders the scheduler files from the skill's `references/skills-sync/` templates (`plist.tmpl`, or `service.tmpl` and `timer.tmpl`), and starts them, and it runs only when the operator runs it.
   macOS gets `~/Library/LaunchAgents/com.dotagents.skills-sync.<id>.plist`, loaded with `launchctl bootstrap gui/<uid>`, logging to `~/Library/Logs/dotagents-skills-sync.<id>.log`.

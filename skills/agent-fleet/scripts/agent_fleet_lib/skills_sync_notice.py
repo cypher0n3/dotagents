@@ -1,4 +1,4 @@
-"""Tell the leads what a scheduled skills sync changed (spec: docs/specs/fleet-setup-check.md#the-command)."""
+"""Tell the leads what a skills sync changed (spec: docs/specs/fleet-setup-check.md#the-command)."""
 
 from __future__ import annotations
 
@@ -32,9 +32,9 @@ def update_text(git: GitRunner, checkout: Path, old: str, new: str) -> str:
         "Review the updates and tell your fleet what matters to its work.", ""])
 
 
-def failure_text(checkout: Path, reason: str) -> str:
-    """Return the short failure notice for the admiral."""
-    return f"The scheduled sync of the skills checkout {checkout} failed: {reason}\n"
+def failure_text(checkout: Path, reason: str, how: str) -> str:
+    """Return the short failure notice for the admiral; how names the run, scheduled or kickoff."""
+    return f"The {how} sync of the skills checkout {checkout} failed: {reason}\n"
 
 
 def recipients(env: Mapping[str, str], home: Path, admiral_only: bool,
