@@ -35,6 +35,7 @@ Configuration comes from `--config`, `$AGENT_FLEET_CONFIG`, the per-user `${XDG_
 Prefer the per-user file, and never create one file when the other exists.
 Kind commands come from `references/agent-kinds.yaml`, merged with the `kinds` map; treat a command marked `verified: false` as unconfirmed.
 Keep the skills checkout current with upstream, or with the private fork's branch when one is in use, the way the operator chose at setup.
+On a `Skills checkout updated` notice, read the listed changes and tell your fleet only what affects its current work; on a `Skills checkout sync failed` notice, the admiral clears the named cause and reruns the sync.
 
 Read `references/fleet-lifetimes.md` before assigning roles, dispatching ephemeral work, or starting an on-call agent.
 A captain with no other agents in its map is a standalone captain; follow [Standalone Captain](references/fleet-lifetimes.md#standalone-captain), and take routine work only from the relays kickoff lists ([Trusted Relays](references/fleet-lifetimes.md#trusted-relays)).
