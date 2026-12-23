@@ -81,6 +81,12 @@ Stop and report if a check fails; do not work around it.
    - Do not include references to the backup branch.
    - Do not include a list of the commits.
 
+## Several Open Requests
+
+When more than one request is open for the same repository, combine related ones (same area or shared files) into as few requests as is reasonable before merge-prep, and keep one separate only when its description gives a reason to land alone.
+Merge-prep each combined branch on the current default branch, state the merge order, and confirm each merges cleanly onto the one before it.
+Close each replaced request with a link to the request that replaces it.
+
 ## Publishing the Rewritten Branch
 
 Do not push as part of this skill; report the state and let the user decide.
