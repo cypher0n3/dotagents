@@ -20,6 +20,7 @@ from test_agent_fleet_skills_sync import FakeInstaller, FakeScheduler, Upstream
 cli = lib("skills_sync_cli")
 hygiene = lib("hygiene")
 notice = lib("skills_sync_notice")
+sync_run = lib("skills_sync_run")
 policy = lib("policy")
 yamlio = lib("yamlio")
 
@@ -176,6 +177,42 @@ class FailureNoticeTest(NoticeCase):
         code, _, err = self.sync()
         self.assertEqual(code, 1)
         self.assertIn("Note: no admiral is configured", err)
+        self.assertEqual(self.inbox("alpha", "cap-a", "cap-a"), [])
+
+
+class KickoffNoticeTest(NoticeCase):
+    """A captain's kickoff runs the scheduled job's sync, but installs only when the pull moved the checkout."""
+
+    def kickoff_sync(self) -> tuple[str, str]:
+        out, err = io.StringIO(), io.StringIO()
+        sync_run.run(sync_run.SyncIo(self.env, self.up.checkout, hygiene.git_runner, self.installer,
+                                     lambda: 1_800_000_000.0, out, err), "kickoff", install_unmoved=False)
+        return out.getvalue(), err.getvalue()
+
+    def test_a_moved_kickoff_pull_installs_and_sends_the_same_update_notice(self) -> None:
+        self.write_fleet("alpha", ("cap-a",), admiral="boss")
+        self.up.push_commits(1)
+        out, err = self.kickoff_sync()
+        self.assertEqual(self.installer.calls, [self.up.checkout])
+        self.assertEqual(out.count("notified "), 2, err)
+        self.assertIn(notice.UPDATE_SUBJECT, self.inbox("alpha", "cap-a", "cap-a")[0])
+
+    def test_an_unmoved_kickoff_pull_neither_installs_nor_notifies(self) -> None:
+        self.write_fleet("alpha", ("cap-a",), admiral="boss")
+        out, _ = self.kickoff_sync()
+        self.assertEqual(self.installer.calls, [])
+        self.assertNotIn("notified", out)
+
+    def test_a_failed_kickoff_sync_tells_only_the_admiral(self) -> None:
+        self.write_fleet("alpha", ("cap-a",), admiral="boss")
+        self.installer.code = 2
+        self.up.push_commits(1)
+        with self.assertRaisesRegex(sync_run.FleetError, "install.sh failed with exit 2"):
+            self.kickoff_sync()
+        boss = self.inbox("alpha", "cap-a", "boss")
+        self.assertEqual(len(boss), 1)
+        self.assertIn(notice.FAILURE_SUBJECT, boss[0])
+        self.assertIn("The kickoff sync of", boss[0])
         self.assertEqual(self.inbox("alpha", "cap-a", "cap-a"), [])
 
 

@@ -526,6 +526,7 @@ class KickoffTest(SyncCase):
         (self.root / "agents" / "_data" / "decisions.yaml").write_text("", encoding="utf-8")
         self.run_herdr = FakeHerdrRun({("agent", "list"): agent_list_json(agent("w1:p1", "captain"))})
         self.recording = RecordingGit()
+        self.installer = FakeInstaller()
 
     def kick(self, answer: str | None, agent_name: str) -> tuple[int, dict, str]:
         config = {"agents": {name: {"purpose": "Works.", "kind": "pi"} for name in ("captain", "coder")}}
@@ -533,9 +534,10 @@ class KickoffTest(SyncCase):
             config["setup"] = {"skills_sync": answer}
         (self.root / "agents" / "fleet-config.yaml").write_text(yamlio.dump_yaml(config), encoding="utf-8")
         code, out, err = call_main(kickoff.main, [], lambda out, err: kickoff.Io(
-            env={"HERDR_ENV": "1", **NO_XDG_ENV}, cwd=self.root / "agents" / agent_name,
+            env={"HERDR_ENV": "1", "HOME": str(self.base / "home"), **NO_XDG_ENV},
+            cwd=self.root / "agents" / agent_name,
             herdr=herdr.Herdr(self.run_herdr), git=self.recording, now=lambda: NOW, out=out, err=err,
-            skills_checkout=self.up.checkout))
+            skills_checkout=self.up.checkout, skills_installer=self.installer))
         return code, yamlio.yaml_lite.loads(out)["skills_checkout"], err
 
     def test_the_captain_pulls_at_kickoff_when_that_is_the_answer(self) -> None:
@@ -545,6 +547,33 @@ class KickoffTest(SyncCase):
         self.assertIn("by 2 commit(s)", section["pull"])
         self.assertEqual(section["behind"], 0)
         self.assertEqual(self.up.head(), git(self.up.writer, "rev-parse", "HEAD"))
+        self.assertEqual(self.installer.calls, [self.up.checkout])
+
+    def test_a_kickoff_pull_that_moved_nothing_does_not_install(self) -> None:
+        code, section, err = self.kick("kickoff", "captain")
+        self.assertEqual(code, 0, err)
+        self.assertIn("is current with origin/main", section["pull"])
+        self.assertEqual(self.installer.calls, [])
+        self.assertNotIn("Note: no admiral", err)
+
+    def test_a_checkout_with_local_changes_is_neither_pulled_nor_installed_at_kickoff(self) -> None:
+        self.up.push_commits(1)
+        git(self.up.checkout, "fetch", "-q", "origin")
+        before = self.up.head()
+        (self.up.checkout / "stray.txt").write_text("x\n", encoding="utf-8")
+        code, section, err = self.kick("kickoff", "captain")
+        self.assertEqual(code, 0)
+        self.assertRegex(section["pull"], r"not pulled: .*local changes \(0 tracked, 1 untracked\).*kickoff sync")
+        self.assertEqual(self.up.head(), before)
+        self.assertEqual(self.installer.calls, [])
+        self.assertIn("Note: no admiral is configured", err)
+
+    def test_a_failed_install_at_kickoff_is_reported_and_kickoff_goes_on(self) -> None:
+        self.installer.code = 3
+        self.up.push_commits(1)
+        code, section, _ = self.kick("kickoff", "captain")
+        self.assertEqual(code, 0)
+        self.assertIn("install.sh failed with exit 3", section["pull"])
 
     def test_other_answers_and_agents_report_the_behind_count_without_fetching(self) -> None:
         self.up.push_commits(2)
@@ -558,6 +587,7 @@ class KickoffTest(SyncCase):
                 self.assertEqual(section["target"], "origin/main")
                 self.assertNotIn("pull", section)
                 self.assertFalse(self.recording.fetched())
+                self.assertEqual(self.installer.calls, [])
 
     def test_the_target_note_is_printed_with_kickoffs_notes(self) -> None:
         self.up.push_commits(1, branch="priv")

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+import sys
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
 from datetime import datetime
@@ -11,7 +12,7 @@ from typing import TextIO
 
 from fleet_config import unique_named
 
-from . import board, cli_tolerance, eventlog, fleet_config, hygiene, skills_sync
+from . import board, cli_tolerance, eventlog, fleet_config, hygiene, skills_sync, skills_sync_run
 from .audit import raw_herdr_hits
 from .errors import FleetError
 from .herdr import Herdr, seats
@@ -74,6 +75,7 @@ class Context:
     event_log: Path | None = None
     notes: TextIO | None = None
     skills_checkout: Path | None = None
+    skills_installer: Callable[[Path], int] | None = None
     show_all: bool = False
     unread: int = 0
 
@@ -227,7 +229,7 @@ def skills_checkout_section(ctx: Context, checkout: Path) -> dict:
             print(line, file=ctx.notes)
     if answer == "kickoff" and ctx.agent.casefold() == ctx.captain_name.casefold():
         try:
-            section["pull"] = skills_sync.pull(ctx.git, checkout)
+            section["pull"] = _sync(ctx, checkout)
         except FleetError as error:
             section["pull"] = f"not pulled: {error}"
             if ctx.notes:
@@ -237,6 +239,16 @@ def skills_checkout_section(ctx: Context, checkout: Path) -> dict:
     except FleetError as error:
         section["behind"] = f"unknown: {error}"
     return section
+
+
+def _sync(ctx: Context, checkout: Path) -> str:
+    """Run the scheduled job's sync at kickoff, installing only when the pull moved the checkout."""
+    if ctx.skills_installer is None:
+        raise FleetError("no installer was given to kickoff, so it cannot rerun scripts/install.sh after a pull")
+    notes = ctx.notes or sys.stderr
+    io = skills_sync_run.SyncIo(ctx.env, checkout, ctx.git, ctx.skills_installer, lambda: ctx.now().timestamp(),
+                                notes, notes)
+    return skills_sync_run.run(io, "kickoff", install_unmoved=False)
 
 
 def _standalone(ctx: Context) -> bool:
@@ -349,6 +361,7 @@ class Io:
     out: TextIO
     err: TextIO
     skills_checkout: Path | None = None
+    skills_installer: Callable[[Path], int] | None = None
 
 
 def _default_from_env(args: argparse.Namespace, io: Io) -> None:
@@ -402,7 +415,7 @@ def main(argv: list[str], io: Io) -> int:
                   captain_name=args.captain_name or settings.captain_name, herdr=io.herdr, git=io.git, env=io.env,
                   now=io.now, kinds=kinds, board=settings.board or f"{config.root}/_data/todos.yaml", errors=errors,
                   event_log=event_log, notes=io.err, skills_checkout=io.skills_checkout,
-                  show_all=args.all)
+                  skills_installer=io.skills_installer, show_all=args.all)
     try:
         document = build(ctx)
     except fleet_config.FleetConfigError as error:

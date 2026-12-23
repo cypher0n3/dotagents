@@ -50,6 +50,7 @@ The scheduled job SHALL rerun the checkout's own install after every successful 
 The scheduled job SHALL leave a checkout with local changes, tracked or untracked, or on a branch other than its target's, untouched, and SHALL fail naming the reason and the fix.
 After a scheduled run whose pull moved the checkout and whose install succeeded, the job SHALL send one notice to the admiral and to every captain of each fleet configured on the host, naming the commit range, the commit subjects, and the skills and docs touched, and asking them to review the updates and tell their fleets what matters; it SHALL send none when nothing changed.
 A failed scheduled run SHALL send a short failure notice to the admiral only.
+A captain's kickoff under the `kickoff` answer SHALL sync the same way, with the same guard and notices, except that it SHALL rerun the install only when its pull moved the checkout.
 
 ### R-SETUP-009: Skills Checkout Sync Target
 

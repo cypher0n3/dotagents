@@ -39,7 +39,7 @@ Rules are block scalars, and "read the file" pointers are path values.
   Follow them over memory; no status mirror such as a `fleet.yaml` exists, because a second copy of state is a stale copy.
 - `repos`: per declared repository under `repos/<name>/`, a git status summary, collision checks, and branch and worktree counts; run the full check when a summary shows a problem.
 - `evergreen`, for the captain only: the mechanical wake procedure (see [Captain Wake Procedure](../SKILL.md#captain-wake-procedure)), a pointer to the pool tasks, and the raw-herdr audit, with each hit's `path:line` and reason under `audit.unexplained` or `audit.documented_exceptions`.
-- `skills_checkout`: the skills checkout, the branch it follows, the sync answer recorded at setup, and how many commits it is behind as last fetched; with the `kickoff` answer the captain's kickoff pulls first, and a pull that cannot fast-forward shows why under `pull`; `scripts/skills_sync.py --help` lists the pull and scheduling commands.
+- `skills_checkout`: the skills checkout, the branch it follows, the sync answer recorded at setup, and how many commits it is behind as last fetched; with the `kickoff` answer the captain's kickoff syncs first as the scheduled `skills_sync.py pull --install` does, installing only when the pull moved the checkout, and a sync that is refused or fails shows why under `pull`; `scripts/skills_sync.py --help` lists the pull and scheduling commands.
 - `done`: the next step, which is to work the highest-priority open item.
 
 Act on alarms before starting new work: agents blocked or of unknown status, unclear todo items, old unread reports, conflicts or unexpected changes in a repository, and, for the captain, an empty board while the fleet is idle.
