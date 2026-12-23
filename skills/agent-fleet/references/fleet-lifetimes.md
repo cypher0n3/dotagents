@@ -33,15 +33,16 @@ Do not put `ephemeral` in an entry.
 ## Relaunch Into a New Home
 
 An agent cannot relaunch itself, because `/exit` would land in its own pane; another agent or the operator runs `fleet_agents.py agent relaunch`.
-Before asking for the relaunch, the agent:
+Before the relaunch:
 
-1. Writes a handoff file in its home with its current task, next step, and open questions.
-2. Records its session id where the relauncher can read it.
-3. Stops its subagents and background shells, so `/exit` does not stop at a "Background work is running" prompt.
+1. The agent writes a handoff file in its home with its current task, next step, and open questions.
+2. The agent stops its subagents and background shells, so `/exit` does not stop at a "Background work is running" prompt.
+3. The relauncher checks that the kind already trusts the new home; if unsure, the operator stays present to accept the trust dialog, since the relaunch stops with `needs_trust` until then.
+4. The relauncher copies the agent's memory folder into the new home's project folder, since the relaunch moves only the session transcript.
 
-The relauncher confirms the new home is trusted, or that the operator is present to accept the trust dialog.
-After the resume, the agent reads its handoff, runs kickoff and drains its inbox from the new home, reloads its skills, and runs `agent check` to confirm its herdr name.
-Tool gaps in this flow are tracked in issue 157.
+If the relaunch reports the session as unknown, rerun it with `--session <id>` from the fleet event log.
+After the resume, the relauncher tells the agent to read its handoff file; the agent then runs kickoff, drains its inbox, reloads its skills, and runs `agent check` to confirm its herdr name.
+Tool gaps in this flow are tracked in [dotagents issue 157](https://github.com/cypher0n3/dotagents/issues/157).
 
 ## Standalone Captain
 
