@@ -158,6 +158,16 @@ The same exclusivity holds in the per-user directory; report both paths when bot
 There is no fallback to `agent_files/`, no discovery of a root-level tracked fleet file, and no move tool.
 The owner migrates the old personal layout by hand.
 
+## Fleet Name
+
+Traces To: R-FLEET-218
+
+A fleet tool that needs a fleet name and is not given one takes it from, highest first, `--fleet`, `FLEET_MONITOR_FLEET`, and the `fleet` key of the configuration that [Discovery and Precedence](#discovery-and-precedence) selects from cwd.
+A `fleets.yaml` that holds several fleets and no `fleet` key names no fleet.
+A defaulted name is reported with `note_default`; one from the configuration also names the file it came from.
+With none of the three, the tool fails as before, naming `--fleet` and `FLEET_MONITOR_FLEET`; a configuration that fails to load is reported as its own error.
+The lookup is the shared reader's, and `agent_mail.py` keeps its own order, which [Agent Mail](agent-mail.md) defines.
+
 ## Unchanged Paths
 
 - The board path stays the fleet policy's `work.todos`, which wins when set, and the layout has no board key.
@@ -308,7 +318,7 @@ It uses only keywords the repository's schema validator accepts, the same limit 
 Agent names are free within the folder restrictions of [Agent Folders and Lanes](#agent-folders-and-lanes); the schema adds no numbered-name rule.
 Names that differ only in case are rejected in code, because a schema cannot compare two keys.
 
-The kinds schema gains `session_args`, `setting_args`, and `launch`, and it refuses `relaunch_command`.
+The kinds schema gains `start_args`, `session_args`, `setting_args`, and `launch`, and it refuses `relaunch_command`.
 Rules that need another file, or a comparison between keys, stay in code: names that differ only in case, whether `kind`, `captain`, and `backend` exist, whether the kind has a template for each value the entry sets, and the lane checks of [Lane Validation](#lane-validation).
 `fleet_agents.py entry validate` runs the schema and those checks and names the key and the rule for each error.
 
@@ -321,11 +331,14 @@ Nobody writes or stores that command.
 Most kinds share one form:
 
 ```text
-herdr agent start <name> --pane <pane> --kind <kind> -- <session_args> <setting_args> <args>
+herdr agent start <name> --pane <pane> --kind <kind> -- <start_args> <session_args> <setting_args> <args>
 ```
 
 `<name>` is the lowercase herdr name.
 The kind holds only what differs, as argument templates.
+`start_args` are fixed arguments passed first on every start and resume, and the start echo the tool matches includes them.
+A kind's own trust flag may go there, such as grok's `--trust`, which skips its folder-trust dialog and makes grok record the folder in its own trust file.
+Such a kind has trust step `none`, and its seats belong only in folders of a repository the operator has already trusted, as the herdr skill's rule that the user verifies a repository requires.
 `session_args` are the arguments that resume a session, and they are left out for a fresh start.
 `setting_args` maps each supported setting, `model`, then `effort`, then `backend`, to the arguments for that setting.
 `launch` is optional and is used only for a kind `herdr agent start` refuses.
@@ -339,7 +352,7 @@ The block below is the shape of those templates.
 A template ships only after a live check confirms it on a fresh start and on a resume.
 The concrete xorc spellings are unconfirmed, so they are not a shipped template.
 Codex effort, and every agy or xorc setting flag, stay unconfirmed and have no template until a live check records them (R-FLEET-131).
-Grok's help lists `--model` and `--reasoning-effort`, and grok stays dry-run only while `verified` is false.
+Grok's help lists `--model` and `--reasoning-effort`; neither has a template until a live check records it.
 
 ```yaml
 agent_kinds:
@@ -419,6 +432,7 @@ A kind with `verified: false` gets that dry-run output only.
 3. Read the kind's trust step before starting.
    A `trusted_workspaces` kind is refused when its home is not listed in the kind's record, and the `Error:` names the home, the record, and the step.
    The tool reads that record and never writes it.
+   A `none` kind starts without a trust check; when its `start_args` carry the kind's own trust flag, the kind writes its record, and the tool still writes none.
    A `prompt_per_folder` kind whose record already lists the home starts as usual, and it does not wait on dialog chrome.
    For codex, a trusted project entry counts when its path is the agent home or any ancestor up to and including the git root.
    When the home has no git root, only the home itself is checked.
@@ -814,5 +828,5 @@ Keep a fake only for a failure the real dependency cannot produce, and state the
 
 The lane count, over-limit, and notional gate tests run from agent entries, and a policy holding `seats.local` is refused.
 A live run on scratch agents launches, resumes, starts fresh, and stops each verified kind, and confirms that each shipped template applies the model and effort on a resume and on a fresh start.
-Grok is included only as a dry run.
+Grok was checked live on 2026-12-22 with a fresh start and a resume; it has no setting templates.
 Codex effort, and agy and xorc setting flags, are not given templates until that live check records them.

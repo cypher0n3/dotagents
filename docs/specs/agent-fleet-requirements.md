@@ -791,6 +791,10 @@ The supported files are per-user `${XDG_CONFIG_HOME:-~/.config}/agent-fleet/flee
 Each location permits only one of the two filenames, and setup creates neither when the other exists.
 Setup prefers the per-user file; there is no old-layout fallback, root-level tracked configuration discovery, or move tool.
 
+### R-FLEET-218: Fleet Name From the Work Root
+
+A fleet tool that needs a fleet name SHALL take it from `--fleet`, else `FLEET_MONITOR_FLEET`, else the `fleet` key of the fleet configuration found from cwd by R-FLEET-070, report a defaulted name as a note naming its source, and fail as before only when none of the three gives one.
+
 ### R-FLEET-071: Reject Removed Kinds Files
 
 Every fleet configuration reader SHALL refuse a legacy `agent-kinds.yaml` with a nonzero exit and an `Error:` diagnostic directing the user to move its kinds into `fleet-config.yaml`.
@@ -1167,7 +1171,7 @@ Rationale: Herdr cannot report the intended model, effort, or purpose, so record
 A JSON Schema, draft 2020-12, shipped at `skills/agent-fleet/references/fleet-config.schema.json`, SHALL describe the whole `fleet-config.yaml`, including the `agents` map.
 Every tool that reads the file SHALL validate it against that schema first.
 The schema SHALL fix the required keys, the types, the lengths this specification states, and the closed key sets, and SHALL refuse unknown keys.
-The agent-kinds schema SHALL accept `session_args`, `setting_args`, and `launch`, and SHALL refuse `relaunch_command`.
+The agent-kinds schema SHALL accept `start_args`, `session_args`, `setting_args`, and `launch`, and SHALL refuse `relaunch_command`.
 Rules that need another file, or a comparison between keys, SHALL be checked in code: names that differ only in case, whether `kind`, `captain`, and `backend` exist, and whether the kind has a template for each value the entry sets.
 `entry validate` SHALL run the schema and those checks, and SHALL name the key and the rule for each error.
 
@@ -1228,11 +1232,12 @@ The tool SHALL launch a listed agent that is not running, SHALL relaunch a liste
 The pane SHALL be the PANE argument when it is given, and that pane SHALL be at a shell prompt; otherwise the agent's existing tab; otherwise a new tab named after the agent.
 The tool SHALL start the agent in its home, SHALL wait a bounded time until herdr reports it ready, and SHALL set its thread name.
 A `trusted_workspaces` kind SHALL be refused before start when its home is not listed in the kind's record, and the tool SHALL NOT write that record.
+A kind's `start_args` SHALL lead the arguments of every generated start and resume; a kind's own trust flag there SHALL be used only in folders of a repository the operator has already trusted, and the tool itself SHALL NOT write the record that flag makes the kind write.
 A `prompt_per_folder` kind whose trust record is absent SHALL start, and SHALL stop at the trust dialog with status `needs_trust` and exit 3, leaving the agent up and not sending the naming line.
 That report SHALL name the pane, the trust step text, and the remaining command, which the operator runs after accepting the dialog.
 A non-zero `herdr agent start` whose error is `agent_not_ready` SHALL NOT be reported as a failed start.
 `--dry-run` on launch, relaunch, or stop SHALL print the generated commands and the checks' results and SHALL change nothing.
-A kind with `verified: false` SHALL produce that dry-run output only, including grok until its lifecycle is verified.
+A kind with `verified: false` SHALL produce that dry-run output only.
 
 ### R-FLEET-134: Do Not Interrupt a Turn
 
