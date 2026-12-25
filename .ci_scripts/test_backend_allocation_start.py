@@ -87,6 +87,14 @@ class StartTests(BackendsCase):
         self.assertEqual([row["agent"] for row in rows], ["Two"])
         self.assertEqual(rows[0]["started_at"], "2027-01-15T08:00:00Z")
 
+    def test_unreadable_temporary_agent_record_warns_and_still_starts(self):
+        path = lib("temp_agents").record_path(self.env, self.home)
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text("seats: [broken\n", encoding="utf-8")
+        self.assertEqual(self.run_start(), 0)
+        self.assertEqual(self.choices, ["gpu-a"])
+        self.assertIn("seats with no entry were not placed", self.io.err.getvalue())
+
     def test_simultaneous_starts_admit_only_one(self):
         barrier = Barrier(2)
 

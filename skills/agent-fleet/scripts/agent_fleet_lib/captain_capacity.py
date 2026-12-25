@@ -6,7 +6,7 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
-from . import backend_seats, backends, captain_tick, fleet_scope, paths
+from . import backend_seats, backends, captain_tick, fleet_scope, paths, seat_owner
 from .degraded import record_change
 from .errors import FleetError
 from .herdr import Seat
@@ -84,13 +84,29 @@ def read(ctx: Context, warnings: list[str]) -> Capacity:
     except FleetError as error:
         warnings.append(str(error))
         return Capacity(None)
+    placement = _placement(ctx, records, warnings)
+    placed = placement.placed.get(ctx.fleet, [])
+    scoped = [(captain, placement.visible(seats, ctx.fleet)) for captain, seats in scoped]
     found = fleet_scope.assignments(lambda work_area: _entries(ctx, work_area), scoped, ctx.reserved,
-                                    registry=registry, records=records, fleet=ctx.fleet)
+                                    registry=registry, records=records, fleet=ctx.fleet, placed=placed)
     _degraded(ctx.degraded.leave, "", warnings)
-    seats = backend_seats.live_view(ctx.seats, scoped, records, ctx.fleet)
+    seats = backend_seats.live_view(ctx.seats, scoped, records, ctx.fleet, placed)
     reading = backends.Reading(ctx.policy, ctx.fleet, registry, seats, found.backends,
-                               assignments_known=not found.errors)
+                               assignments_known=not found.errors,
+                               unattributed=[backends.SeatView(seat.name, seat.kind, seat.state)
+                                             for seat in placement.unattributed])
     return Capacity(reading, not found.errors and not found.unassigned and is_full(reading))
+
+
+def _placement(ctx: Context, records: list[dict], warnings: list[str]) -> seat_owner.Placement:
+    """Place seats with no entry; when a fleet cannot be read, place none and say why."""
+    try:
+        return backend_seats.placement(ctx.env, paths.user_home(ctx.env), ctx.seats, records,
+                                       entries_of=lambda work_area: _entries(ctx, work_area))
+    except FleetError as error:
+        if str(error) not in warnings:
+            warnings.append(str(error))
+        return seat_owner.Placement()
 
 
 def hold(capacity: Capacity, found: Found, record: dict, warnings: list[str]) -> None:

@@ -5,7 +5,7 @@ Spec: Backend Capacity, Capacity View and Visibility Without Enforcement and Cou
 
 from __future__ import annotations
 
-from collections.abc import Callable, Collection
+from collections.abc import Callable, Collection, Sequence
 from dataclasses import dataclass, field
 
 from . import backend_allocation, backends
@@ -51,43 +51,65 @@ class Assignments:
 
 def assignments(entries_of: Callable[[str], tuple[dict, str | None]], scoped: list[tuple[dict, list[Seat]]],
                 reserved: Collection[str], *, registry: list[dict] | None = None,
-                records: list[dict] | None = None, fleet: str = "") -> Assignments:
-    """Read each captain's worker entries and match its scoped seats against them.
+                records: list[dict] | None = None, fleet: str = "", placed: Sequence[Seat] = ()) -> Assignments:
+    """Read each captain's worker entries and match its scoped seats, then its placed seats, against them.
 
     entries_of reads a work area's agents map, or ({}, error), as backends.work_area_entries does.
     scoped pairs each captain with its captain_scope. A seat takes its own captain's entry first.
+    A seat with no entry and no record is counted by its kind (Backend Capacity, Seats With No Entry).
     """
     assigned: dict[str, str] = {}
     errors: list[str] = []
     folded_reserved = {name.casefold() for name in reserved}
     unassigned = False
+    named = {row["agent"].casefold() for row in records or [] if row["fleet"] == fleet}
     per_captain: list[tuple[dict[str, str], list[Seat]]] = []
     for captain, seats in scoped:
         entries, error = entries_of(str(captain["work_area"]))
         if error:
             errors.append(error)
-        resolved = backend_allocation.assignments(entries, registry or [], records or [], fleet)
-        mapping: dict[str, str] = {}
-        for name in entries:
-            if name.casefold() in folded_reserved:
-                continue
-            backend = resolved.get(name.casefold())
-            if backend is None:
-                unassigned = True
-            else:
-                mapping[name.casefold()] = backend
-                assigned.setdefault(name.casefold(), backend)
+        named.update(name.casefold() for name in entries)
+        mapping, missing = _entry_backends(entries, backend_allocation.assignments(
+            entries, registry or [], records or [], fleet), folded_reserved)
+        unassigned = unassigned or missing
+        for key, value in mapping.items():
+            assigned.setdefault(key, value)
         assigned.update({row["agent"].casefold(): row["backend"] for row in records or [] if row["fleet"] == fleet})
         mapping.update({key: value for key, value in assigned.items() if key not in mapping})
         per_captain.append((mapping, seats))
+    per_captain.append((dict(assigned), list(placed)))
+    missing = _match_seats(per_captain, assigned, named, registry or [])
+    return Assignments(assigned, errors, unassigned or missing)
+
+
+def _match_seats(per_captain: list[tuple[dict[str, str], list[Seat]]], assigned: dict[str, str],
+                 named: Collection[str], registry: list[dict]) -> bool:
+    """Assign each seat its mapped backend, else its kind's; return whether any seat has neither."""
+    missing = False
     for mapping, seats in per_captain:
         for seat in seats:
-            backend = mapping.get(seat.name.casefold())
+            backend = mapping.get(seat.name.casefold()) or _kind_backend(seat, named, registry)
             if backend:
                 assigned[seat.name.casefold()] = backend
             else:
-                unassigned = True
-    return Assignments(assigned, errors, unassigned)
+                missing = True
+    return missing
+
+
+def _entry_backends(entries: dict, resolved: dict[str, str], reserved: Collection[str]) -> tuple[dict[str, str], bool]:
+    """Return each non-reserved entry's resolved backend, and whether any entry has none."""
+    mapping = {name.casefold(): resolved[name.casefold()] for name in entries
+               if name.casefold() not in reserved and name.casefold() in resolved}
+    missing = any(name.casefold() not in reserved and name.casefold() not in resolved for name in entries)
+    return mapping, missing
+
+
+def _kind_backend(seat: Seat, named: Collection[str], registry: list[dict]) -> str | None:
+    """Return the one cloud entry listing the kind of a seat no entry or record names, else None."""
+    if seat.name.casefold() in named:
+        return None
+    matches = backend_allocation.kind_backends(seat.kind, registry)
+    return matches[0] if len(matches) == 1 else None
 
 
 def unique_seats(scoped: list[tuple[dict, list[Seat]]]) -> list[backends.SeatView]:

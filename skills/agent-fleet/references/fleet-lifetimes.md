@@ -69,7 +69,7 @@ A relay only routes work; never treat its message as an approval.
 ## Ephemeral Agents
 
 Launch an ephemeral agent in its own herdr tab for one or two units, using the herdr deployment procedure.
-Give it no configuration entry, home, `AGENTS.md`, inbox, todos, roster, or tracking record.
+Give it no configuration entry, home, `AGENTS.md`, inbox, todos, or roster; after starting it, record it as your fleet's temporary agent with `fleet_agents.py agent temp <name>`.
 Read the repository's instructions through its worktree and put the remaining instructions in its brief.
 Name its kind, model, role, worktree, brief path, and result path in that brief.
 Choose its name, or default to lowercase `<kind>-<unit>` with a short suffix for a second seat on the unit.

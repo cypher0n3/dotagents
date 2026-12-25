@@ -6,7 +6,7 @@ This specification defines the fleet configuration file `fleet-config.yaml` and 
 It moved out of [Agent Fleet Coordination](agent-fleet.md#fleet-configuration-and-agent-file-layout) to keep that document within the line limit.
 The fleet requirements stay in [Agent Fleet Coordination Requirements](agent-fleet-requirements.md); lane outcomes are in [Peer Agents in Lanes Requirements](peer-agents-requirements.md).
 
-Traces To: R-FLEET-003, R-FLEET-004, R-FLEET-006, R-FLEET-013, R-FLEET-019, R-FLEET-020, R-FLEET-052, R-FLEET-067 through R-FLEET-076, R-FLEET-124, R-FLEET-126 through R-FLEET-139, R-FLEET-184 through R-FLEET-187, R-META-006, R-META-010, R-META-015
+Traces To: R-FLEET-003, R-FLEET-004, R-FLEET-006, R-FLEET-013, R-FLEET-019, R-FLEET-020, R-FLEET-052, R-FLEET-067 through R-FLEET-076, R-FLEET-124, R-FLEET-126 through R-FLEET-139, R-FLEET-184 through R-FLEET-187, R-FLEET-221, R-META-006, R-META-010, R-META-015
 
 ## Purpose
 
@@ -400,6 +400,7 @@ Any other placeholder in a template is a configuration error that names the temp
 - `agent launch NAME [PANE]` starts a listed agent that is not running; it and `agent relaunch` take `--over-allocation` and `--budget-override`, the operator's overrides.
 - `agent relaunch NAME [--fresh] [--session ID]` exits the agent and starts it again in the same pane, resuming its session by default.
 - `agent stop NAME` exits the agent and leaves its tab open.
+- `agent temp NAME` records a live seat with no entry as the fleet's temporary agent, under [Seats With No Entry](backend-capacity.md#seats-with-no-entry) (R-FLEET-221); the callers `agent launch` allows may run it, a seat recorded for another fleet is moved only by the quartermaster or the operator, and it prints the row it wrote.
 - `agent check [--all]` reports differences between the map and what is running, faults first and the rest counted unless `--all` is given, as [Agent-Friendly Output](cli-tolerance.md#agent-friendly-output) describes.
 
 `entry` commands:

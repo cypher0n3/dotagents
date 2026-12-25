@@ -34,7 +34,8 @@ def run(io, args, fleet: str, api, start):
         live = listing(io.herdr_run, override=override or not checked)
         records = backend_seats.read(backend_seats.record_path(io.env, io.home), live)
         choice = select(io.env, io.home, policy, fleet, entries, name=name, registry=registry,
-                        live=live, records=records, override=override)
+                        live=live, records=records, override=override,
+                        warn=lambda message: io.err.write(f"Warning: {message}\n"))
         result = start(replace(io, backend_choice=choice, allocation_override=override))
         if not preview and choice is not None:
             _record(io, policy, fleet, name, choice, records=records, override=override)
@@ -57,11 +58,11 @@ def listing(runner, *, override: bool = False):
 
 
 def select(env, home, policy: dict, fleet: str, entries: dict, *, name: str, registry: list[dict],
-           live, records: list[dict], override: bool = False) -> str | None:
+           live, records: list[dict], override: bool = False, warn=None) -> str | None:
     """Use the one chooser and live counter for starts and the notional gate's local check."""
     holders = list((policy.get("backends") or {}).get("holders") or [fleet])
     try:
-        counts = backend_seats.counts(env, home, live, registry, records) if live is not None else {}
+        counts = backend_seats.counts(env, home, live, registry, records, warn=warn) if live is not None else {}
     except FleetError:
         if backend_allocation.checked(entries[name], registry, holders) and not override:
             raise

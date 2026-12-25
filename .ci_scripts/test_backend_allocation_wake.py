@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from agent_fleet_test_support import lib
+from agent_fleet_test_support import agent, lib
 from fleet_daemon_test_support import DaemonCase
 from test_backend_allocation import backend
 
@@ -52,3 +52,27 @@ class AllocationWakeTests(DaemonCase):
         code, error = self.run_ticks()
         self.assertEqual(code, 0, error)
         self.assertIn("unassigned: agents 1 (0 working)", self.wake_text())
+
+    def test_wake_counts_a_seat_with_no_entry_by_kind(self):
+        # R-FLEET-220: one in the worker workspace, one outside every scope held by the only fleet.
+        self.world.agents += [agent("w1:p3", "pi-u1", status="working"), agent("w9:p1", "pi-u2")]
+        self.configure({}, [{"name": "plan", "type": "cloud", "lanes": 4, "status": "available", "kinds": ["pi"],
+                             "lane_limits": [{"holder": "alpha", "lanes": 3, "ruling": "example:1"}]}])
+        code, error = self.run_ticks()
+        self.assertEqual(code, 0, error)
+        self.assertIn("plan: status available, agents 3 (1 working)", self.wake_text())
+        self.assertNotIn("unassigned:", self.wake_text())
+        self.assertNotIn("unattributed:", self.wake_text())
+
+    def test_wake_lists_an_unattributed_seat(self):
+        self.world.agents += [agent("w9:p1", "stray")]
+        other = self.base / "cfg" / "agent-fleet" / "fleets" / "beta"
+        other.mkdir(parents=True)
+        (other / "policy.yaml").write_text((self.config / "policy.yaml").read_text(encoding="utf-8"),
+                                           encoding="utf-8")
+        self.configure({}, [{"name": "plan", "type": "cloud", "lanes": 4, "status": "available", "kinds": ["pi"],
+                             "lane_limits": [{"holder": "alpha", "lanes": 3, "ruling": "example:1"}]}])
+        code, error = self.run_ticks()
+        self.assertEqual(code, 0, error)
+        self.assertIn("plan: status available, agents 1 (0 working)", self.wake_text())
+        self.assertIn("  unattributed: agents 1 (stray)", self.wake_text())
