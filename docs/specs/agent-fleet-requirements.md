@@ -795,7 +795,8 @@ Setup prefers the per-user file; there is no old-layout fallback, root-level tra
 
 ### R-FLEET-218: Fleet Name From the Work Root
 
-A fleet tool that needs a fleet name SHALL take it from `--fleet`, else `FLEET_MONITOR_FLEET`, else the `fleet` key of the fleet configuration found from cwd by R-FLEET-070, report a defaulted name as a note naming its source, and fail as before only when none of the three gives one.
+A fleet tool that needs a fleet name SHALL take it from `--fleet`, else `FLEET_MONITOR_FLEET`, else the `fleet` key of the fleet configuration that R-FLEET-070 selects, report a defaulted name as a note naming its source, and fail as before only when none of the three gives one.
+A tool given `--config` SHALL take the `fleet` key from that file, and SHALL NOT read the configuration found from cwd for it.
 
 ### R-FLEET-071: Reject Removed Kinds Files
 

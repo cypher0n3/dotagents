@@ -1,12 +1,16 @@
 """Fleet name from the work root's fleet configuration (R-FLEET-218)."""
 
+import copy
 import io
 import os
 import unittest
+from datetime import datetime, timezone
 from pathlib import Path
 
-from agent_fleet_test_support import lib
+from agent_fleet_test_support import NO_XDG_ENV, call_main, lib
 from fleet_config_test_support import ReaderCase
+
+NOW = datetime(2026, 12, 11, 9, 30, tzinfo=timezone.utc)
 
 
 class FleetNameWorkRootTests(ReaderCase):
@@ -73,10 +77,6 @@ class FleetNameWorkRootTests(ReaderCase):
         self.assertIn("Checked in.", out.getvalue())
 
 
-if __name__ == "__main__":
-    unittest.main()
-
-
 class FleetNameCallerFolderTests(ReaderCase):
     def setUp(self) -> None:
         super().setUp()
@@ -100,3 +100,40 @@ class FleetNameCallerFolderTests(ReaderCase):
         edges = module.Io(self.env, self.work, Path(self.env["HOME"]), lambda: 1_700_000_000.0, out, err)
         self.assertEqual(module.main(["entry", "list"], edges), 0, err.getvalue())
         self.assertIn("coder", out.getvalue())
+
+    def test_policy_cli_reads_the_fleet_from_its_own_folder(self):
+        self.write_policy()
+        module = lib("policy_cli")
+        code, out, err = call_main(module.main, ["get", "tick_seconds"], lambda out, err: module.Io(
+            env=self.env, home=Path(self.env["HOME"]), cwd=self.work, now=lambda: NOW, out=out, err=err))
+        self.assertEqual((code, out), (0, "600\n"), err)
+        self.assertIn("defaulted --fleet to alpha", err)
+
+    def test_meter_cli_reads_the_fleet_from_its_own_folder(self):
+        self.write_policy()
+        module = lib("meter_cli")
+        code, _out, err = call_main(module.meter_main, ["zz"], lambda out, err: module.Io(
+            env=self.env, home=Path(self.env["HOME"]), cwd=self.work, now=lambda: NOW, out=out, err=err))
+        self.assertEqual(code, 1)
+        self.assertIn("defaulted --fleet to alpha", err)
+        self.assertIn("no budget pool", err)
+
+    def test_meter_cli_load_fleet_finds_the_fleet_from_its_own_folder(self):
+        self.write_policy()
+        module = lib("meter_cli")
+        edges = module.Io(env=self.env, home=Path(self.env["HOME"]), cwd=self.work, now=lambda: NOW,
+                          out=io.StringIO(), err=io.StringIO())
+        self.assertEqual(module.load_fleet(None, edges).fleet, "alpha")
+
+    def write_policy(self) -> None:
+        """Write a valid policy for alpha, the fleet only the work root's configuration names."""
+        policy = lib("policy")
+        data = copy.deepcopy(policy.DEFAULT_POLICY)
+        data["captains"] = [policy.new_captain("work_area", str(self.work), NO_XDG_ENV)]
+        data["quartermaster"] = {"name": data["captains"][0]["name"], "inbox": "/q", "operator_inbox": "/o",
+                                 "hygiene": {"branch_cap": 3, "worktree_cap": 3}}
+        self.write(self.xdg / "agent-fleet" / "fleets" / "alpha" / "policy.yaml", lib("yamlio").dump_yaml(data))
+
+
+if __name__ == "__main__":
+    unittest.main()

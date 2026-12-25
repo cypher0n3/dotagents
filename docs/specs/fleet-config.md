@@ -162,7 +162,9 @@ The owner migrates the old personal layout by hand.
 
 Traces To: R-FLEET-218
 
-A fleet tool that needs a fleet name and is not given one takes it from, highest first, `--fleet`, `FLEET_MONITOR_FLEET`, and the `fleet` key of the configuration that [Discovery and Precedence](#discovery-and-precedence) selects from cwd.
+A fleet tool that needs a fleet name and is not given one takes it from, highest first, `--fleet`, `FLEET_MONITOR_FLEET`, and the `fleet` key of the configuration that [Discovery and Precedence](#discovery-and-precedence) selects.
+A tool that has loaded its configuration, such as one with `--config`, reads the key from that loaded configuration and does not look the file up again from cwd.
+Kickoff reports an unusable name as `fleet name or configuration unusable`, and goes on with the defaults.
 A `fleets.yaml` that holds several fleets and no `fleet` key names no fleet.
 A defaulted name is reported with `note_default`; one from the configuration also names the file it came from.
 With none of the three, the tool fails as before, naming `--fleet` and `FLEET_MONITOR_FLEET`; a configuration that fails to load is reported as its own error.
