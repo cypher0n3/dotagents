@@ -104,6 +104,10 @@ Meta repository lint, check, and test recipes run every check and report all err
 An envoy is a coordination agent that works with the owner directly, beside the captain and the workers.
 Ask whether the owner wants one when setting up a fleet.
 A yes adds the envoy to the `agents` map without a `captain`, creates its home and inbox, and adds the dispatch rule to the captain's `AGENTS.md`.
+Agents message an envoy only to answer a request it made.
+Owner questions go in the decision log as open items, which the envoy reads, never in an inbox.
+An agent may leave one inbox note for the envoy, updated while unread, with its count of decision-log items awaiting direction and their context or priority; no notice or prompt is sent about it.
+Any agent may record a decision the owner gives it directly.
 A no records `setup.envoy: declined`, so later setup checks do not ask again until the user removes it.
 
 ## Fleet Setup
