@@ -9,6 +9,9 @@ from .herdr import caller_pane, seat_on
 from .paths import config_dir
 from .policy import PolicyStore
 
+# The actions that are also the name of an agent subcommand taking only the agent's name.
+_COMMANDS = frozenset({"launch", "relaunch", "stop"})
+
 
 def caller(io, target: Target, found: list, fleet: str, *, action: str) -> str:
     """Return an authorized caller; captains cannot run other captains."""
@@ -25,8 +28,6 @@ def authorized(io, found: list, fleet: str, name: str, *, action: str, captains_
     who = seat_on(found, pane)
     if who is None:
         raise FleetError(f"caller pane {pane} is not a live agent")
-    if who.name.casefold() == name.casefold():
-        raise FleetError("an agent may not act on itself")
     loaded = policy(io, fleet)
     quartermaster = quartermaster_role.resolve_role_holder(loaded, io.env, io.home) if loaded else None
     permitted = captains_allowed([captain["name"] for captain in (loaded or {}).get("captains", [])])
@@ -34,6 +35,8 @@ def authorized(io, found: list, fleet: str, name: str, *, action: str, captains_
     if quartermaster:
         allowed.add(quartermaster.casefold())
     admiral = admiral_role.name(loaded or {})
+    if who.name.casefold() == name.casefold():
+        raise FleetError(self_refusal([*permitted, quartermaster, admiral], action, name))
     if admiral:
         allowed.add(admiral.casefold())
     if who.name.casefold() in allowed:
@@ -59,6 +62,15 @@ def who_else(target: Target, captains: list[str]) -> list[str]:
     if not target.entry.get("captain"):
         return list(captains) if len(captains) == 1 else []
     return [str(target.entry["captain"])]
+
+
+def self_refusal(allowed: list[str | None], action: str, name: str) -> str:
+    """Return why an agent may not act on itself, who may instead, and the command they run."""
+    others = {who.casefold(): who for who in allowed if who and who.casefold() != name.casefold()}
+    text = f"an agent may not act on itself; ask {' or '.join([*others.values(), 'the operator'])}"
+    if action in _COMMANDS:
+        return f"{text} to run: fleet_agents.py agent {action} {name}"
+    return f"{text} to {action} {name}"
 
 
 def refusal(permitted: list[str], quartermaster: str | None, action: str, name: str) -> str:

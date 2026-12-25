@@ -73,6 +73,7 @@ class TempCommandTests(EntryCase):
         code, _out, err = self.temp("codex-u1", pane="w2:p1")
         self.assertEqual(code, 1)
         self.assertIn("itself", err)
+        self.assertIn("the operator to record a temporary agent named codex-u1", err)
         self.assertEqual(self.rows(), [])
 
     def write_policy(self) -> None:
