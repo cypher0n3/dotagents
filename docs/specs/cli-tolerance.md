@@ -42,6 +42,7 @@ It provides these parts, and a tool uses nothing else for tolerance.
 - `fold_choice(choices)` and `fold_letter`, the `type` callables of [Case Folding](#case-folding).
 - `parse_timestamp(text)`, of [Timestamps](#timestamps).
 - `normalise_timestamp(parser, args, switch)`, which replaces a timestamp switch's value with its `YYYY-MM-DDTHH:MM:SSZ` form and reports it with `note_default`, or reports `argument SWITCH: invalid timestamp ...` as a usage error with exit code 1.
+- `normalise_past_timestamp(parser, args, switch, now)`, of [Past Times](#past-times).
 - `note_default(stream, switch, value)`, which writes the line of [Derived Defaults](#derived-defaults).
 - `read_escaped_breaks(switch, value, stream)` and `fold_breaks(value)`, of [Escaped Line Breaks](#escaped-line-breaks) and [Single-Line Text](#single-line-text).
 - `note_fix(stream, text)`, which writes `Note: <text>` for any other fix, as [Golden Rule](#golden-rule) requires.
@@ -139,8 +140,10 @@ A repeat is reported with `note_fix` as `Note: returned the existing <item>, whi
 - `decision_log.py add` without `--key`, after the option cleaning of [Option References](decision-log.md#option-references), returns an open card of the same `type`, `question`, and option texts in the same order.
   It writes nothing, exits `0`, and prints `created: false` with that card's letter, as for a repeated key.
   A card that is answered, withdrawn, or superseded never matches.
+  With `--at`, only a historical card with the same `created` matches.
 - `todos.py add` without `--id` returns a task at the same parent, or at the root when there is no `--parent`, whose title equals the given one after trimming surrounding whitespace and whose status is neither `done` nor `cancelled`.
   It writes nothing, exits `0`, and prints the task's `id` with `created: false`.
+  With `--at`, only a historical task with the same `created` matches.
 - `herdr_send.py prompt`, except from the external `fleet-monitor` sender, looks in the target's store for a record with the same `from_name` and `text` that is waiting and was created, or was delivered, within the last 60 seconds.
   A dead record never matches, and neither does a message shorter than 20 characters after the header, so a second short reply such as `OK` or `done` is sent.
   A waiting match saves no new copy, and the command waits for delivery of that message as if it were its own; a delivered match sends nothing, reports the result `sent`, and exits `0`.
@@ -157,6 +160,12 @@ It returns the moment converted to UTC, which the caller writes as `YYYY-MM-DDTH
 A date alone, a text outside these forms, an impossible date, and a moment outside the years 1 to 9999 once converted to UTC are not accepted, and the caller reports them as a usage error that names the accepted form.
 When the text was not already in the canonical form, the caller also calls `note_default` with the switch and the normalised value, so the value used is echoed on standard error.
 Any later rule the tool applies to the value, such as the decision log's refusal of evidence more than 5 minutes in the future, applies to the normalised moment.
+
+## Past Times
+
+The `--at` switch of `decision_log.py add` and of `todos.py` `add`, `update`, `done`, and `start` backdates what the command records, and declares the metavar `TIMESTAMP`.
+Its value goes through `normalise_timestamp`, after a plain date `YYYY-MM-DD` is read as the start of that UTC day.
+A moment after the tool's current time is a usage error with exit code 1; unlike evidence, a backfill gets no allowance for clock skew.
 
 ## Derived Defaults
 
@@ -467,6 +476,7 @@ Derived defaults, for `answer`, which declares both switches not required:
 
 Timestamps: `--evidence-when` and the timestamp form of `--deadline` go through `parse_timestamp`, and both declare the metavar `TIMESTAMP`; a `--deadline` that is a duration such as `24h` is read as a duration first, as before.
 The `list --since` and `--until` bounds use that same timestamp parser under the [Decision Log listing contract](decision-log.md#list), with metavar `WHEN` for its timestamp, date, and duration forms.
+The `--at` of `add` follows [Past Times](#past-times).
 The [Evidence](decision-log.md#evidence) rule on timestamps still applies to the normalised value.
 
 Argument errors are usage errors that keep exit code `1`:
@@ -536,8 +546,9 @@ Free-text switches: the `TITLE` of `add`, `--title` of `update` and `meta`, `--d
 Output and errors: each error is written to standard error as one line starting `Error:`, with the exit code it had, and `add` prints a YAML mapping on standard output, as the decision log's output does, holding `id`, the identifier of the task added or returned, and `created`, `true` or `false` as [Retried Commands](#retried-commands) defines.
 Derived defaults: none beyond the existing `$TODOS_FILE` default.
 Timestamps: the `--created` of `update` and `meta` goes through `parse_timestamp` and is stored in the canonical UTC form; an empty value still clears the field.
+The `--at` of `add`, `update`, `done`, and `start` follows [Past Times](#past-times).
 `--due` stays a calendar date, `YYYY-MM-DD`, since a due date has no time of day.
-Argument errors, each a usage error that keeps exit code `1`: `move` without exactly one of `--parent` and `--root`, a `--created` outside the accepted forms, a `--due` that is not a calendar date, and `--blocked-reason` with a `--status` other than `blocked`.
+Argument errors, each a usage error that keeps exit code `1`: `move` without exactly one of `--parent` and `--root`, a `--created` outside the accepted forms, a `--due` that is not a calendar date, `--blocked-reason` with a `--status` other than `blocked`, and on `update`, `--at` with no status change or with `--created`.
 The existing singular list-field aliases, such as `--add-tag` for `--add-tags`, stay as `argparse` aliases and are not repeated in a table.
 The ref switches of `add` and `update` take a mapping through `takes_mapping`, and ref kinds and tracker names go through `correct_choice`, as [Task Management](task-management.md#refs) describes.
 `refs` adopts [Agent-Friendly Output](#agent-friendly-output) as that specification's [Refs Command](task-management.md#refs-command) describes.

@@ -286,6 +286,20 @@ class NormaliseTimestampTests(unittest.TestCase):
         self.assertIn("argument --evidence-when: invalid timestamp 'soon': use a timestamp such as "
                       "YYYY-MM-DDTHH:MM:SSZ", err.getvalue())
 
+    def test_a_past_time_may_be_a_date_and_may_not_be_after_now(self) -> None:
+        now = datetime(2026, 12, 11, 10, 0, tzinfo=timezone.utc)
+        args = argparse.Namespace(at="2026-12-11")
+        with contextlib.redirect_stderr(io.StringIO()):
+            cli_tolerance.normalise_past_timestamp(build(), args, "--at", now)
+        self.assertEqual(args.at, "2026-12-11T00:00:00Z")
+        parser = build()
+        run(["answer", "A", "--evidence", "e"], parser)
+        err = io.StringIO()
+        with contextlib.redirect_stderr(err), self.assertRaises(SystemExit) as stop:
+            cli_tolerance.normalise_past_timestamp(parser, argparse.Namespace(at="2026-12-12"), "--at", now)
+        self.assertEqual(stop.exception.code, 1)
+        self.assertIn("argument --at: invalid timestamp '2026-12-12': it is in the future", err.getvalue())
+
 
 class ReportToolErrorTests(unittest.TestCase):
     def report(self, error: Exception, argv: list[str]) -> tuple[object, str]:
