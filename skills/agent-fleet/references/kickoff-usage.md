@@ -17,7 +17,7 @@ Outside every agent folder, kickoff fails and lists the known agents.
 Work-root discovery and whole-file configuration selection follow [Discovery and Precedence](fleet-layout-rules.md#discovery-and-precedence).
 The default paths below use `agents/`; a peer's home and inbox include `+<lane>/` before its name.
 
-The captain, which gets the `evergreen` block, is the agent named by `--captain-name`; without it, when a fleet is named with `--fleet` or `FLEET_MONITOR_FLEET` and one of that fleet's captains has this work root as its `work_area`, it is that captain, and otherwise it is `captain`.
+The captain, which gets the `evergreen` block, is the agent named by `--captain-name`; without it, when a fleet is named with `--fleet`, `FLEET_MONITOR_FLEET`, or the `fleet` key of the configuration in use and one of that fleet's captains has this work root as its `work_area`, it is that captain, and otherwise it is `captain`.
 With no captain configured, the policy resolves the admiral as acting captain.
 The same fleet policy also gives the board path, its `work.todos`, in place of the default `{root}/_data/todos.yaml` (`agents/_data/todos.yaml` in the default layout).
 

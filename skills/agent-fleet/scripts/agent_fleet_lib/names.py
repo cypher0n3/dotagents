@@ -28,10 +28,6 @@ def require_name(label: str, name: str) -> str:
     return name
 
 
-class NoFleetName(FleetError):
-    """No --fleet, no $FLEET_MONITOR_FLEET, and no fleet key in the work root's configuration."""
-
-
 def require_fleet(flag: str | None, env: Mapping[str, str], cwd: Path | None = None) -> str:
     """Return the fleet name as fleet_name finds it, or raise FleetError naming --fleet and the variable."""
     return fleet_name(flag, env, cwd)[0]
@@ -46,7 +42,7 @@ def fleet_name(flag: str | None, env: Mapping[str, str], cwd: Path | None = None
     if not name:
         name, source = _work_root_fleet(env, cwd)
     if not name:
-        raise NoFleetName("no fleet name: pass --fleet or set FLEET_MONITOR_FLEET")
+        raise FleetError("no fleet name: pass --fleet or set FLEET_MONITOR_FLEET")
     return require_name("fleet", name), source
 
 
