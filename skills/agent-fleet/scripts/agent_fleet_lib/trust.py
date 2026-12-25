@@ -19,6 +19,9 @@ from .errors import FleetError
 _TILDE = re.compile(r"~/(\.[\w./-]+)")
 _UUID = "([0-9a-fA-F-]{8,})"
 _CAPTURE = r"(\S+)"
+# Text before a command that is not a shell prompt: only words and sentence marks, or a command after a `$` prompt.
+_WORDS = re.compile(r"[A-Za-z0-9_\s,.:;!?'•*-]*")
+_OTHER_COMMAND = re.compile(r"\$\s+\S")
 
 
 def refuse_unlisted(io, target: Target) -> None:
@@ -86,7 +89,7 @@ def session_after_exit(spec: dict, entry: Mapping, lines: list[str], before: lis
 def resume_after_start(spec: dict, entry: Mapping, lines: list[str], before: list[str] | None = None) -> str:
     """Return the resume id printed after the last echo of this tool's start command.
 
-    The last line equal to the fresh or resume echo is the anchor, even when that text is also
+    The last line that is the fresh or resume echo is the anchor, even when that text is also
     a quit line. A quit id is a later line. An echo already on the pane stays the anchor when
     the exit adds another copy of it. No echo means this exit printed no resume line.
     """
@@ -127,14 +130,25 @@ def _names_resume(line: str, resume: re.Pattern[str] | None, session: str) -> bo
     """Return whether this line is the resume echo of session."""
     if resume is None:
         return False
-    text = line.strip().removeprefix("$ ").strip()
-    return resume.fullmatch(text) is not None and session in text.split()
+    command = _command_after_prompt(line, resume.pattern)
+    return session in command.split()
 
 
 def _echo_line(line: str, fresh: str, resume: re.Pattern[str] | None) -> bool:
-    """Return whether this whole line is the start command, after a leading `$` prompt."""
-    text = line.strip().removeprefix("$ ").strip()
-    return text == fresh or (resume is not None and resume.fullmatch(text) is not None)
+    """Return whether this line is the start command, alone or after a shell prompt."""
+    patterns = [re.escape(fresh)] + ([] if resume is None else [resume.pattern])
+    return any(_command_after_prompt(line, pattern) for pattern in patterns)
+
+
+def _command_after_prompt(line: str, pattern: str) -> str:
+    """Return the command that ends this line, or empty when it is absent or the text before it is no prompt."""
+    match = re.fullmatch(rf"(|.*\s)({pattern})", line.strip())
+    if match is None:
+        return ""
+    prompt = match.group(1).strip()
+    if prompt and (_WORDS.fullmatch(prompt) or _OTHER_COMMAND.search(prompt)):
+        return ""
+    return match.group(2)
 
 
 def _anchor(echoes: list[int], added: set[int]) -> int:

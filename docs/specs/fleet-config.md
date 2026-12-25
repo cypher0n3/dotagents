@@ -6,7 +6,7 @@ This specification defines the fleet configuration file `fleet-config.yaml` and 
 It moved out of [Agent Fleet Coordination](agent-fleet.md#fleet-configuration-and-agent-file-layout) to keep that document within the line limit.
 The fleet requirements stay in [Agent Fleet Coordination Requirements](agent-fleet-requirements.md); lane outcomes are in [Peer Agents in Lanes Requirements](peer-agents-requirements.md).
 
-Traces To: R-FLEET-003, R-FLEET-004, R-FLEET-006, R-FLEET-013, R-FLEET-019, R-FLEET-020, R-FLEET-052, R-FLEET-067 through R-FLEET-076, R-FLEET-124, R-FLEET-126 through R-FLEET-139, R-FLEET-184 through R-FLEET-187, R-FLEET-221, R-META-006, R-META-010, R-META-015
+Traces To: R-FLEET-003, R-FLEET-004, R-FLEET-006, R-FLEET-013, R-FLEET-019, R-FLEET-020, R-FLEET-052, R-FLEET-067 through R-FLEET-076, R-FLEET-124, R-FLEET-126 through R-FLEET-139, R-FLEET-184 through R-FLEET-187, R-FLEET-221, R-FLEET-224, R-META-006, R-META-010, R-META-015
 
 ## Purpose
 
@@ -527,9 +527,9 @@ The checks before an exit:
   That text is not stored as a session.
   The event log records the relaunch as pending, and appends the id from the quit line after the start succeeds.
   The tool sends the exit and reads the session from the resume line after the last shell echo of the start command this tool ran in that pane.
-  That echo is the command this tool ran, quoted the same way as the start, matched as a whole line, after a leading `$` prompt is stripped.
+  That echo is the command this tool ran, quoted the same way as the start, matched at the end of a line as [Start Echo Behind a Prompt](#start-echo-behind-a-prompt) defines.
   The fresh echo omits the session arguments, and the resume echo includes them.
-The last line that equals either echo is the anchor, including when that line is also a quit line.
+The last line that is either echo is the anchor, including when that line is also a quit line.
 A quit id is a match after that anchor.
 When the event log's last launch or relaunch for that pane records a resume of an id, that id is the session unless a quit line after that resume's echo names a different id.
 When that record is a fresh start, a quit line after the fresh echo is required, and none means no session.
@@ -576,6 +576,20 @@ The same way the budget grant check does, this guards against mistakes and is no
 
 Herdr does not report a model or an effort, so the check lists both as `unverified` and never claims they match.
 It exits 3 when it finds `unlisted`, `wrong_kind`, `wrong_home`, or `unmapped`, and 0 otherwise.
+
+### Start Echo Behind a Prompt
+
+Traces To: R-FLEET-224
+
+The fresh and resume echoes match by the generated command text, not by the prompt.
+The command must end the line, apart from trailing spaces, and only whitespace or the start of the line may stand directly before it.
+Any other text before it is taken as a shell prompt, such as `➜  name git:(branch)` or a multi-segment one, with two exceptions:
+
+- Text made only of ASCII letters, digits, underscores, spaces, and `,.:;!?'•*-` is a sentence, as in `To continue, run codex resume <uuid>`.
+  A prompt made only of those characters is therefore not recognized.
+- Text that holds a `$` followed by a space and more text is another command after a prompt, as in `$ man codex`.
+
+The quit line needs no such rule: its pattern matches anywhere on a line after the anchor.
 
 ## Renaming an Agent
 
