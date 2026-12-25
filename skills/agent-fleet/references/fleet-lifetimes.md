@@ -32,12 +32,14 @@ Do not put `ephemeral` in an entry.
 
 ## Relaunch Into a New Home
 
-An agent cannot relaunch itself, because `/exit` would land in its own pane; another agent or the operator runs `fleet_agents.py agent relaunch`.
+An agent cannot relaunch itself, because `/exit` would land in its own pane; another agent allowed to act on it, or the operator, runs `fleet_agents.py agent relaunch NAME`, as the refusal says.
 Before the relaunch:
 
 1. The agent writes a handoff file in its home with its current task, next step, and open questions.
 2. The agent stops its subagents and background shells, so `/exit` does not stop at a "Background work is running" prompt.
-3. The relauncher checks that the kind already trusts the new home; if unsure, the operator stays present to accept the trust dialog, since the relaunch stops with `needs_trust` until then.
+   If it does, the relaunch stops with an error and answers nothing: keep the session open in that pane, let the work finish or stop it, and run the relaunch again.
+3. The relauncher runs the relaunch with `--dry-run`, which refuses while the agent is still up when the kind does not trust the new home yet.
+   The operator then starts the kind in the new home with the command the refusal prints, accepts the trust dialog, and exits it.
 4. The relauncher copies the agent's memory folder into the new home's project folder, since the relaunch moves only the session transcript.
 
 If the relaunch reports the session as unknown, rerun it with `--session <id>` from the fleet event log.

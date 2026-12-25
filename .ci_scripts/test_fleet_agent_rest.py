@@ -56,9 +56,9 @@ class NameClearTests(RealRunCase):
         live = __import__("agent_fleet_lib.agent_live", fromlist=["BOUND_SECONDS"])
         actual_clear = live.wait_clear
 
-        def short_clear(io, target_pane, name):
+        def short_clear(io, target_pane, name, **options):
             with mock.patch.object(live, "BOUND_SECONDS", 0.5):
-                return actual_clear(io, target_pane, name)
+                return actual_clear(io, target_pane, name, **options)
 
         with mock.patch.object(live, "wait_clear", short_clear):
             code, out, err = self.command("agent", "relaunch", "Implementer")
@@ -316,6 +316,11 @@ class StopTests(RealRunCase):
 
     def test_stop_and_relaunch_exit_the_live_kind(self) -> None:
         self.write_config("root: agents\nagents:\n  Implementer:\n    purpose: Writes code.\n    kind: claude\n")
+        # The running pi seat never met Claude's trust dialog, so the kind change needs the record (R-FLEET-228).
+        home = Path(self.home_path).resolve()
+        self.home.mkdir(parents=True, exist_ok=True)
+        (self.home / ".claude.json").write_text(
+            json.dumps({"projects": {str(home): {"hasTrustDialogAccepted": True}}}), encoding="utf-8")
         self.start()
         for action in ("stop", "relaunch"):
             flags = ["--fresh"] if action == "relaunch" else []

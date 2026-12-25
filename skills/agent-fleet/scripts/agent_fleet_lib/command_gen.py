@@ -118,23 +118,27 @@ def _send(python: str, send: str, herdr_name: str, text: str, spec: Mapping, *, 
 _ECHO_UUID = "00000000-0000-4000-8000-000000000000"
 
 
+def executable(kind: str) -> str:
+    """Return the program a kind runs as."""
+    return "agent" if kind.casefold() == "cursor" else kind
+
+
 def start_echoes(kind: str, spec: Mapping, entry: Mapping) -> tuple[str, re.Pattern[str] | None]:
     """Return the fresh shell echo, and a pattern for a resume echo with the same quoting.
 
     Both are `shlex.join` of the executable and the arguments this tool passes after `--`.
     Cursor's process is `agent`. A line that only begins with the command does not match.
     """
-    executable = "agent" if kind.casefold() == "cursor" else kind
     values = {key: str(entry[key]) for key in SETTINGS if entry.get(key)}
     # A local backend with no template never starts, so skipping it here cannot match a wrong echo.
     tail = [*_setting_parts(kind, spec, values, backend_is_local=False), *_extra(entry)]
     start = _start(spec, values)
-    fresh = shlex.join([executable, *start, *tail])
+    fresh = shlex.join([executable(kind), *start, *tail])
     session = spec.get("session_args") or []
     if not session:
         return fresh, None
     filled = [_ECHO_UUID if str(item) == "{session_uuid}" else str(item) for item in session]
-    joined = shlex.join([executable, *start, *filled, *tail])
+    joined = shlex.join([executable(kind), *start, *filled, *tail])
     body = re.escape(joined).replace(re.escape(_ECHO_UUID), r"[0-9a-fA-F-]{8,}")
     return fresh, re.compile(body)
 

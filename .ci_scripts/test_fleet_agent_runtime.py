@@ -8,7 +8,7 @@ import unittest
 from unittest import mock
 
 from agent_fleet_test_support import lib
-from fleet_agent_real_support import XORC, RealRunCase
+from fleet_agent_real_support import FLEET, NOW, XORC, RealRunCase, eventlog
 
 
 class ExitedAgentTests(RealRunCase):
@@ -18,8 +18,11 @@ class ExitedAgentTests(RealRunCase):
         self.write_config()
         pane = self.start()
         self.refresh_stub('pi')
-        code, _out, err = self.command('agent', 'stop', 'Implementer')
-        self.assertEqual((code, err), (0, ''))
+        eventlog.append(self.state / 'fleet-monitor' / FLEET / eventlog.EVENT_LOG,
+                        f'agents launch Implementer pane={pane} session=sess-1', NOW, eventlog.limits(None))
+        # Exit by hand: agent stop waits until herdr has released the name, so it leaves no retained one.
+        self.session.command(['pane', 'send-text', pane, '/quit'])
+        self.session.command(['pane', 'send-keys', pane, 'Enter'])
         deadline = time.monotonic() + 5
         retained = []
         while time.monotonic() < deadline:

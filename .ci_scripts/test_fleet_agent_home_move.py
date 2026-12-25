@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Real-herdr relaunch of a Claude seat running outside its home (R-FLEET-184 through R-FLEET-186, R-FLEET-214,
-R-FLEET-215).
+R-FLEET-215, R-FLEET-227, R-FLEET-228).
 
 The pane folder, the user home, and its .claude folder are all under the test's temporary folder.
 """
@@ -34,13 +34,18 @@ class HomeMoveTests(RealRunCase):
     def store(self, folder: Path) -> Path:
         return self.home / ".claude" / "projects" / session_move.folder_slug(folder)
 
-    def claude_elsewhere(self, *, record: bool = True, cwd: Path | None = None) -> None:
-        """Start the inert Claude program in the old folder, with its session filed there."""
-        self.write_config(config_text("Coder", "claude"))
+    def trust_home(self) -> None:
+        """Record the agent's home as trusted in the temporary user home."""
         trust = self.home / ".claude.json"
         trust.parent.mkdir(parents=True, exist_ok=True)
         trust.write_text(json.dumps({"projects": {str(self.home_of()): {"hasTrustDialogAccepted": True}}}),
                          encoding="utf-8")
+
+    def claude_elsewhere(self, *, record: bool = True, cwd: Path | None = None, trusted: bool = True) -> None:
+        """Start the inert Claude program in the old folder, with its session filed there."""
+        self.write_config(config_text("Coder", "claude"))
+        if trusted:
+            self.trust_home()
         running = str(self.home / ".claude" / "sessions") if record else ""
         self.configure_stub("claude", quit_output="claude\n" + QUIT_LINE, running_dir=running)
         self.start(kind="claude", name="Coder", session=HERDR_UUID, cwd=cwd or self.old)
@@ -82,6 +87,7 @@ class HomeMoveTests(RealRunCase):
         code, out, err = self.command("agent", "relaunch", "Coder", "--dry-run")
         self.assertEqual((code, err), (0, ""))
         self.assertEqual(self.shown(out)["checks"]["session_move"], {"from": str(self.old), "to": str(self.home_of())})
+        self.assertEqual(self.shown(out)["checks"]["trust"], "trusted")
         self.assertTrue((self.store(self.old) / f"{QUIT_UUID}.jsonl").is_file())
         self.assertEqual(len(self.starts()), began)
 
@@ -113,6 +119,46 @@ class HomeMoveTests(RealRunCase):
         self.assertIn("agent stop Coder", err)
         self.assertTrue((self.store(self.old) / f"{QUIT_UUID}.jsonl").is_file())
         self.assertEqual(len(self.starts()), began)
+
+    def test_an_agent_still_online_is_not_replaced_without_a_move_or_with_fresh(self) -> None:
+        self.claude_elsewhere(cwd=self.home_of())
+        began = len(self.starts())
+        for flags in ((), ("--fresh",)):
+            with self.subTest(flags=flags):
+                # A fake, for the reason above. The second round starts an agent again in the same pane.
+                with mock.patch.object(agent_run, "_offline", return_value=False):
+                    code, _out, err = self.command("agent", "relaunch", "Coder", *flags)
+                self.assertEqual(code, 1)
+                self.assertIn("is not offline", err)
+                self.assertEqual(len(self.starts()), began)
+                self.assertIn("agents stop Coder pane=", self.log_lines()[-1])
+                self.session.command(["agent", "start", "coder", "--kind", "claude", "--pane", self.pane])
+                began += 1
+
+    def test_an_untrusted_new_home_refuses_before_the_exit_until_the_operator_accepts(self) -> None:
+        self.claude_elsewhere(trusted=False)
+        logged, began = self.log_lines(), len(self.starts())
+        for flags in ((), ("--fresh",), ("--dry-run",)):
+            with self.subTest(flags=flags):
+                code, _out, err = self.command("agent", "relaunch", "Coder", *flags)
+                self.assertEqual(code, 1)
+                for part in (str(self.home_of()), ".claude.json", "nothing was closed", "The operator must accept",
+                             "&& claude", "agent relaunch Coder"):
+                    self.assertIn(part, err)
+                self.assertEqual(len(self.starts()), began)
+                self.assert_left_running(logged)
+        self.trust_home()
+        code, out, err = self.command("agent", "relaunch", "Coder")
+        self.assertEqual((code, err), (0, ""))
+        self.assertEqual(self.shown(out)["session"], QUIT_UUID)
+
+    def test_an_agent_already_in_an_unrecorded_home_is_not_refused(self) -> None:
+        self.claude_elsewhere(trusted=False, cwd=self.home_of())
+        code, out, err = self.command("agent", "relaunch", "Coder", "--dry-run")
+        self.assertEqual((code, err), (0, ""))
+        self.assertEqual(self.shown(out)["checks"]["trust"], "running in the home")
+        code, _out, err = self.command("agent", "relaunch", "Coder")
+        self.assertEqual((code, err), (0, ""))
 
     def test_an_unconfirmed_start_is_reported_as_not_resumed(self) -> None:
         self.claude_elsewhere(record=False)

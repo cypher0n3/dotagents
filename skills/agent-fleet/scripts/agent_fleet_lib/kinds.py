@@ -38,8 +38,9 @@ def ignore_patterns(spec: dict) -> list[str]:
 
 
 def all_patterns(spec: dict) -> list[str]:
-    """Return every regex a kind declares: stall_ignore, compacting, and blocked_pattern."""
-    return [*ignore_patterns(spec), *(spec[key] for key in ("compacting", "blocked_pattern") if spec.get(key))]
+    """Return every regex a kind declares: stall_ignore, compacting, blocked_pattern, and exit_prompt."""
+    return [*ignore_patterns(spec),
+            *(spec[key] for key in ("compacting", "blocked_pattern", "exit_prompt") if spec.get(key))]
 
 
 def _regex_problems(name: str, patterns: list[str]) -> list[str]:
