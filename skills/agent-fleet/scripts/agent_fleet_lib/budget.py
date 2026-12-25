@@ -6,6 +6,7 @@ import re
 from datetime import date
 
 from .errors import FleetError
+from .kinds import load_kinds
 from .names import NAME_PATTERN, is_safe_name
 
 CLOCK = re.compile(r"([01]\d|2[0-3]):[0-5]\d")
@@ -40,10 +41,19 @@ def over_pace_percent(policy: dict) -> int:
     return int(policy["budget"]["over_pace_percent"])
 
 
+def default_meter_timeout(pool: dict) -> int:
+    """Return the built-in meter_timeout_seconds of the one kind every member names, else 10 (spec: The Watch)."""
+    named = {str(member.get("agent_kind", "")).lower() for member in pool.get("members", [])}
+    if len(named) != 1 or "" in named:
+        return 10
+    return int(load_kinds(None).get(named.pop(), {}).get("meter_timeout_seconds", 10))
+
+
 def meter_settings(pool: dict) -> tuple[list[str], int, int]:
-    """Return the pool's meter argv, timeout_seconds (default 10), and max_age_seconds (default 1800)."""
+    """Return the pool's meter argv, timeout_seconds (default from its members' kind), and max_age_seconds (1800)."""
     meter = pool["meter"]
-    return list(meter["command"]), int(meter.get("timeout_seconds", 10)), int(meter.get("max_age_seconds", 1800))
+    timeout = int(meter["timeout_seconds"]) if "timeout_seconds" in meter else default_meter_timeout(pool)
+    return list(meter["command"]), timeout, int(meter.get("max_age_seconds", 1800))
 
 
 def _model_key(entry: dict) -> tuple[str, str | None]:

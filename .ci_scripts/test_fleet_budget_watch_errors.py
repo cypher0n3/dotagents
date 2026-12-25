@@ -154,9 +154,14 @@ class ErrorTests(WatchCase):
         self.assertEqual(self.names("METER-DOWN"), ["boss"])
 
     def test_pool_meter_timeout_is_honored(self):
-        for meter_settings, expected in (({"command": ["fake-meter"]}, 10),
-                                         ({"command": ["fake-meter"], "timeout_seconds": 45}, 45)):
-            self.change_policy(lambda data, value=meter_settings: data["budget"]["pools"][0].update(meter=value))
+        bare, explicit = {"command": ["fake-meter"]}, {"command": ["fake-meter"], "timeout_seconds": 45}
+        grok, claude, unnamed = {"agent_kind": "grok"}, {"agent_kind": "claude"}, {"name_pattern": "w-*"}
+        cases = ((bare, [], 10), (explicit, [], 45), (bare, [grok], 70),
+                 (bare, [{"agent_kind": "GROK"}, {"agent_kind": "grok", "name_pattern": "g-*"}], 70),
+                 (explicit, [grok], 45), (bare, [grok, unnamed], 10), (bare, [grok, claude], 10), (bare, [claude], 10))
+        for meter_settings, members, expected in cases:
+            self.change_policy(lambda data, value=meter_settings, seats=members:
+                               data["budget"]["pools"][0].update(meter=value, members=seats))
             reading = lib("meter").Reading(self.now, self.used, self.start, self.reset)
             with mock.patch.object(lib("meter"), "read", return_value=reading) as read, \
                     mock.patch.object(self, "herdr", return_value='{"result":{"agents":[]}}'):

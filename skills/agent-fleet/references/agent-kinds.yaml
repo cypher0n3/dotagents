@@ -357,6 +357,8 @@ agent_kinds:
     session_naming: "/rename {name}"
     title: "{name} - grok"
     exit_command: "/quit"
+    # grok usage --json takes 6 to 28 seconds and a reader may stop it at 60, so it reports its own error first.
+    meter_timeout_seconds: 70
     state_field: "agent_status"
     stall_ignore:
       - regex: '^\s*[\u2800-\u28ff]\s+.*…\s+\d+(\.\d+)?[smh]\s.*\[stop\]\s*$'

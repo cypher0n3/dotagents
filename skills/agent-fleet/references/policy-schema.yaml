@@ -547,7 +547,7 @@ properties:
                 timeout_seconds:
                   type: integer
                   minimum: 1
-                  default: 10
+                  description: Seconds to wait for the meter; when omitted, the built-in meter_timeout_seconds of the one agent_kind every member names, else 10.
                 max_age_seconds:
                   type: integer
                   minimum: 1

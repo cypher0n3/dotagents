@@ -238,6 +238,12 @@ The operator SHALL be able to set how long the watch waits for each pool's meter
 
 Rationale: One meter can be slower than the others under load.
 
+### R-FLEET-219: A Slow Agent Kind Sets its Pool's Default Meter Timeout
+
+When a pool does not set its meter timeout and every member of the pool names the same agent kind, the watch SHALL wait for that kind's default meter timeout when the kind has one, and for 10 seconds otherwise.
+
+Rationale: Some vendors' usage tools take tens of seconds, so a single fleet-wide default either cuts them off or waits too long for the fast ones.
+
 ### R-FLEET-216: A Failed Tick Keeps a Pool's Outage Open
 
 When a pool's tick fails before its alerts are queued, the watch SHALL save that pool's state as it was before the tick, so a pool marked down stays marked down and the next good tick reports it up.
