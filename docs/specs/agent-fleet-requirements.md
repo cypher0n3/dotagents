@@ -1257,6 +1257,7 @@ When the agent does not exit or become ready within the bound, the tool SHALL st
 An agent's configured captain, the quartermaster, the admiral, or the operator SHALL be the only callers that may launch, relaunch, or stop that agent.
 Only the quartermaster, the admiral, or the operator SHALL launch, relaunch, or stop a captain.
 The tool SHALL refuse any other caller, and SHALL refuse an agent acting on itself, identifying the caller by its herdr pane.
+The refusal of an agent acting on itself SHALL name who may act instead and, for a launch, relaunch, or stop, the command they run.
 The check guards against mistakes and is not a security boundary.
 
 ### R-FLEET-136: One Validating Writer for Entries

@@ -356,7 +356,8 @@ class CallerTests(RealRunCase):
         code, _out, err = self.command("agent", "relaunch", "Implementer", "--dry-run",
                                        env={**self.env, "HERDR_PANE_ID": coder})
         self.assertEqual(code, 1)
-        self.assertIn("itself", err)
+        self.assertIn("itself; ask FleetCaptain or the operator to run: "
+                      "fleet_agents.py agent relaunch Implementer", err)
         scribe = self.start(name="Scribe")
         code, _out, err = self.command("agent", "relaunch", "Implementer", "--dry-run",
                                        env={**self.env, "HERDR_PANE_ID": scribe})

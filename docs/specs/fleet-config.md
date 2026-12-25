@@ -562,6 +562,8 @@ The caller's herdr pane decides who may run the command (R-FLEET-135).
 An agent's configured captain, the quartermaster, the admiral, or the operator may launch, relaunch, and stop it.
 Only the quartermaster, the admiral, or the operator may do so for a captain.
 The tool refuses any other caller, and it refuses an agent acting on itself.
+That refusal names the captain, the quartermaster, the admiral, and the operator, as far as each may act and is another agent; for launch, relaunch, and stop it also gives the command one of them runs, `fleet_agents.py agent ACTION NAME`.
+The tool has no detached self-relaunch.
 The same way the budget grant check does, this guards against mistakes and is not a security boundary.
 
 `agent check` reports each difference with the command that settles it (R-FLEET-132):
