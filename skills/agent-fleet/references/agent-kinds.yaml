@@ -412,7 +412,7 @@ agent_kinds:
       Ctrl+C cancelled a running turn ('Turn cancelled by user') and left it done.
       /quit printed 'grok --resume <uuid>'; --trust --resume <uuid> restored the transcript and a later /quit printed the same id.
       Checked live 2026-12-22 on grok 2.0.25 in throwaway repos (#160): fleet_agents.py agent launch started the seat, passed the ready wait, and set the title '<name> - grok' in about 8 s; agent relaunch NAME resumed the id from the quit line and agent relaunch NAME --session <uuid> resumed it in the same folder, with the transcript restored; agent stop logged the id.
-      The quit-line read needs the start echo on a line of its own after a '$ ' prompt; under a themed zsh prompt ('➜  folder git:(master) grok --trust') a launch's relaunch stopped with 'the quit line had no session'.
+      The quit-line read finds the start echo after any shell prompt on its line, such as a themed zsh prompt ('➜  folder git:(master) grok --trust').
       /compact shows the spinner line '⠙ Compacting…' with elapsed time, then 'Compacting conversation…' and 'Compaction completed in 5.3s.', and a resume shows 'Context compacted'; compacting keys on the spinner line, because 'Compacting conversation…' stays on screen afterwards.
       The stall samples and the header token count ('27k / 256k │ [Dashboard]') are real pane lines from that run.
       A session's transcript is ~/.grok/agent-host/projects/<slug>/agent-transcripts/<id>/<id>.jsonl, where <slug> is the resolved start folder with each run of characters other than ASCII letters or digits replaced by one - and no leading -; its state is ~/.grok/agent-host/sessions/<id>/ (meta.json, session.sqlite) whatever the folder, and running sessions are listed in ~/.grok/active_sessions.json.

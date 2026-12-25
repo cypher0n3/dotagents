@@ -1088,9 +1088,9 @@ Before the exit, `--dry-run` and the pre-exit report SHALL show that session as 
 That text SHALL NOT be stored as a session.
 The event log SHALL record the relaunch as pending before the exit, and SHALL append the id from the quit line only after the start succeeds.
 The tool SHALL send the exit and SHALL read the session from the resume line after the last shell echo of the start command this tool ran in that pane.
-That echo is the command this tool ran, quoted the same way as the start, matched as a whole line, after a leading `$` prompt is stripped.
+That echo is the command this tool ran, quoted the same way as the start, at the end of a line and after any shell prompt, as R-FLEET-224 defines.
 The fresh echo omits the session arguments, and the resume echo includes them.
-The last line that equals either echo is the anchor, including when that line is also a quit line.
+The last line that is either echo is the anchor, including when that line is also a quit line.
 A quit id SHALL be a match after that anchor.
 When the event log's last launch or relaunch for that pane records a resume of an id, that id is the session unless a quit line after that resume's echo names a different id.
 When that record is a fresh start, a quit line after the fresh echo is required, and none means no session.
@@ -1135,6 +1135,11 @@ A line already on the pane before that send SHALL NOT count as the rename.
 A kind whose `ready` is `unverified` SHALL fail the ready wait at once with that reason.
 `--session ID` and a parsed quit line SHALL log that id.
 A down relaunch SHALL still read only the last record.
+
+### R-FLEET-224: Start Echo and Quit Line Behind Any Shell Prompt
+
+A relaunch SHALL recognize the start echo and the quit line of R-FLEET-124 whatever shell prompt stands before them on the same line, including a themed or multi-segment one.
+A line whose text before the start command reads as ordinary words, or as another command after a `$` prompt, SHALL NOT count as the start echo.
 
 ### R-FLEET-125: Reallocate Existing Shares Between Fleets
 
