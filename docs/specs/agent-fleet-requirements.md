@@ -1241,7 +1241,7 @@ The pane SHALL be the PANE argument when it is given, and that pane SHALL be at 
 The tool SHALL start the agent in its home, SHALL wait a bounded time until herdr reports it ready, and SHALL set its thread name.
 A `trusted_workspaces` kind SHALL be refused before start when its home is not listed in the kind's record, and the tool SHALL NOT write that record.
 A kind's `start_args` SHALL lead the arguments of every generated start and resume; a kind's own trust flag there SHALL be used only in folders of a repository the operator has already trusted, and the tool itself SHALL NOT write the record that flag makes the kind write.
-A `prompt_per_folder` kind whose trust record is absent SHALL start, and SHALL stop at the trust dialog with status `needs_trust` and exit 3, leaving the agent up and not sending the naming line.
+A `prompt_per_folder` kind whose trust record is absent SHALL start, and SHALL stop at the trust dialog with status `needs_trust` and exit 3, leaving the agent up and not sending the naming line; a relaunch of a running agent checks that record before the exit as R-FLEET-228 requires.
 That report SHALL name the pane, the trust step text, and the remaining command, which the operator runs after accepting the dialog.
 A non-zero `herdr agent start` whose error is `agent_not_ready` SHALL NOT be reported as a failed start.
 `--dry-run` on launch, relaunch, or stop SHALL print the generated commands and the checks' results and SHALL change nothing.

@@ -142,6 +142,12 @@ def main() -> None:
                 ignores += 1
                 print(screen, flush=True)
                 continue
+            if settings.get('exit_prompt'):
+                # A fake of the prompt Claude opens instead of exiting; the screen then holds no input box.
+                print('/exit', flush=True)
+                time.sleep(settings.get('prompt_delay', 0))
+                print('\033[2J\033[H' + settings['exit_prompt'], flush=True)
+                continue
             time.sleep(settings.get('quit_delay', 0))
             if running:
                 running.unlink(missing_ok=True)

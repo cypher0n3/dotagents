@@ -149,6 +149,20 @@ class ShippedDataTests(unittest.TestCase):
         with self.assertRaises(errors.FleetError):
             kinds.validate_kinds({"agent_kinds": {"a": valid_kind(blocked_pattern="(")}})
 
+    def test_only_claude_has_an_exit_prompt_and_its_notes_call_it_unverified(self) -> None:
+        loaded = kinds.load_kinds(None)
+        self.assertEqual([name for name, spec in loaded.items() if spec.get("exit_prompt")], ["claude"])
+        pattern = loaded["claude"]["exit_prompt"]
+        for line in ("Background work is running", "  │ Background work is running"):
+            self.assertRegex(line, pattern)
+        self.assertNotRegex('/exit stops at a "Background work is running" prompt', pattern)
+        self.assertIn("exit_prompt is unverified", loaded["claude"]["notes"])
+
+    def test_a_bad_or_empty_exit_prompt_fails(self) -> None:
+        for value in ("(", ""):
+            with self.subTest(value=value), self.assertRaises(errors.FleetError):
+                kinds.validate_kinds({"agent_kinds": {"a": valid_kind(exit_prompt=value)}})
+
     def test_schema_is_shipped_beside_the_data(self) -> None:
         self.assertTrue((SKILL / "references" / "agent-kinds.schema.json").is_file())
 

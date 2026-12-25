@@ -3,6 +3,7 @@
 ## Overview
 
 These requirements cover a resume relaunch of an agent that runs from a folder other than its configured home, for a kind that files its sessions by the folder it started in.
+They also cover what every relaunch of a running agent checks around its exit: trust for the home, a prompt the exit opens, and the old process being gone.
 [Relaunch Into the Configured Home](fleet-config.md#relaunch-into-the-configured-home) specifies how they are met.
 
 ## Requirements
@@ -43,3 +44,25 @@ When no folder or more than one folder holds it, the relaunch SHALL refuse and n
 A preview SHALL show the folder the transcript moves from.
 
 Rationale: A session keeps its transcript in the folder it started from, which can differ from the live folder after the agent's folder is renamed.
+
+### R-FLEET-226: Prompt Opened by the Exit
+
+When the kind's data describes a prompt that the kind can open in answer to its exit command, and that prompt shows after the exit is sent, a relaunch or stop SHALL stop with an `Error:` line that names the prompt, the agent, its pane, and what to do next.
+The tool SHALL NOT answer that prompt, SHALL NOT send the exit again while it shows, and SHALL NOT report the agent as stopped or start a new one.
+
+Rationale: Claude asks before an exit that would end its running subagents and shells, and an answer or a second exit typed into that prompt can end that work.
+
+### R-FLEET-227: Old Process Gone Before the New Start
+
+Every relaunch SHALL confirm, after the exit and before it starts the new agent, that the old agent's process has left the pane and that herdr no longer lists its name, whether or not a session is moved and with or without `--fresh`.
+A relaunch that cannot confirm it SHALL NOT start the agent.
+A stop SHALL confirm the same before it reports the agent as stopped.
+
+### R-FLEET-228: Trust for a New Home Checked Before the Exit
+
+A relaunch of a running agent whose kind shows a trust dialog per folder SHALL check, before it sends anything to the agent's pane, that the kind's trust record covers the configured home.
+When the record does not cover it, the relaunch SHALL refuse, SHALL leave the agent running, and SHALL report an `Error:` line that names the home and the record, says that the operator must accept the dialog, and gives the commands that show the dialog and retry the relaunch.
+An agent of that kind already running from the home SHALL NOT be refused, and neither SHALL a kind whose record the tool cannot read.
+A preview SHALL show the result of the check.
+
+Rationale: A trust dialog found only after the exit leaves the agent down until the operator is present to accept it.
