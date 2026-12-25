@@ -6,7 +6,7 @@ This specification defines how the fleet records, reads, paces, and enforces the
 It builds on the existing [Meter Reader](agent-fleet.md#meter-reader), [Notional Work Gate](agent-fleet.md#notional-work-gate), fleet event log, inbox paths, and sender, and adds no second reader, log, or delivery path.
 The requirements are in [Budget Records and Watch Requirements](fleet-budget-requirements.md#budget-records-and-watch-requirements).
 
-Traces To: R-FLEET-101 through R-FLEET-117, R-FLEET-188 through R-FLEET-193, R-FLEET-196 through R-FLEET-202, R-FLEET-204 through R-FLEET-206
+Traces To: R-FLEET-101 through R-FLEET-117, R-FLEET-188 through R-FLEET-193, R-FLEET-196 through R-FLEET-202, R-FLEET-204 through R-FLEET-206, R-FLEET-219
 
 Status: being built; the policy grants in [Budget Allowance Policy](agent-fleet.md#budget-allowance-policy) stay in force until `fleet_budget.py` lands.
 
@@ -241,6 +241,9 @@ The first readable reading after a METER-DOWN logs `METER-UP <pool>`, tells the 
 Watch state written before failure counts existed is read as not down.
 When a pool's tick fails before its alerts are queued, the watch saves the pool's state as it was when the tick began, so the down mark and the failure count stay as they were, and the next good tick sends the METER-UP (R-FLEET-216).
 The watch waits for each pool's meter for its `meter.timeout_seconds` ([Meter Reader](agent-fleet.md#meter-reader)), which the operator sets for each pool (R-FLEET-206).
+A pool that omits `meter.timeout_seconds` takes a default: when every entry of its `members` names the same `agent_kind`, compared without regard to case, and that kind in the built-in agent kinds has `meter_timeout_seconds`, the default is that value; otherwise it is 10 (R-FLEET-219).
+A pool with no members, or with a member that names no kind, takes 10.
+Only the built-in agent kinds supply this default, since a pool can be shared by fleets whose configurations merge different kinds.
 Alerts that need a current reading are skipped for a pool that has none, and the exit code of the run is 3.
 
 ## Lines and Projections

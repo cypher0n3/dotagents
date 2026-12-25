@@ -314,6 +314,7 @@ Each agent kind defines:
 - `compacting`: a regex matched against the pane tail that identifies a compacting agent, used by the wake precondition (see Fleet Monitor Daemon).
 - State field: which herdr field holds the agent state.
 - `stall_ignore`: regexes for self-updating text (elapsed-time counters, spinners, token counts) removed from a pane's output tail before the stall hash.
+- `meter_timeout_seconds`: optional integer, minimum 1; the default meter timeout of a budget pool whose members all name this kind ([The Watch](fleet-budget.md#the-watch)); grok sets 70, since `grok usage --json` takes up to about 30 seconds and its own reader may stop it at 60.
 
 A kind's delivery and relaunch commands count as verified only after a live run against a test agent of that kind, which catches integration problems that mock profiles miss.
 The verification agent runs those live checks, may propose changes to the kinds or commands, and accepted proposals are folded into `agent-kinds.yaml`.
@@ -1162,7 +1163,7 @@ Its keys are:
   - `money`: boolean, default false; true for a money pool such as paid extra usage or API credit.
   - `meter`: mapping, required:
     - `command`: list of strings, required; argv, run without a shell, that prints the pool's usage as YAML.
-    - `timeout_seconds`: integer, minimum 1, default 10.
+    - `timeout_seconds`: integer, minimum 1; when omitted, the default of [The Watch](fleet-budget.md#the-watch) applies, which is 10 unless every member names one agent kind with its own `meter_timeout_seconds`.
     - `max_age_seconds`: integer, minimum 1, default 1800; the age past which a recorded reading is stale.
   - `allowance`: mapping, optional; the operator's setting, and a pool without it opens no notional work except under a grant:
     - `reserve_percent`: integer, 0 to 100, default 15.

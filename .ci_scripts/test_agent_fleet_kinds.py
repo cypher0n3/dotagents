@@ -159,6 +159,14 @@ class ValidationTests(unittest.TestCase):
             kinds.validate_kinds({"agent_kinds": {"k": spec}})
         self.assertIn(fragment, str(caught.exception))
 
+    def test_grok_sets_a_70_second_meter_timeout_and_the_key_is_optional(self) -> None:
+        self.assertEqual(kinds.load_kinds(None)["grok"]["meter_timeout_seconds"], 70)
+        self.assertNotIn("meter_timeout_seconds", kinds.load_kinds(None)["claude"])
+        kinds.validate_kinds({"agent_kinds": {"k": valid_kind(meter_timeout_seconds=1)}})
+        for bad in (0, "70", 1.5):
+            with self.assertRaises(errors.FleetError):
+                kinds.validate_kinds({"agent_kinds": {"k": valid_kind(meter_timeout_seconds=bad)}})
+
     def test_valid_kind_passes(self) -> None:
         kinds.validate_kinds({"agent_kinds": {"k": valid_kind()}})
 
