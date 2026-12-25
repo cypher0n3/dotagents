@@ -8,6 +8,7 @@ from . import admiral_role
 from .names import is_safe_name
 
 CAPTAIN_FIELDS = ("name", "work_area", "inbox", "workspace_id", "worker_workspace_id")
+ACTING_FIELDS = ("work_area", "workspace_id", "worker_workspace_id")
 
 
 def captains(policy: dict) -> list[dict]:
@@ -20,20 +21,23 @@ def captains(policy: dict) -> list[dict]:
     return [{field: admiral[field] for field in fields if field in admiral}]
 
 
+def admiral_only(policy: dict) -> bool:
+    """Return whether policy has an admiral, no captains, and no acting-captain setting, so no crew to wake here."""
+    admiral = policy.get("admiral") or {}
+    return bool(admiral) and not policy.get("captains") and not any(field in admiral for field in ACTING_FIELDS)
+
+
+def notes(policy: dict) -> list[str]:
+    """Return the policy check's note for an admiral with no crew here, so the unwatched board is no surprise."""
+    if not admiral_only(policy):
+        return []
+    return [f"Note: no captains, and admiral {policy['admiral']['name']} has no {', '.join(ACTING_FIELDS)}, so the "
+            "fleet monitor watches no task board; set all three under admiral for it to act as captain"]
+
+
 def errors(policy: dict) -> list[str]:
     """Reject invalid identities, incomplete acting-captain settings, and a quartermaster block naming the admiral."""
-    findings = []
-    admiral = policy.get("admiral") or {}
-    if admiral:
-        if not is_safe_name(admiral["name"].lower()):
-            findings.append("$.admiral.name: must be a valid agent name")
-        findings.extend(f"$.admiral.{key}: must be an absolute path" for key in ("inbox", "operator_inbox", "work_area")
-                        if key in admiral and not os.path.isabs(admiral[key]))
-        quartermaster = policy.get("quartermaster") or {}
-        if admiral["name"].casefold() == str(quartermaster.get("name") or "").casefold():
-            findings.append("$.admiral.name: omit quartermaster; the admiral covers its duties")
-        if not policy.get("captains") and not all(field in admiral for field in CAPTAIN_FIELDS):
-            findings.append("$.admiral: acting as captain requires work_area, workspace_id, and worker_workspace_id")
+    findings = _admiral_errors(policy) if policy.get("admiral") else []
     for index, captain in enumerate(policy.get("captains") or []):
         if ("admiral" in captain) != ("admiral_inbox" in captain):
             findings.append(f"$.captains[{index}]: admiral and admiral_inbox must be set together")
@@ -41,6 +45,23 @@ def errors(policy: dict) -> list[str]:
             findings.append(f"$.captains[{index}].admiral: must be a valid agent name")
         if "admiral_inbox" in captain and not os.path.isabs(captain["admiral_inbox"]):
             findings.append(f"$.captains[{index}].admiral_inbox: must be an absolute path")
+    return findings
+
+
+def _admiral_errors(policy: dict) -> list[str]:
+    """Return what is wrong with the admiral block of policy."""
+    findings = []
+    admiral = policy["admiral"]
+    if not is_safe_name(admiral["name"].lower()):
+        findings.append("$.admiral.name: must be a valid agent name")
+    findings.extend(f"$.admiral.{key}: must be an absolute path" for key in ("inbox", "operator_inbox", "work_area")
+                    if key in admiral and not os.path.isabs(admiral[key]))
+    quartermaster = policy.get("quartermaster") or {}
+    if admiral["name"].casefold() == str(quartermaster.get("name") or "").casefold():
+        findings.append("$.admiral.name: omit quartermaster; the admiral covers its duties")
+    missing = [field for field in ACTING_FIELDS if field not in admiral]
+    if missing and not policy.get("captains") and not admiral_only(policy):
+        findings.append(f"$.admiral: acting as captain also requires {', '.join(missing)}")
     return findings
 
 

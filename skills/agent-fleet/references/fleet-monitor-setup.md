@@ -4,6 +4,7 @@
 
 This document gives the steps to install, start, check, read, and stop the fleet-monitor daemon and its watchdog and quartermaster jobs as systemd or launchd user services.
 
+A fleet that runs without the monitor on purpose records `setup.fleet_monitor: declined` in its fleet configuration, and the setup check stops reporting the unit until that setting is removed.
 Rules behind these steps: [Fleet Daemon Rules](fleet-daemon-rules.md) and [Quartermaster Interfaces](quartermaster-interfaces.md).
 
 ## Paths

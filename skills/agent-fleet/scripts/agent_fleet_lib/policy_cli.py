@@ -16,7 +16,8 @@ from io import StringIO
 from pathlib import Path
 from typing import TextIO
 
-from . import budget, budget_context, cli_tolerance, quartermaster_role, eventlog, file_repair, meter_cli, repair_kinds
+from . import (armada_policy, budget, budget_context, captain_names, cli_tolerance, quartermaster_role, eventlog,
+               file_repair, meter_cli, repair_kinds)
 from .errors import EXIT_ERROR, FleetError
 from .herdr import Herdr, Runner, caller_pane, subprocess_runner
 from .names import FLEET_SYNONYMS, default_fleet, require_fleet, require_name
@@ -256,10 +257,12 @@ def _unset(store: PolicyStore, keys: list[str], env: Mapping[str, str], edges: I
 
 
 def _check(store: PolicyStore, env: Mapping[str, str], home: Path) -> str:
-    """Validate the policy and hang watch list and report quartermaster-role notes."""
-    loaded = require_valid(store.load(), str(store.policy_path))
+    """Validate the policy, the hang watch list, and the captains' names, and report the role notes."""
+    stored = store.load()
+    loaded = require_valid(stored, str(store.policy_path))
     load_watch(store.hang_watch_path())
-    notes = quartermaster_role.check_notes(loaded, env, home) + ignored_settings(loaded)
+    notes = [*captain_names.check_policy(stored, env["FLEET_MONITOR_FLEET"], env), *armada_policy.notes(loaded),
+             *quartermaster_role.check_notes(loaded, env, home), *ignored_settings(loaded)]
     extra = "".join(f"{note}\n" for note in notes)
     return f"policy OK: {store.policy_path}\n{extra}"
 

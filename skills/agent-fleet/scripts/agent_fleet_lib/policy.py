@@ -123,7 +123,8 @@ def _filled(policy: dict) -> dict:
 
 def _semantic_errors(policy: dict) -> list[str]:
     """Return the rules the JSON Schema subset cannot state."""
-    captains = [] if budget_only(policy) else _captain_errors(armada_policy.captains(policy))
+    crewless = budget_only(policy) or armada_policy.admiral_only(policy)
+    captains = [] if crewless else _captain_errors(armada_policy.captains(policy))
     errors = captains + armada_policy.errors(policy)
     hang_file = policy["hang_watch"]["file"]
     if not hang_file or Path(hang_file).name != hang_file:

@@ -53,6 +53,8 @@ def recipients(env: Mapping[str, str], home: Path, admiral_only: bool,
         admiral = admiral_role.name(loaded)
         if admiral and configs:
             found.setdefault(admiral.casefold(), (admiral, configs[0][1]))
+        elif admiral:
+            print(f"Warning: cannot notify admiral {admiral}: fleet {fleet} has no captain work area", file=err)
         if not admiral_only:
             for name, config in configs:
                 found.setdefault(name.casefold(), (name, config))

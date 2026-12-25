@@ -7,7 +7,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import TextIO
 
-from . import budget_watch_setup, cli_tolerance, units
+from . import budget_watch_setup, captain_names, cli_tolerance, units
 from .errors import EXIT_ERROR, FleetError
 from .herdr import Runner
 from .meta_repo import Git, Run, default_run
@@ -79,6 +79,7 @@ def run(args: object, io: Io) -> int:
                 workers=captain_workers(io.env, settings.fleet, work_root))
     check_agent_clis(io.which, settings, report)
     check_names(settings, report)
+    captain_names.check_setup(io.env, settings.fleet, work_root, settings.agents, report)
     layout = layout_for(work_root, settings.paths)
     check_inboxes(layout, settings, args.dry_run, report)
     layout = layout_for(work_root, settings.paths)
@@ -87,7 +88,8 @@ def run(args: object, io: Io) -> int:
     check_task_board(layout, report, settings.standalone)
     check_decision_log(layout, io.env, report)
     check_work_log(layout, report)
-    check_daemon(io.system, io.unit_run, settings.fleet, report, settings.standalone)
+    check_daemon(io.system, io.unit_run, settings.fleet, report, settings.standalone,
+                 declined=settings.setup.get("fleet_monitor") == "declined")
     budget_watch_setup.check(io.system, io.unit_run, settings.fleet, env=io.env, home=user_home(io.env),
                              report=report)
     if io.skills_checkout is not None:

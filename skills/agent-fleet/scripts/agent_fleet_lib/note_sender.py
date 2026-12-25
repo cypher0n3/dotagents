@@ -40,6 +40,8 @@ def identify(pane: str, seats: list[Seat], policy: dict, quartermaster: str | No
     if seat is None:
         raise FleetError(f"{REFUSED}; pane {pane} is not a live agent")
     captains = policy["captains"]
+    if not captains:
+        raise FleetError(f"{REFUSED}; the fleet's policy has no captain whose fleet log can record it")
     folded = seat.name.casefold()
     captain = unique_named(captains, seat.name, lambda item: item["name"], FleetError)
     if captain is not None:
