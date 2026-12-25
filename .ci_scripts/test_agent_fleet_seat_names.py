@@ -166,6 +166,44 @@ class UnrestoredTests(SeatNameCase):
                                                            encoding="utf-8")
 
 
+class ExitedSeatTests(SeatNameCase):
+    def stop_coder(self) -> None:
+        """Leave the coder's pane as agent stop does: out of the agent listing, holding only its shell."""
+        self.world.agents = self.world.agents[:1]
+        self.world.panes = {"w1:p1", "w1:p2"}
+        self.world.shells = {"w1:p2"}
+
+    def test_a_stopped_seat_whose_shell_pane_remains_loses_its_anchor(self) -> None:
+        self.tick()
+        self.stop_coder()
+        self.tick(4000)
+        self.assertNotIn("coder", self.daemon.state["seat_anchor"])
+        self.assertIn("captain", self.daemon.state["seat_anchor"])
+        self.assertFalse(any(warning.startswith("seat-name-unrestored") for warning in self.warnings()))
+
+    def test_an_unlisted_seat_whose_shell_pane_remains_loses_its_anchor(self) -> None:
+        self.tick()
+        self.daemon.state["seat_anchor"]["helper"] = {**self.daemon.state["seat_anchor"]["coder"], "pane_id": "w1:p3"}
+        self.world.panes = {"w1:p1", "w1:p2", "w1:p3"}
+        self.world.shells = {"w1:p3"}
+        self.tick(4000)
+        self.assertNotIn("helper", self.daemon.state["seat_anchor"])
+
+    def test_an_anchor_from_another_server_is_kept(self) -> None:
+        self.tick()
+        self.stop_coder()
+        self.instance = RESTARTED
+        self.tick(4000)
+        self.assertIn("coder", self.daemon.state["seat_anchor"])
+
+    def test_an_anchored_pane_not_at_its_shell_keeps_the_anchor(self) -> None:
+        self.tick()
+        self.world.agents = self.world.agents[:1]
+        self.world.panes = {"w1:p1", "w1:p2"}
+        self.tick(4000)
+        self.assertIn("coder", self.daemon.state["seat_anchor"])
+
+
 class MigrationTests(SeatNameCase):
     def test_a_saved_captain_anchor_map_is_read_as_seat_anchor(self) -> None:
         anchor = {"server_instance": INSTANCE, "pane_id": "w1:p2", "terminal_id": "term_1", "kind": "claude",

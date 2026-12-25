@@ -190,7 +190,8 @@ def snapshot(ctx: Context, captain: dict, record: dict, captain_seat: Seat, warn
     """Read the captain's agents into a Snapshot beside the board's tasks."""
     seats = scope(ctx, captain)
     elsewhere = {seat.pane for seat in ctx.seats} - {seat.pane for seat in seats}
-    record["agents"], agents = track(record.get("agents") or {}, seats, ctx.herdr.panes, elsewhere)
+    record["agents"], agents = track(record.get("agents") or {}, seats, ctx.herdr.panes, elsewhere,
+                                     ctx.herdr.at_shell)
     agents = [replace(agent, state="blocked") if reads_blocked(ctx, agent) else agent for agent in agents]
     agents = lifetimes.hang_agents(ctx.agent_entries, agents, tasks)
     return Snapshot(now=ctx.now, tasks=tasks, captain_state=captain_seat.state,

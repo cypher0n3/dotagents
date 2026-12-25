@@ -77,6 +77,7 @@ The daemon SHALL validate its policy at write time, at daemon start, and on ever
 The daemon SHALL treat an unreachable herdr or a missing captain as a skip with backoff, not as a daemon exit, and SHALL stop only on configuration-fatal errors, with a distinct exit status that the service unit does not restart.
 The daemon SHALL track agents for its hang and idle watch by agent name, and SHALL fall back to pane IDs when herdr loses agent detection for a kind.
 The daemon SHALL NOT fall back to the pane ID of an agent that herdr's agent list still shows outside the captain's scope, and SHALL drop that agent's tracked state.
+The daemon SHALL NOT fall back to the pane ID of an agent whose pane holds only its shell, as after `fleet_agents.py agent stop` or any other exit, SHALL drop that agent's tracked state, and SHALL NOT report it as stalled.
 
 ### R-FLEET-008: Wake Reasons
 
@@ -731,6 +732,7 @@ The daemon SHALL remember the R-FLEET-064 anchor of every seat it finds by herdr
 When a remembered seat's name is missing from the listing, the daemon SHALL rename one unnamed pane to it with `herdr agent rename`: the pane its anchor identifies on the same herdr server instance, or otherwise, such as after a server restart, the one unnamed pane whose kind and working directory equal the anchor's, or, when several do, the one of them whose pane id equals the anchor's.
 It SHALL do so on its first tick after start and on every tick that notices a missing name.
 A missing name with no such pane, with more than one that its pane id cannot narrow to one, or whose rename fails SHALL be reported once per episode in the captain's next wake and in the fleet event log, and the daemon SHALL NOT guess.
+When a remembered seat's name is missing and the pane its anchor identifies on the same herdr server instance holds only its shell, the daemon SHALL drop that anchor instead of restoring the name.
 
 Rationale: Herdr agent names do not survive a server restart, and sends, status, and relaunch address seats by name.
 

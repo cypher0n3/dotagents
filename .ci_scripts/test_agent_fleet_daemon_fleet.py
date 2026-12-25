@@ -48,6 +48,19 @@ class TrackingTests(DaemonCase):
         state = yamlio.plain(yamlio.load_mapping(self.state / "state.yaml"))
         self.assertNotIn("coder", state["captains"]["captain"]["agents"])
 
+    def test_a_stopped_seat_whose_shell_pane_remains_is_dropped_not_stall_watched(self) -> None:
+        self.world.agents[1] = agent("w1:p2", "coder", status="working")
+        self.board([])
+        self.run_ticks()
+        self.world.agents = self.world.agents[:1]
+        self.world.panes = {"w1:p1", "w1:p2"}
+        self.world.shells = {"w1:p2"}
+        self.world.advance(1800)
+        self.run_ticks()
+        self.assertFalse(any(reason.startswith("stall-likely") for reason in self.last().get("reasons", [])))
+        state = yamlio.plain(yamlio.load_mapping(self.state / "state.yaml"))
+        self.assertNotIn("coder", state["captains"]["captain"]["agents"])
+
     def test_agent_moved_to_another_workspace_is_dropped_not_stall_watched(self) -> None:
         self.world.agents[1] = agent("w1:p2", "coder", status="working")
         self.board([])

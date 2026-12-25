@@ -34,12 +34,13 @@ def label(key: str, pane: str) -> str:
 
 
 def track(saved: dict[str, dict], seats: list[Seat], panes: Callable[[], set[str]],
-          elsewhere: set[str]) -> tuple[dict, list[Tracked]]:
+          elsewhere: set[str], at_shell: Callable[[str], bool]) -> tuple[dict, list[Tracked]]:
     """Return the carried-over agent state and the agents watched this tick.
 
     A saved agent whose name vanished but whose pane holds a new name moves to that name; one whose pane still
     exists without an agent is kept by pane ID; one whose pane herdr lists as an agent outside these seats
-    (elsewhere), such as one moved to another workspace, or whose name and pane are both gone, is dropped.
+    (elsewhere), such as one moved to another workspace, whose pane holds only its shell (at_shell), as after
+    agent stop, or whose name and pane are both gone, is dropped.
     """
     by_pane = {seat.pane: seat for seat in seats}
     current = {seat_key(seat): seat for seat in seats}
@@ -60,7 +61,7 @@ def track(saved: dict[str, dict], seats: list[Seat], panes: Callable[[], set[str
             carried.setdefault(seat_key(by_pane[pane]), record)
         else:
             live_panes = panes() if live_panes is None else live_panes
-            if pane in live_panes and pane not in elsewhere:
+            if pane in live_panes and pane not in elsewhere and not at_shell(pane):
                 carried[key] = record
                 fallback.append(Tracked(key, pane, str(record.get("kind", "")), "unknown", fallback=True))
     watched = [Tracked(seat_key(seat), seat.pane, seat.kind, seat.state) for seat in seats]
