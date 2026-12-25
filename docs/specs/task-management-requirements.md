@@ -221,6 +221,19 @@ A command that moves a done task to another status SHALL remove its `completed` 
 
 A command that moves a blocked task to another status SHALL remove its `blocked_reason`.
 
+### R-TODOS-110: Backdated Tasks
+
+`add` SHALL let a user record a task at a past time, and a task recorded this way SHALL carry a mark, shown by `show`, that it was recorded after the fact and when it was recorded.
+
+### R-TODOS-111: Backdated Status Changes
+
+`update`, `done`, and `start` SHALL let a user date a status change at a past time, and SHALL add each change dated this way to an append-only list on the task, shown by `show`, with the same mark.
+
+### R-TODOS-112: Backdated Times Refused
+
+A command given a future time, or a time for a status change earlier than one the task already holds, SHALL exit with code 1 and change nothing.
+A day given without a time SHALL mean the start of that day in UTC.
+
 ### R-TODOS-038: Done Shortcut
 
 `done` SHALL set the task's status to `done`.

@@ -71,15 +71,19 @@ def setup_arg_parser() -> cli_tolerance.TolerantParser:
     add.add_argument("--id", help="Custom task ID (generated from the title if omitted)")
     add.add_argument("--parent", help="Parent task ID (creates a subtask)")
     _add_field_args(add, update=False)
+    _add_past_time(add, "the task was really created, and completed with --status done")
 
     upd = _command(sub, "update", "Update a task's fields", task_id=True, synonyms=_STATE, epilog=ref_help.UPDATE)
     upd.add_argument("--new-id", help="Rename the task ID (rewrites depends_on references)")
     upd.add_argument("--title", type=_free_text("--title"), help="New task title")
     upd.add_argument("--created", help="Created timestamp, ISO 8601 with time zone (empty string to clear)")
     _add_field_args(upd, update=True)
+    _add_past_time(upd, "the status really changed")
 
-    _command(sub, "done", "Mark a task done and stamp its completion time", task_id=True)
-    _command(sub, "start", "Mark a task in_progress", task_id=True)
+    done = _command(sub, "done", "Mark a task done and stamp its completion time", task_id=True)
+    _add_past_time(done, "the task was really done")
+    start = _command(sub, "start", "Mark a task in_progress", task_id=True)
+    _add_past_time(start, "the task was really started")
 
     rem = _command(sub, "remove", "Remove a task", task_id=True)
     rem.add_argument("--recursive", action="store_true", help="Also remove its subtasks")
@@ -130,6 +134,13 @@ def _command(
     if dry_run:
         cmd.add_argument("--dry-run", action="store_true", help="Show what would change without writing")
     return cmd
+
+
+def _add_past_time(cmd: argparse.ArgumentParser, what: str) -> None:
+    """Add the --at flag, which backdates what the command records."""
+    cmd.add_argument("--at", metavar="TIMESTAMP",
+                     help=f"Backfill only: when {what}, a past timestamp or UTC date; the record is marked "
+                          "historical: true with recorded_at, the time it was written")
 
 
 def _add_field_args(cmd: argparse.ArgumentParser, update: bool) -> None:

@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import argparse
 import sys
+from datetime import datetime, timezone
 from pathlib import Path
 
 # Run as a script, this directory is not on the import path, so add it for todos_lib.
@@ -17,7 +18,7 @@ from todos_lib.basic_commands import add_todo, init_file, remove_todo
 from todos_lib.cli_parser import setup_arg_parser
 from todos_lib.io_ops import get_default_path
 from todos_lib.list_show import list_todos, show_todo
-from todos_lib.mutations import check_date
+from todos_lib.mutations import check_date, wanted_status
 from todos_lib.ref_commands import config_command, refs_command
 from todos_lib.ref_config import check_flags
 from todos_lib.update_command import update_todo
@@ -39,17 +40,29 @@ def check_arguments(parser: argparse.ArgumentParser, args: argparse.Namespace) -
                 check_date(args.due, "--due")
         except ValueError as e:
             parser.error(str(e), 1)
+    if getattr(args, "at", None) is not None:
+        _check_past_time(parser, args)
     if args.command in ("update", "meta") and args.created:
         cli_tolerance.normalise_timestamp(parser, args, "--created")
     if args.command == "config":
         check_flags(parser, args)
 
 
+def _check_past_time(parser: argparse.ArgumentParser, args: argparse.Namespace) -> None:
+    """Normalise --at, and report an update that gives it no status change to date."""
+    cli_tolerance.normalise_past_timestamp(parser, args, "--at", datetime.now(timezone.utc))
+    if args.command == "update":
+        if wanted_status(args) is None:
+            parser.error("--at dates a status change; give it with --status or --blocked-reason", 1)
+        if args.created is not None:
+            parser.error("--at cannot be combined with --created", 1)
+
+
 def run_command(args: argparse.Namespace) -> int:
     """Run the parsed command on its todos file; each mutating command holds the file's lock from load to write."""
     path = args.file or get_default_path()
     if args.command in _STATUS_SHORTCUTS:
-        status_args = argparse.Namespace(status=_STATUS_SHORTCUTS[args.command])
+        status_args = argparse.Namespace(status=_STATUS_SHORTCUTS[args.command], at=args.at)
         return update_todo(path, args.task_id, status_args, args.dry_run)
     handlers = {
         "init": lambda: init_file(path, args.title),

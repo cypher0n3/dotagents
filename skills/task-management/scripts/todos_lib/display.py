@@ -65,10 +65,16 @@ def _print_task_metadata(task: dict[str, Any], todo: Todo, prefix: str, refs_sho
         print(f"{prefix}  Requires human review: Yes")
     if todo.created:
         print(f"{prefix}  Created: {todo.created.isoformat()}")
+    if "historical" in task:
+        print(f"{prefix}  Historical: recorded {task['recorded_at']}")
     if "completed" in task:
         completed = parse_datetime(task["completed"])
         if completed:
             print(f"{prefix}  Completed: {completed.isoformat()}")
+    if task.get("status_history"):
+        print(f"{prefix}  Status history:")
+        for change in task["status_history"]:
+            print(f"{prefix}    - {change['status']} at {change['at']} (historical, recorded {change['recorded_at']})")
 
 
 def _print_refs(held: list[tuple[dict, str | None]], settings: Any, prefix: str) -> None:

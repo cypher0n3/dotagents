@@ -137,6 +137,15 @@ step 0 'status=pending, completed timestamp removed' update write-tests --status
 step 0 'completed=now' 'done' design-v2
 step 0 'design-v2' list --status 'done'
 
+# Past times
+step 0 'id: old-work' add "Old work" --id old-work --at 2026-01-05
+step 0 'status=in_progress at 2026-01-06T09:00:00Z' start old-work --at 2026-01-06T09:00
+step 0 'completed=2026-01-07T00:00:00Z' 'done' old-work --at 2026-01-07
+step 0 'Status history' show old-work
+step 1 'is before' update old-work --status pending --at 2026-01-01
+step 1 'in the future' add "Later" --at 2999-01-01
+step 1 'status change' update old-work --at 2026-01-08
+
 # Move
 step 0 'subtask of wait' move write-tests --parent wait
 step 0 'already a subtask' move write-tests --parent wait

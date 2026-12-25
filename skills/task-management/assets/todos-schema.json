@@ -31,6 +31,13 @@
       "additionalProperties": false,
       "properties": {"kind": {"$ref": "#/$defs/name"}, "tracker": {"$ref": "#/$defs/name"}, "id": {"type": "string", "minLength": 1}, "url": {"type": "string", "minLength": 1}}
     },
+    "past_status": {
+      "type": "object",
+      "required": ["status", "at", "historical", "recorded_at"],
+      "additionalProperties": false,
+      "properties": {"status": {"$ref": "#/$defs/status"}, "at": {"type": "string", "format": "date-time"}, "historical": {"const": true}, "recorded_at": {"type": "string", "format": "date-time"}}
+    },
+    "status": {"type": "string", "enum": ["pending", "in_progress", "blocked", "done", "cancelled"]},
     "task": {
       "type": "object",
       "required": ["title"],
@@ -38,7 +45,7 @@
         "id": {"type": "string"},
         "title": {"type": "string", "minLength": 1},
         "description": {"type": "string"},
-        "status": {"type": "string", "enum": ["pending", "in_progress", "blocked", "done", "cancelled"]},
+        "status": {"$ref": "#/$defs/status"},
         "priority": {"type": "string", "enum": ["low", "medium", "high", "critical"]},
         "assignee": {
           "oneOf": [
@@ -57,7 +64,10 @@
         "refs": {"type": "array", "items": {"$ref": "#/$defs/ref"}},
         "due": {"type": "string", "format": "date"},
         "created": {"type": "string", "format": "date-time"},
+        "historical": {"const": true},
+        "recorded_at": {"type": "string", "format": "date-time"},
         "completed": {"type": "string", "format": "date-time"},
+        "status_history": {"type": "array", "items": {"$ref": "#/$defs/past_status"}},
         "blocked_reason": {"type": "string"},
         "subtasks": {"type": "array", "items": {"$ref": "#/$defs/task"}}
       }
