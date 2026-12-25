@@ -16,6 +16,8 @@ _TIMESTAMP = re.compile(
     r"(\d{4})-(\d{2})-(\d{2})[Tt ](\d{2}):(\d{2})(?::(\d{2})(?:\.\d{1,9})?)?"
     r"(?:(?P<utc>[Zz])|(?P<sign>[+-])(?P<hours>\d{2}):?(?P<minutes>\d{2})|\+(?P<plus_hours>\d{2}))?")
 
+_DATE = re.compile(r"\d{4}-\d{2}-\d{2}")
+
 
 def fold_choice(choices: Sequence[Any]) -> Callable[[str], Any]:
     """Return a type callable that maps a value to the one choice equal to it ignoring case."""
@@ -92,6 +94,20 @@ def normalise_timestamp(parser: Any, args: argparse.Namespace, switch: str) -> N
     if value != text:
         note_default(sys.stderr, switch, value)
         setattr(args, dest, value)
+
+
+def normalise_past_timestamp(parser: Any, args: argparse.Namespace, switch: str, now: datetime) -> None:
+    """Normalise a switch that dates a backdated record: a timestamp, or a date for the start of that UTC day.
+
+    A time after now is a usage error (exit 1).
+    """
+    dest = switch[2:].replace("-", "_")
+    text = getattr(args, dest)
+    if _DATE.fullmatch(text.strip()):
+        setattr(args, dest, f"{text.strip()} 00:00")
+    normalise_timestamp(parser, args, switch)
+    if parse_timestamp(getattr(args, dest)) > now:
+        parser.error(f"argument {switch}: invalid timestamp {text!r}: it is in the future", 1)
 
 
 def note_default(stream: TextIO, switch: str, value: object) -> bool:
