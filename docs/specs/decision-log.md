@@ -88,7 +88,9 @@ A card is a mapping with these keys, written in this order:
 - `status`: one of `open`, `answered`, `withdrawn`, or `superseded`.
 - `requester`: optional; who opened the card, such as `captain` or `fleet-monitor`.
 - `blocks`: optional; a list of unique, non-empty identifiers of the work this card blocks, such as task-management task IDs.
-- `created`: the timestamp the card was added.
+- `created`: the timestamp the card was added; for a historical card, the past time given with `--at`; see [Historical Cards](#historical-cards).
+- `historical`: optional, `true` only on a card added with `--at`.
+- `recorded_at`: present exactly when `historical` is, the timestamp the card was really added.
 - `answer`: present only when `status` is `answered`; see [Answers](#answers).
 - `revisions`: optional; the card's earlier answers, oldest first; see [Answer Revisions](#answer-revisions).
 - `closed`: present only when `status` is `withdrawn` or `superseded`; see [Closing a Card](#closing-a-card).
@@ -239,6 +241,20 @@ A `closed` mapping holds:
 - `superseded_by`: present only when `status` is `superseded`; the letter of the card that replaces this one, which must exist in the file.
 - `at`: the timestamp the card closed.
 
+### Historical Cards
+
+Traces To: R-FLEET-240
+
+`add --at TIMESTAMP` moves a card kept elsewhere into the log at the time it was really opened, matching the work log's [Historical Entries](work-log.md#historical-entries).
+It is for backfill only, and the switch's help says so.
+
+- The value, and the refusal of a future time, are those of [Past Times](cli-tolerance.md#past-times).
+- `created` is the time given, and the card holds `historical: true` and `recorded_at`, the current time.
+- The card takes the next letter and goes at the end of `open`, whatever its date, and no existing card changes.
+- A `--deadline` duration still counts from the current time.
+- `show` prints `historical` and `recorded_at` as stored, a `list` summary holds both, and `export` prints a `Historical: dated <created>, recorded <recorded_at>` line.
+- Its answer needs no other switch: `answer` takes `--evidence-when` for the time the words were given, and its `at` stays the time it was recorded.
+
 ### Idempotency Keys
 
 A key lets an automated requester open a card once and close it later without tracking the letter.
@@ -276,6 +292,7 @@ It fails when the file already exists; it checks that while holding the lock, so
 - `--owner NAME` and `--context TEXT` are optional on a decision.
 - `--session NAME`, `--parent LETTER`, and `--follows LETTER` place the card; see [Sessions](#sessions).
 - `--requester NAME`, `--blocks ID ...`, and `--key KEY` are optional.
+- `--at TIMESTAMP` backdates the card; see [Historical Cards](#historical-cards).
 
 The output names the card's letter, its `ask` label when the new card is in a session, and whether it was created, as `created: true`, or already open under the same key or as the same retried request, as `created: false`, in which case it names only the letter.
 
@@ -393,6 +410,7 @@ It checks the shape and types of the file and of every card.
 The tool checks what the schema subset cannot express:
 
 - Letters are unique across both sections.
+- A card holds both `historical` and `recorded_at`, or neither.
 - Ruling numbers are unique, and none exceeds `meta.last_ruling`.
 - At most one open card holds each key.
 - A card's `answer` appears only when it is answered, `revisions` only beside an `answer`, and `closed` only when it is withdrawn or superseded.
@@ -421,5 +439,6 @@ The skill implements these parts of the agent fleet specification and requiremen
 - [R-FLEET-089: Escaped Line Breaks Are Read as Line Breaks](agent-fleet-requirements.md#r-fleet-089-escaped-line-breaks-are-read-as-line-breaks)
 - [R-FLEET-091: Retried Adds Return the Existing Item](agent-fleet-requirements.md#r-fleet-091-retried-adds-return-the-existing-item)
 - [R-FLEET-094: Hand-Edited Tool Files Are Repaired](agent-fleet-requirements.md#r-fleet-094-hand-edited-tool-files-are-repaired)
+- [R-FLEET-240: Backdated Decision Cards](agent-fleet-requirements.md#r-fleet-240-backdated-decision-cards)
 - [R-FLEET-011: Operator Decision Queue](agent-fleet-requirements.md#r-fleet-011-operator-decision-queue)
 - [R-FLEET-035: Peer Messages Are Not Approval](agent-fleet-requirements.md#r-fleet-035-peer-messages-are-not-approval)

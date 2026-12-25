@@ -99,6 +99,8 @@ def _check_card(card: dict[str, Any], section: str) -> None:
     letter, status = card["letter"], card["status"]
     if section == "answered" and status == "open":
         raise DecisionLogError(f"Card {letter} is archived but still open")
+    if ("historical" in card) != ("recorded_at" in card):
+        raise DecisionLogError(f"Card {letter} must hold both historical and recorded_at, or neither")
     if ("answer" in card) != (status == "answered"):
         raise DecisionLogError(f"Card {letter} must hold an answer exactly when it is answered")
     if ("closed" in card) != (status in ("withdrawn", "superseded")):

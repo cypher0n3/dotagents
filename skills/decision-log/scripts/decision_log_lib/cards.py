@@ -20,7 +20,7 @@ TIMESTAMP_FORMAT = "%Y-%m-%dT%H:%M:%SZ"
 # The order a card's keys are written in.
 CARD_KEYS = ("letter", "type", "key", "session", "ask", "parent", "follows", "question", "context", "owner",
              "options", "option_history", "recommendation", "silent_default", "status", "requester", "blocks",
-             "created", "answer", "revisions", "closed")
+             "created", "historical", "recorded_at", "answer", "revisions", "closed")
 _LETTER = re.compile(r"[A-Z]+")
 _DURATION = re.compile(r"^(\d+)([mhd])$")
 _DURATION_UNITS = {"m": "minutes", "h": "hours", "d": "days"}
@@ -54,7 +54,7 @@ class Placement:
 
 @dataclass
 class NewCard:
-    """The caller-supplied fields of a card that `add` opens."""
+    """The caller-supplied fields of a card that `add` opens; at, a past timestamp, makes it a historical card."""
 
     question: str
     choices: Choices
@@ -65,6 +65,7 @@ class NewCard:
     requester: str | None = None
     blocks: list[str] = field(default_factory=list)
     key: str | None = None
+    at: str | None = None
 
 
 def timestamp(moment: datetime) -> str:
@@ -234,7 +235,12 @@ def add_card(data: dict[str, Any], new: NewCard, now: datetime, notes: list[str]
 
 
 def _same_request(card: dict[str, Any], new: NewCard) -> bool:
-    """Return whether card holds the type, question, and option texts of new, in the same order."""
+    """Return whether card holds the type, question, and option texts of new, in the same order.
+
+    A historical request matches only a historical card dated at the same time.
+    """
+    if new.at is not None and ("historical" not in card or card["created"] != new.at):
+        return False
     texts = [option["text"] for option in card.get("options", [])]
     return card["type"] == new.type and card["question"] == new.question and texts == new.choices.options
 
@@ -244,7 +250,9 @@ def _build_card(data: dict[str, Any], new: NewCard, letter: str, now: datetime,
     if new.type == "question" and new.choices.default is not None:
         raise ArgumentError("A question has no silent default; promote it to a decision to give one")
     card: dict[str, Any] = {"letter": letter, "type": new.type, "question": new.question, "status": "open",
-                            "created": timestamp(now)}
+                            "created": new.at or timestamp(now)}
+    if new.at is not None:
+        card.update(historical=True, recorded_at=timestamp(now))
     optional = {"key": new.key, "context": new.context, "owner": new.owner, "requester": new.requester,
                 "blocks": list(new.blocks) or None}
     card.update({name: value for name, value in optional.items() if value is not None})
@@ -453,6 +461,7 @@ def _summary(section: str, card: dict[str, Any], now: datetime) -> dict[str, Any
     summary = {"letter": card["letter"], "type": card["type"]}
     summary.update({name: card[name] for name in ("session", "ask", "owner") if name in card})
     summary.update(status=card["status"], section=section, question=card["question"], changed_at=changed_at(card))
+    summary.update({name: card[name] for name in ("historical", "recorded_at") if name in card})
     deadline = card.get("silent_default", {}).get("deadline")
     if deadline is not None:
         summary["deadline"] = deadline

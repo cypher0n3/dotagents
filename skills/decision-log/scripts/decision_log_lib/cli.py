@@ -74,6 +74,9 @@ def build_parser() -> TolerantParser:
     add.add_argument("--requester")
     add.add_argument("--blocks", nargs="+", default=[], help="IDs of the work this card blocks")
     add.add_argument("--key", help="Idempotency key: an open card with this key is reported, not duplicated")
+    add.add_argument("--at", metavar="TIMESTAMP",
+                     help="Backfill only: when the card was really opened, a past timestamp or UTC date; the card is "
+                          "marked historical: true with recorded_at, the time it was written")
 
     listing = sub.add_parser("list", parents=[common], help="List card summaries",
                              synonyms={"--query": "--search", "--state": "--status"})
@@ -223,7 +226,7 @@ def _add(run: Run) -> int:
     new = cards.NewCard(
         question=args.question, choices=_choices(args), type=args.type, owner=args.owner, context=args.context,
         placement=cards.Placement(session=args.session, parent=args.parent, follows=args.follows),
-        requester=args.requester, blocks=args.blocks, key=args.key,
+        requester=args.requester, blocks=args.blocks, key=args.key, at=args.at,
     )
 
     def change(data: dict[str, Any]) -> dict[str, Any]:
@@ -372,6 +375,8 @@ def _check_arguments(parser: TolerantParser, args: argparse.Namespace, now: date
         _default_evidence(parser, args, now)
     if args.command in ("add", "promote") and args.deadline is not None and not cards.is_duration(args.deadline):
         cli_tolerance.normalise_timestamp(parser, args, "--deadline")
+    if args.command == "add" and args.at is not None:
+        cli_tolerance.normalise_past_timestamp(parser, args, "--at", now)
     if args.command == "add" and args.type == "question":
         missing = [switch for switch, value in (("--owner", args.owner), ("--context", args.context)) if not value]
         if missing:

@@ -1067,6 +1067,11 @@ On every wake, a captain SHALL use `decision_log.py list --fleet --status answer
 
 Decision-log listings SHALL support inclusive `--since` and `--until` bounds, alone or combined with existing filters and unchanged status defaults, using the latest answer or closing time for resolved cards and creation time otherwise, including archived cards and showing each matched change date; bounds SHALL accept the existing timestamp forms, UTC dates, or durations ago, and invalid values SHALL be usage errors naming those forms.
 
+### R-FLEET-240: Backdated Decision Cards
+
+The decision log SHALL let a user add a card dated at a past time, and every card added this way SHALL carry a mark, shown wherever the card is read, that it was added after the fact and when it was added.
+The decision log SHALL refuse a future time, SHALL date a card given a day without a time at the start of that day in UTC, and SHALL change no existing card.
+
 ### R-FLEET-122: macOS User Services
 
 The fleet SHALL provide operator-installed launchd user-agent templates for the daemon, five-minute watchdog, hourly quartermaster hygiene, and half-hourly seat watch, with explicit executable search paths, matching shell XDG roots, fleet-state logs, and separate manual-start and login-start choices.
