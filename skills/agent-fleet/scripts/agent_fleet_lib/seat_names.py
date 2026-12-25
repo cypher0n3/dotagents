@@ -35,6 +35,7 @@ def restore(ctx: Context, captain: dict) -> list[str]:
     The captain's own anchor is written by its lookup, so only the other seats are anchored here.
     """
     ctx.seats = [replace(seat, name=ctx.renamed.get(seat.pane, seat.name)) for seat in ctx.seats]
+    _drop_exited(ctx)
     missing = []
     for name in seat_names(ctx, captain):
         named = [seat for seat in ctx.seats if seat.name.casefold() == name.casefold()]
@@ -58,6 +59,17 @@ def restore(ctx: Context, captain: dict) -> list[str]:
         warnings += _restore_one(ctx, name, how, seats, claims)
         warnings += _session_change(ctx, name, captain["name"], how)
     return warnings
+
+
+def _drop_exited(ctx: Context) -> None:
+    """Drop the anchor of each unlisted name whose pane on this server holds only its shell, as after agent stop."""
+    listed = {seat.name.casefold() for seat in ctx.seats if seat.name}
+    for name, anchor in list(ctx.anchors.items()):
+        if name.casefold() in listed or not anchor.get("server_instance"):
+            continue
+        if anchor["server_instance"] == captain_find.current_instance(ctx).value and \
+                ctx.herdr.at_shell(str(anchor.get("pane_id", ""))):
+            del ctx.anchors[name]
 
 
 def _remember(ctx: Context, name: str, seat: Seat) -> None:

@@ -438,6 +438,8 @@ The hang watch reuses the stall hash with each kind's `stall_ignore`, the name m
 - An instance serves every captain in its `captains` list, which is how the quartermaster watches every captain on a host; each captain's long wakes go to that captain's `inbox`.
 - Wakes are batched per captain: every stall and blocked reason for that captain's watched agents in a tick goes into one logical wake, and the daemon sends at most one wake per captain per `hang_watch.min_minutes_between_wakes` (default 30).
   A pane that looks idle is read before it is called idle, since a stalled agent can look finished.
+- The pane-ID fallback keeps a saved agent whose name vanished only while its pane's foreground process group is not its shell, by `herdr pane process-info`; a pane back at its shell prompt means the agent exited, as after `fleet_agents.py agent stop`, so its tracked state is dropped and it never yields `stall-likely`.
+  When `process-info` cannot be read, the fallback is kept, as before.
 
 A duty wake instance has a `schedule` of duties and a `quartermaster` or `admiral` identity.
 Each timed duty's tool runs from a systemd user timer and writes its result file under an XDG state path; the daemon wakes the assigned role with pointers to the result files, which that role only reads.
@@ -1107,6 +1109,7 @@ It considers only unnamed seats, and never a pane that another missing name also
 Exactly one seat is renamed with `herdr agent rename <pane> <name>`, the daemon treats it as named for the rest of the tick, and the captain's wake warns `seat-name-restored: <name> on <pane> by <anchor | kind and cwd | kind, cwd, and pane id>`.
 No seat, more than one with no tie broken by pane id, a pane two names claim, a failed rename, or a herdr without `agent rename` is reported once per episode as `seat-name-unrestored: <name>: <why>`, in the captain's next wake and as one fleet event-log line; the daemon never guesses, and the episode ends when the name is listed again.
 The daemon tries on every tick, so its first tick after start restores names lost while it was down.
+Every tick, before that check, the daemon drops the `seat_anchor` entry of any name no seat in the listing carries when the anchor's `server_instance` equals the current instance and its `pane_id` is at its shell prompt under the fallback rule of the hang watch; the agent has exited, so no seat remains to restore, and a stopped seat leaves no anchor behind.
 
 ### Optional Hierarchy and Role Resolution
 

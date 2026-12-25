@@ -148,6 +148,7 @@ class FleetWorld:
         self.tails: dict[str, str] = {}
         self.screens: dict[str, str] = {}
         self.panes: set[str] = set()
+        self.shells: set[str] = set()
         self.dead_screens: set[str] = set()
         self.herdr_down = False
         self.send_results: list[tuple[int, dict]] = []
@@ -198,6 +199,8 @@ class FleetWorld:
             return json.dumps({"result": {"tabs": self.tabs}})
         if argv[:2] == ["pane", "list"]:
             return json.dumps({"result": {"panes": [{"pane_id": pane} for pane in sorted(self.panes)]}})
+        if argv[:3] == ["pane", "process-info", "--pane"] and argv[3] in self.shells:
+            return json.dumps({"result": {"process_info": {"shell_pid": 42, "foreground_process_group_id": 42}}})
         if argv[:2] == ["pane", "read"] and argv[3:5] == ["--source", "visible"]:
             if argv[2] in self.dead_screens:
                 raise herdr.HerdrUnavailable(f"cannot read {argv[2]}")

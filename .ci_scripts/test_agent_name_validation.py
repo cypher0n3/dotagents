@@ -91,7 +91,7 @@ class TrackingNameTests(unittest.TestCase):
     def test_tracking_carries_same_name_state_to_a_new_pane_without_case(self):
         seat = lib("herdr").Seat("w1:p1", "juniper", "codex", "idle", "w1", "")
         saved = {"Juniper": {"pane": "w1:p0", "since": 1}}
-        carried, tracked = lib("tracking").track(saved, [seat], set, set())
+        carried, tracked = lib("tracking").track(saved, [seat], set, set(), lambda _pane: False)
         self.assertEqual(carried["juniper"]["since"], 1)
         self.assertEqual(carried["juniper"]["pane"], "w1:p1")
         self.assertEqual(tracked[0].key, "juniper")
@@ -99,14 +99,14 @@ class TrackingNameTests(unittest.TestCase):
     def test_tracking_pane_fallback_keys_remain_opaque(self):
         seat = lib("herdr").Seat("w1:p0", "", "codex", "idle", "w1", "")
         saved = {"pane:w1:P0": {"pane": "w1:P0", "since": 1}}
-        carried, _ = lib("tracking").track(saved, [seat], set, set())
+        carried, _ = lib("tracking").track(saved, [seat], set, set(), lambda _pane: False)
         self.assertNotIn("since", carried["pane:w1:p0"])
 
     def test_tracking_refuses_case_colliding_live_names(self):
         seats = [lib("herdr").Seat(f"w1:p{number}", name, "codex", "idle", "w1", "")
                  for number, name in enumerate(("Juniper", "JUNIPER"), 1)]
         with self.assertRaises(lib("errors").FleetError) as caught:
-            lib("tracking").track({}, seats, set, set())
+            lib("tracking").track({}, seats, set, set(), lambda _pane: False)
         self.assertIn("Juniper", str(caught.exception))
         self.assertIn("JUNIPER", str(caught.exception))
 

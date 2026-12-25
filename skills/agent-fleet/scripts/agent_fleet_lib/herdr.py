@@ -135,6 +135,18 @@ class Herdr:
             raise HerdrUnavailable("herdr pane process-info printed no process_info object")
         return info
 
+    def at_shell(self, pane: str) -> bool:
+        """Return whether the pane's foreground process group is its shell, so its agent has exited.
+
+        An unreadable process-info reads as not at the shell, so a pane is never dropped on a failed read.
+        """
+        try:
+            info = self.process_info(pane)
+        except HerdrUnavailable:
+            return False
+        shell = info.get("shell_pid")
+        return shell is not None and shell == info.get("foreground_process_group_id")
+
     def start_kinds(self) -> set[str]:
         """Return the kind names `herdr agent start --help` lists."""
         text = self._run(["agent", "start", "--help"])
