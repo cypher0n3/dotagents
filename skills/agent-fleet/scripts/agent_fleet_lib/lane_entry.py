@@ -18,6 +18,7 @@ from fleet_config import unique_named
 
 from . import agent_live, board, fleet_config, kinds, locked_file, session_move
 from .errors import FleetError
+from .herdr import Seat
 from .paths import config_dir
 from .policy import PolicyStore, board_path, set_key
 from .watchlist import WatchEdit, edit_watch, entry_key, load_watch
@@ -246,11 +247,16 @@ def _plan_watch(plan: Plan) -> None:
             plan.steps.append(f"watch: {captain} {plan.old} to {plan.peer}")
 
 
-def _check_running(io, config, plan: Plan) -> None:
+def live_seats(io, kinds_map: dict, subject: str, *, name: str | None = None) -> list[Seat]:
+    """Return the live seats, all or those named name; a failed read never passes for a stopped subject."""
     try:
-        live = agent_live.seats(io, kinds.load_kinds(config.kinds), name=plan.source)
+        return agent_live.seats(io, kinds_map, name=name)
     except FleetError as error:
-        raise FleetError(f"cannot confirm {plan.source} is stopped: {error}") from error
+        raise FleetError(f"cannot confirm {subject} is stopped: {error}") from error
+
+
+def _check_running(io, config, plan: Plan) -> None:
+    live = live_seats(io, kinds.load_kinds(config.kinds), plan.source, name=plan.source)
     if live:
         raise FleetError(f"{plan.source} is running in pane {live[0].pane}; stop it first with "
                          f"fleet_agents.py agent stop {plan.source}")

@@ -49,19 +49,27 @@ def daemon_pid(run: Callable[[list[str]], Completed], fleet: str, uid: int) -> s
     return "" if code else service_pid(out, target)
 
 
-def daemon_state(run: Callable[[list[str]], Completed], fleet: str, uid: int) -> tuple[bool, bool, str, str]:
-    """Query this user's exact daemon label; missing, denied, timeout, or new formats never assert down."""
-    label = f"fleet-monitor.{fleet}"
+def job_state(run: Callable[[list[str]], Completed], label: str, uid: int) -> tuple[str | None, str]:
+    """Return a job's outer state, "" when it is not loaded, or None when launchd's answer is unreadable, with a
+    description."""
     target = f"gui/{uid}/{label}"
     try:
         code, out, err = run(["launchctl", "print", target])
     except (OSError, subprocess.TimeoutExpired) as error:
         code, out, err = 1, "", str(error)
     if code == 113 and re.search(rf'Could not find service "{re.escape(label)}"', err):
-        return (False, False, f"{target} not loaded",
-                "heartbeat-only on macOS: job not loaded; daemon-down check is skipped")
+        return "", f"{target} not loaded"
     state = service_state(out, target) if not code else ""
     if state:
-        return True, state == "running", f"{target} {state}", ""
-    return (False, False, f"{target} unknown (exit {code}): {err.strip() or out.strip()}",
-            "launchd state unknown; daemon-down check is skipped")
+        return state, f"{target} {state}"
+    return None, f"{target} unknown (exit {code}): {err.strip() or out.strip()}"
+
+
+def daemon_state(run: Callable[[list[str]], Completed], fleet: str, uid: int) -> tuple[bool, bool, str, str]:
+    """Query this user's exact daemon label; missing, denied, timeout, or new formats never assert down."""
+    state, detail = job_state(run, f"fleet-monitor.{fleet}", uid)
+    if state:
+        return True, state == "running", detail, ""
+    if state is None:
+        return False, False, detail, "launchd state unknown; daemon-down check is skipped"
+    return False, False, detail, "heartbeat-only on macOS: job not loaded; daemon-down check is skipped"

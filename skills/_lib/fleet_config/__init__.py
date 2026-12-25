@@ -10,7 +10,7 @@ from .identity import Identity, fleet_name, resolve as resolve_identity
 from .layout import FleetConfigError, FleetSelectionError
 from .meta import MetaSettings
 from .roles import load_roles
-from .name_repair import repair_names
+from .name_repair import rename_key, repair_names
 from .names import unique_named
 from .context import ToolContext
 from .captain import ROUTINE_WORK, captain_name, standalone_captain
@@ -20,5 +20,6 @@ from .loader import (CONFIG_NAME, FleetConfig, check_config_path, check_document
 __all__ = ["FleetSelectionError", "check_legacy", "CONFIG_NAME", "FleetConfig", "FleetConfigError", "check_config_path",
            "check_document", "load",
            "writable_path", "prepare_inbox", "ConfigPlaces", "config_places",
-           "MetaSettings", "load_roles", "fleet_name", "Identity", "resolve_identity", "repair_names", "ToolContext",
+           "MetaSettings", "load_roles", "fleet_name", "Identity", "resolve_identity", "rename_key", "repair_names",
+           "ToolContext",
            "unique_named", "ROUTINE_WORK", "captain_name", "standalone_captain"]
