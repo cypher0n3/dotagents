@@ -63,6 +63,53 @@ class KickoffFleetKeyTests(kickoff_tests.KickoffCase):
         self.assertEqual(code, 0, err)
         self.assertEqual(self.parsed(out)["todos"]["source"], "agents/board.yaml")
 
+    def other_config(self) -> str:
+        """Name alpha in the work root's file, give beta a policy whose captain is coder, and return beta's file."""
+        self.name_fleet_by_key()
+        fleets = Path(self.env["XDG_CONFIG_HOME"]) / "agent-fleet" / "fleets"
+        text = (fleets / "alpha" / "policy.yaml").read_text(encoding="utf-8")
+        self.assertIn("name: boss", text)
+        (fleets / "beta").mkdir()
+        (fleets / "beta" / "policy.yaml").write_text(text.replace("name: boss", "name: coder"), encoding="utf-8")
+        path = self.base / "other" / "fleet-config.yaml"
+        path.parent.mkdir()
+        path.write_text("fleet: beta\nagents:\n  coder:\n    purpose: Works.\n    kind: pi\n", encoding="utf-8")
+        return str(path)
+
+    def test_config_flag_and_variable_name_the_fleet_of_that_file(self) -> None:
+        other = self.other_config()
+        self.assertNotIn("evergreen", self.parsed(self.kick([])[1]))
+        code, out, err = self.kick(["--config", other])
+        self.assertEqual((code, err), (0, ""))
+        self.assertIn("evergreen", self.parsed(out))
+        self.env["AGENT_FLEET_CONFIG"] = other
+        code, out, err = self.kick([])
+        self.assertEqual(code, 0, err)
+        self.assertIn("evergreen", self.parsed(out))
+
+    def test_fleet_flag_and_variable_win_over_the_config_file(self) -> None:
+        other = self.other_config()
+        code, out, err = self.kick(["--config", other, "--fleet", "alpha"])
+        self.assertEqual(code, 0, err)
+        self.assertNotIn("evergreen", self.parsed(out))
+        self.env["FLEET_MONITOR_FLEET"] = "alpha"
+        code, out, err = self.kick(["--config", other])
+        self.assertEqual(code, 0, err)
+        self.assertNotIn("evergreen", self.parsed(out))
+
+    def test_config_flag_ignores_a_broken_work_root_configuration(self) -> None:
+        other = self.other_config()
+        (self.root / "agents" / "fleet-config.yaml").write_text("fleet: [\n", encoding="utf-8")
+        code, out, err = self.kick(["--config", other])
+        self.assertEqual((code, err), (0, ""))
+        self.assertIn("evergreen", self.parsed(out))
+
+    def test_an_invalid_fleet_name_is_reported_and_the_defaults_apply(self) -> None:
+        code, out, err = self.kick(["--fleet", "Alpha"])
+        self.assertEqual(code, 1)
+        self.assertIn("Error: fleet name or configuration unusable, using the defaults: fleet 'Alpha' must match", err)
+        self.assertEqual(self.parsed(out)["todos"]["source"], "agents/_data/todos.yaml")
+
 
 if __name__ == "__main__":
     unittest.main()

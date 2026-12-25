@@ -17,7 +17,7 @@ from .audit import raw_herdr_hits
 from .errors import FleetError
 from .herdr import Herdr, seats
 from .kinds import load_kinds
-from .names import FLEET_SYNONYMS, NoFleetName, fleet_name
+from .names import FLEET_SYNONYMS, require_name
 from .paths import agents_root, config_dir, state_dir, user_home
 from .policy import PolicyStore
 from .wakefile import NO_IDLE
@@ -338,14 +338,16 @@ def fleet_settings(name: str, env: Mapping[str, str], work_root: Path) -> FleetS
     return FleetSettings(name)
 
 
-def _fleet_name(flag: str | None, io: Io, errors: list[str]) -> str:
-    """Return the fleet as names.fleet_name finds it from io.cwd, or "" when none is found or the lookup fails."""
+def _fleet_name(named: str | None, config: fleet_config.FleetConfig, errors: list[str]) -> str:
+    """Return the named fleet, else the loaded configuration's fleet key, or "" when neither is set or usable.
+
+    named is --fleet, which _default_from_env has already filled from $FLEET_MONITOR_FLEET.
+    """
+    name = named or config.fleet
     try:
-        return fleet_name(flag, io.env, io.cwd)[0]
-    except NoFleetName:
-        return ""
+        return require_name("fleet", name) if name else ""
     except FleetError as error:
-        errors.append(f"fleet configuration unusable, using the defaults: {error}")
+        errors.append(f"fleet name or configuration unusable, using the defaults: {error}")
         return ""
 
 
@@ -403,7 +405,7 @@ def main(argv: list[str], io: Io) -> int:
         return error.exit_code
     work_root = config.require_work_root()
     errors = []
-    name = _fleet_name(args.fleet, io, errors)
+    name = _fleet_name(args.fleet, config, errors)
     try:
         settings = fleet_settings(name, io.env, work_root)
     except FleetError as error:
