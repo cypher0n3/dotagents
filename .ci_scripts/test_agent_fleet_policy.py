@@ -56,7 +56,10 @@ class PolicyCliTests(CliCase):
         self.assertTrue((self.dir / "policy.yaml").is_file())
         schema = json.loads((self.dir / "policy.schema.json").read_text(encoding="utf-8"))
         self.assertEqual(schema["title"], "Fleet Monitor Policy")
-        self.assertEqual(self.cli("check"), (0, f"policy OK: {self.dir / 'policy.yaml'}\n", ""))
+        code, out, err = self.cli("check")
+        self.assertEqual((code, err), (0, ""))
+        path = self.dir / "policy.yaml"
+        self.assertTrue(out.startswith(f"policy OK: {path}\nWarning: captains.0.name 'captain' may be"), out)
 
     def test_set_and_get_each_type(self) -> None:
         self.seed()

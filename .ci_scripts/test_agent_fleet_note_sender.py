@@ -48,6 +48,10 @@ class IdentifyTests(unittest.TestCase):
         sender, _ = self.identify("w1:p2")
         self.assertEqual(sender, note_sender.Sender("Coord", "quartermaster", POLICY["captains"][0]))
 
+    def test_an_admiral_with_no_captain_is_refused_for_want_of_a_fleet_log(self) -> None:
+        policy = {"captains": [], "admiral": {"name": "coord"}}
+        self.assertIn("no captain whose fleet log", self.refused("w1:p2", policy=policy))
+
     def test_no_pane_or_an_unknown_pane_is_refused(self) -> None:
         self.assertIn("HERDR_PANE_ID is unset", self.refused(""))
         self.assertIn("pane w5:p5 is not a live agent", self.refused("w5:p5"))

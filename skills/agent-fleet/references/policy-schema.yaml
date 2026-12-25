@@ -229,13 +229,13 @@ properties:
           type: string
       work_area:
         type: string
-        description: Required when captains is empty; project work root for the admiral acting as captain.
+        description: Needed, with the other two acting-captain settings, for the admiral to act as captain when captains is empty; project work root for the admiral acting as captain.
       workspace_id:
         type: string
-        description: Required when captains is empty; herdr workspace of the acting captain.
+        description: Needed, with the other two acting-captain settings, for the admiral to act as captain when captains is empty; herdr workspace of the acting captain.
       worker_workspace_id:
         type: string
-        description: Required when captains is empty; workspace of the acting captain's workers.
+        description: Needed, with the other two acting-captain settings, for the admiral to act as captain when captains is empty; workspace of the acting captain's workers.
       workspace_label:
         type: string
       hygiene:

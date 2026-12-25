@@ -200,11 +200,16 @@ def check_relays(settings: Settings, report: Report) -> None:
     report.add("names", "relays", PRESENT, f"relays: {listed}")
 
 
-def check_daemon(system: str, run: units.Runner, fleet: str | None, report: Report, standalone: bool = False) -> None:
+def check_daemon(system: str, run: units.Runner, fleet: str | None, report: Report, standalone: bool = False, *,
+                 declined: bool = False) -> None:
     """Report the fleet monitor unit with read-only scheduler queries; nothing starts or enables it.
 
     A standalone captain's unit is information only, since only a task force needs it.
+    A declined monitor asks for nothing, so neither its unit nor its boot order is looked up.
     """
+    if declined:
+        report.add("daemon", "fleet-monitor", PRESENT, "declined (setup.fleet_monitor: declined)")
+        return
     if not fleet and standalone:
         report.add("daemon", "fleet-monitor", INFO, f"no fleet name; {STANDALONE_MONITOR}")
         return
@@ -220,7 +225,8 @@ def check_daemon(system: str, run: units.Runner, fleet: str | None, report: Repo
         return
     install = step("The fleet monitor wakes the captain and watches for hangs.",
                    "Install and enable the unit from the skill's templates?",
-                   "Yes, follow references/fleet-monitor-setup.md", "No, not now")
+                   "Yes, follow references/fleet-monitor-setup.md", "No, not now",
+                   "No, and stop asking (record setup.fleet_monitor: declined)")
     if not state.enabled:
         report.add("daemon", "fleet-monitor", MISSING, f"not installed or not enabled: {state.detail}", install)
     elif not state.running:
