@@ -34,6 +34,11 @@ def active(records: list[dict], now: datetime, *, pool: str | None = None,
             and (fleet is None or record["scope"].get("fleet", fleet) == fleet)]
 
 
+def scoped_to(records: list[dict], now: datetime, fleet: str) -> list[dict]:
+    """Return the active records whose scope names fleet."""
+    return [record for record in active(records, now) if record["scope"].get("fleet") == fleet]
+
+
 def selected(records: list[dict], pool: str, kind: str, now: datetime, *, fleet: str | None = None,
              day: str | None = None) -> dict | None:
     """Return a pool rule, preferring the requested fleet's rule over the unscoped one."""
@@ -123,6 +128,17 @@ REPAIR = file_repair.Kind(lock=locked, write=lambda data, path: atomic_write(pat
                               and value.endswith("Z") and len(value) == 20))
 
 
+def _stamped(record: dict, taken: set[str], now: datetime) -> dict:
+    """Return the record with its time and the first free id for its pool, kind, and second, which joins taken."""
+    base = f"{record['pool']}-{record['kind']}-{now.astimezone(timezone.utc):%Y%m%dT%H%M%SZ}"
+    identifier, sequence = base, 1
+    while identifier in taken:
+        sequence += 1
+        identifier = f"{base}-{sequence}"
+    taken.add(identifier)
+    return {**record, "id": identifier, "set_at": fmt(now)}
+
+
 class Store:
     """Serialize read/repair/append transactions with the shared file lock."""
 
@@ -130,14 +146,15 @@ class Store:
         self.path = path
         self.notes = notes
 
-    def load(self, *, missing_ok: bool = True) -> list[dict]:
-        """Read records, saving the original and repairing unambiguous drift under the shared lock."""
-        return self._load(missing_ok=missing_ok)
+    def load(self, *, missing_ok: bool = True, dry_run: bool = False) -> list[dict]:
+        """Read records, saving the original and repairing unambiguous drift under the shared lock; dry_run only
+        reports a repair."""
+        return self._load(missing_ok=missing_ok, dry_run=dry_run)
 
-    def _load(self, *, held: bool = False, missing_ok: bool = True) -> list[dict]:
+    def _load(self, *, held: bool = False, missing_ok: bool = True, dry_run: bool = False) -> list[dict]:
         load = file_repair.load_held if held else file_repair.load_repaired
         try:
-            data = load(self.path, REPAIR, "fleet-budget", self.notes)
+            data = load(self.path, REPAIR, "fleet-budget", self.notes, dry_run=dry_run)
             _check(data)
         except FileNotFoundError as error:
             if missing_ok:
@@ -150,21 +167,28 @@ class Store:
         return data["records"]
 
     def _append(self, make: Callable[[list[dict]], dict], now: datetime) -> dict:
+        return self._append_all(lambda records: [make(records)], now)[0]
+
+    def _append_all(self, make: Callable[[list[dict]], list[dict]], now: datetime) -> list[dict]:
+        """Append every record make returns, in one locked write."""
         with locked(self.path):
             records = self._load(held=True)
-            record = dict(make(records))
-            base = f"{record['pool']}-{record['kind']}-{now.astimezone(timezone.utc):%Y%m%dT%H%M%SZ}"
             taken = {row["id"] for row in records}
-            identifier, sequence = base, 1
-            while identifier in taken:
-                sequence += 1
-                identifier = f"{base}-{sequence}"
-            record.update(id=identifier, set_at=fmt(now))
-            data = {"records": [*records, record]}
+            added = [_stamped(record, taken, now) for record in make(records)]
+            data = {"records": [*records, *added]}
             _check(data)
             file_repair.schema_order(data, SCHEMA)
             atomic_write(self.path, dump_yaml(data))
-            return record
+            return added
+
+    def rename_fleet(self, old: str, new: str, now: datetime) -> list[dict]:
+        """Append each active record of fleet old again for new, and end the old one (R-FLEET-234)."""
+        def make(records: list[dict]) -> list[dict]:
+            scoped = scoped_to(records, now, old)
+            copies = [{key: value for key, value in {**record, "scope": {**record["scope"], "fleet": new}}.items()
+                       if key != "supersedes"} for record in scoped]
+            return [*copies, *({**record, "supersedes": record["id"], "until": fmt(now)} for record in scoped)]
+        return self._append_all(make, now)
 
     def add(self, record: dict, now: datetime, *, check: Callable[[list[dict]], None] | None = None) -> dict:
         """Append, superseding the matching active rule except grants and other days' targets."""

@@ -6,7 +6,7 @@ import sys
 from collections.abc import Mapping
 from pathlib import Path
 
-from . import cli_tolerance, config_paths, unit_move
+from . import cli_tolerance, config_paths, rename_record, unit_move
 from .errors import ConfigFatal
 
 # The fleet-monitor configuration folder under ~/.config before One Configuration Folder; read and moved from until a
@@ -76,8 +76,10 @@ def config_dir(env: Mapping[str, str], home: Path | None, fleet: str, *, adopt: 
     """Resolve the fleet folder without changing files or recovering pending moves.
 
     Explicit operational adoption moves the old folder and preserves macOS launchd job state. A failed move
-    leaves the old folder available.
+    leaves the old folder available. An unfinished fleet rename is noted, and refuses adoption
+    (docs/specs/fleet-rename.md, Interrupted Rename).
     """
+    rename_record.guard(config_root(env, home), fleet, refuse=adopt, note=note_moved)
     if not adopt:
         return find_config_dir(env, home, fleet)
     unit_move.recover_default(config_root(env, home), fleet, note_moved)
