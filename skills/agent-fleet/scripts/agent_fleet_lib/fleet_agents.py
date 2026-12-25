@@ -5,6 +5,7 @@ Spec: docs/specs/fleet-config.md, Agent Tool.
 
 from __future__ import annotations
 
+import argparse
 import json
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass, replace
@@ -13,7 +14,7 @@ from typing import TextIO
 
 from fleet_config import unique_named
 
-from . import (agent_run, backend_allocation, backends, cli_tolerance, eventlog, fleet_config, kinds,
+from . import (agent_run, agent_temp, backend_allocation, backends, cli_tolerance, eventlog, fleet_config, kinds,
                lane_entry, yaml_lite)
 from .errors import EXIT_ERROR, EXIT_USAGE, FleetError
 from .names import FLEET_SYNONYMS, require_fleet
@@ -235,7 +236,7 @@ def _parser():
 
 
 def _agent_parser(agent) -> None:
-    """Add launch, relaunch, stop, and check."""
+    """Add launch, relaunch, stop, temp, and check."""
     commands = agent.add_subparsers(dest="agent_command", required=True)
     launch = _fleet(commands.add_parser("launch", help="Start a listed agent that is not running"))
     launch.add_argument("name")
@@ -255,6 +256,9 @@ def _agent_parser(agent) -> None:
     stop.add_argument("name")
     stop.add_argument("--wait", type=float, help="Seconds to wait for a working turn to end")
     stop.add_argument("--dry-run", action="store_true")
+    temp = _fleet(commands.add_parser("temp", help="Record a live seat with no entry as this fleet's temporary agent",
+                                      epilog=agent_temp.EXAMPLE, formatter_class=argparse.RawDescriptionHelpFormatter))
+    temp.add_argument("name")
     cli_tolerance.output.add_output_switches(
         _fleet(commands.add_parser("check", help="Report differences between the map and live agents")))
 

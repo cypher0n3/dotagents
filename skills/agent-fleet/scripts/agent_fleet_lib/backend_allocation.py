@@ -22,11 +22,16 @@ def candidates(entry: dict, registry: list[dict]) -> list[str]:
     explicit = names(entry)
     if explicit:
         return explicit
-    matches = [item["name"] for item in registry if item["type"] == "cloud"
-               and str(entry.get("kind", "")).casefold() in {kind.casefold() for kind in item.get("kinds", [])}]
+    matches = kind_backends(str(entry.get("kind", "")), registry)
     if len(matches) > 1:
         raise FleetError(f"set backend for kind {entry.get('kind')}; candidates: {', '.join(matches)}")
     return matches
+
+
+def kind_backends(kind: str, registry: list[dict]) -> list[str]:
+    """Return every cloud registry entry whose kinds list this agent kind, ignoring case."""
+    return [item["name"] for item in registry if item["type"] == "cloud"
+            and kind.casefold() in {listed.casefold() for listed in item.get("kinds", [])}]
 
 
 def allocation(backend: dict, holders: list[str]) -> int | None:

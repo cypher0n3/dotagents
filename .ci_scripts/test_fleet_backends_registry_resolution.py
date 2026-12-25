@@ -228,6 +228,7 @@ class RegistryResolutionTests(BackendsCase):
         self.assertNotIn("warnings", used)
         self.assertNotIn("registry", used["backends"][0])
         self.assertNotIn("Warning: fleet beta", err)
+        self.assertIn("Warning: seats with no entry were not placed:", err)
         code, _, err = self.backends_cli("--registry", str(self.custom_reg), "validate")
         self.assertEqual(code, 1)
         self.assertIn("fleet beta:", err)

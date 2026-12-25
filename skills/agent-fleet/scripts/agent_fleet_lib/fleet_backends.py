@@ -259,6 +259,11 @@ def _run_read_validate(io: Io, target: ReadTarget) -> str:
     return f"backend registry OK: {target.paths[0]}\n"
 
 
+def _stderr_warning(io: Io):
+    """Return a writer of one `Warning:` line on standard error."""
+    return lambda message: io.err.write(f"Warning: {message}\n")
+
+
 def _run_read(args: argparse.Namespace, io: Io) -> tuple[int, str]:
     target = _read_target(args, io)
     if args.command == "list":
@@ -270,7 +275,8 @@ def _run_read(args: argparse.Namespace, io: Io) -> tuple[int, str]:
     _warn_invalid(target, io.err)
     fleets = [(info.fleet, info.directory, None if target.explicit else info.error) for info in target.fleets]
     return backend_usage.render_usage(target.paths, fleets, io.env, herdr=Herdr(io.herdr_run), fetch=io.fetch,
-                                      tag_registry=_tag_registry(target))
+                                      tag_registry=_tag_registry(target),
+                                      explicit_warn=_stderr_warning(io) if target.explicit else None)
 
 
 def main(argv: list[str], io: Io) -> int:

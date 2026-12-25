@@ -2,12 +2,12 @@
 
 from __future__ import annotations
 
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from pathlib import Path
 
 from . import (backend_allocation, backend_seats, backends, paths as fleet_paths, board, cli_tolerance,
-               fleet_config, herdr as herdr_mod, kinds)
+               fleet_config, herdr as herdr_mod, kinds, seat_owner)
 from .errors import FleetError
 from .herdr import Herdr, HerdrUnavailable
 from .policy import PolicyStore, board_path
@@ -60,14 +60,14 @@ def _fleet_ready_tasks(env: Mapping[str, str], policy: dict) -> int | str:
 
 
 def _fleet_seats(env: Mapping[str, str], store: PolicyStore, policy: dict, live_seats: list[herdr_mod.Seat] | None,
-                 *, registry: list[dict], records: list[dict], fleet: str
+                 *, registry: list[dict], records: list[dict], fleet: str, placed: list[herdr_mod.Seat]
                  ) -> tuple[dict[str, str] | None, list[backends.SeatView] | None]:
     """Return the fleet's assignments and agents under the daemon's rule, each None when unreadable."""
     if live_seats is None:
         return None, None
     try:
         seats, assigned = backend_seats.fleet_view(env, store, policy, live_seats,
-                                                   registry=registry, records=records, fleet=fleet)
+                                                   registry=registry, records=records, fleet=fleet, placed=placed)
         return assigned, seats
     except FleetError:
         return None, None
@@ -75,7 +75,7 @@ def _fleet_seats(env: Mapping[str, str], store: PolicyStore, policy: dict, live_
 
 def _snapshot(env: Mapping[str, str], fleet_name: str, directory: Path,
               live_seats: list[herdr_mod.Seat] | None, *, registry: list[dict],
-              records: list[dict] | None) -> FleetSnapshot:
+              records: list[dict] | None, placed: list[herdr_mod.Seat]) -> FleetSnapshot:
     store = PolicyStore(directory)
     try:
         pol = store.load_valid()
@@ -83,7 +83,7 @@ def _snapshot(env: Mapping[str, str], fleet_name: str, directory: Path,
         return FleetSnapshot(fleet_name, [fleet_name], None, None, UNKNOWN)
     holders = list((pol.get("backends") or {}).get("holders") or [fleet_name])
     assignments, seats = (None, None) if records is None else _fleet_seats(
-        env, store, pol, live_seats, registry=registry, records=records, fleet=fleet_name)
+        env, store, pol, live_seats, registry=registry, records=records, fleet=fleet_name, placed=placed)
     return FleetSnapshot(
         name=fleet_name,
         holders=holders,
@@ -175,12 +175,32 @@ def _load_live_seats(herdr: Herdr) -> list[herdr_mod.Seat] | None:
         return None
 
 
+def _placement(env: Mapping[str, str], live_seats: list[herdr_mod.Seat] | None, records: list[dict] | None,
+               warnings: list[str]) -> seat_owner.Placement:
+    """Place seats with no entry across every configured fleet; when that cannot be read, place none and warn."""
+    if live_seats is None or records is None:
+        return seat_owner.Placement()
+    try:
+        return backend_seats.placement(env, fleet_paths.user_home(env), live_seats, records, prune=False)
+    except FleetError as error:
+        warnings.append(str(error))
+        return seat_owner.Placement()
+
+
+def _visible(placement: seat_owner.Placement, live_seats: list[herdr_mod.Seat] | None,
+             fleet: str) -> list[herdr_mod.Seat] | None:
+    """Return the live seats this fleet may scope, or None when herdr is unreadable."""
+    return None if live_seats is None else placement.visible(live_seats, fleet)
+
+
 def render_usage(paths: list[Path], fleets: list[tuple[str, Path, str | None]], env: Mapping[str, str], *,
-                 herdr: Herdr, fetch: backends.Fetch, tag_registry: bool = False) -> tuple[int, str]:
+                 herdr: Herdr, fetch: backends.Fetch, tag_registry: bool = False,
+                 explicit_warn: Callable[[str], None] | None = None) -> tuple[int, str]:
     """Return (exit_code, YAML text) for `fleet_backends.py usage` without writing anything.
 
     fleets holds each fleet's name, policy directory and policy error. Rows carry their registry path when
     tag_registry is set; an unreadable registry is a warning, or the whole result when it is the only one.
+    With explicit_warn (--registry), an unreadable placement goes to it instead of the output's warnings.
     """
     live_seats = _load_live_seats(herdr)
     warnings: list[str] = []
@@ -190,6 +210,11 @@ def render_usage(paths: list[Path], fleets: list[tuple[str, Path, str | None]], 
     except FleetError as error:
         warnings.append(str(error))
         records = None
+    placed_warnings: list[str] = [] if explicit_warn else warnings
+    placement = _placement(env, live_seats, records, placed_warnings)
+    if explicit_warn:
+        for message in placed_warnings:
+            explicit_warn(message)
     snapshots: list[FleetSnapshot] = []
     rows: list[dict] = []
     for path in paths:
@@ -200,8 +225,9 @@ def render_usage(paths: list[Path], fleets: list[tuple[str, Path, str | None]], 
                 return 1, dump_yaml({"backends": UNKNOWN, "error": str(error)})
             warnings.append(f"registry {path}: {error}")
             continue
-        snapshots = [_snapshot(env, name, directory, live_seats, registry=registry, records=records)
-                     for name, directory, _error in fleets]
+        snapshots = [_snapshot(env, name, directory, _visible(placement, live_seats, name), registry=registry,
+                               records=records,
+                               placed=placement.placed.get(name, [])) for name, directory, _error in fleets]
         for backend in registry:
             row = _backend_row(backend, snapshots, fetch)
             if tag_registry:
@@ -211,6 +237,8 @@ def render_usage(paths: list[Path], fleets: list[tuple[str, Path, str | None]], 
     unassigned = _unassigned_summary(snapshots)
     if unassigned is not None:
         result["unassigned"] = unassigned
+    if placement.unattributed:
+        result["unattributed"] = [seat.name for seat in placement.unattributed]
     warnings.extend(f"fleet {name}: {error}" for name, _directory, error in fleets if error is not None)
     if warnings:
         result["warnings"] = warnings

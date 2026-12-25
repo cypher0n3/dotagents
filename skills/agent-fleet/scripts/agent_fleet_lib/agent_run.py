@@ -12,9 +12,8 @@ from dataclasses import replace
 from pathlib import Path
 from typing import NoReturn
 
-from . import (agent_check, agent_live, agent_permit, backend_start, backends, budget_start, cli_tolerance, command_gen,
-               eventlog, kinds,
-               session_move, trust)
+from . import (agent_check, agent_live, agent_permit, agent_temp, backend_start, backends, budget_start,
+               cli_tolerance, command_gen, eventlog, kinds, session_move, trust)
 from .agent_target import Api, Plan, Target
 from .errors import FleetError
 from .herdr import Seat, unique_named_seat
@@ -42,6 +41,8 @@ class NeedsTrust(cli_tolerance.ToolError):
 
 def run(io, args, fleet: str, api: Api) -> int:
     """Run one agent subcommand."""
+    if args.agent_command == "temp":
+        return agent_temp.run(io, args, fleet, api)
     if args.agent_command in {"launch", "relaunch"}:
         budget_start.check(io, args, fleet, api)
         return backend_start.run(io, args, fleet, api, lambda selected: _with_trust(selected, args, fleet, api))

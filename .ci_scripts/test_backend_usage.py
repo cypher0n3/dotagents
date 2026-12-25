@@ -232,6 +232,75 @@ class BackendUsageTests(unittest.TestCase):
         self.assertEqual(alpha["working"], 2)
         self.assertEqual(data["unassigned"], {"total": 1, "working": 1})
 
+    def _kind_registry(self) -> None:
+        """Give example-cloud the claude kind, so a claude seat with no entry is counted on it."""
+        data = yamlio.load_mapping(self.reg_path)
+        data["backends"][2]["kinds"] = ["claude"]
+        self.reg_path.write_text(yamlio.dump_yaml(yamlio.plain(data)), encoding="utf-8")
+
+    def _usage_data(self) -> dict:
+        code, out, err = self.run_usage()
+        self.assertEqual(code, 0, err)
+        return yamlio.plain(yamlio.load_yaml(self._tmp_yaml(out)))
+
+    def _live(self, name: str, pane: str, status: str = "working") -> None:
+        self.live_agents.append({"name": name, "pane_id": pane, "workspace_id": pane.split(":")[0],
+                                 "agent": "claude", "agent_status": status})
+
+    def test_seat_with_no_entry_is_counted_by_kind_with_its_workspace_fleet(self) -> None:
+        # R-FLEET-220: free1 is in beta's scope; temp1 sits beside alpha's captain outside every scope.
+        self._kind_registry()
+        self._live("captain-alpha", "ws-c:p1", "idle")
+        self._live("temp1", "ws-c:p2")
+        data = self._usage_data()
+        cloud = next(item for item in data["backends"] if item["name"] == "example-cloud")
+        fleets = {f["fleet"]: f for f in cloud["fleets"]}
+        self.assertEqual((fleets["alpha"]["live"], fleets["alpha"]["working"]), (3, 2))
+        self.assertEqual((fleets["beta"]["live"], fleets["beta"]["working"]), (2, 2))
+        self.assertNotIn("unassigned", data)
+        self.assertNotIn("unattributed", data)
+
+    def test_seat_with_no_fleet_is_listed_unattributed_and_not_counted(self) -> None:
+        self._kind_registry()
+        self._live("stray", "ws-z:p1")
+        self._live("captain-alpha", "ws-m:p1", "idle")
+        self._live("captain-beta", "ws-m:p2", "idle")
+        self._live("mixed", "ws-m:p3")
+        data = self._usage_data()
+        self.assertEqual(data["unattributed"], ["stray", "mixed"])
+        cloud = next(item for item in data["backends"] if item["name"] == "example-cloud")
+        self.assertEqual({f["fleet"]: f["live"] for f in cloud["fleets"]}, {"alpha": 2, "beta": 2})
+
+    def test_unreadable_agents_map_places_no_seat_and_warns(self) -> None:
+        self._kind_registry()
+        self._live("captain-alpha", "ws-c:p1", "idle")
+        self._live("temp1", "ws-c:p2")
+        (self.beta_work / "agents" / "fleet-config.yaml").write_text("agents: [broken\n", encoding="utf-8")
+        data = self._usage_data()
+        cloud = next(item for item in data["backends"] if item["name"] == "example-cloud")
+        alpha = next(f for f in cloud["fleets"] if f["fleet"] == "alpha")
+        self.assertEqual(alpha["live"], 2)
+        self.assertTrue(any("seats with no entry were not placed" in item for item in data["warnings"]),
+                        data.get("warnings"))
+        self.assertNotIn("unattributed", data)
+
+    def test_temporary_agent_record_moves_a_seat_to_its_fleet(self) -> None:
+        # R-FLEET-221: free1 sits in beta's worker workspace, but alpha's captain recorded it.
+        self._kind_registry()
+        path = lib("temp_agents").record_path(self.env, self.home)
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(yamlio.dump_yaml({"seats": [{"fleet": "alpha", "agent": "free1", "pane": "ws-b:p2",
+                                                     "started_at": "2026-12-14T11:00:00Z"}]}), encoding="utf-8")
+        data = self._usage_data()
+        cloud = next(item for item in data["backends"] if item["name"] == "example-cloud")
+        self.assertEqual({f["fleet"]: f["live"] for f in cloud["fleets"]}, {"alpha": 3, "beta": 1})
+        stale = {"fleet": "beta", "agent": "gone", "pane": "ws-b:p9", "started_at": "2026-12-14T11:00:00Z"}
+        rows = yamlio.plain(yamlio.load_mapping(path))["seats"]
+        path.write_text(yamlio.dump_yaml({"seats": [*rows, stale]}), encoding="utf-8")
+        before = path.read_text(encoding="utf-8")
+        self._usage_data()
+        self.assertEqual(path.read_text(encoding="utf-8"), before)
+
     def _tmp_yaml(self, text: str) -> Path:
         path = self.home / "out.yaml"
         path.write_text(text, encoding="utf-8")

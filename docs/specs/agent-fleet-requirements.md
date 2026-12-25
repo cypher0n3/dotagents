@@ -1381,6 +1381,28 @@ A held reason SHALL consume no cooldown and SHALL fire on the first tick after a
 Hourly duties and hang reasons SHALL keep their cadence, and the hourly wake SHALL list an empty board when applicable even while full.
 A full fleet SHALL collect neither an under-dispatch alarm nor a captain outcome miss.
 
+### R-FLEET-220: Seats With No Entry Are Counted by Kind
+
+A live seat with no agents-map entry and no backend record SHALL be counted, in wakes and capacity views, on the one cloud registry entry whose `kinds` lists its detected agent kind, as R-FLEET-052 counts an entry that names no `backend`, and SHALL be counted as `unassigned` when no entry or more than one lists it.
+A seat with a temporary-agent record (R-FLEET-221) SHALL belong to the recorded fleet.
+Any other seat a fleet's worker workspaces or watched names already hold SHALL stay with that fleet.
+Any other such seat SHALL belong to the only configured fleet when the host has one, else to the one fleet of the other agents in its herdr workspace.
+A seat with no such fleet SHALL be reported as `unattributed`, by name, and SHALL NOT be counted against any fleet.
+When a fleet's policy or agents map, or the temporary-agent records, cannot be read, no seat SHALL be placed by these rules, the reason SHALL be shown as a warning, and a start check SHALL go on as if no seat were placed rather than refuse.
+
+Rationale: Temporary seats run with no entry, and counting them as `unassigned` hides real use of a cloud plan that their kind can only have come from.
+
+### R-FLEET-221: Temporary-Agent Records
+
+`fleet_agents.py agent temp NAME` SHALL record a live seat with no agents-map entry in the fleet as that fleet's temporary agent, with its fleet, agent name, herdr pane, and start time.
+Only a caller allowed to launch the fleet's agents (a captain of the fleet, the quartermaster, the admiral, or the operator outside herdr) SHALL record one, and no agent SHALL record itself.
+The record SHALL be kept in local state on the host, never in the fleet configuration.
+A record SHALL match a live seat only by both agent name and pane, and every read that has the live herdr listing, except the read-only capacity view, SHALL remove, on disk, each record with no such seat, so the record ends with its seat and a later seat reusing the name is not held by it.
+A seat with an agents-map entry in the fleet, or a seat that is not live, SHALL be refused.
+A seat already recorded for a different fleet SHALL be refused unless the caller is the quartermaster or the operator.
+
+Rationale: A captain knows which fleet a temporary seat serves, and a record that lives only as long as the seat keeps that knowledge out of committed files.
+
 ## Detected Agent Requirements
 
 These requirements cover registration of named agents detected in the fleet's Herdr workspaces.

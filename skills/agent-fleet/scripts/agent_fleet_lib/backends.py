@@ -400,6 +400,7 @@ class Reading:
     seats: list[SeatView]
     assignments: dict[str, str] = field(default_factory=dict)
     assignments_known: bool = True
+    unattributed: list[SeatView] = field(default_factory=list)
 
 
 def _safe_load(backend: dict, fetch: Fetch, timeout: float, report: Callable[[str], None]) -> float | None:
@@ -414,7 +415,8 @@ def _safe_load(backend: dict, fetch: Fetch, timeout: float, report: Callable[[st
 
 
 def section(reading: Reading, fetch: Fetch, report: Callable[[str], None]) -> list[str]:
-    """Return the Backends: section, one line per backend an entry names, in registry order, plus unassigned."""
+    """Return the Backends: section, one line per backend an entry names, in registry order, then unassigned and
+    unattributed agents."""
     used = set(reading.assignments.values())
     settings = reading.policy.get("backends") or {}
     holders = list(settings.get("holders") or [reading.fleet])
@@ -430,4 +432,7 @@ def section(reading: Reading, fetch: Fetch, report: Callable[[str], None]) -> li
     unassigned = [seat for seat in reading.seats if seat.name.casefold() not in reading.assignments]
     if unassigned:
         lines.append(unassigned_line(unassigned))
+    if reading.unattributed:
+        names = ", ".join(seat.name for seat in reading.unattributed)
+        lines.append(f"  unattributed: agents {len(reading.unattributed)} ({names})")
     return [WAKE_HEADING, *lines] if lines else []

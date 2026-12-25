@@ -12,18 +12,25 @@ from .policy import PolicyStore
 
 def caller(io, target: Target, found: list, fleet: str, *, action: str) -> str:
     """Return an authorized caller; captains cannot run other captains."""
+    return authorized(io, found, fleet, target.name, action=action,
+                      captains_allowed=lambda captains: who_else(target, captains))
+
+
+def authorized(io, found: list, fleet: str, name: str, *, action: str, captains_allowed) -> str:
+    """Return the caller allowed to act on name: the operator, the quartermaster, the admiral, or the captains
+    captains_allowed picks from the fleet's captains; an agent never acts on itself."""
     pane = caller_pane(io.env)
     if not pane:
         return "operator"
     who = seat_on(found, pane)
     if who is None:
         raise FleetError(f"caller pane {pane} is not a live agent")
-    if who.name.casefold() == target.name.casefold():
+    if who.name.casefold() == name.casefold():
         raise FleetError("an agent may not act on itself")
     loaded = policy(io, fleet)
     quartermaster = quartermaster_role.resolve_role_holder(loaded, io.env, io.home) if loaded else None
-    permitted = who_else(target, [captain["name"] for captain in (loaded or {}).get("captains", [])])
-    allowed = {name.casefold() for name in permitted}
+    permitted = captains_allowed([captain["name"] for captain in (loaded or {}).get("captains", [])])
+    allowed = {item.casefold() for item in permitted}
     if quartermaster:
         allowed.add(quartermaster.casefold())
     admiral = admiral_role.name(loaded or {})
@@ -31,7 +38,7 @@ def caller(io, target: Target, found: list, fleet: str, *, action: str) -> str:
         allowed.add(admiral.casefold())
     if who.name.casefold() in allowed:
         return who.name
-    raise FleetError(refusal(permitted, quartermaster, action, target.name))
+    raise FleetError(refusal(permitted, quartermaster, action, name))
 
 
 def policy(io, fleet: str) -> dict | None:

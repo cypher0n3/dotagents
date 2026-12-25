@@ -21,6 +21,7 @@ Read commands (`list`, `show`, `usage`, `validate`) without `--fleet` and withou
 - When fleets resolve to differing registry files, `list`, `show`, and `usage` read each fleet's own file and tag each entry with its `registry` path, and `usage` still covers every fleet.
 - When a configured fleet's policy fails validation, `list`, `show`, and `usage` exit 0, report that fleet's values as `unknown`, and print a warning naming the fleet and its error.
 - `validate` reports both differing paths and invalid fleet policies as problems and exits nonzero.
+- With `--registry PATH`, `list`, `show`, and `usage` keep their plain shape, with no `registry` tag and no warning about another fleet; when [Seats With No Entry](#seats-with-no-entry) cannot be read, `usage` places no seat and prints `Warning: seats with no entry were not placed: <reason>` on standard error instead.
 
 It is configuration like the policy and holds no fleet state.
 The real file belongs to private configuration because it names private hosts and endpoints.
@@ -91,7 +92,7 @@ In a fleet's policy, `backends.holders` (list of strings, default the fleet name
 
 ## Agent Classification and Launch Rules
 
-Traces To: R-FLEET-052, R-FLEET-137
+Traces To: R-FLEET-052, R-FLEET-137, R-FLEET-220
 
 An agent's entry in the project fleet configuration is the only source for which backend that agent uses, and the registry's `type` says whether that backend is local or cloud.
 One shared function, `backends.local_backend`, is the only function that decides whether an agent counts as local or cloud.
@@ -99,6 +100,7 @@ One shared function, `backends.local_backend`, is the only function that decides
 - An agent counts as local only when its entry sets `backend` and that name resolves to a readable `local` entry in the registry.
 - Every other agent (an agent naming a `cloud` entry, an agent naming a missing entry, an agent when the registry is missing or unreadable, an agent with no `backend`, or an agent with no entry) counts as cloud, so a missing entry or unreadable registry can only block local notional work.
 - An agent whose entry names no `backend` follows R-FLEET-052: it uses the one cloud entry listing its kind, and is `unassigned` in wakes and capacity views otherwise.
+  A live seat with no entry is counted the same way, under [Seats With No Entry](#seats-with-no-entry).
 - A cloud `backend` is passed to the agent's launch command only when its kind defines a `backend` template in `setting_args`, and is not an error when the kind has none.
 - A local `backend` requires a `backend` template in the kind's `setting_args` when generating commands.
   No shipped kind has one yet, because `setting_args` templates ship only after a live check.
@@ -121,6 +123,27 @@ The enforcement points are `fleet_agents.py agent launch` and `agent relaunch` o
 - A caller outside herdr, the operator, may pass `--over-allocation` to start anyway; the tool logs `OVER-ALLOCATION <fleet> <agent> <backend>` to the quartermaster's event log.
 - When the registry or the live herdr listing cannot be read, the tool refuses a start that would be checked, with an `Error:` naming what could not be read and the `--over-allocation` remedy, and leaves `backend-seats.yaml` unchanged.
 - An agent started by other means is still counted, from its entry's single backend, its kind's one cloud entry, or as `unassigned`, so the wake's `OVER LIMIT` mark shows it.
+
+### Seats With No Entry
+
+Traces To: R-FLEET-220, R-FLEET-221
+
+A live seat that no configured fleet names, as a reserved name, an agents-map entry, or a `backend-seats.yaml` agent, has no entry.
+One function, `seat_owner.place`, decides which fleet holds such a seat, and the daemon's wake, `usage`, and the start check all call it through `backend_seats.placement`.
+
+- A seat named in `temp-agents.yaml` belongs to the recorded fleet, and every other fleet's scope drops it.
+- Any other seat in a fleet's captain scope (its worker workspaces, watched names, and watched panes) stays in that scope.
+- Any other seat belongs to the only configured fleet when the host has one.
+- Otherwise it belongs to the fleet of the other agents in its herdr workspace, where an agent's fleet is the fleet that names it or holds it in scope, when exactly one fleet results.
+- Otherwise it is unattributed: no fleet counts it, and the wake and `usage` list it by name.
+- When any configured fleet's policy, hang watch, or agents map, or `temp-agents.yaml`, cannot be read, no seat is placed, every such seat outside a scope is left uncounted, and the reason is a warning in the wake, in `usage`, and on standard error of `agent launch` and `agent relaunch`, whose start check goes on with no seat placed.
+
+`temp-agents.yaml`, beside `backend-seats.yaml` in the quartermaster's state directory, holds one row per temporary agent with its `fleet`, `agent`, `pane`, and `started_at`, written under a lock by `fleet_agents.py agent temp` of [Fleet Configuration](fleet-config.md#agent-tool).
+A row matches a live seat only by both agent name and pane; every read that has the live listing removes, under the lock and on disk, each row with no such seat, except read-only `usage`, which only skips such rows, so a later seat reusing the name in another pane is not held by the old row.
+Recording again for the same agent replaces its row; when the row names another fleet, only the quartermaster or the operator may replace it, and anyone else is refused with the recorded fleet named.
+A row whose agent has an entry in any fleet is ignored.
+
+A seat with no entry, in scope or placed, uses the one cloud registry entry whose `kinds` lists its kind, and is `unassigned` otherwise; `backend_allocation.kind_backends` is the one function that lists those entries for a start and for counting.
 
 The chosen backend is recorded in the host-wide `backend-seats.yaml` in the quartermaster's state directory, one entry per live agent with its fleet, agent name, backend, and start time, under a lock.
 The record is pruned against the live herdr listing on every read, so a closed seat frees its place without a command, and it is the only record of which backend a multi-backend agent runs on.
@@ -159,6 +182,7 @@ Backends: do not dispatch past a limit. Count your subagents. With no spare thre
 - `OVER LIMIT` keeps its meaning and stands in place of `spare`.
 - A backend whose `status` is not `available` shows its status and no `spare`.
 - A wake with no backend line to show leaves out the heading and its lines, and keeps the line of [Minimum Working Agents](#minimum-working-agents).
+- When [Seats With No Entry](#seats-with-no-entry) leaves seats on the host unattributed, the section ends with `unattributed: agents <n> (<names>)`, the names comma-separated in herdr order.
 - When the registry cannot be read, the wake carries the existing degraded warning in place of the section.
 - The section is built from one reading for each wake, and informs the captain; [Allocation at Seat Start](#allocation-at-seat-start) is where a start is refused.
 
@@ -310,6 +334,7 @@ backends:
 - For each fleet entry, `allocation` is the fleet's `agents` allocation and `live` its live agents on the backend.
 - For each fleet entry, `limit` is the fleet's lane limit on that backend (or `null`/omitted when none is set), `working` is the fleet's live `working` agents on that backend, `spare` is `max(0, limit - working)` when a limit is set (or `unknown` when unreadable), and `ready_tasks` counts unblocked, unstarted (`pending`, actionable) tasks on the fleet's board.
 - Agents that R-FLEET-052 counts as `unassigned` are reported under an `unassigned` summary entry when present.
+- Seats that [Seats With No Entry](#seats-with-no-entry) leaves unattributed are listed by name under `unattributed` when present.
 - `notes` is printed here and by `show`, and omitted from wakes.
 - Any value that cannot be read (unreadable registry, unreachable herdr, unreadable board, or unreadable fleet config) is reported as `unknown`, never `0`.
 - `usage` is strictly read-only: it stores nothing and changes nothing.
@@ -347,6 +372,6 @@ Unit and functional tests cover this contract:
 
 ## Traceability
 
-- [Agent Fleet Coordination Requirements](agent-fleet-requirements.md) (R-FLEET-030, R-FLEET-051, R-FLEET-052, R-FLEET-053, R-FLEET-054, R-FLEET-055, R-FLEET-098, R-FLEET-125, R-FLEET-137, R-FLEET-140 through R-FLEET-150, R-FLEET-194, R-FLEET-195)
+- [Agent Fleet Coordination Requirements](agent-fleet-requirements.md) (R-FLEET-030, R-FLEET-051, R-FLEET-052, R-FLEET-053, R-FLEET-054, R-FLEET-055, R-FLEET-098, R-FLEET-125, R-FLEET-137, R-FLEET-140 through R-FLEET-150, R-FLEET-194, R-FLEET-195, R-FLEET-220, R-FLEET-221)
 - [Agent Fleet Coordination](agent-fleet.md)
 - [Fleet Configuration and Agent File Layout](fleet-config.md)
