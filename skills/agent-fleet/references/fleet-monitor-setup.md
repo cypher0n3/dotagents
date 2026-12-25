@@ -296,6 +296,19 @@ trap - EXIT
 
 For a move that already reached the new folder, use the maintained mover's recovery record rather than rerunning this old-folder fallback.
 
+## Rename a Fleet
+
+Stop the fleet's units and agents, look at the plan, then rename it:
+
+```bash
+python3 ~/.agents/skills/agent-fleet/scripts/fleet_agents.py fleet rename <old> <new> --dry-run
+python3 ~/.agents/skills/agent-fleet/scripts/fleet_agents.py fleet rename <old> <new>
+```
+
+Then do each item of the printed `by_hand` list; it holds the unit commands for this host.
+A rename that stops partway prints one command that finishes it and one that undoes it.
+[Fleet Rename](../../../docs/specs/fleet-rename.md) lists what the command changes.
+
 ## Budget Watch and Check-In
 
 Install one budget watch for the quartermaster's fleet, whose policy declares the shared pools.
