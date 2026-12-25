@@ -38,5 +38,5 @@ def _locate(text: str, message: str) -> int | None:
 
 
 KIND = file_repair.Kind(lock=lock, write=dump_yaml, schema=SCHEMA, check=_check, locate=_locate,
-                        timestamp_keys=frozenset({"created", "updated", "completed"}),
+                        timestamp_keys=frozenset({"created", "updated", "completed", "recorded_at", "at"}),
                         timestamp_written=lambda value: bool(_WRITTEN.fullmatch(value)))

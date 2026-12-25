@@ -30,8 +30,9 @@ def init_file(file_path: Path, title: str | None) -> int:
 def add_todo(file_path: Path, args: argparse.Namespace, dry_run: bool = False) -> int:
     """Add a task at the root or under --parent; its fields go through the same code as update."""
     with editing(file_path, dry_run) as data:
+        at = getattr(args, "at", None)
         if not args.id:
-            existing = _open_task_with_title(data, args.parent, args.title)
+            existing = _open_task_with_title(data, args.parent, args.title, at)
             if existing is not None:
                 cli_tolerance.note_fix(sys.stderr, "returned the existing task, which already holds this request")
                 print(yaml_lite.dumps({"id": existing, "created": False}), end="")
@@ -41,7 +42,9 @@ def add_todo(file_path: Path, args: argparse.Namespace, dry_run: bool = False) -
         if task_id in existing_ids:
             raise TodosError(f"Task ID '{task_id}' already exists")
 
-        new_task: dict[str, Any] = {"id": task_id, "title": args.title, "created": now_iso()}
+        new_task: dict[str, Any] = {"id": task_id, "title": args.title, "created": at or now_iso()}
+        if at:
+            new_task.update(historical=True, recorded_at=now_iso())
         try:
             apply_field_updates(new_task, data, task_id, args)
         except ValueError as e:
@@ -63,14 +66,18 @@ def add_todo(file_path: Path, args: argparse.Namespace, dry_run: bool = False) -
     return 0
 
 
-def _open_task_with_title(data: dict[str, Any], parent: str | None, title: str) -> str | None:
-    """Return the ID of a task at parent, or at the root, titled title once trimmed and neither done nor cancelled."""
+def _open_task_with_title(data: dict[str, Any], parent: str | None, title: str, at: str | None) -> str | None:
+    """Return the ID of a task at parent, or at the root, titled title once trimmed and neither done nor cancelled.
+
+    With at, only a historical task created at that time matches.
+    """
     siblings = data["todos"]
     if parent:
         found = find_task_by_id(data["todos"], parent)
         siblings = found[0].get("subtasks", []) if found else []
     return next((task["id"] for task in siblings if str(task.get("title", "")).strip() == title.strip()
-                 and task.get("status") not in ("done", "cancelled")), None)
+                 and task.get("status") not in ("done", "cancelled")
+                 and (at is None or ("historical" in task and task.get("created") == at))), None)
 
 
 def remove_todo(file_path: Path, task_id: str, recursive: bool = False, dry_run: bool = False) -> int:

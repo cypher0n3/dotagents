@@ -9,7 +9,7 @@ from datetime import date, datetime, timezone
 from typing import Any
 
 from . import ref_config, refs
-from .models import FILE_OPS, ancestors, check_dependency_graph, collect_all_ids, find_task_by_id
+from .models import FILE_OPS, ancestors, check_dependency_graph, collect_all_ids, find_task_by_id, parse_datetime
 
 _DATE_RE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
 LIST_FIELDS = ("depends_on", "tags", "repos", "acceptance_criteria")
@@ -120,14 +120,38 @@ def set_or_clear(target: dict[str, Any], key: str, value: str | None) -> str | N
     return None
 
 
-def _update_status(task: dict[str, Any], status: str) -> list[str]:
-    """Set status and keep the completed timestamp and the blocked reason in step with it."""
-    updates = [f"status={status}"]
+def wanted_status(args: argparse.Namespace) -> str | None:
+    """Return the status the args set: --status, else blocked with a --blocked-reason, else None."""
+    return _arg(args, "status") or ("blocked" if _arg(args, "blocked_reason") else None)
+
+
+def record_past_status(task: dict[str, Any], args: argparse.Namespace) -> None:
+    """With --at, append the status change the args make to the task's status_history, marked historical.
+
+    Call it before the change. Raises ValueError when the status stays the same or --at is before a time the task holds.
+    """
+    at, status = _arg(args, "at"), wanted_status(args)
+    if at is None or status is None:
+        return
+    if status == task.get("status", "pending"):
+        raise ValueError(f"Task '{task['id']}' is already {status}, so --at has no status change to date")
+    history = task.get("status_history", [])
+    held = [task.get("created"), task.get("completed"), *(change["at"] for change in history)]
+    last = max((moment for moment in map(parse_datetime, held) if moment), default=None)
+    moment = parse_datetime(at)
+    if last is not None and moment is not None and moment < last:
+        raise ValueError(f"--at {at} is before {last.isoformat()}, the last time task '{task['id']}' holds")
+    task["status_history"] = [*history, {"status": status, "at": at, "historical": True, "recorded_at": now_iso()}]
+
+
+def _update_status(task: dict[str, Any], status: str, at: str | None) -> list[str]:
+    """Set status and keep the completed timestamp, at or now, and the blocked reason in step with it."""
+    updates = [f"status={status} at {at}" if at else f"status={status}"]
     old_status = task.get("status", "pending")
     task["status"] = status
     if status == "done" and "completed" not in task:
-        task["completed"] = now_iso()
-        updates.append("completed=now")
+        task["completed"] = at or now_iso()
+        updates.append(f"completed={at or 'now'}")
     elif status != "done" and old_status == "done" and "completed" in task:
         del task["completed"]
         updates.append("completed timestamp removed")
@@ -144,9 +168,9 @@ def _update_scalar_fields(task: dict[str, Any], args: argparse.Namespace) -> lis
         task["title"] = args.title
         updates.append(f"title='{args.title}'")
 
-    status = _arg(args, "status") or ("blocked" if _arg(args, "blocked_reason") else None)
+    status = wanted_status(args)
     if status:
-        updates.extend(_update_status(task, status))
+        updates.extend(_update_status(task, status, _arg(args, "at")))
 
     if _arg(args, "priority"):
         task["priority"] = args.priority

@@ -12,7 +12,7 @@ from .errors import TodosError
 from .io_ops import commit
 from .loading import editing
 from .models import require_task
-from .mutations import apply_field_updates, touch_meta
+from .mutations import apply_field_updates, record_past_status, touch_meta
 from .repair import KIND
 
 
@@ -21,6 +21,7 @@ def update_todo(file_path: Path, task_id: str, args: argparse.Namespace, dry_run
     with editing(file_path, dry_run, repair=False) as data:
         task, _ = require_task(data, task_id)
         try:
+            record_past_status(task, args)
             task_id, updates = apply_field_updates(task, data, task_id, args)
             updates.extend(update_claim(task, args, file_path))
         except ValueError as e:

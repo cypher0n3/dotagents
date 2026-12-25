@@ -37,7 +37,7 @@ Every run goes through the same steps in this order.
 
 1. `cli_tolerance.parse` rewrites and parses the arguments, as [Tolerant CLI](cli-tolerance.md#todospy) describes for this tool.
    A parser rejection exits with code 2.
-2. `check_arguments` reports the errors the parser cannot express, each through the parser's `error` with exit code 1: `move` without exactly one of `--parent` and `--root`, `--blocked-reason` with a `--status` other than `blocked` on `add` or `update`, a `--due` that is not a calendar date on `add` or `update`, and a `--created` outside the accepted timestamp forms on `update` or `meta`.
+2. `check_arguments` reports the errors the parser cannot express, each through the parser's `error` with exit code 1: `move` without exactly one of `--parent` and `--root`, `--blocked-reason` with a `--status` other than `blocked` on `add` or `update`, a `--due` that is not a calendar date on `add` or `update`, a `--created` outside the accepted timestamp forms on `update` or `meta`, and the `--at` errors of [Past Times](#past-times).
    A `--created` that parses is rewritten to `YYYY-MM-DDTHH:MM:SSZ`, with a `Note:` line when the text changed; an empty string passes through to clear the field.
 3. The path is `--file`, else `$TODOS_FILE`, else `todos.yaml` in the current directory.
 4. For every command but `init`, when the file exists, `file_repair.load_repaired` repairs it as [Repair](#repair) describes.
@@ -240,12 +240,30 @@ Setting a status other than `blocked` on a task whose status was `blocked` delet
 `done` and `start` use this status rule; fleet starts also claim the task as [Lane Assignment and Claims](#lane-assignment-and-claims) defines.
 An absent status counts as `pending` when the old status is read.
 
+### Past Times
+
+Traces To: R-TODOS-110, R-TODOS-111, R-TODOS-112
+
+`--at TIMESTAMP` on `add`, `update`, `done`, and `start` records what happened earlier, matching the work log's [Historical Entries](work-log.md#historical-entries).
+It is for backfill only, and the switch's help says so.
+The value, and the refusal of a future time, are those of [Past Times](cli-tolerance.md#past-times) in Tolerant CLI.
+
+- `add --at` sets `created` to the time given, and adds `historical: true` and `recorded_at`, the current time.
+  With `--status done`, `completed` is the time given too.
+- `update`, `done`, and `start` with `--at` append `status`, `at`, `historical: true`, and `recorded_at` to the task's `status_history`, oldest first, then change the status as [Status](#status) describes, with `completed` set to the time given instead of the current time.
+  Nothing edits or removes an item of `status_history`, so a backdated completion stays there when a reopen deletes `completed`.
+- `status_history` holds only backdated changes; a change without `--at` is recorded as before, by `status` and `completed` alone.
+- A time earlier than the latest of `created`, `completed`, and the last `at` in `status_history` is an error, so recorded times never run backwards.
+- A `--at` with the status the task already has is an error, since there is no change to date.
+- `update --at` needs `--status` or `--blocked-reason`, and is refused with `--created`; both are argument errors.
+- A task that holds only one of `historical` and `recorded_at` fails the structure check.
+
 ### Text and Date Fields
 
 Traces To: R-TODOS-042, R-TODOS-047, R-TODOS-048
 
 `--description`, `--blocked-reason`, `--due`, and `--created` go through `set_or_clear`: a non-empty value sets the field, an empty string deletes it, and an absent flag leaves it.
-`add` has no `--created`, and sets `created` itself.
+`add` has no `--created`, and sets `created` itself, from the clock or from `--at`.
 `--title` replaces the title and has no clearing form.
 `--due` is checked as a real `YYYY-MM-DD` date before any change.
 A literal `\n` in a free-text value becomes a line break, as [Tolerant CLI](cli-tolerance.md#escaped-line-breaks) describes.
@@ -500,7 +518,7 @@ A task with a `blocked_reason` has a `BLOCKED:` line under its title.
 No match prints `No open todos found (FILTERS)` or `No todos found (FILTERS)` with exit code 0.
 
 `show ID` prints the task in the first-line form, then each field that is set, in this order, each line indented two spaces past the task.
-The fields are `Description`, `BLOCKED`, `Depends on`, `Acceptance criteria` as a dashed list, `Tags`, `Repos`, `Refs` as [Showing Refs](#showing-refs) describes, `Lands together: Yes`, `Due`, `Requires human review: Yes`, `Created`, `Completed`, and `Files` as a dashed list of `path (op) -> renamed_to: reason`.
+The fields are `Description`, `BLOCKED`, `Depends on`, `Acceptance criteria` as a dashed list, `Tags`, `Repos`, `Refs` as [Showing Refs](#showing-refs) describes, `Lands together: Yes`, `Due`, `Requires human review: Yes`, `Created`, `Historical: recorded TIME`, `Completed`, `Status history` as a dashed list of `STATUS at TIME (historical, recorded TIME)`, and `Files` as a dashed list of `path (op) -> renamed_to: reason`.
 Each subtask follows after a blank line, indented one level deeper than its parent, with the same layout, to any depth.
 A task with no `title`, or with a `tags` or `repos` value that is not a list of strings, fails the schema check of [Loading and Validation](#loading-and-validation), so `list` and `show` refuse the file with exit code 1.
 
@@ -542,7 +560,7 @@ The success lines are these.
 
 - `init`: `Created PATH`, after writing `meta` with the optional title and `created` and `updated` set to the same time, and an empty `todos` list; an existing path is `Error: PATH already exists`, exit code 1, with the check made under the lock.
 - `add`: the YAML mapping of [IDs](#ids).
-- `update`, `done`, `start`: `Updated task 'ID': CHANGES`, where `CHANGES` are the descriptions of [Updating Fields](#updating-fields) joined by commas, such as `status=done, completed=now`.
+- `update`, `done`, `start`: `Updated task 'ID': CHANGES`, where `CHANGES` are the descriptions of [Updating Fields](#updating-fields) joined by commas, such as `status=done, completed=now`, or `status=done at TIME, completed=TIME` with `--at`.
 - `remove`: `Removed task 'ID'`, with `and N subtask(s)` when it had any.
 - `move`: `Moved task 'ID' to root level` or `to subtask of PARENT`.
 - `clean`: the lines of [Removing and Cleaning](#removing-and-cleaning).
@@ -560,7 +578,7 @@ Traces To: R-TODOS-003, R-TODOS-004, R-TODOS-005, R-TODOS-006
 
 Traces To: R-TODOS-001
 
-Offline unit tests in `.ci_scripts/` check the tool: `test_todos.py`, `test_todos_advanced.py`, `test_todos_coverage.py`, `test_todos_fields.py`, `test_todos_fleet_fields.py`, `test_todos_integrity.py`, `test_todos_retry.py`, and, for refs, `test_todos_refs.py`, `test_todos_ref_queries.py`, and `test_todos_ref_config.py`.
+Offline unit tests in `.ci_scripts/` check the tool: `test_todos.py`, `test_todos_advanced.py`, `test_todos_backdating.py`, `test_todos_coverage.py`, `test_todos_fields.py`, `test_todos_fleet_fields.py`, `test_todos_integrity.py`, `test_todos_retry.py`, and, for refs, `test_todos_refs.py`, `test_todos_ref_queries.py`, and `test_todos_ref_config.py`.
 The tests and the smoke test point `XDG_CONFIG_HOME` at a temporary directory, so they never read or write the user's settings file.
 `smoke_todos.sh`, run by `just smoke-todos`, runs every command and flag end to end against a fresh file, then validates the result against the schema and checks that no empty list is left.
 

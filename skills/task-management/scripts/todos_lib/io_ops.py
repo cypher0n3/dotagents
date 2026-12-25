@@ -73,6 +73,8 @@ def validate_todos_structure(data: dict[str, Any], allow_missing: bool = False) 
                 if task_id in ids_seen:
                     raise ValueError(f"Duplicate todo ID: {task_id}")
                 ids_seen.add(task_id)
+            if ("historical" in task) != ("recorded_at" in task):
+                raise ValueError(f"Task '{task.get('id', '?')}' must have both historical and recorded_at, or neither")
             if "subtasks" in task:
                 check_tasks(task["subtasks"], f"{task.get('id', '?')}.subtasks")
 
