@@ -94,7 +94,7 @@ class RenameTests(RenameCase):
         projects = self.home / ".claude" / "projects"
         self.assertIn(str(projects / session_move.folder_slug(self.agents / "builder")), note)
         self.assertIn(str(projects / session_move.folder_slug(self.agents / "maker")), note)
-        self.assertIn("move or link", note)
+        self.assertIn("agent launch moves and copies nothing, so move or link", note)
         self.assertFalse(projects.exists())
 
     def test_a_lane_peer_keeps_its_lane(self) -> None:

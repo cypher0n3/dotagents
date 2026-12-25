@@ -66,3 +66,12 @@ An agent of that kind already running from the home SHALL NOT be refused, and ne
 A preview SHALL show the result of the check.
 
 Rationale: A trust dialog found only after the exit leaves the agent down until the operator is present to accept it.
+
+### R-FLEET-229: Memory Copied to the New Home
+
+A relaunch of a running agent whose kind keeps a memory folder per project SHALL, before the new start, copy the agent's memory from the folder it ran in to where the kind keeps memory for the configured home, when the two differ.
+The copy SHALL NOT change or remove the source, SHALL NOT overwrite a file at the destination, and SHALL report each file it kept there because its content differs.
+A file that cannot be copied SHALL be reported and SHALL NOT stop the relaunch or affect the session.
+A preview SHALL show the folders and copy nothing.
+
+Rationale: Without the copy, an agent moved to a new home starts there without what it had learned.

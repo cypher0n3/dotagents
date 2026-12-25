@@ -498,7 +498,8 @@ def _sessions_note(io, config, kind: str, homes: tuple[Path, Path]) -> str:
                 f"sessions started in {homes[0]} stay filed there")
     old, new = (session_move.transcripts_folder(files, io.home, home) for home in homes)
     return (f"{kind} files sessions and memory by start folder: {old} holds them for the old home, and the new "
-            f"home uses {new}; move or link {old} to {new} before the launch to keep them")
+            f"home uses {new}; agent launch moves and copies nothing, so move or link {old} to {new} before "
+            f"the launch to keep them")
 
 
 def _kind_spec(config, kind: str) -> dict:

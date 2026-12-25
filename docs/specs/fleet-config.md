@@ -6,7 +6,7 @@ This specification defines the fleet configuration file `fleet-config.yaml` and 
 It moved out of [Agent Fleet Coordination](agent-fleet.md#fleet-configuration-and-agent-file-layout) to keep that document within the line limit.
 The fleet requirements stay in [Agent Fleet Coordination Requirements](agent-fleet-requirements.md); lane outcomes are in [Peer Agents in Lanes Requirements](peer-agents-requirements.md).
 
-Traces To: R-FLEET-003, R-FLEET-004, R-FLEET-006, R-FLEET-013, R-FLEET-019, R-FLEET-020, R-FLEET-052, R-FLEET-067 through R-FLEET-076, R-FLEET-124, R-FLEET-126 through R-FLEET-139, R-FLEET-184 through R-FLEET-187, R-FLEET-221, R-FLEET-224, R-FLEET-226 through R-FLEET-228, R-META-006, R-META-010, R-META-015
+Traces To: R-FLEET-003, R-FLEET-004, R-FLEET-006, R-FLEET-013, R-FLEET-019, R-FLEET-020, R-FLEET-052, R-FLEET-067 through R-FLEET-076, R-FLEET-124, R-FLEET-126 through R-FLEET-139, R-FLEET-184 through R-FLEET-187, R-FLEET-221, R-FLEET-224, R-FLEET-226 through R-FLEET-229, R-META-006, R-META-010, R-META-015
 
 ## Purpose
 
@@ -664,12 +664,13 @@ The plan has these steps, in order; a step already in its end state is left out:
 
 Output is a YAML mapping of `agent`, `new_name`, `dry_run`, `steps`, `relaunch`, and, for a kind whose `session_scope` is `start_folder`, `sessions`.
 `relaunch` is the command `fleet_agents.py agent launch NEW` that starts the agent in its new home.
-`sessions` names the folder that holds the kind's sessions and memory for the old home and the folder the kind uses for the new home, from the kind's `session_files.transcripts`, and says to move or link the old folder before the launch to keep them; the tool never writes there.
+`sessions` names the folder that holds the kind's sessions and memory for the old home and the folder the kind uses for the new home, from the kind's `session_files.transcripts`, and says that `agent launch` moves and copies nothing, so the operator moves or links the old folder before the launch to keep them; the rename never writes there.
+Only a relaunch of a running agent copies memory, as [Memory Copy](#memory-copy) describes, and a renamed agent is stopped.
 A kind with no `session_files` gets a `sessions` note that its sessions stay filed under the old folder.
 
 ## Relaunch Into the Configured Home
 
-Traces To: R-FLEET-184, R-FLEET-185, R-FLEET-186, R-FLEET-187, R-FLEET-214, R-FLEET-215, R-FLEET-227, R-FLEET-228
+Traces To: R-FLEET-184, R-FLEET-185, R-FLEET-186, R-FLEET-187, R-FLEET-214, R-FLEET-215, R-FLEET-227, R-FLEET-228, R-FLEET-229
 
 The requirements are in [Relaunch Into the Configured Home Requirements](relaunch-home-requirements.md).
 
@@ -681,6 +682,7 @@ Each kind in `skills/agent-fleet/references/agent-kinds.yaml` may set these keys
 - `session_files`: where a `start_folder` kind keeps its files, for a kind whose sessions the tool can move.
   `transcripts` is the folder that holds `<id>.jsonl` and an optional `<id>/` folder for one start folder.
   `running` is the folder that holds one JSON record per running process, with `sessionId` and `cwd` fields.
+  `memory` is the optional name of the memory folder inside `transcripts`, for a kind whose memory a relaunch copies; only claude sets it.
   A leading `~` is the user's home.
   `{folder}` is the resolved start folder with each character other than an ASCII letter or digit replaced by one `-`, so `/.` becomes `--`.
 A `start_folder` kind whose start folder is held where moving files cannot change it has no `session_files`, so its relaunch into a new home refuses (R-FLEET-185).
@@ -714,11 +716,33 @@ This applies to an up relaunch that resumes, so not to `--fresh` or to a down re
    After it reaches ready and the naming send took, the tool polls, within the exit-seen bound, the `running` folder for a record whose `sessionId` is the id and whose `cwd` resolves to the home.
    The record is written by the process and removed when it exits, so a match is the started agent.
 
-A stop at steps 5 through 8 comes after the exit, so the tool appends `agents stop NAME pane=PANE session=ID` first; a later `agent relaunch NAME` then resumes that id as a down relaunch, which does not move files.
+A stop at steps 5 through 8 comes after the exit, so the tool appends `agents stop NAME pane=PANE session=ID` first; a later `agent relaunch NAME` then resumes that id as a down relaunch, which does not move files or copy memory.
 The `Error:` line names the path at fault and the remedy, and no session file is overwritten or deleted.
 
 A confirmed resume reports the session, as before, and adds `moved` with the `from` and `to` transcript folders.
 An unconfirmed start logs `session=unknown`, reports `session: null` and `resumed: false`, and exits 1 with an `Error:` line that names `agent relaunch NAME --session ID`.
+
+### Memory Copy
+
+Traces To: R-FLEET-229
+
+An up relaunch, with or without `--fresh`, copies memory when the kind sets `session_files.memory` and the live seat is of that kind.
+It runs after [the old process is gone](#the-old-process-is-gone) and any session move is done, and before the start, because Claude loads memory when a session starts.
+
+The kind files memory by project, not by start folder: `{folder}` in `transcripts` is here the main checkout of the git repository that holds the folder, so a repository's subfolders and linked worktrees share one memory folder, and outside a repository it is the folder itself.
+The target is that folder for the home.
+The sources, in order, are that folder for the live `cwd`, and the memory folder beside the transcript when the session is moved, which differs after the agent's folder was renamed.
+A source that does not exist, or that is the target, also through a link, is left out, and with none left there is no copy, as when the old folder and the home are in one repository.
+
+The tool creates each file it copies, with its times and mode, and never opens an existing file for writing.
+A file already at the target is kept; when its content differs, it is reported.
+A link or other special file is not copied.
+A file that cannot be copied is reported, its partial copy is removed, and the rest are still copied.
+The sources are never changed or removed.
+
+`--dry-run` and the pre-exit checks show `memory_copy` with the `from` folders and the `to` folder.
+The result adds `memory` with the same folders, the number of files `copied`, and the `kept` and `failed` paths when there are any.
+Kept and failed files also print a `Note:` line at the time of the copy, and the relaunch goes on.
 
 ## Backend Source
 

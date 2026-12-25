@@ -119,12 +119,14 @@ agent_kinds:
     session_files:
       transcripts: "~/.claude/projects/{folder}"
       running: "~/.claude/sessions"
+      memory: "memory"
     notes: >-
       Verified live 2026-12-11.
       Session scope checked live 2026-12-19 on Claude Code 2.1.345 with throwaway sessions in scratch folders: a session is filed as ~/.claude/projects/<slug>/<uuid>.jsonl, where <slug> is the resolved start folder with each character other than an ASCII letter or digit replaced by one hyphen; --resume <uuid> from another folder, headless or interactive, still found it and kept writing it under the old folder; after the file was moved to the new folder's slug, --resume <uuid> from the new folder resumed it there; an interactive resume does not write the transcript until the first turn, and ~/.claude/sessions/<pid>.json holds sessionId and cwd while the process runs and is removed at exit.
       A brief saying 'show me the plan, do not edit' only drafts.
       A new /goal replaces the active one and restarts the goal timer.
       After Esc the goal stays active, so /goal resume continues it.
+      Memory location read on 2026-12-25 from the Claude Code documentation (code.claude.com/docs/en/memory, Storage location) and not checked live: ~/.claude/projects/<project>/memory, where <project> comes from the git repository, shared by its subfolders and worktrees, or from the start folder outside a repository; the tool does not follow autoMemoryDirectory or CLAUDE_CONFIG_DIR.
       exit_prompt is unverified: no screen of that prompt has been captured.
       Its words come from the operator's report in dotagents issue 157, and the same words were found on 2026-12-25 in the installed Claude Code 2.1.352 program file, which does not show where they appear on the screen.
 
@@ -505,7 +507,9 @@ agent_kinds:
 #   Record the date and source of the finding in notes, and say when it was not checked live.
 # session_files: object - For a start_folder kind whose sessions a relaunch can move to the agent's home.
 #   transcripts: folder of <id>.jsonl and an optional <id>/ folder; running: folder of one JSON record per running
-#   process with sessionId and cwd.
+#   process with sessionId and cwd; memory: optional name of the memory folder inside transcripts, which a relaunch
+#   into a new home copies.
+#   For memory, {folder} is the main checkout of the start folder's git repository, else the start folder.
 #   ~ is the user's home; {folder} is the resolved start folder with each character
 #   other than an ASCII letter or digit replaced by -.
 #

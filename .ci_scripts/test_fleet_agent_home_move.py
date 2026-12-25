@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Real-herdr relaunch of a Claude seat running outside its home (R-FLEET-184 through R-FLEET-186, R-FLEET-214,
-R-FLEET-215, R-FLEET-227, R-FLEET-228).
+R-FLEET-215, R-FLEET-227 through R-FLEET-229).
 
 The pane folder, the user home, and its .claude folder are all under the test's temporary folder.
 """
@@ -80,6 +80,41 @@ class HomeMoveTests(RealRunCase):
         self.assertFalse((self.store(self.old) / f"{QUIT_UUID}.jsonl").exists())
         self.assertIn(QUIT_UUID, self.starts()[-1])
         self.assertTrue(self.log_lines()[-1].endswith(f"session={QUIT_UUID}"))
+
+    def test_memory_is_copied_and_a_file_in_the_home_is_kept(self) -> None:
+        self.claude_elsewhere()
+        old, new = self.store(self.old) / "memory", self.store(self.home_of()) / "memory"
+        for folder, name, text in ((old, "MEMORY.md", "old index"), (old, "fact.md", "a fact"),
+                                   (new, "MEMORY.md", "home index")):
+            folder.mkdir(parents=True, exist_ok=True)
+            (folder / name).write_text(text, encoding="utf-8")
+        code, out, err = self.command("agent", "relaunch", "Coder", "--dry-run")
+        self.assertEqual((code, err), (0, ""))
+        self.assertEqual(self.shown(out)["checks"]["memory_copy"], {"from": [str(old)], "to": str(new)})
+        self.assertFalse((new / "fact.md").exists())
+        code, out, err = self.command("agent", "relaunch", "Coder")
+        self.assertEqual(code, 0, err)
+        self.assertIn("Note: memory files already in", err)
+        self.assertEqual(self.shown(out)["session"], QUIT_UUID)
+        self.assertEqual(self.shown(out)["memory"], {"from": [str(old)], "to": str(new), "copied": 1,
+                                                     "kept": [str(new / "MEMORY.md")]})
+        self.assertEqual((new / "MEMORY.md").read_text(encoding="utf-8"), "home index")
+        self.assertEqual((new / "fact.md").read_text(encoding="utf-8"), "a fact")
+        self.assertEqual((old / "MEMORY.md").read_text(encoding="utf-8"), "old index")
+
+    def test_a_fresh_relaunch_copies_memory_and_a_failed_copy_does_not_stop_it(self) -> None:
+        self.claude_elsewhere()
+        old, new = self.store(self.old) / "memory", self.store(self.home_of()) / "memory"
+        old.mkdir()
+        (old / "fact.md").write_text("a fact", encoding="utf-8")
+        new.parent.mkdir(parents=True)
+        new.write_text("a file where the folder belongs", encoding="utf-8")
+        code, out, err = self.command("agent", "relaunch", "Coder", "--fresh")
+        self.assertEqual(code, 0, err)
+        self.assertIn("Note: some memory was not copied", err)
+        self.assertEqual(self.shown(out)["memory"]["copied"], 0)
+        self.assertIn(str(old / "fact.md"), self.shown(out)["memory"]["failed"][0])
+        self.assertEqual((old / "fact.md").read_text(encoding="utf-8"), "a fact")
 
     def test_dry_run_shows_the_move_and_changes_nothing(self) -> None:
         self.claude_elsewhere()

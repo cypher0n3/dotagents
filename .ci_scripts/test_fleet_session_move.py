@@ -17,7 +17,7 @@ kinds = lib("kinds")
 errors = lib("errors")
 session_move = lib("session_move")
 UUID = "551621dd-7cba-4094-8894-0ae0adc7c7fa"
-FILES = {"transcripts": "~/.claude/projects/{folder}", "running": "~/.claude/sessions"}
+FILES = {"transcripts": "~/.claude/projects/{folder}", "running": "~/.claude/sessions", "memory": "memory"}
 SPEC = {"session_scope": "start_folder", "session_files": FILES}
 
 
@@ -269,7 +269,8 @@ class KindDataTests(unittest.TestCase):
         self.assertNotIn("session_files", loaded["grok"])
 
     def test_the_schema_refuses_an_unknown_scope_or_incomplete_files(self) -> None:
-        for override in ({"session_scope": "anywhere"}, {"session_files": {"transcripts": "x"}}):
+        for override in ({"session_scope": "anywhere"}, {"session_files": {"transcripts": "x"}},
+                         {"session_files": {**FILES, "memory": "../x"}}):
             with self.subTest(override=override), self.assertRaises(errors.FleetError):
                 kinds.load_kinds({"claude": override})
 
