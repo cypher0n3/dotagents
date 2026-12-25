@@ -40,11 +40,11 @@ Before the relaunch:
    If it does, the relaunch stops with an error and answers nothing: keep the session open in that pane, let the work finish or stop it, and run the relaunch again.
 3. The relauncher runs the relaunch with `--dry-run`, which refuses while the agent is still up when the kind does not trust the new home yet.
    The operator then starts the kind in the new home with the command the refusal prints, accepts the trust dialog, and exits it.
-4. The relauncher copies the agent's memory folder into the new home's project folder, since the relaunch moves only the session transcript.
+4. The relauncher reads `memory_copy` in that dry run: the relaunch copies the agent's memory to the new home itself, and never overwrites a file there.
+   After the relaunch, merge by hand each file it reports as kept or failed; an agent that had already exited gets no copy, so copy its memory folder by hand.
 
 If the relaunch reports the session as unknown, rerun it with `--session <id>` from the fleet event log.
 After the resume, the relauncher tells the agent to read its handoff file; the agent then runs kickoff, drains its inbox, reloads its skills, and runs `agent check` to confirm its herdr name.
-Tool gaps in this flow are tracked in [dotagents issue 157](https://github.com/cypher0n3/dotagents/issues/157).
 
 ## Standalone Captain
 

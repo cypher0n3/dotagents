@@ -270,7 +270,7 @@
               "transcripts",
               "running"
             ],
-            "description": "Where a start_folder kind keeps session files the relaunch can move. transcripts holds <id>.jsonl and an optional <id>/ folder; running holds one JSON record per running process with sessionId and cwd. A leading ~ is the user's home; {folder} is the resolved start folder with each character other than an ASCII letter or digit replaced by -.",
+            "description": "Where a start_folder kind keeps session files the relaunch can move. transcripts holds <id>.jsonl and an optional <id>/ folder; running holds one JSON record per running process with sessionId and cwd; memory is the optional name of the agent's memory folder inside transcripts. A leading ~ is the user's home; {folder} is the resolved start folder with each character other than an ASCII letter or digit replaced by -.",
             "properties": {
               "transcripts": {
                 "type": "string",
@@ -279,6 +279,10 @@
               "running": {
                 "type": "string",
                 "minLength": 1
+              },
+              "memory": {
+                "type": "string",
+                "pattern": "^[A-Za-z0-9_][A-Za-z0-9._-]*$"
               }
             }
           },
