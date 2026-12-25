@@ -35,7 +35,7 @@ kinds: {}
 - `kinds`: the agent-kinds map, in the form the former override's `agent_kinds` section had, merged key by key over the built-in kinds.
 - `roles`: project role definitions merged over the [shipped role catalog](fleet-roles.md#project-roles).
 - `fleet`: an optional fleet identity override, separate from agent names, under [Fleet Identity](fleet-roles.md#fleet-identity).
-- `setup`: setup answers, including `envoy: declined` under [Fleet Setup Check](fleet-setup-check.md), and `skills_sync` with `skills_sync_at` under [Skills Sync](fleet-setup-check.md#skills-sync).
+- `setup`: setup answers, including `envoy: declined` and `fleet_monitor: declined` under [Fleet Setup Check](fleet-setup-check.md), and `skills_sync` with `skills_sync_at` under [Skills Sync](fleet-setup-check.md#skills-sync).
 - `agents`: the optional map of intended agent setup, defined in [Agents Map](#agents-map).
   It is read from the selected file.
 - `relays` and `routine_work`: who may hand the fleet's captains routine work and what that work may be, defined in [Trusted Relays and Routine Work](fleet-roles.md#trusted-relays-and-routine-work).
