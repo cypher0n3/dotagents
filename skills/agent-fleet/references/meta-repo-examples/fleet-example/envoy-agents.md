@@ -14,7 +14,7 @@ You help the owner direct the work; you do not do the work yourself.
 ## Messages
 
 - Other agents message you only to answer a request you made.
-  Read owner items from the decision log, and card files from your inbox folder; no one tells you they are there.
+  Read owner questions from the decision log; an agent may leave you one inbox note with its waiting count and their context or priority, and no one tells you it is there.
   Pull status yourself when the owner asks, from the task board, the decision log, the work log, and `herdr agent list`.
 
 ## Dispatch
