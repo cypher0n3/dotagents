@@ -75,6 +75,8 @@
         "requester": {"$ref": "#/$defs/text"},
         "blocks": {"type": "array", "items": {"$ref": "#/$defs/text"}, "uniqueItems": true},
         "created": {"$ref": "#/$defs/timestamp"},
+        "historical": {"const": true},
+        "recorded_at": {"$ref": "#/$defs/timestamp"},
         "answer": {"$ref": "#/$defs/answer"},
         "revisions": {"type": "array", "items": {"$ref": "#/$defs/answer"}},
         "closed": {

@@ -37,5 +37,5 @@ def _extra(data: Any, _text: str) -> list[str]:
 
 KIND = file_repair.Kind(lock=store.locked, write=store.write,
                         schema=store.SCHEMA, check=_check,
-                        timestamp_keys=frozenset({"created", "at", "when", "deadline"}),
+                        timestamp_keys=frozenset({"created", "recorded_at", "at", "when", "deadline"}),
                         timestamp_written=lambda value: bool(_WRITTEN.fullmatch(value)), normalise=_extra)

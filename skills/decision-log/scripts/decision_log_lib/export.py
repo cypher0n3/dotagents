@@ -44,6 +44,8 @@ def _card_lines(card: dict[str, Any], log_id: str, asks: dict[str, str]) -> list
     if "follows" in card:
         cited = asks.get(card["follows"], card["follows"])
         lines.append(f"- Follows up: {cited} (`{log_id}:{card['follows']}`)")
+    if "historical" in card:
+        lines.append(f"- Historical: dated {card['created']}, recorded {card['recorded_at']}")
     lines += item("Question", card["question"])
     if "context" in card:
         lines += item("Context", card["context"])
