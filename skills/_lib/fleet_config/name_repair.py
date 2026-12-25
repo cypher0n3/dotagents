@@ -13,6 +13,22 @@ locked_file = importlib.import_module("locked_file")
 yaml_lite = importlib.import_module("yaml_lite")
 
 
+def rename_key(mapping: dict, old: str, new: str) -> None:
+    """Rename one key of a loaded mapping in place, keeping the key order and each key's comments."""
+    if old == new:
+        return
+    entries = getattr(mapping, "yaml_entries", {})
+    keys = list(mapping)
+    for key in keys[keys.index(old):]:
+        entry = entries.get(key)
+        name = new if key == old else key
+        mapping[name] = mapping.pop(key)
+        if entry is not None:
+            if key == old:
+                entry.key_text = None
+            entries[name] = entry
+
+
 def _rename_keys(mapping: dict, label: str, changes: list[str]) -> None:
     """Plan and apply a mapping rename in memory, preserving per-key comments."""
     if not any("@" in str(key) for key in mapping):
@@ -29,16 +45,8 @@ def _rename_keys(mapping: dict, label: str, changes: list[str]) -> None:
             if label == "agent":
                 names.require_agent_name(new)
             changes.append(f"renamed {label} {old!r} to {new!r}")
-    entries = getattr(mapping, "yaml_entries", {})
     for old in list(mapping):
-        new = str(old).replace("@", "_")
-        if old == new:
-            continue
-        entry = entries.get(old)
-        mapping[new] = mapping.pop(old)
-        if entry is not None:
-            entry.key_text = None
-            entries[new] = entry
+        rename_key(mapping, old, str(old).replace("@", "_"))
 
 
 def _document(document: dict, changes: list[str]) -> None:
