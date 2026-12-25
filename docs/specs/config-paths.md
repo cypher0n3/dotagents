@@ -60,6 +60,7 @@ A move that fails because another process finished it first reads the new path w
 A fleet folder that is a symlink moves as a link: the new link points at the old link's absolute target, so a relative link still reaches the same folder, and a failed move puts the original link back.
 The notes go to standard error, as every tolerant fix does, and a batch's check pass writes none, so the real run writes each one.
 
+An unfinished [fleet rename](fleet-rename.md#interrupted-rename) is reported on a lookup of either of its fleets and refuses adoption.
 Host fleet discovery finds each fleet at either path without adopting it; an operational caller must explicitly request adoption.
 
 ## A Running Daemon
