@@ -6,7 +6,7 @@ This specification defines the fleet configuration file `fleet-config.yaml` and 
 It moved out of [Agent Fleet Coordination](agent-fleet.md#fleet-configuration-and-agent-file-layout) to keep that document within the line limit.
 The fleet requirements stay in [Agent Fleet Coordination Requirements](agent-fleet-requirements.md); lane outcomes are in [Peer Agents in Lanes Requirements](peer-agents-requirements.md).
 
-Traces To: R-FLEET-003, R-FLEET-004, R-FLEET-006, R-FLEET-013, R-FLEET-019, R-FLEET-020, R-FLEET-052, R-FLEET-067 through R-FLEET-076, R-FLEET-124, R-FLEET-126 through R-FLEET-139, R-FLEET-184 through R-FLEET-187, R-FLEET-221, R-META-006, R-META-010, R-META-015
+Traces To: R-FLEET-003, R-FLEET-004, R-FLEET-006, R-FLEET-013, R-FLEET-019, R-FLEET-020, R-FLEET-052, R-FLEET-067 through R-FLEET-076, R-FLEET-124, R-FLEET-126 through R-FLEET-139, R-FLEET-184 through R-FLEET-187, R-FLEET-221, R-FLEET-226 through R-FLEET-228, R-META-006, R-META-010, R-META-015
 
 ## Purpose
 
@@ -502,6 +502,7 @@ After that send, the exit requires the exit text on a new line or the process to
 When neither happens within a short bound and the agent is still the foreground, the exit is sent once more with `--again`, then fails with the pane's last lines and the remaining command.
 That resend, and every other fleet resend, passes `--again` and does not depend on the exit text being shorter than 20 characters.
 The exit is not typed once the shell is the foreground.
+[Prompts and Trust Around the Exit](#prompts-and-trust-around-the-exit) covers a prompt the exit opens and the wait that follows every exit.
 A line already on the pane before that send does not count as the rename.
 A kind whose `ready` is `unverified` fails the ready wait at once with that reason.
 `--session ID` and a parsed quit line log that id.
@@ -516,6 +517,7 @@ The checks before an exit:
   `--wait SECONDS` waits for its turn to end, and nothing interrupts a turn.
 - Its input box holds no unsent text, read through the herdr safe-send profile.
 - No dialog is open.
+- For a relaunch, the kind's trust record covers the home, as [Prompts and Trust Around the Exit](#prompts-and-trust-around-the-exit) describes.
 - A resume has a session value.
   Without one, and when the kind's session comes only from herdr, the tool stops with an `Error:` line that says `--fresh` needs direction to start without context, and it asks the operator.
   That error names the agent, says nothing was closed, and names both `--session ID` and `--fresh`.
@@ -579,6 +581,43 @@ The same way the budget grant check does, this guards against mistakes and is no
 Herdr does not report a model or an effort, so the check lists both as `unverified` and never claims they match.
 It exits 3 when it finds `unlisted`, `wrong_kind`, `wrong_home`, or `unmapped`, and 0 otherwise.
 
+## Prompts and Trust Around the Exit
+
+Traces To: R-FLEET-226, R-FLEET-227, R-FLEET-228
+
+### A Prompt the Exit Opens
+
+A kind may set `exit_prompt`, a regular expression over the visible screen that matches a line of the prompt the kind opens in answer to its exit command.
+Only claude sets it, for the prompt that says background work is running; its `notes` say what evidence the pattern rests on.
+
+The tool reads the visible screen before the exit, then looks for the prompt on every poll while the exit lands, once more before the `--again` resend, and on every poll while it waits for the process to leave.
+The prompt shows when a line added to the screen since that first read matches `exit_prompt`, or when herdr reports a seat of a kind with `exit_prompt` as blocked, which covers a prompt whose text the pattern misses.
+A line that was on the screen before the exit does not count, so transcript text that quotes the prompt is not one.
+The tool then stops with the last step `exit sent`, the remaining commands, and an `Error:` line that quotes the matched line, names the pane, and says to keep the session open in that pane, let the background work finish or stop it, and run the command again.
+It types nothing more.
+The resend also passes `herdr_send.py`'s own proof of an empty input box.
+
+### The Old Process is Gone
+
+After every exit, for a stop and for a relaunch with or without a session move or `--fresh`, the tool waits within the exit-clear bound until the pane's shell is the foreground and herdr no longer lists the name.
+A bound that runs out is the timed-out report, with the last step `exit sent`.
+Before an up relaunch moves or starts anything, it reads both conditions once more; when either fails, it stops with `NAME is not offline in PANE`, naming `agent stop NAME` and then `agent relaunch NAME`.
+A down relaunch has the same wait before its start.
+
+### Trust Before the Exit
+
+For a `prompt_per_folder` kind, an up relaunch reads the kind's trust record for the home before it waits for a turn or sends anything, by the rules `agent launch` uses.
+`--dry-run` and the pre-exit checks show the result as `trust`:
+
+- `trusted`: the record covers the home.
+- `running in the home`: the record does not cover the home, but a seat of the same kind already runs there, so it has passed the dialog, and the relaunch goes on.
+- `not checked`: the kind's `record` names no file this tool can read, and the relaunch goes on.
+
+Otherwise the relaunch refuses, in a dry run too, and nothing is closed.
+The `Error:` line gives the operator's way forward: in another pane, create the home and start the kind there, accept the dialog, exit it, and run the relaunch again.
+When that start shows no dialog, the kind trusts the home in a way its record does not show, and the line names `agent stop NAME` and then `agent relaunch NAME`, which starts without this check and stops at `needs_trust` if a dialog does show.
+A down relaunch has nothing to exit, so it does not refuse; it stops at the dialog as `agent launch` does.
+
 ## Renaming an Agent
 
 Traces To: R-FLEET-210, R-FLEET-211, R-FLEET-212
@@ -614,7 +653,7 @@ A kind with no `session_files` gets a `sessions` note that its sessions stay fil
 
 ## Relaunch Into the Configured Home
 
-Traces To: R-FLEET-184, R-FLEET-185, R-FLEET-186, R-FLEET-187, R-FLEET-214, R-FLEET-215
+Traces To: R-FLEET-184, R-FLEET-185, R-FLEET-186, R-FLEET-187, R-FLEET-214, R-FLEET-215, R-FLEET-227, R-FLEET-228
 
 The requirements are in [Relaunch Into the Configured Home Requirements](relaunch-home-requirements.md).
 
@@ -645,8 +684,7 @@ This applies to an up relaunch that resumes, so not to `--fresh` or to a down re
    When the one transcript found is already in the home's `transcripts`, no move is needed: the relaunch resumes as one without a move, and the pre-exit checks show `session_move` with that `source` only when a move was planned.
    A failed check stops with an `Error:` line, sends nothing, records nothing, and leaves the agent running.
    When the id comes from the exit line, it is not known until after the exit, so these checks run only after it.
-5. After the exit and the existing wait for the shell and the released name, and once the session id is known, the tool checks that the pane's shell is the foreground and herdr no longer lists the name.
-   When either fails, it stops: `NAME is not offline in PANE; nothing was moved`, naming `agent stop NAME` and then `agent relaunch NAME`.
+5. After the exit, and once the session id is known, the tool confirms that [the old process is gone](#the-old-process-is-gone).
 6. The id must have the UUID form 8-4-4-4-12 of hex digits, so it cannot name another path.
 7. The source is `<id>.jsonl` in the old folder's `transcripts`, with the `<id>/` folder beside it when one exists.
    When that file does not exist, the tool looks for `<id>.jsonl` in every folder the `transcripts` template names, with `{folder}` matching any one folder name, such as `~/.claude/projects/*/<id>.jsonl` (R-FLEET-215).

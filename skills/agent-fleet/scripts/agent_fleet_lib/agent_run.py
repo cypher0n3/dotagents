@@ -7,6 +7,7 @@ leaves the log unchanged and the record still precedes the close.
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from dataclasses import replace
 from pathlib import Path
 from typing import NoReturn
@@ -110,6 +111,7 @@ def _relaunch_up(io, args, fleet: str, api: Api, target: Target, *, caller: str,
     spec = agent_live.kind_spec(target, live.kind)
     session = args.session or (live.session if trust.trusts_herdr_session(spec) else "")
     trust.refuse_unlisted(io, target)
+    trusted = trust.before_exit(io, target, live)
     waited = live.state == WORKING and getattr(args, "wait", None) is not None
     if waited:
         live = agent_live.until_idle(io, target, args.wait)
@@ -131,9 +133,7 @@ def _relaunch_up(io, args, fleet: str, api: Api, target: Target, *, caller: str,
                  prelude=prelude, exit_spec=spec)
     agent_live.require_rename(io, target.spec)
     checks = {"caller": caller, "running": True, "state": live.state, "pane": live.pane, "session": logged,
-              "input": "empty", "dialog": False}
-    if shown:
-        checks["session_move"] = shown
+              "input": "empty", "dialog": False, **_present(trust=trusted, session_move=shown)}
     if _previewing(args, target):
         _show(io, api, checks, plan, target.spec)
         return 0
@@ -142,12 +142,19 @@ def _relaunch_up(io, args, fleet: str, api: Api, target: Target, *, caller: str,
     before = agent_live.pane_history(io, live.pane) if pending else None
     if pending:
         _record(io, api, fleet, "relaunch", target.name, pane=live.pane, session="", pending=True)
-    _confirm_exit(io, api, target, live, plan.exiting, rest=[*plan.prelude, *plan.start, *plan.naming])
+    _confirm_exit(io, api, target, live, plan.exiting, session=logged,
+                  rest=[*plan.prelude, *plan.start, *plan.naming])
     plan, session = _gap_or_down(io, api, fleet, target, live=live, plan=plan, session=logged, before=before)
+    _require_offline(io, api, fleet, target, live=live, session="unknown" if args.fresh else session)
     if move:
         folders = _move_session(io, api, fleet, target, live=live, move=move, session=session)
         return _finish_moved(io, api, fleet, target, plan, session=session, move=move, folders=folders)
     return _finish_relaunch(io, api, fleet, target, plan, session=session, fresh=args.fresh, opened="exit sent")
+
+
+def _present(**checks: object) -> dict:
+    """Return the checks that have a result."""
+    return {key: value for key, value in checks.items() if value}
 
 
 def _planned_move(io, target: Target, spec: dict, live: Seat, *, session: str, fresh: bool,
@@ -315,7 +322,7 @@ def _gap_or_down(io, api: Api, fleet: str, target: Target, *, live: Seat, plan: 
                  before: list[str] | None) -> tuple[Plan, str]:
     """Take the quit line. A missing line logs unknown and stops, and never starts."""
     plan, session, missed = _resume_after_exit(
-        io, api, target, live, plan, fleet=fleet, session=session, before=before)
+        io, target, live, plan, fleet=fleet, session=session, before=before)
     if missed is None:
         return plan, session
     _record(io, api, fleet, "relaunch", target.name, pane=live.pane, session="unknown")
@@ -333,13 +340,19 @@ def _finish_relaunch(io, api: Api, fleet: str, target: Target, plan: Plan, *, se
     return 0
 
 
+def _require_offline(io, api: Api, fleet: str, target: Target, *, live: Seat, session: str) -> None:
+    """Refuse to move or start anything while the old agent is still up. The refusal records the session."""
+    if _offline(io, target, live):
+        return
+    _record(io, api, fleet, "stop", target.name, pane=live.pane, session=session or "unknown")
+    raise FleetError(f"{target.name} is not offline in {live.pane}; nothing was moved or started. "
+                     f"Run agent stop {target.name}, then agent relaunch {target.name}")
+
+
 def _move_session(io, api: Api, fleet: str, target: Target, *, live: Seat, move: session_move.Move,
                   session: str) -> tuple[Path, Path]:
     """Move the session once the agent is offline. A refusal first records the session, as a stop does."""
     try:
-        if not _offline(io, target, live):
-            raise FleetError(f"{target.name} is not offline in {live.pane}; nothing was moved. "
-                             f"Run agent stop {target.name}, then agent relaunch {target.name}")
         return session_move.move(move, io.home, session, name=target.name)
     except FleetError:
         _record(io, api, fleet, "stop", target.name, pane=live.pane, session=session or "unknown")
@@ -386,32 +399,57 @@ def _record_stop(io, api: Api, fleet: str, target: Target, live: Seat, *, plan: 
     """Log herdr's id, else the quit line this exit printed, else the last id the log already holds."""
     if trust.trusts_herdr_session(spec) and live.session.strip():
         _record(io, api, fleet, "stop", target.name, pane=live.pane, session=live.session.strip())
-        _confirm_exit(io, api, target, live, plan.exiting)
+        _confirm_exit(io, api, target, live, plan.exiting, session=live.session)
         return
     if trust.names_quit_line(spec):
         _stop_at_quit_line(io, api, fleet, target, live=live, plan=plan, spec=spec)
         return
-    _confirm_exit(io, api, target, live, plan.exiting)
+    _confirm_exit(io, api, target, live, plan.exiting, session=live.session)
     _record(io, api, fleet, "stop", target.name, pane=live.pane, session=session_log.held(io, fleet, target.name))
 
 
 def _stop_at_quit_line(io, api: Api, fleet: str, target: Target, *, live: Seat, plan: Plan, spec: dict) -> None:
     """Read the session from this exit when herdr has none this kind can use."""
-    before = _confirm_exit(io, api, target, live, plan.exiting)
+    before = _confirm_exit(io, api, target, live, plan.exiting, session=live.session)
     found = _take_session(io, fleet, target, spec, live, lines=agent_live.pane_history(io, live.pane),
                           before=before, herdr_id=live.session)
     chosen = found or session_log.held(io, fleet, target.name)
     _record(io, api, fleet, "stop", target.name, pane=live.pane, session=chosen)
 
 
-def _confirm_exit(io, api: Api, target: Target, live: Seat, command: str, *,
+def _confirm_exit(io, api: Api, target: Target, live: Seat, command: str, *, session: str,
                   rest: list[str] | None = None) -> list[str]:
-    """Send every exit once the input box is empty, and once more with `--again` if it was not typed.
+    """Exit the agent and wait until its process and its herdr name are gone.
 
-    The return is the pane history from before the first send. Nothing is typed once the shell
-    is the foreground. ``rest`` is what a relaunch still has to run.
+    The return is the pane history from before the first send. ``rest`` is what a relaunch still has to run.
+    A prompt the exit opens stops the wait, and nothing answers it.
     """
     pending = list(rest or [])
+    seen = agent_live.visible(io, live.pane)
+
+    def refuse_prompt() -> None:
+        shown = agent_live.exit_prompt(io, target, live, seen)
+        if shown:
+            _report_stop(io, api, "exit sent", [command, *pending], session, message=_prompt_open(target, live, shown))
+
+    before = _send_exit(io, api, target, live, command, pending=pending, refuse_prompt=refuse_prompt)
+    if not agent_live.wait_clear(io, live.pane, live.name, while_up=refuse_prompt):
+        _timed_out(io, api, "exit sent", pending, session)
+    return before
+
+
+def _prompt_open(target: Target, live: Seat, shown: str) -> str:
+    return (f"{target.name} is still running in {live.pane}: its exit opened a prompt ({shown}). "
+            f"Nothing answered it, because an answer can end running work. In that pane, keep the session open, "
+            f"let the background work finish or stop it, then run this command again")
+
+
+def _send_exit(io, api: Api, target: Target, live: Seat, command: str, *, pending: list[str],
+               refuse_prompt: Callable[[], None]) -> list[str]:
+    """Send the exit once the input box is empty, and once more with `--again` if it was not typed.
+
+    Nothing is typed once the shell is the foreground, or once the exit has opened a prompt.
+    """
     if agent_live.shell_foreground(io, live.pane):
         return agent_live.pane_history(io, live.pane)
     if not agent_live.wait_box(io, target, live.pane):
@@ -419,22 +457,25 @@ def _confirm_exit(io, api: Api, target: Target, live: Seat, command: str, *,
     before = agent_live.pane_history(io, live.pane)
     text = command_gen.send_text(command)
     _close(io, api, command, session=live.session, rest=pending)
-    if _exit_landed(io, target, live, before, text=text):
+    if _exit_landed(io, target, live, before, text=text, refuse_prompt=refuse_prompt):
         return before
     if agent_live.shell_foreground(io, live.pane):
         return before
+    refuse_prompt()
     resend = command_gen.with_again(command)
     _close(io, api, resend, session=live.session, rest=pending)
-    if _exit_landed(io, target, live, before, text=text):
+    if _exit_landed(io, target, live, before, text=text, refuse_prompt=refuse_prompt):
         return before
     _exit_missed(io, api, live.pane, resend, live.session, typed=True, rest=pending)
 
 
-def _exit_landed(io, target: Target, live: Seat, before: list[str], *, text: str) -> bool:
+def _exit_landed(io, target: Target, live: Seat, before: list[str], *, text: str,
+                 refuse_prompt: Callable[[], None]) -> bool:
     """Return whether the process left or the exit text showed up within the short bound."""
     def ready() -> bool:
         if agent_live.shell_foreground(io, live.pane):
             return True
+        refuse_prompt()
         seat = unique_named_seat(agent_live.seats(io, target.kinds), live.name)
         if seat is None:
             return True
@@ -490,14 +531,12 @@ def _record_failed(io, api: Api, fleet: str, name: str, pane: str) -> None:
     api.append(io, fleet, f"agents relaunch {name} pane={pane} failed")
 
 
-def _resume_after_exit(io, api: Api, target: Target, live: Seat, plan: Plan, *, fleet: str, session: str,
+def _resume_after_exit(io, target: Target, live: Seat, plan: Plan, *, fleet: str, session: str,
                        before: list[str] | None) -> tuple[Plan, str, list[str] | None]:
-    """Wait out the exit. A quit-line kind then takes its session from the shared source.
+    """Take a quit-line kind's session from the shared source, once the exit is confirmed.
 
     The third value is the post-exit pane text when the quit line has no session.
     """
-    if not agent_live.wait_clear(io, live.pane, live.name):
-        _timed_out(io, api, "exit sent", [*plan.prelude, *plan.start, *plan.naming], session)
     if before is None:
         return plan, session, None
     spec = agent_live.kind_spec(target, live.kind)

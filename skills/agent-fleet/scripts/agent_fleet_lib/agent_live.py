@@ -9,6 +9,7 @@ import shlex
 import subprocess
 import sys
 import time
+from collections.abc import Callable
 from pathlib import Path
 
 from fleet_config import unique_named
@@ -115,7 +116,7 @@ def turn_problem(io, target: Target, seat: Seat, *, fresh: bool, session: str, n
                  waited: bool) -> str | None:
     """Return why this turn must not be closed, or None when the checks pass."""
     spec = kind_spec(target, seat.kind)
-    lines = _visible(io, seat.pane)
+    lines = visible(io, seat.pane)
     if seat.state == "blocked" or _pattern_blocked(spec, seat, lines):
         return f"{target.name} has an open dialog"
     if seat.state not in READY:
@@ -238,10 +239,31 @@ def poll(io, ready, seconds: float) -> bool:
         _sleep(io, min(POLL_SECONDS, max(0.0, deadline - _mono(io))))
 
 
-def wait_clear(io, pane: str, name: str) -> bool:
-    """Wait until the pane is a shell and herdr no longer lists name, within one bound."""
+def exit_prompt(io, target: Target, live: Seat, seen: list[str]) -> str:
+    """Return what shows that the kind answered its exit command with a prompt, or empty when nothing does.
+
+    seen is the visible screen from before the exit, so a line already there, such as a quote, does not count.
+    A blocked seat counts too, because the pattern can miss a prompt the kind reworded.
+    """
+    pattern = kind_spec(target, live.kind).get("exit_prompt")
+    if not pattern:
+        return ""
+    for line in trust.lines_after(seen, visible(io, live.pane)):
+        if re.search(pattern, line):
+            return line.strip()
+    seat = unique_named_seat(seats(io, target.kinds, name=live.name), live.name)
+    return "herdr reports the agent blocked" if seat is not None and seat.state == "blocked" else ""
+
+
+def wait_clear(io, pane: str, name: str, *, while_up: Callable[[], None] | None = None) -> bool:
+    """Wait until the pane is a shell and herdr no longer lists name, within one bound.
+
+    while_up runs on each poll that finds the agent still in the pane, and may raise to stop the wait.
+    """
     def ready() -> bool:
         shell = _at_shell(pane, _client(io).pane_rows(), _process(io, pane))
+        if not shell and while_up is not None:
+            while_up()
         return shell and _name_gone(io, name)
 
     return _until(io, ready)
@@ -300,6 +322,11 @@ def wait_ready(io, target: Target, *, watch_dialog: bool) -> str:
         if _mono(io) >= deadline:
             return "timeout"
         _sleep(io, min(POLL_SECONDS, max(0.0, deadline - _mono(io))))
+
+
+def visible(io, pane: str) -> list[str]:
+    """Return the pane's visible screen."""
+    return _client(io).visible(pane)
 
 
 def pane_text(io, pane: str) -> list[str]:
@@ -428,15 +455,11 @@ def _opens_dialog(io, target: Target, seat: Seat) -> bool:
     spec = kind_spec(target, seat.kind)
     if seat.state == "blocked":
         return True
-    return _pattern_blocked(spec, seat, _visible(io, seat.pane))
+    return _pattern_blocked(spec, seat, visible(io, seat.pane))
 
 
 def _client(io) -> Herdr:
     return Herdr(io.herdr_run or herdr.subprocess_runner)
-
-
-def _visible(io, pane: str) -> list[str]:
-    return _client(io).visible(pane)
 
 
 def _profiles(io) -> dict:

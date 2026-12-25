@@ -30,6 +30,7 @@ EXCLUDED_PREFIX = "test_install_powershell_"
 REAL_HERDR_MODULES = frozenset({
     "test_fleet_agent_claude",
     "test_fleet_agent_codex_quit",
+    "test_fleet_agent_exit_prompt",
     "test_fleet_agent_exited",
     "test_fleet_agent_home_move",
     "test_fleet_agent_launch_session",

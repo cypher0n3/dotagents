@@ -17,6 +17,7 @@ from scratch_env import make_temp_dir
 trust = lib("trust")
 kinds = lib("kinds")
 eventlog = lib("eventlog")
+errors = lib("errors")
 Target = lib("agent_target").Target
 
 
@@ -25,8 +26,8 @@ def _slug(home: Path) -> str:
     return re.sub(r"[^A-Za-z0-9]+", "-", home.resolve().as_posix()).strip("-")
 
 
-class TrustRecordTests(unittest.TestCase):
-    """Check actual trust files directly; no agent or herdr simulation is involved."""
+class TrustFileCase(unittest.TestCase):
+    """A temporary user home and agent home, with no agent and no herdr simulation."""
 
     def setUp(self) -> None:
         self.home = make_temp_dir(self)
@@ -38,6 +39,10 @@ class TrustRecordTests(unittest.TestCase):
     def target(self, kind: str):
         spec = kinds.load_kinds(None)[kind]
         return Target(None, {}, "Coder", {"kind": kind}, spec, self.agent)
+
+
+class TrustRecordTests(TrustFileCase):
+    """Check actual trust files directly."""
 
     def test_cursor_slug_collapses_non_ascii_letters_and_digits(self) -> None:
         root = Path("/", "tmp", "grok-faretest-clone")
@@ -82,6 +87,37 @@ class TrustRecordTests(unittest.TestCase):
                         encoding="utf-8")
         self.assertNotEqual(self.agent, self.work)
         self.assertFalse(trust.awaits_dialog(self.io, self.target("claude")))
+
+
+class TrustBeforeExitTests(TrustFileCase):
+    """R-FLEET-228: the result for the home while the agent is still up."""
+
+    def live(self, kind: str = "claude", cwd: str = "") -> SimpleNamespace:
+        return SimpleNamespace(kind=kind, cwd=cwd or str(self.home / "elsewhere"))
+
+    def test_a_kind_without_a_folder_dialog_has_no_result(self) -> None:
+        for kind in ("pi", "agy"):
+            self.assertIsNone(trust.before_exit(self.io, self.target(kind), self.live()))
+
+    def test_the_refusal_names_the_program_the_record_and_the_retry(self) -> None:
+        records = {"claude": ("&& claude,", ".claude.json"), "codex": ("&& codex,", "config.toml"),
+                   "cursor": ("&& agent,", ".workspace-trusted")}
+        for kind, parts in records.items():
+            with self.subTest(kind=kind), self.assertRaises(errors.FleetError) as caught:
+                trust.before_exit(self.io, self.target(kind), self.live(kind))
+            for part in (*parts, f"mkdir -p '{self.agent.resolve()}'", "agent relaunch Coder", "agent stop Coder"):
+                self.assertIn(part, str(caught.exception))
+
+    def test_a_seat_in_the_home_passes_only_for_the_same_kind(self) -> None:
+        target = self.target("claude")
+        self.assertEqual(trust.before_exit(self.io, target, self.live(cwd=str(self.agent))), "running in the home")
+        with self.assertRaises(errors.FleetError):
+            trust.before_exit(self.io, target, self.live("codex", str(self.agent)))
+
+    def test_a_record_this_tool_cannot_read_is_not_checked(self) -> None:
+        spec = {"trust": {"step": "prompt_per_folder", "detail": "x", "record": "~/.mine/trust.db"}}
+        target = Target(None, {}, "Coder", {"kind": "mine"}, spec, self.agent)
+        self.assertEqual(trust.before_exit(self.io, target, self.live("mine")), "not checked")
 
 
 class TrustTests(RealRunCase):

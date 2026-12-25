@@ -8,6 +8,7 @@ from __future__ import annotations
 import difflib
 import json
 import re
+import shlex
 import tomllib
 from collections.abc import Mapping
 from pathlib import Path
@@ -15,6 +16,7 @@ from pathlib import Path
 from . import command_gen
 from .agent_target import Target
 from .errors import FleetError
+from .herdr import Seat
 
 _TILDE = re.compile(r"~/(\.[\w./-]+)")
 _UUID = "([0-9a-fA-F-]{8,})"
@@ -41,6 +43,32 @@ def awaits_dialog(io, target: Target) -> bool:
     if trust.get("step") != "prompt_per_folder":
         return False
     return not _folder_trusted(io, target, str(trust.get("record") or ""))
+
+
+def before_exit(io, target: Target, live: Seat) -> str | None:
+    """Return the trust result for the home, or refuse while the running agent can still be left up.
+
+    None means the kind shows no dialog per folder. An agent of the same kind already running in the home has
+    passed the dialog, whatever the record says.
+    """
+    trust = _trust(target)
+    if trust.get("step") != "prompt_per_folder":
+        return None
+    if not awaits_dialog(io, target):
+        return "trusted"
+    kind, home = str(target.entry.get("kind") or ""), Path(target.home).resolve()
+    if live.kind.casefold() == kind.casefold() and live.cwd and Path(live.cwd).resolve() == home:
+        return "running in the home"
+    record = str(trust.get("record") or "")
+    if not _readable(io, record):
+        return "not checked"
+    folder = shlex.quote(str(home))
+    raise FleetError(
+        f"{target.name}'s home {home} is not trusted by {kind}, and nothing was closed (trust record: {record}). "
+        f"The operator must accept its trust dialog first: in another pane run "
+        f"mkdir -p {folder} && cd {folder} && {command_gen.executable(kind)}, accept the dialog, exit it, "
+        f"then run agent relaunch {target.name} again. If it shows no dialog, run agent stop {target.name}, "
+        f"then agent relaunch {target.name}")
 
 
 def step_text(target: Target) -> str:
@@ -207,6 +235,13 @@ def _workspace_listed(path: Path, home: Path) -> bool:
         return False
     wanted = home.resolve()
     return any(isinstance(item, str) and _same(item, wanted) for item in rows)
+
+
+def _readable(io, record: str) -> bool:
+    """Return whether _folder_trusted knows how to read this kind's record."""
+    path = _tilde(io, record)
+    known = path is not None and (path.suffix == ".toml" or path.name == ".claude.json")
+    return known or ".workspace-trusted" in record
 
 
 def _folder_trusted(io, target: Target, record: str) -> bool:

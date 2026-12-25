@@ -78,6 +78,7 @@ agent_kinds:
     session_naming: "/rename {name}"
     title: "{name}"
     exit_command: "/exit"
+    exit_prompt: '^\s*(?:[│┃║|]\s*)?Background work is running\b'
     state_field: "agent_status"
     stall_ignore:
       - regex: '^\s*[✻✶✳✢✽·*]\s+\S+…\s+\(\d+[smh][^)]*tokens?\)\s*$'
@@ -124,6 +125,8 @@ agent_kinds:
       A brief saying 'show me the plan, do not edit' only drafts.
       A new /goal replaces the active one and restarts the goal timer.
       After Esc the goal stays active, so /goal resume continues it.
+      exit_prompt is unverified: no screen of that prompt has been captured.
+      Its words come from the operator's report in dotagents issue 157, and the same words were found on 2026-12-25 in the installed Claude Code 2.1.352 program file, which does not show where they appear on the screen.
 
   codex:
     verified: true
@@ -444,6 +447,10 @@ agent_kinds:
 #   Omit it when the empty-box check has a real fixture.
 #   A launch with no launch template is refused before start, so this wait is not reached on that path.
 # exit_command: string - Optional command to exit the agent.
+# exit_prompt: regex string - Matched against each visible line added after the exit command was sent.
+#   A match means the kind asks for an answer before it exits, so the relaunch or stop ends with an error;
+#   the tool never answers it and never resends the exit onto it.
+#   Say in notes whether the pattern was checked against a captured screen.
 #
 # state_field: string - Which herdr field holds the agent state.
 #

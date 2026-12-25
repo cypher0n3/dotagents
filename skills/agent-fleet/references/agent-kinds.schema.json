@@ -145,6 +145,11 @@
             "type": "string",
             "minLength": 1
           },
+          "exit_prompt": {
+            "type": "string",
+            "minLength": 1,
+            "description": "Regex over a line of the prompt the kind opens in answer to its exit command. A match on a line added after the exit stops a relaunch or stop; the tool never answers it."
+          },
           "meter_timeout_seconds": {
             "type": "integer",
             "minimum": 1,
