@@ -42,6 +42,8 @@ Each name question SHALL say the name is the operator's choice and the suggestio
 Peers of a worker lane SHALL keep the lane folders of the peer agents proposal.
 The check SHALL accept an admiral acting as captain when no agent is the captain, as [Armada](armada-requirements.md) allows, and SHALL name the seat that fills the captain role; with neither, it SHALL name both options.
 
+The check SHALL report a policy captain that has no entry in the agents map as [R-FLEET-222](agent-fleet-requirements.md#r-fleet-222-policy-captain-names-match-the-agents-map) requires.
+
 ### R-SETUP-008: Skills Checkout Sync
 
 Fleet setup SHALL ask the operator whether and how to keep the skills checkout current with its upstream or private fork, and SHALL record the answer.
@@ -67,3 +69,7 @@ When no workspace is resolved, the check SHALL group the seats by workspace and 
 ### R-SETUP-011: Daemon Boot Order
 
 On a host with systemd, the check SHALL report an ordering cycle among the installed fleet monitor and herdr user units as a failure that names the unit and the fix, and SHALL report the check as not applicable where systemd is not available.
+
+### R-SETUP-012: Declined Fleet Monitor
+
+The check SHALL NOT report a fleet monitor that is missing or not running while the fleet configuration records that the operator declined it, and SHALL ask again once the record is removed.

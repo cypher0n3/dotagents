@@ -80,7 +80,7 @@ notes:
 
 ## Areas
 
-Traces To: R-SETUP-002, R-SETUP-008, R-SETUP-011, R-ROLE-023, R-ROLE-026, R-ROLE-027
+Traces To: R-SETUP-002, R-SETUP-007, R-SETUP-008, R-SETUP-011, R-SETUP-012, R-ROLE-023, R-ROLE-026, R-ROLE-027
 
 Each area uses the tools' own validators; only the documented automatic registration and path repairs write to disk.
 The areas are checked in this order:
@@ -91,6 +91,7 @@ The areas are checked in this order:
 2. `agent-clis`: for each agent in the `agents` map, the command its kind starts with, from the merged agent kinds, is on the path: the kind's `command` value when it has one, else the kind's name.
 3. `names`: the `agents` map has a captain and, when the user wants one, an envoy, each found by its `role` key, else by its default name: `captain` for the captain, matched without regard to case, and `Envoy` for the envoy.
    With no captain, an entry with `role: admiral` acts as captain, as [Armada](armada.md) allows, and the item names the admiral as acting captain; with neither, the item is `missing` and names both a captain and an admiral acting as captain.
+   When the fleet has a valid policy, one item per policy captain compares its name with the agents map, as [Policy Captains](#policy-captains) defines.
    A detected entry with `lifetime: persistent` but no `role` is missing its role; ask which role it should have.
    Every other configured agent also needs one role, except the legacy captain and envoy name fallback.
    An entry with a `role` that is not in the merged role list of [Fleet Roles](fleet-roles.md) is `wrong`.
@@ -115,6 +116,7 @@ The areas are checked in this order:
    A root with day files and no root file is `wrong`, with a step that points to the repair of [Root File Repair](fleet-setup-check.md#work-log-root-repair).
 11. `daemon`: the fleet monitor unit for this fleet, `fleet-monitor@<fleet>.service` under systemd or the matching launchd job from the skill's templates, is installed, enabled, and running, found with read-only `systemctl --user` or `launchctl` calls.
     A missing unit is a step that names the template and the setup guide, because no tool installs or enables a job.
+    With `setup.fleet_monitor: declined` in the configuration, the item is `present` as declined, and neither the unit nor `boot-order` is looked up until the user removes the setting; the step offers that answer.
     For a standalone captain, a unit that is not installed, enabled, or running is `info`, since only a task force needs it.
     A second item, `boot-order`, runs the read-only `systemd-analyze --user verify default.target fleet-monitor@<fleet>.service` and is `wrong` when its output reports an ordering cycle, naming the units in the cycle and the fix in [Boot Order](../../skills/agent-fleet/references/fleet-monitor-setup.md#boot-order); it is `present` when no cycle is reported, and `info`, not applicable, on any system other than Linux or when `systemd-analyze` is not on the path.
 12. `skills-sync`: the operator's recorded answer for keeping the skills checkout current, as [Skills Sync](#skills-sync) defines, or a standalone captain's default answer.
@@ -139,6 +141,34 @@ With no configuration file there is no registration and so no resolved workspace
 - With none, list every seat with `fleet unresolved` instead of the fleet name, sorted by workspace, and add a `missing` item, `fleet-workspace` in the `herdr` area, whose step asks which workspace is this fleet's, with one option per workspace naming its seats and a last option for none of them.
   The answer is acted on by labelling that workspace with the fleet name, which the next run resolves.
 Decision 10 of [Fleet Roles](fleet-roles.md#decisions) is superseded by the owner's auto-add rule; absence from the map alone does not make an agent ephemeral.
+
+### Policy Captains
+
+Traces To: R-FLEET-222, R-FLEET-223, R-SETUP-007
+
+`fleet_monitor_policy.py check` and the `names` area compare each policy captain's name, without regard to case, with the agents map of the fleet configuration for its `work_area`.
+An admiral acting as captain is compared the same way.
+For a captain whose `work_area` is this work root, the setup check uses the map it already selected.
+The setup check's item is `policy-captains.<N>.name`, or `policy-admiral.name` for an acting captain.
+
+- A name with an entry passes, the default name `captain` included.
+- A name with no entry in a map that has entries is an error: exit 1 in `check`, and `wrong` in the setup check.
+  It names the work area and the fix, `fleet_monitor_policy.py --fleet <fleet> set captains.<N>.name <seat>`, or `set admiral.name <seat>` for an acting captain.
+  `<seat>` is the map's own captain when it has one, and the error says when the name is a seeded placeholder (`captain`, `captain2`, and so on).
+- With no agents map, a placeholder name is a `Warning:` line in `check` and `info` in the setup check, and any other name passes.
+- A configuration that cannot be read is also a `Warning:` line in `check` and `info` in the setup check.
+
+The comparison is never part of the validation that `set`, the daemon, and other readers share, so a policy can be written before the map exists.
+
+The acting-captain settings are `work_area`, `workspace_id`, and `worker_workspace_id` under `admiral`.
+With no captains, the policy is validated by how many of them the admiral has:
+
+- All three: the admiral acts as captain.
+- None: the policy is valid and has no captain to wake, and `check` prints a `Note:` line that says so.
+  Sending an [agent note](fleet-notifications.md#agent-notes) is refused, since each note is recorded in a captain's fleet log, and a skills sync notice for the admiral becomes a `Warning:` line.
+- Some: validation refuses the policy and names the missing ones.
+
+With neither a captain nor an admiral, validation refuses the policy unless it is [budget-only](fleet-budget.md#budget-only-policies).
 
 ## Work Log Root Repair
 

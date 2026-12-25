@@ -1434,6 +1434,27 @@ A fleet's decision log SHALL be the sole record of the provenance of that fleet'
 System budget and resource allocation is not a fleet decision and is recorded by the quartermaster or admiral, except when a fleet's captain also acts as quartermaster, in which case that fleet's decision log records it.
 Every backend-capacity ruling SHALL be recorded in the backend registry configuration and the event log entry of the change that applies it, and decision-log entries and those backend-capacity event-log entries MAY cross-reference each other for discoverability and provenance reconciliation.
 
+## Policy Captain Requirements
+
+These requirements say which captains a fleet monitor policy may name, and when it may name none.
+[Policy Captains](fleet-setup-check.md#policy-captains) describes how each requirement is met.
+
+### R-FLEET-222: Policy Captain Names Match the Agents Map
+
+Policy `check` and the fleet setup check SHALL report as an error a policy captain, or an admiral acting as captain, whose name has no entry in the agents map of its work area, SHALL say when that name is the seeded placeholder, and SHALL name the command that sets the right name.
+A captain named `captain` whose map has that entry SHALL pass.
+With no agents map to compare, policy `check` SHALL warn about a placeholder name and pass.
+Other policy commands and the fleet monitor SHALL NOT refuse a policy for this, so a policy can be written before the map exists.
+
+Rationale: A name with no seat behind it gets every launch refused, with nothing that points at the policy.
+
+### R-FLEET-223: Admiral With No Captain and No Crew
+
+A policy with an admiral, no captains, and none of the admiral's acting-captain settings SHALL be valid, and policy `check` SHALL note that the fleet monitor watches no task board for it.
+A policy that sets only some of those settings SHALL be refused, naming the missing ones.
+
+Rationale: An admiral can direct other fleets with no crew of its own, while a half-filled setting is a mistake.
+
 ## Peer Requirements
 
 [Peer Agents in Lanes Requirements](peer-agents-requirements.md) owns lane folders, instruction order, folder identity, map membership, lane assignment, claims, addressing, and distinct peer tracking.
