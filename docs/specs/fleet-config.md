@@ -582,6 +582,7 @@ It exits 3 when it finds `unlisted`, `wrong_kind`, `wrong_home`, or `unmapped`, 
 Traces To: R-FLEET-210, R-FLEET-211, R-FLEET-212
 
 `fleet_agents.py entry rename OLD NEW [--dry-run] [--fleet NAME]` renames one configured agent.
+[Fleet Rename](fleet-rename.md) renames the whole fleet.
 It shares the plan, checks, and writers of [Turning an Agent Into a Lane](agent-fleet.md#turning-an-agent-into-a-lane), keeping the agent's lane, if it has one.
 
 The command first builds the whole plan and runs every check, writing nothing:
