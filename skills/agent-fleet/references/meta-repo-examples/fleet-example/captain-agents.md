@@ -8,7 +8,7 @@ You plan units, dispatch them to Builder and Builder2 (tasks go to Builder, and 
 ## Dispatch
 
 - Dispatch work to Builder, Builder2, and Reviewer.
-- Never dispatch to an envoy, and message it only to answer a request it made at the owner's direction.
+- Never dispatch to an envoy, and message it only to answer a request it made.
 - Name the child, the branch, and the worktree path in every brief.
 
 ## Landing and Pins
