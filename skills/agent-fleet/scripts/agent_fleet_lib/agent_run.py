@@ -7,27 +7,22 @@ leaves the log unchanged and the record still precedes the close.
 
 from __future__ import annotations
 
-import re
 from dataclasses import replace
 from pathlib import Path
 from typing import NoReturn
 
 from . import (agent_check, agent_live, agent_permit, agent_temp, backend_start, backends, budget_start,
-               cli_tolerance, command_gen, eventlog, kinds, session_move, trust)
+               cli_tolerance, command_gen, kinds, session_log, session_move, trust)
 from .agent_target import Api, Plan, Target
 from .errors import FleetError
 from .herdr import Seat, unique_named_seat
-from .paths import config_dir, state_dir
+from .paths import config_dir
 from .policy import PolicyStore
 from .reasons import WORKING
 
 NEEDS_TRUST = 3
 # Long enough to see /quit or /exit land, and short enough that one miss stays inside the herdr bound.
 EXIT_SEE_SECONDS = 2.0
-_PENDING = "from the exit line"
-_BLANK_SESSIONS = frozenset({_PENDING, "unknown", "pending"})
-_RECORDED = re.compile(r"agents (?:launch|relaunch|stop) (\S+) pane=(\S+)(?: session=(.*?))?(?: pending)?$")
-_START_RECORD = re.compile(r"agents (?:launch|relaunch) (\S+) pane=(\S+) session=(.*)$")
 
 
 class NeedsTrust(cli_tolerance.ToolError):
@@ -131,7 +126,7 @@ def _relaunch_up(io, args, fleet: str, api: Api, target: Target, *, caller: str,
     move, shown = _planned_move(io, target, spec, live, session=session, fresh=args.fresh, pending=pending)
     agent_live.prepare_home(target, create=not _previewing(args, target))
     prelude = (command_gen.cd_line(live.pane, str(target.home)),)
-    logged = _PENDING if pending else session
+    logged = session_log.PENDING if pending else session
     plan = _plan(target, live.pane, "" if pending else session, args.fresh, agent_live.tools(io), exit_too=True,
                  prelude=prelude, exit_spec=spec)
     agent_live.require_rename(io, target.spec)
@@ -179,8 +174,8 @@ def _planned_move(io, target: Target, spec: dict, live: Seat, *, session: str, f
 
 def _relaunch_down(io, args, fleet: str, api: Api, target: Target, *, caller: str, fallback: str) -> int:
     """Relaunch an agent that has already exited. The exit send is skipped."""
-    recorded = _last_record(io, fleet, target.name)
-    session = args.session or _stored_session(fallback) or (recorded[1] if recorded else "")
+    recorded = session_log.last(io, fleet, target.name)
+    session = args.session or session_log.stored(fallback) or (recorded[1] if recorded else "")
     if not args.fresh and not session:
         raise FleetError(agent_live.NO_SESSION)
     trust.refuse_unlisted(io, target)
@@ -397,7 +392,7 @@ def _record_stop(io, api: Api, fleet: str, target: Target, live: Seat, *, plan: 
         _stop_at_quit_line(io, api, fleet, target, live=live, plan=plan, spec=spec)
         return
     _confirm_exit(io, api, target, live, plan.exiting)
-    _record(io, api, fleet, "stop", target.name, pane=live.pane, session=_held_session(io, fleet, target.name))
+    _record(io, api, fleet, "stop", target.name, pane=live.pane, session=session_log.held(io, fleet, target.name))
 
 
 def _stop_at_quit_line(io, api: Api, fleet: str, target: Target, *, live: Seat, plan: Plan, spec: dict) -> None:
@@ -405,7 +400,7 @@ def _stop_at_quit_line(io, api: Api, fleet: str, target: Target, *, live: Seat, 
     before = _confirm_exit(io, api, target, live, plan.exiting)
     found = _take_session(io, fleet, target, spec, live, lines=agent_live.pane_history(io, live.pane),
                           before=before, herdr_id=live.session)
-    chosen = found or _held_session(io, fleet, target.name)
+    chosen = found or session_log.held(io, fleet, target.name)
     _record(io, api, fleet, "stop", target.name, pane=live.pane, session=chosen)
 
 
@@ -579,22 +574,6 @@ def _record(io, api: Api, fleet: str, action: str, name: str, *, pane: str, sess
     api.append(io, fleet, f"agents {action} {name} pane={pane} session={session}")
 
 
-def _held_session(io, fleet: str, name: str) -> str:
-    """Return the last session field. A blank field, and a missing log, are unknown."""
-    path = state_dir(io.env, io.home, fleet) / eventlog.EVENT_LOG
-    if not path.is_file():
-        return "unknown"
-    found = None
-    folded = name.casefold()
-    for text in eventlog.entries(path.read_text(encoding="utf-8")):
-        match = _RECORDED.search(text)
-        if match and match.group(1).casefold() == folded and match.group(3) is not None:
-            found = match.group(3).strip()
-    if not found or found in _BLANK_SESSIONS:
-        return "unknown"
-    return found
-
-
 def _take_session(io, fleet: str, target: Target, spec: dict, live: Seat, *, lines: list[str],
                   before: list[str] | None, herdr_id: str) -> str:
     """Return herdr's id when this kind trusts it and has one, else the quit line, else empty."""
@@ -602,46 +581,8 @@ def _take_session(io, fleet: str, target: Target, spec: dict, live: Seat, *, lin
         return herdr_id.strip()
     if not trust.names_quit_line(spec):
         return ""
-    started = _started_session(io, fleet, target.name, live.pane)
+    started = session_log.started(io, fleet, target.name, live.pane)
     return trust.session_after_exit(spec, target.entry, lines, before, started=started)
-
-
-def _started_session(io, fleet: str, name: str, pane: str) -> str | None:
-    """Return the id this tool resumed, empty for a fresh start, or None when this pane has no start."""
-    path = state_dir(io.env, io.home, fleet) / eventlog.EVENT_LOG
-    if not path.is_file():
-        return None
-    found = None
-    folded = name.casefold()
-    for text in eventlog.entries(path.read_text(encoding="utf-8")):
-        match = _START_RECORD.search(text)
-        if match and match.group(1).casefold() == folded and match.group(2) == pane:
-            found = match.group(3).strip()
-    if found is None:
-        return None
-    if not found or found in _BLANK_SESSIONS:
-        return ""
-    return found
-
-
-def _stored_session(text: str | None) -> str:
-    """Return a session id. Display text, pending, and unknown are not ids."""
-    session = (text or "").strip()
-    if session in _BLANK_SESSIONS:
-        return ""
-    return session
-
-
-def _last_record(io, fleet: str, name: str) -> tuple[str, str] | None:
-    path = state_dir(io.env, io.home, fleet) / eventlog.EVENT_LOG
-    if not path.is_file():
-        return None
-    found = None
-    for text in eventlog.entries(path.read_text(encoding="utf-8")):
-        match = _RECORDED.search(text)
-        if match and match.group(1).casefold() == name.casefold():
-            found = (match.group(2), _stored_session(match.group(3)))
-    return found
 
 
 def _timed_out(io, api: Api, last: str, remaining: list[str], session: str) -> None:
