@@ -8,7 +8,10 @@ Each attempt refuses a target that is `blocked`, reports `interactive_ready` fal
 A `working` target passes these checks by default; each agent queues or steers a message it receives while working in its own way, and sends rely on that built-in handling, through the profile's steer method below, instead of rebuilding queuing in the caller.
 `--disable-working` refuses a working target with exit 12; it is a rare opt-in for a caller that must not reach a busy agent at all, not for routine use, and forcing it on every send duplicates the agent's own queuing.
 It then reads the screen through the TUI's profile in [`tui-profiles.json`](../assets/tui-profiles.json) and accepts only known empty shapes; anything else is typed text.
-Idle prompts, placeholders, and status bars are matched by exact text, so typed text identical to one of them reads as empty.
+Frame rules, footers, and status bars are matched by shape, not wording, so a release that rewords a label, status, or spinner still reads as chrome.
+A frame rule is a line that begins and ends with rule characters (`─`, `━`, or `=`), holds a run of at least 20, and carries at most one space-padded label of any text between two rule runs; a profile without `frame_rule_regex` or `prompt_regex` uses this shared shape, Claude uses it without `=`, and Grok sets its own for its `╭╮╰╯` box.
+A footer counts only as the trailing block of the screen, below a blank line, and each of its pieces is anchored to one fixed word, such as Codex's `Context N% used` or Cursor's `models N% used`, so a draft cannot pass as a footer.
+Idle prompts and placeholders are still matched by exact text, since a looser placeholder would read typed text as empty; typed text identical to one of them reads as empty.
 A profile with `faint_is_suggestion` reads the screen with `--ansi` and drops faint text (SGR 2) before matching, because Claude Code draws a suggested prompt in faint text inside an empty input box; text not drawn faint still counts as typed.
 If `check` refuses an idle agent, report it; do not bypass the gate.
 An empty prompt row whose unknown lines sit below a blank line or known chrome, such as a new status bar, is refused as `unrecognized_chrome` rather than `typed_text`.
@@ -55,7 +58,7 @@ Use the `grok` profile for detected Grok Build seats or pass `--tui grok` for ti
 The profile checks the whole visible screen for queued follow-ups or an `Enter:send now` footer before proving the framed input empty.
 Either sign refuses as `unsafe_submit` with exit 10 on both tiers, even with an empty prompt row, because the submitting Enter could force a queued message and cancel the turn.
 Wait for Grok to drain the follow-up; never press send-now or clear queued input to bypass this check.
-Welcome, idle, working, and narrow empty boxes are supported, including a top border that carries the session name after `/rename`; typed and multi-line drafts, unknown frame labels, and the folder-trust dialog refuse.
+Welcome, idle, working, and narrow empty boxes are supported, including a top border that carries the session name after `/rename`; the bottom border may carry any label, so a new model, effort, or mode name still frames the box; typed and multi-line drafts and the folder-trust dialog refuse.
 Grok steering is unverified: never send a second Enter, because its send-now action can cancel the turn.
 When an operator wants next-step steering, recommend `[ui].follow_up_behavior = "steer"` in Grok's user config, as its [configuration reference](https://github.com/xai-org/grok-build/blob/main/crates/codegen/xai-grok-pager/docs/user-guide/26-config-reference.md) documents; never edit configuration while sending.
 Both wrapper tiers fold Grok line breaks.
