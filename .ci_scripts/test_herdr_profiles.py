@@ -232,5 +232,80 @@ class CapturedScreenTest(unittest.TestCase):
         self.assert_typed("\n".join(["  →", footer.removesuffix(" used"), "  used"]), "cursor")
 
 
+def framed(kind: str, top: str, row: str) -> str:
+    """Build a screen whose input box sits between the given top rule and a plain rule, as kind draws it."""
+    prompt = {"agy": "> ", "xorc": "> "}.get(kind, "❯ ")
+    return "\n".join(["reply text", "", top, prompt + row, RULE, "status line"])
+
+
+class ShapeNotWordingTest(unittest.TestCase):
+    """Rules and footers match by shape, so reworded chrome still reads empty; typed text still refuses."""
+
+    assert_typed = CapturedScreenTest.assert_typed
+
+    TOPS = (RULE, "── ⠼ Compacting history (2/5) " + RULE, RULE + " new-session ─", "━" * 30 + " any label · 3s ━━")
+
+    def test_any_labelled_rule_frames_the_box_for_every_rule_kind(self) -> None:
+        for kind in ("claude", "agy", "pi", "xorc"):
+            for top in self.TOPS + (() if kind == "claude" else ("=" * 30, "== x " + "=" * 30)):
+                with self.subTest(kind=kind, top=top):
+                    check_screen(framed(kind, top, ""), kind)
+                    self.assert_typed(framed(kind, top, "half typed"), kind)
+
+    def test_text_with_a_rule_run_inside_is_not_a_rule(self) -> None:
+        screen = "\n".join([RULE, "❯ draft " + "─" * 30 + " more", RULE])
+        self.assert_typed(screen, "claude")
+        self.assert_typed("\n".join(["note " + "=" * 30 + " end", "❯ ", "status"]), "claude", "no_input_frame")
+
+    def test_grok_bottom_border_takes_any_label(self) -> None:
+        for label in ("Grok 9 (max)", "Grok X.X (high) · new-mode", "Nova 1 [fast]"):
+            with self.subTest(label=label):
+                screen = fixture("grok_idle").replace("Grok X.X (high) · auto-review", label)
+                check_screen(screen, "grok")
+                self.assert_typed(screen.replace("│ ❯ ", "│ ❯ draft", 1).replace("draft    ", "draft", 1), "grok")
+
+    def test_codex_reworded_footer_is_chrome_but_typed_text_refuses(self) -> None:
+        reworded = CODEX_IDLE.replace("repo · main", "new piece · 4k tokens").replace(
+            "← for agents · ? for shortcuts", "← for agents · ? help · tab to queue")
+        check_screen(reworded, "codex")
+        self.assert_typed(reworded.replace("Ask Codex to do anything", "run the tests"), "codex")
+        narrow = fixture("c2_codex_57cols_working").replace("weekly 87%", "budget 3% spent ·")
+        check_screen(narrow, "codex")
+        self.assert_typed(narrow.replace("Ask Codex to do anything", "run the tests"), "codex")
+
+    def test_cursor_reworded_status_bar_is_chrome_but_typed_text_refuses(self) -> None:
+        reworded = CURSOR_IDLE.replace("api 95% used", "quota 85% | tokens 12k")
+        check_screen(reworded, "cursor")
+        self.assert_typed(reworded.replace("Add a follow-up", "fix the gate"), "cursor")
+        narrow = fixture("cursor_working_task_row_56cols").replace("{Auto}", "{Auto} | quota 4%").replace(
+            "  1 task\n", "  2 tasks\n")
+        check_screen(narrow, "cursor")
+        self.assert_typed(narrow.replace("Add a follow-up", "fix the gate"), "cursor")
+
+    def test_probe_drafts_refuse(self) -> None:
+        """Typed text shaped like a rule, a status line, or a footer piece never reads as empty."""
+        rule = "─" * 80
+        probes = [
+            ("claude", [rule, "❯ Title", "  ====================", "  ", rule, "  ? for shortcuts"]),
+            ("claude", [rule, "❯ notes", "  ──────────────────── end", "", rule]),
+            ("pi", [rule, "Context: 90% of the time it fails", rule]),
+            ("pi", [rule, "see below", rule, "==================== x", "", " ", rule]),
+            ("codex", ["› ", "", "a · b", "word"]),
+            ("cursor", ["→ ", "", "x | y", "used"]),
+            ("codex", ["› ", "", "← my note", ""]),
+            ("cursor", ["→ ", "", "3 bugs", ""]),
+        ]
+        for kind, lines in probes:
+            with self.subTest(kind=kind, lines=lines), self.assertRaises(SendError) as ctx:
+                check_screen("\n".join(lines), kind)
+            self.assertIn(ctx.exception.reason, ("typed_text", "unrecognized_chrome", "no_input_frame"))
+
+    def test_agy_reworded_mode_hint_is_empty_but_typed_text_refuses(self) -> None:
+        hint = "Review mode: every edit needs approval (shift+tab to cycle)"
+        check_screen(agy_screen(hint), "agy")
+        self.assert_typed(agy_screen(hint + " and more"), "agy")
+        self.assert_typed(agy_screen("fix mode: please"), "agy")
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -361,11 +361,16 @@ def _strip_footer(region: list[str], profile: dict[str, Any]) -> list[str]:
     return region[:start] if start >= 2 and not region[start - 1].strip() else region
 
 
+# The shared frame rule shape (references/safe-send.md, Checks): a line that begins and ends with rule characters,
+# holding a run of at least 20, with at most one space-padded label of any text between two rule runs.
+RULE_SHAPE = r"^\s*(?=.*[─━=]{20})[─━=]+(?: [^\s─━=](?:[^─━=]*[^\s─━=])? [─━=]+)?\s*$"
+
+
 def input_region(lines: list[str], profile: dict[str, Any]) -> list[str]:
     """Return the input region of a visible screen: the framed box, or the last prompt row and all below it."""
     if "prompt_regex" in profile:
         return find_prompt_region(lines, profile["prompt_regex"])
-    return find_input_frame(lines, profile["frame_rule_regex"])
+    return find_input_frame(lines, profile.get("frame_rule_regex", RULE_SHAPE))
 
 
 def unknown_lines(region: list[str], profile: dict[str, Any]) -> list[str]:

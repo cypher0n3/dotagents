@@ -43,15 +43,22 @@ class CodexGoalTest(HerdrSendTestCase):
                         self.assertEqual((code, report["result"], report["tier"]), (EXIT_SUCCESS, "sent", 2), report)
                         self.assertEqual(herdr.sent, [["pane", "run", "w1:p1", headed("goal update")]])
 
+    def test_reworded_goal_footer_receives_send(self) -> None:
+        for name in CAPTURES:
+            original = fixture(name)
+            for screen in (original.rstrip() + " extra text", original.replace(" (", " unknown ("),
+                           original.replace("m)", "minutes)")):
+                with self.subTest(name=name, screen=screen):
+                    herdr, report, code = self.prompt(screen)
+                    self.assertEqual((code, report["result"]), (EXIT_SUCCESS, "sent"), report)
+
     def test_typed_text_and_unknown_footer_refuse(self) -> None:
         for name in CAPTURES:
             original = fixture(name)
             cases = [
                 (original.replace("Ask Codex to do anything", "unfinished draft"), "typed_text"),
                 (original.replace("› Ask Codex to do anything", "›\n  continuation"), "typed_text"),
-                (original.rstrip() + " extra text", "unrecognized_chrome"),
-                (original.replace(" (", " unknown ("), "unrecognized_chrome"),
-                (original.replace("m)", "minutes)"), "unrecognized_chrome"),
+                (original.rstrip() + "\n  a new status row", "unrecognized_chrome"),
             ]
             for screen, reason in cases:
                 with self.subTest(name=name, reason=reason, screen=screen):
@@ -66,7 +73,7 @@ class CodexGoalTest(HerdrSendTestCase):
         self.assertEqual(herdr.sent, [])
 
     def test_unknown_footer_raw_fallback_still_refuses_working_seat(self) -> None:
-        screen = fixture(CAPTURES[0]).rstrip() + " unknown footer"
+        screen = fixture(CAPTURES[0]).rstrip() + "\n  unknown footer"
         herdr, report, code = self.prompt(screen, "--tui", "codex", "--raw-fallback")
         self.assertEqual(code, EXIT_WORKING_REFUSED, report)
         self.assertEqual(herdr.sent, [])
