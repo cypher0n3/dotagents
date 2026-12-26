@@ -46,6 +46,7 @@ Launch, relaunch, and stop configured persistent and on-call agents only with `f
 Relaunch resumes the last session; `--fresh` starts a new one.
 When the tool stops with an `Error:` because it has no session to resume, ask the operator for `--session ID` or `--fresh`; never start fresh on your own.
 When a launch reports `needs_trust`, accept the dialog in the pane, then run the remaining command the tool printed; the tool never answers a trust dialog itself.
+When a relaunch is refused for an untrusted home, the operator accepts the trust dialog there first; when it stops on an exit prompt, settle the background work in that pane, then rerun it.
 
 ## Kickoff
 
