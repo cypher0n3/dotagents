@@ -1,4 +1,4 @@
-"""Kind trust records and quit-line sessions. The tool never writes a trust record.
+"""Kind trust records and quit-line sessions. Only trust_grant.py writes a trust record, and only under --trust.
 
 Spec: docs/specs/fleet-config.md, Agent Tool.
 """
@@ -38,6 +38,20 @@ def refuse_unlisted(io, target: Target) -> None:
     step = trust.get("step")
     detail = trust.get("detail") or ""
     raise FleetError(f"agent home {target.home} is not listed in {where} (trust step {step}): {detail}")
+
+
+def record_file(io, target: Target) -> Path | None:
+    """Return the kind's trust record file when its record text names one under the user's home."""
+    return _tilde(io, str(_trust(target).get("record") or ""))
+
+
+def home_trusted(io, target: Target) -> bool:
+    """Return whether the kind's record already trusts the home, by the rules a start uses."""
+    trust = _trust(target)
+    if trust.get("step") == "trusted_workspaces":
+        record = _tilde(io, str(trust.get("record") or ""))
+        return record is not None and _workspace_listed(record, Path(target.home))
+    return not awaits_dialog(io, target)
 
 
 def awaits_dialog(io, target: Target) -> bool:

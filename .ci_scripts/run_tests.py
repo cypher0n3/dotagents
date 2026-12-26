@@ -42,6 +42,7 @@ REAL_HERDR_MODULES = frozenset({
     "test_fleet_agent_send",
     "test_fleet_agent_stop_carry",
     "test_fleet_agent_trust",
+    "test_fleet_trust_switch_run",
 })
 RAN = re.compile(r"^Ran (\d+) tests? in ", re.MULTILINE)
 # unittest's closing line, such as "OK (skipped=2)" or "FAILED (failures=1, skipped=2)".

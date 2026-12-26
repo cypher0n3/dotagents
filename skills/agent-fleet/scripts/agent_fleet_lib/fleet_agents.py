@@ -25,6 +25,8 @@ from .policy import PolicyStore, fleet_terms
 VALUE_KEYS = ("purpose", "kind", "model", "effort", "backend", "captain", "seat_dir", "lane", "role",
               "lifetime", "specializations")
 SETTINGS = ("model", "effort", "backend")
+TRUST_HELP = ("Trust this home when its repository's main checkout is already trusted: "
+              "pass the kind's trust flag or write its trust record for this folder")
 LIST_KEY = "args"
 _OPTIONS_WITH_VALUE = {"--fleet", "--fleet-name"}
 
@@ -252,6 +254,7 @@ def _agent_parser(agent) -> None:
     launch.add_argument("--dry-run", action="store_true")
     launch.add_argument("--over-allocation", action="store_true")
     launch.add_argument("--budget-override", action="store_true", help="Operator: start despite a budget rule")
+    launch.add_argument("--trust", action="store_true", help=TRUST_HELP)
     relaunch = _fleet(commands.add_parser("relaunch", help="Exit an agent and start it again in the same pane"))
     relaunch.add_argument("name")
     relaunch.add_argument("--fresh", action="store_true")
@@ -260,6 +263,7 @@ def _agent_parser(agent) -> None:
     relaunch.add_argument("--dry-run", action="store_true")
     relaunch.add_argument("--over-allocation", action="store_true")
     relaunch.add_argument("--budget-override", action="store_true", help="Operator: start despite a budget rule")
+    relaunch.add_argument("--trust", action="store_true", help=TRUST_HELP)
     stop = _fleet(commands.add_parser("stop", help="Exit an agent and leave its tab open"))
     stop.add_argument("name")
     stop.add_argument("--wait", type=float, help="Seconds to wait for a working turn to end")

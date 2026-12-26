@@ -13,7 +13,7 @@ from pathlib import Path
 from typing import NoReturn
 
 from . import (agent_check, agent_live, agent_permit, agent_temp, backend_start, backends, budget_start,
-               cli_tolerance, command_gen, kinds, memory_copy, session_log, session_move, trust)
+               cli_tolerance, command_gen, kinds, memory_copy, session_log, session_move, trust, trust_grant)
 from .agent_target import Api, Plan, Target
 from .errors import FleetError
 from .herdr import Seat, unique_named_seat
@@ -50,8 +50,9 @@ def _with_trust(io, args, fleet: str, api: Api) -> int:
     try:
         return _run(io, args, fleet, api)
     except NeedsTrust as stop:
+        fields = trust_grant.stop_fields(io, args, args.agent_command, lambda: _load(io, api, args.name, fleet))
         api.emit(io, {"status": "needs_trust", "pane": stop.pane, "step": stop.step,
-                      "remaining": list(stop.remaining)})
+                      "remaining": list(stop.remaining), **fields})
         return NEEDS_TRUST
 
 
@@ -80,19 +81,21 @@ def _launch(io, args, fleet: str, api: Api) -> int:
     caller = agent_permit.caller(io, target, found, fleet, action="launch")
     if unique_named_seat(found, target.name):
         raise FleetError(f"{target.name} is already running")
-    trust.refuse_unlisted(io, target)
+    grant = trust_grant.plan(io, args, target)
+    grant.require_listed(io, target, "launch")
     agent_live.prepare_home(target, create=not _previewing(args, target))
     pane, prelude = agent_live.pane_for_launch(io, target, args.pane)
     plan = _plan(target, pane, "", True, agent_live.tools(io), exit_too=False, prelude=prelude)
     agent_live.require_rename(io, target.spec)
     if _previewing(args, target):
-        _show(io, api, {"caller": caller, "running": False, "pane": pane}, plan, target.spec)
+        _show(io, api, {"caller": caller, "running": False, "pane": pane, **grant.checks()}, plan, target.spec)
         return 0
     config_dir(io.env, io.home, fleet, adopt=True)
+    grant.apply(io, api, fleet, target)
     _record(io, api, fleet, "launch", target.name, pane=pane, session="unknown")
     final = _run_start(io, api, target, plan, session="", fresh=True, opened="checked")
     _record_ready_session(io, api, fleet, target, final)
-    api.emit(io, {"action": "launch", "name": target.name, "pane": final})
+    api.emit(io, {"action": "launch", "name": target.name, "pane": final, **grant.checks()})
     return 0
 
 
@@ -110,8 +113,9 @@ def _relaunch(io, args, fleet: str, api: Api) -> int:
 def _relaunch_up(io, args, fleet: str, api: Api, target: Target, *, caller: str, live: Seat) -> int:
     spec = agent_live.kind_spec(target, live.kind)
     session = args.session or (live.session if trust.trusts_herdr_session(spec) else "")
-    trust.refuse_unlisted(io, target)
-    trusted = trust.before_exit(io, target, live)
+    grant = trust_grant.plan(io, args, target)
+    grant.require_listed(io, target, "relaunch")
+    trusted = grant.before_exit(io, target, live)
     waited = live.state == WORKING and getattr(args, "wait", None) is not None
     if waited:
         live = agent_live.until_idle(io, target, args.wait)
@@ -133,13 +137,14 @@ def _relaunch_up(io, args, fleet: str, api: Api, target: Target, *, caller: str,
                  prelude=prelude, exit_spec=spec)
     agent_live.require_rename(io, target.spec)
     checks = {"caller": caller, "running": True, "state": live.state, "pane": live.pane, "session": logged,
-              "input": "empty", "dialog": False,
+              "input": "empty", "dialog": False, **grant.checks(),
               **_present(trust=trusted, session_move=shown,
                          memory_copy=memory_copy.preview(io, target, live, source=(shown or {}).get("source")))}
     if _previewing(args, target):
         _show(io, api, checks, plan, target.spec)
         return 0
     config_dir(io.env, io.home, fleet, adopt=True)
+    grant.apply(io, api, fleet, target)
     _record_fresh(io, api, fleet, target.name, live.pane, fresh=args.fresh)
     before = agent_live.pane_history(io, live.pane) if pending else None
     if pending:
@@ -152,10 +157,10 @@ def _relaunch_up(io, args, fleet: str, api: Api, target: Target, *, caller: str,
         folders = _move_session(io, api, fleet, target, live=live, move=move, session=session)
         carried = memory_copy.carry(io, target, live, source=folders[0])
         return _finish_moved(io, api, fleet, target, plan, session=session, move=move, folders=folders,
-                             carried=carried)
+                             carried={**carried, **grant.checks()})
     carried = memory_copy.carry(io, target, live, source=None)
     return _finish_relaunch(io, api, fleet, target, plan, session=session, fresh=args.fresh, opened="exit sent",
-                            carried=carried)
+                            carried={**carried, **grant.checks()})
 
 
 def _present(**checks: object) -> dict:
@@ -191,19 +196,22 @@ def _relaunch_down(io, args, fleet: str, api: Api, target: Target, *, caller: st
     session = args.session or session_log.stored(fallback) or (recorded[1] if recorded else "")
     if not args.fresh and not session:
         raise FleetError(agent_live.NO_SESSION)
-    trust.refuse_unlisted(io, target)
+    grant = trust_grant.plan(io, args, target)
+    grant.require_listed(io, target, "relaunch")
     agent_live.prepare_home(target, create=not _previewing(args, target))
     pane = agent_live.down_pane(io, target, recorded)
     prelude = (command_gen.cd_line(pane, str(target.home)),)
     plan = _plan(target, pane, session, args.fresh, agent_live.tools(io), exit_too=False, prelude=prelude)
     agent_live.require_rename(io, target.spec)
-    checks = {"caller": caller, "running": False, "pane": pane, "session": session}
+    checks = {"caller": caller, "running": False, "pane": pane, "session": session, **grant.checks()}
     if _previewing(args, target):
         _show(io, api, checks, plan, target.spec)
         return 0
     config_dir(io.env, io.home, fleet, adopt=True)
+    grant.apply(io, api, fleet, target)
     _record_fresh(io, api, fleet, target.name, pane, fresh=args.fresh)
-    return _finish_relaunch(io, api, fleet, target, plan, session=session, fresh=args.fresh, opened="checked")
+    return _finish_relaunch(io, api, fleet, target, plan, session=session, fresh=args.fresh, opened="checked",
+                            carried=grant.checks())
 
 
 def _stop(io, args, fleet: str, api: Api) -> int:
