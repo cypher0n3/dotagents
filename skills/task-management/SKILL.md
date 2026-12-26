@@ -24,6 +24,7 @@ In a fleet, take a task only when your captain, the admiral, or the user directs
 Mark pool tasks with the tag `pool`; `list unassigned --tag pool` shows the unstarted ones.
 Name the repositories a task touches with `--repo NAME ...`, and mark a multi-repo task that must land under one gate with `--lands-together`.
 Link a task to issues, epics, chapters, and other units with `--ref`, and query them with `list --ref` and `refs`; see `--help`.
+Backdate a task or status change with `--at` only to record past work, oldest change first.
 The CLI needs only Python 3 and the shared `skills/_lib` folder beside this skill.
 
 See `assets/todos-example.yaml` for an example and `assets/todos-schema.json` for the JSON Schema specification.
