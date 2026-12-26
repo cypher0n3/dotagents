@@ -22,7 +22,7 @@ A project can override any agent by putting a file with the same name in its too
 ## Agents
 
 - [`coder`](coder.md) - implements one scoped change end to end, with tests, and proves it against the repository's checks.
-  Tier `strong`; preloads `engineering-principles`, `senior-developer`, and `just-ci`, and loads `go-developer` for Go work; inherits every tool.
+  Tier `standard`; preloads `engineering-principles`, `senior-developer`, and `just-ci`, and loads `go-developer` for Go work; inherits every tool.
 - [`reviewer`](reviewer.md) - performs adversarial review of a change in any language without editing anything, and runs the repository's checks as part of the review.
   Tier `strong`; preloads `engineering-principles`, `senior-developer`, and `code-review-precision`; read-only, with read tools plus the shell for lint and tests.
 - [`reviewer-go`](reviewer-go.md) - performs the same review for Go, against modern Go practice and its concurrency and security risks.
@@ -48,10 +48,11 @@ A project can override any agent by putting a file with the same name in its too
 Each agent names a tier rather than a model, and the generator maps the tier to each tool's model, so an agent tracks the current release of its tier without an edit here.
 For Claude Code, `frontier` maps to `fable`, `strong` to `opus`, `standard` to `sonnet`, and `fast` to `haiku`; a tool with no mapping for a tier uses its session's model.
 
-- `strong` goes to the roles where judgment is the product: implementing against a specification, either kind of adversarial review, and planning.
+- `strong` goes to the roles where judgment is the product: either kind of adversarial review, planning, and design rulings.
   A missed defect or a wrong plan costs more than the difference in price.
-- `standard` goes to the roles that are bounded by written conventions and a lint gate: research, test running, and the three authoring roles.
+- `standard` goes to the roles that are bounded by written conventions and a lint gate: implementing one scoped change, research, test running, and the authoring roles.
   Those agents follow rules the skills state and the repository's checks enforce, so the mid tier is enough and runs faster.
+  Implementation sits here because its unit is scoped before hand-off, its tests must pass, and a `strong` reviewer checks it.
   Test running sits here rather than with `strong` because a test either passed or it did not, and the agent is told to report the real output rather than judge it.
 - `frontier` is not used by default; reserve it for a role whose mistakes are costlier than any of these.
 - `fast` is not used by default, because none of these roles is a pure lookup, but it is the right choice for a narrow agent you add that only searches or reformats.
