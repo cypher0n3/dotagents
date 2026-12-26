@@ -56,3 +56,8 @@ roles:
     purpose: Answers design, spec, and rules questions and records interim rulings when no operator decision exists.
     subagent: architect
     dispatched: true
+  investigator:
+    purpose: Takes a hard problem to its root cause, or works out a large design, and recommends; never edits code.
+    subagent: investigator
+    dispatched: true
+    read_only: true

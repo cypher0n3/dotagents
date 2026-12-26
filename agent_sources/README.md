@@ -40,6 +40,8 @@ A project can override any agent by putting a file with the same name in its too
   Tier `standard`; preloads `engineering-principles`, `feature-files-authoring`, and `markdown-writer`.
 - [`architect`](architect.md) - answers design, specification, and rules questions against the repository's record, and records interim rulings where no operator decision exists.
   Tier `strong`; preloads `engineering-principles`, `decision-log`, `spec-authoring`, and `requirements-authoring`; shares the color `blue` with `researcher`.
+- [`investigator`](investigator.md) - investigates a hard problem to its root cause, or works out the architecture for a large change, and reports a recommendation with evidence.
+  Tier `frontier`; preloads `engineering-principles`; read-only, with read tools plus the shell and web fetch and search.
 - [`docs-writer`](docs-writer.md) - writes, revises, and audits Markdown documentation against the repository's own conventions and leaves it lint clean.
   Tier `standard`; preloads `markdown-writer`, and loads the skill for the document type, or `code-review-precision` for an audit, on match.
 
@@ -54,7 +56,7 @@ For Claude Code, `frontier` maps to `fable`, `strong` to `opus`, `standard` to `
   Those agents follow rules the skills state and the repository's checks enforce, so the mid tier is enough and runs faster.
   Implementation sits here because its unit is scoped before hand-off, its tests must pass, and a `strong` reviewer checks it.
   Test running sits here rather than with `strong` because a test either passed or it did not, and the agent is told to report the real output rather than judge it.
-- `frontier` is not used by default; reserve it for a role whose mistakes are costlier than any of these.
+- `frontier` goes only to `investigator`, whose problems have resisted a first attempt or are expensive to undo.
 - `fast` is not used by default, because none of these roles is a pure lookup, but it is the right choice for a narrow agent you add that only searches or reformats.
 
 Set a tool's own model inside an agent's `model` block when one agent needs something other than its tier, or override a model on the command line or in a project-level copy of the agent when a task warrants it.
