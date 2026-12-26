@@ -56,6 +56,7 @@ The shipped roles are:
 - `planner`: `planner`.
 - `researcher`: `researcher`.
 - `architect`: `architect`.
+- `investigator`: `investigator`.
 
 The subagent names are the files of `agent_sources/`, which [Shared Agent Templates](shared-agent-templates.md) generates into each tool's agent files.
 `dispatched: false` is a rule for the agent instructions, as the envoy's no-dispatch rule is, and no tool enforces it.
