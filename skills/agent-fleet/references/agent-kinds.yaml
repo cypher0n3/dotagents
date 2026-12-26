@@ -288,7 +288,7 @@ agent_kinds:
       step: trusted_workspaces
       detail: >-
         The home must already be listed in trustedWorkspaces.
-        The tool reads that list before starting and does not write the file.
+        The tool reads that list before starting.
       record: "~/.gemini/antigravity-cli/settings.json, trustedWorkspaces"
     notes: >-
       Verified live 2026-12-11.
@@ -467,8 +467,9 @@ agent_kinds:
 # interrupt_key: string - The key that interrupts a running turn.
 #
 # trust: object - First-run trust handling.
-#   The tool never writes a trust record and never answers a dialog;
-#   a kind's own trust flag in start_args makes the kind write its record, only in an operator-trusted repository.
+#   The tool never answers a dialog.
+#   It writes a trust record only under --trust, for the agent home alone, when the kind's record already trusts the main checkout of the home's repository (R-FLEET-241, R-FLEET-242).
+#   A kind's own trust flag in start_args makes the kind write its record, only in an operator-trusted repository.
 #   step: none, prompt_per_folder (when the record is absent, stop at the dialog with needs_trust; the operator
 #   accepts it and runs the remaining command), or trusted_workspaces (read the list before start and refuse
 #   when the home is absent). detail: how. record: optional, where the kind records that a folder is trusted.

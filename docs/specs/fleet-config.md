@@ -6,7 +6,7 @@ This specification defines the fleet configuration file `fleet-config.yaml` and 
 It moved out of [Agent Fleet Coordination](agent-fleet.md#fleet-configuration-and-agent-file-layout) to keep that document within the line limit.
 The fleet requirements stay in [Agent Fleet Coordination Requirements](agent-fleet-requirements.md); lane outcomes are in [Peer Agents in Lanes Requirements](peer-agents-requirements.md).
 
-Traces To: R-FLEET-003, R-FLEET-004, R-FLEET-006, R-FLEET-013, R-FLEET-019, R-FLEET-020, R-FLEET-052, R-FLEET-067 through R-FLEET-076, R-FLEET-124, R-FLEET-126 through R-FLEET-139, R-FLEET-184 through R-FLEET-187, R-FLEET-221, R-FLEET-224, R-FLEET-226 through R-FLEET-229, R-META-006, R-META-010, R-META-015
+Traces To: R-FLEET-003, R-FLEET-004, R-FLEET-006, R-FLEET-013, R-FLEET-019, R-FLEET-020, R-FLEET-052, R-FLEET-067 through R-FLEET-076, R-FLEET-124, R-FLEET-126 through R-FLEET-139, R-FLEET-184 through R-FLEET-187, R-FLEET-221, R-FLEET-224, R-FLEET-226 through R-FLEET-229, R-FLEET-241 through R-FLEET-243, R-META-006, R-META-010, R-META-015
 
 ## Purpose
 
@@ -399,7 +399,7 @@ Any other placeholder in a template is a configuration error that names the temp
 
 `agent` commands:
 
-- `agent launch NAME [PANE]` starts a listed agent that is not running; it and `agent relaunch` take `--over-allocation` and `--budget-override`, the operator's overrides.
+- `agent launch NAME [PANE]` starts a listed agent that is not running; it and `agent relaunch` take `--over-allocation` and `--budget-override`, the operator's overrides, and `--trust`, which [The Trust Switch](#the-trust-switch) describes.
 - `agent relaunch NAME [--fresh] [--session ID]` exits the agent and starts it again in the same pane, resuming its session by default.
 - `agent stop NAME` exits the agent and leaves its tab open.
 - `agent temp NAME` records a live seat with no entry as the fleet's temporary agent, under [Seats With No Entry](backend-capacity.md#seats-with-no-entry) (R-FLEET-221); the callers `agent launch` allows may run it, a seat recorded for another fleet is moved only by the quartermaster or the operator, and it prints the row it wrote.
@@ -434,8 +434,8 @@ A kind with `verified: false` gets that dry-run output only.
    Otherwise use the agent's existing tab, or else a new tab named after the agent.
 3. Read the kind's trust step before starting.
    A `trusted_workspaces` kind is refused when its home is not listed in the kind's record, and the `Error:` names the home, the record, and the step.
-   The tool reads that record and never writes it.
-   A `none` kind starts without a trust check; when its `start_args` carry the kind's own trust flag, the kind writes its record, and the tool still writes none.
+   The tool reads that record, and writes it only under `--trust`.
+   A `none` kind starts without a trust check; when its `start_args` carry the kind's own trust flag, the kind writes its record, and the tool writes none except under `--trust`.
    A `prompt_per_folder` kind whose record already lists the home starts as usual, and it does not wait on dialog chrome.
    For codex, a trusted project entry counts when its path is the agent home or any ancestor up to and including the git root.
    When the home has no git root, only the home itself is checked.
@@ -599,7 +599,7 @@ The quit line needs no such rule: its pattern matches anywhere on a line after t
 
 ## Prompts and Trust Around the Exit
 
-Traces To: R-FLEET-226, R-FLEET-227, R-FLEET-228
+Traces To: R-FLEET-226, R-FLEET-227, R-FLEET-228, R-FLEET-241, R-FLEET-242, R-FLEET-243
 
 ### A Prompt the Exit Opens
 
@@ -633,6 +633,75 @@ Otherwise the relaunch refuses, in a dry run too, and nothing is closed.
 The `Error:` line gives the operator's way forward: in another pane, create the home and start the kind there, accept the dialog, exit it, and run the relaunch again.
 When that start shows no dialog, the kind trusts the home in a way its record does not show, and the line names `agent stop NAME` and then `agent relaunch NAME`, which starts without this check and stops at `needs_trust` if a dialog does show.
 A down relaunch has nothing to exit, so it does not refuse; it stops at the dialog as `agent launch` does.
+
+### The Trust Switch
+
+Traces To: R-FLEET-241, R-FLEET-242, R-FLEET-243
+
+`--trust` is read by `agent launch` and `agent relaunch`, and it is off by default.
+Without it, nothing in this section runs.
+The new logic lives in `trust_grant.py`, `trust_repo.py`, `trust_records.py`, and `trust_file.py`, not in `agent_run.py`.
+
+The tool decides before it exits or starts anything, and a refusal leaves the pane, the event log, and every trust record as they were.
+It reads only the kind's own record, and a kind whose trust step is `none` with no trust flag in `start_args` has no record to read, so `--trust` adds nothing for it and the result says `none needed`.
+
+**The main checkout.**
+The tool runs `git rev-parse --show-toplevel --path-format=absolute --git-common-dir` in the home, then `git worktree list --porcelain` against that common directory, not through the home's own `.git`.
+The main checkout is the first entry of that list.
+The home's top-level folder must itself be an entry of that list, so a home whose `.git` file only names another repository's directory is not one of that repository's worktrees and gains none of its trust.
+A bare repository, a home outside any repository, a failed git command, or a missing git program has no main checkout.
+
+**The proof.**
+The kind's record must list that main checkout itself, by the same path rules as the home check below: an ancestor of the main checkout does not count.
+A missing, unreadable, or unparsable record is not a proof.
+The `Error:` line names the main checkout as the folder to trust, the kind, and the record, and says to start the kind there, accept its dialog, exit it, and run the command again.
+
+The proof reads, and the home check reads, per record:
+
+- `~/.claude.json`: the proof needs `projects."<main>".hasTrustDialogAccepted` to be `true`.
+  The home check reads the home or an ancestor up to the git root, as before.
+- `~/.codex/config.toml`: the proof needs `[projects."<main>"]` with `trust_level = "trusted"`.
+  The home check is the same as before.
+- `~/.grok/trusted_folders.toml`: the proof needs `[folders."<main>"]` with `trusted = true`.
+  The home check is not read, because `start_args` passes the flag.
+- `~/.cursor/projects/<slug>/.workspace-trusted`: the proof needs the file for the main checkout's slug.
+  The home check reads the file for the home's slug.
+- `trustedWorkspaces` of a `trusted_workspaces` kind: the proof needs the list to hold the main checkout.
+  The home check needs the list to hold the home.
+
+**The grant.**
+When the home is already trusted, the result says `already trusted` and nothing is added.
+An exact entry for the home that is present with a value other than trusted refuses, for codex, and the `Error:` says to change it by hand.
+A claude entry whose `hasTrustDialogAccepted` is `false` is the default claude writes for a folder it has seen, not a refusal, and it counts as no entry.
+A home that is not trusted yet is handled per kind:
+
+- A kind whose `start_args` already pass `--trust`, grok, gets nothing more: the flag is already on every start and resume and is never repeated, and the result says `flag`.
+- No kind has a trust flag for interactive starts that is passed only under `--trust`: pi's `--approve` is not used, because pi reports no first-run prompt, and Cursor's `--trust` is for headless runs.
+- claude sets `projects."<home>".hasTrustDialogAccepted` to `true`.
+- codex appends a `[projects."<home>"]` table with `trust_level = "trusted"`, and only when `projects` has no such entry; the new text must parse, and must equal the old content plus that one entry.
+- `trusted_workspaces` appends the home to `trustedWorkspaces`.
+- cursor is refused with an `Error:`: the tool does not know what `.workspace-trusted` must contain beyond its existence, so it writes no guess; the operator accepts the dialog once in the folder.
+- A kind with a trust record of another form is refused the same way.
+
+The home is the resolved agent home, never its parent and never the repository, and the key written is that resolved path.
+The write happens after every check passes and before the event log's start record or any exit, so a refused turn writes nothing.
+`--dry-run` stops before the write and shows the result.
+An up relaunch with a granted write skips the trust refusal of [Trust Before the Exit](#trust-before-the-exit), and the result shows `trust_grant` instead of `trust`.
+
+**The write.**
+It follows a symbolic link to the real file, so the link stays.
+It reads the file, changes only the one entry, writes a temporary file in the same directory with the file's mode, and flushes it.
+Just before the replace, it reads the file again; when the content differs from what the change was made from, it makes the change again from the new content, up to three times, and then refuses.
+It replaces the file with `os.replace`, which is atomic, and removes the temporary file on any failure.
+JSON is parsed strictly and refused when a key is repeated or the shape is not the expected one, and is written back with the indent it had.
+The only window left is the time between that last read and the replace.
+
+**The record.**
+The event log gets `agents trust NAME home=HOME record=FILE` before the start record, and the result carries `trust_grant` with the `action`, the `home`, the `main_checkout`, and the `record`.
+`action` is `none needed`, `already trusted`, `flag`, or `write`.
+
+**Where the switch is named.**
+A launch stops at `needs_trust` with a `trust_switch` line, a relaunch refused for an untrusted home, and a `trusted_workspaces` refusal each end with a sentence that names `--trust`, only when the same proof and grant would succeed for that home now.
 
 ## Renaming an Agent
 

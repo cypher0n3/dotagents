@@ -61,7 +61,7 @@ A stop SHALL confirm the same before it reports the agent as stopped.
 ### R-FLEET-228: Trust for a New Home Checked Before the Exit
 
 A relaunch of a running agent whose kind shows a trust dialog per folder SHALL check, before it sends anything to the agent's pane, that the kind's trust record covers the configured home.
-When the record does not cover it, the relaunch SHALL refuse, SHALL leave the agent running, and SHALL report an `Error:` line that names the home and the record, says that the operator must accept the dialog, and gives the commands that show the dialog and retry the relaunch.
+When the record does not cover it, the relaunch SHALL refuse, SHALL leave the agent running, and SHALL report an `Error:` line that names the home and the record, says that the operator must accept the dialog, and gives the commands that show the dialog and retry the relaunch, and that names `--trust` only when R-FLEET-241 would allow it.
 An agent of that kind already running from the home SHALL NOT be refused, and neither SHALL a kind whose record the tool cannot read.
 A preview SHALL show the result of the check.
 
