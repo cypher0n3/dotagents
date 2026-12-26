@@ -75,8 +75,8 @@ The description is read by the model, not by a person scanning a list, so it is 
 
 Choose the model by what a mistake costs, not by what the agent is called.
 
-- `strong`, which is `opus` for Claude Code, for roles where judgment is the product and a miss is expensive: implementation against a specification, adversarial review, and planning.
-- `standard`, which is `sonnet`, for roles bounded by written conventions and a lint gate that catches drift: research, test running, and the authoring roles.
+- `strong`, which is `opus` for Claude Code, for roles where judgment is the product and a miss is expensive: adversarial review, planning, and design rulings.
+- `standard`, which is `sonnet`, for roles bounded by written conventions and a lint gate that catches drift: implementing one scoped change, research, test running, and the authoring roles.
 - `fast`, which is `haiku`, for a narrow agent that only searches or reformats and whose output is checked by something else.
 - `frontier`, which is `fable`, only for a role whose mistakes cost more than any of these.
 
