@@ -355,12 +355,12 @@ class LoadTuiProfileTest(unittest.TestCase):
 
     def test_loads_profile_by_kind(self) -> None:
         profile = load_tui_profile("claude", None)
-        self.assertIn("frame_rule_regex", profile)
+        self.assertEqual(profile["steer"], "none_verified")
         self.assertIn("idle_chrome_patterns", profile)
 
     def test_loads_profile_by_override(self) -> None:
         profile = load_tui_profile("claude", "xorc")
-        self.assertIn("frame_rule_regex", profile)
+        self.assertEqual(profile["note"], "Herdr has no xorc kind; use --tui xorc explicitly")
 
     def test_fails_when_profile_not_found(self) -> None:
         with self.assertRaises(SendError) as ctx:
@@ -428,6 +428,30 @@ class ClaudeSuggestionTest(unittest.TestCase):
             with self.subTest(raw):
                 self.assertEqual(screen_lines(raw, claude), [plain])
         self.assertEqual(screen_lines("\x1b[2ma\nb\x1b[0mc", claude), ["", "c"])
+
+
+class PiStatusRuleTest(unittest.TestCase):
+    """pi labels the rule above its input box with its turn status; any label still frames the box."""
+
+    SCREENS = Path(__file__).parent / "fixtures" / "herdr_screens"
+
+    def test_a_retrying_rule_frames_the_empty_box(self) -> None:
+        lines = (self.SCREENS / "c_pi_retrying.txt").read_text(encoding="utf-8").splitlines()
+        check_lines_empty(lines, load_tui_profile("pi", None))
+
+    def test_other_status_labels_frame_the_box(self) -> None:
+        rule = "─" * 40
+        for label in ("⠇ Working", "⠋ Working... (escape to cancel)", "⠹ Retrying (1/3) in 2s... (escape to cancel)"):
+            with self.subTest(label):
+                lines = ["output", rule, "message", "", f"── {label} {rule}", "", rule, "ctx 1%"]
+                check_lines_empty(lines, load_tui_profile("pi", None))
+
+    def test_typed_text_under_a_status_rule_refuses(self) -> None:
+        rule = "─" * 40
+        lines = ["output", f"── ⠇ Working... (escape to cancel) {rule}", "draft", rule, "ctx 1%"]
+        with self.assertRaises(SendError) as ctx:
+            check_lines_empty(lines, load_tui_profile("pi", None))
+        self.assertEqual(ctx.exception.reason, "typed_text")
 
 
 class FindInputFrameTest(unittest.TestCase):

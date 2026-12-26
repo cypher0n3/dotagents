@@ -51,11 +51,13 @@ class GrokProfileTests(unittest.TestCase):
                                 check_screen(screen, "grok")
                             self.assertEqual(caught.exception.reason, "typed_text")
 
-    def test_undocumented_efforts_remain_unrecognized(self) -> None:
-        for effort in ("none", "minimal", "max", "ultra"):
-            with self.subTest(effort=effort), self.assertRaises(SendError) as caught:
-                check_screen(fixture("grok_idle").replace("(high)", f"({effort})"), "grok")
-            self.assertEqual(caught.exception.reason, "no_input_frame")
+    def test_new_efforts_and_modes_frame_the_box_and_drafts_still_refuse(self) -> None:
+        for old, label in (("(high)", "(max)"), ("(high)", "(ultra)"), ("auto-review", "unknown-mode")):
+            with self.subTest(label=label):
+                check_screen(fixture("grok_idle").replace(old, label), "grok")
+                with self.assertRaises(SendError) as caught:
+                    check_screen(fixture("grok_typed").replace(old, label), "grok")
+                self.assertEqual(caught.exception.reason, "typed_text")
 
     def test_queued_input_and_send_now_hint_refuse(self) -> None:
         screen = fixture("grok_queued")
@@ -77,12 +79,10 @@ class GrokProfileTests(unittest.TestCase):
                 check_screen(fixture(f"grok_{state}"), "grok")
             self.assertEqual((caught.exception.exit_code, caught.exception.reason), (EXIT_BUSY, "typed_text"))
 
-    def test_dialog_and_unknown_frame_refuse(self) -> None:
-        screens = [fixture("grok_dialog"), fixture("grok_idle").replace("auto-review", "unknown-mode")]
-        for screen in screens:
-            with self.subTest(screen=screen), self.assertRaises(SendError) as caught:
-                check_screen(screen, "grok")
-            self.assertEqual(caught.exception.exit_code, EXIT_BUSY)
+    def test_dialog_refuses(self) -> None:
+        with self.assertRaises(SendError) as caught:
+            check_screen(fixture("grok_dialog"), "grok")
+        self.assertEqual(caught.exception.exit_code, EXIT_BUSY)
 
     def test_live_launch_resume_and_named_boxes_pass(self) -> None:
         for state in LIVE_EMPTY:

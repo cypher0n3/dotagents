@@ -2,24 +2,24 @@
   "claude": {
     "steer": "none_verified",
     "faint_is_suggestion": true,
-    "frame_rule_regex": "^\\s*[─━]{20,}( [^─━]+ [─━]+)?\\s*$",
+    "frame_rule_regex": "^\\s*(?=.*[─━]{20})[─━]+(?: [^\\s─━](?:[^─━]*[^\\s─━])? [─━]+)?\\s*$",
     "idle_chrome_patterns": [
       "^\\s*>\\s*$",
       "^\\s*❯\\s*$",
       "^\\s*❯\\s+Try \"[^\"]+\"\\s*$",
       "^\\s*Model:\\s+[a-z0-9-]+\\s*$",
-      "^\\s*Context:\\s+\\d+%\\s+\\|\\s+\\d+/\\d+\\s+tokens\\s*$"
+      "^\\s*Context:\\s+\\d+%\\s+\\|\\s+[\\d.]+k?/[\\d.]+k?\\s+tokens\\s*$"
     ],
-    "note": "Claude Code puts a named session's title into the top rule, e.g. '──── CONTROL ALPHA ─' (herdr 0.9.5, Nov 2026). A fresh session shows a suggestion placeholder in the box, e.g. '❯ Try \"write a test for <filepath>\"'. Claude Code also draws a suggested next prompt in faint text (SGR 2) in an empty box, e.g. '❯ ESC[2mContinueESC[0m' (live capture, Dec 2026); faint_is_suggestion reads the screen with styles and drops faint text, so the suggestion reads empty and typed text still counts."
+    "note": "Claude Code puts a named session's title into the top rule, e.g. '──── CONTROL ALPHA ─' (herdr 0.9.5, Nov 2026); its rule matches the shared shape without '='. A fresh session shows a suggestion placeholder in the box, e.g. '❯ Try \"write a test for <filepath>\"'. Claude Code also draws a suggested next prompt in faint text (SGR 2) in an empty box, e.g. '❯ ESC[2mContinueESC[0m' (live capture, Dec 2026); faint_is_suggestion reads the screen with styles and drops faint text, so the suggestion reads empty and typed text still counts."
   },
   "codex": {
     "steer": "enter",
-    "note": "Real Codex CLI screen (herdr 0.9.5, Nov 2026): no rule lines; the last › row is the input, then a blank line, the model line, and the shortcuts line. The footer (model line, its wrap, shortcuts line) counts only as that trailing block of the screen. Only the verified placeholder counts as empty; any other placeholder refuses (fail closed). In a narrow pane (57 columns, Dec 2026) the model line wraps its last word onto a line of its own ('left') and the shortcuts line drops '· ? for shortcuts'. Goal mode adds 'Pursuing goal (7m)' or 'Goal achieved (14m)' after the shortcuts (Dec 2026 captures), with an hours/minutes/seconds duration such as '1h 5m' and optional ' · ⚠ N warnings · f2 to view'; unknown footer text still refuses.",
+    "note": "Real Codex CLI screen (herdr 0.9.5, Nov 2026): no rule lines; the last › row is the input, then a blank line, the model line, and the shortcuts line. The footer (model line, its wrap, shortcuts line) counts only as that trailing block of the screen, so each piece is anchored to one fixed word and loose elsewhere: a model line holding '· Context N% used', a wrap tail 'left' (57-column pane, Dec 2026), and a hint line starting '← for agents' (which may add goal or warning text, Dec 2026). Only the verified placeholder counts as empty; any other placeholder refuses (fail closed).",
     "prompt_regex": "^\\s*›(\\s|$)",
     "footer": {
-      "model": "^\\s*[A-Za-z0-9.-]+ (minimal|low|medium|high|xhigh)( · .+)? · Context \\d+% used( · .+)?$",
+      "model": "^\\s*\\S.* · Context \\d+% used.*$",
       "wrap": "^\\s*(\\d+% )?left\\s*$",
-      "shortcuts": "^\\s*← for agents( · \\? for shortcuts)?(\\s{2,}(Pursuing goal|Goal achieved) \\((\\d+h( \\d+m)?( \\d+s)?|\\d+m( \\d+s)?|\\d+s)\\))?((\\s{2,}| · )⚠ \\d+ warnings? · f2 to view)?\\s*$"
+      "shortcuts": "^\\s*← for agents.*$"
     },
     "idle_chrome_patterns": [
       "^\\s*›\\s+Ask Codex to do anything\\s*$",
@@ -29,12 +29,12 @@
   "cursor": {
     "steer": "enter_then_enter",
     "reflow_tail": "ctrl+c to stop",
-    "note": "Real Cursor Agent CLI screen (herdr 0.9.5, Nov 2026): no rule lines; the last → row is the input, then blanks and the status bar. The status bar may end at '| models N% used' with no '| api N% used' part (Dec 2026). The status bar is the footer and counts only as the screen's trailing block. While working an 'N task(s)' row can sit directly above it, and in a narrow pane (56 columns) the status bar wraps its tail ('used') onto a line of its own (live captures, Dec 2026).",
+    "note": "Real Cursor Agent CLI screen (herdr 0.9.5, Nov 2026): no rule lines; the last → row is the input, then blanks and the status bar. The status bar is the footer and counts only as the screen's trailing block, so it is anchored to '| models N% used' and loose elsewhere, with an optional 'N task(s)' row directly above, and in a narrow pane (56 columns) the wrapped tail 'used' (live captures, Dec 2026).",
     "prompt_regex": "^\\s*→(\\s|$)",
     "footer": {
       "status": "^\\s*\\d+ tasks?\\s*$",
-      "model": "^\\s*\\[[^\\]]+\\](\\s+\\([^)]+\\))?\\s+\\{[^}]+\\}(\\s+\\|\\s+ctx\\s+[━╌]+\\s+\\d+%)?\\s+\\|\\s+models\\s+\\d+%\\s+used(\\s+\\|\\s+api\\s+\\d+%\\s+used)?\\s*$",
-      "wrap": "^\\s*(\\d+% )?used(\\s+\\|\\s+api\\s+\\d+%\\s+used)?\\s*$"
+      "model": "^\\s*\\S.*\\| models \\d+% used.*$",
+      "wrap": "^\\s*(\\d+% )?used(\\s+\\|\\s+\\S.*)?\\s*$"
     },
     "idle_chrome_patterns": [
       "^\\s*→\\s+Add a follow-up(\\s{2,}ctrl\\+c to stop)?\\s*$",
@@ -44,28 +44,25 @@
   },
   "agy": {
     "steer": "none_verified",
-    "frame_rule_regex": "^\\s*[─━=]{20,}\\s*$",
     "idle_chrome_patterns": [
       "^\\s*>\\s*$",
       "^\\s*❯\\s*$",
-      "^\\s*>\\s+(Auto mode: edits & safe commands auto-approved|Plan mode: research & plan only|Accept-edits mode: file edits auto-approved) \\(shift\\+tab to cycle\\)\\s*$"
+      "^\\s*>\\s+[\\w-]+ mode: [^()]+ \\(shift\\+tab to cycle\\)\\s*$"
     ]
   },
   "pi": {
     "steer": "enter",
-    "note": "While working, pi draws the submitted message between a plain rule and a '── ⠇ Working ───' rule; the input box is the space between the Working rule and the next plain rule, so the Working rule counts as a frame rule (herdr 0.9.5, Dec 2026).",
-    "frame_rule_regex": "^\\s*([─━=]{20,}|── \\S+ Working [─━]{20,})\\s*$",
+    "note": "While working, pi draws the submitted message between a plain rule and a status rule such as '── ⠇ Working ───' or '── ⠹ Retrying (1/3) in 2s... (escape to cancel) ───'; the input box is the space between the status rule and the next plain rule, and the shared frame rule shape accepts any status label (pi 1.12, Dec 2026).",
     "idle_chrome_patterns": [
       "^\\s*>\\s*$",
       "^\\s*❯\\s*$",
       "^\\s*Model:\\s+[a-z0-9-]+\\s*$",
-      "^\\s*Context:\\s+\\d+%\\s+\\|\\s+\\d+/\\d+\\s+tokens\\s*$"
+      "^\\s*Context:\\s+\\d+%\\s+\\|\\s+[\\d.]+k?/[\\d.]+k?\\s+tokens\\s*$"
     ]
   },
   "xorc": {
     "steer": "enter",
     "note": "Herdr has no xorc kind; use --tui xorc explicitly",
-    "frame_rule_regex": "^\\s*[─━=]{20,}\\s*$",
     "idle_chrome_patterns": [
       "^\\s*>\\s*$",
       "^\\s*❯\\s*$"
@@ -73,11 +70,11 @@
   },
   "grok": {
     "steer": "none_verified",
-    "frame_rule_regex": "^\\s*(╭─{20,}( [^\\s│╭╮╰╯─][^│╭╮╰╯]*? ─)?╮|╰─+ Grok [A-Za-z0-9. -]+ \\((low|medium|high|xhigh)\\)( · (plan|ask|auto-review|always-approve))? ─╯)\\s*$",
+    "frame_rule_regex": "^\\s*(╭─{20,}|╰─+)( [^\\s│╭╮╰╯─][^│╭╮╰╯]*? ─)?[╮╯]\\s*$",
     "idle_chrome_patterns": [
       "^\\s*│ ❯\\s*│\\s*$"
     ],
-    "note": "Captured Grok Build frame labels; see references/safe-send.md#grok for supported modes, efforts, and delivery limits.",
+    "note": "Captured Grok Build frame borders; either border may carry any label, such as a session name on top or the model, effort, and mode below. See references/safe-send.md#grok for delivery limits.",
     "unsafe_submit_patterns": [
       "^\\s*▾ Queued [1-9]\\d*\\s*$",
       "^\\s*Enter:send now(?:\\s+│|\\s*$)"

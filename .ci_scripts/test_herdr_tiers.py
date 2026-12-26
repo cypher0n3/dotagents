@@ -17,7 +17,8 @@ from herdr_lib.exit_codes import EXIT_BUSY, EXIT_SUCCESS, EXIT_TARGET_ERROR, EXI
 CURSOR_STATUS_NO_API = "[q3-fleet-check] (master) {Auto} | ctx ━╌╌╌╌╌╌╌╌╌ 6% | models 10% used"
 CODEX_STATUS = "GPT-6.1-Sol medium · q3-fleet-check · master · Context 2% used · weekly 63% left"
 CURSOR_SCREEN = "\n".join(["  done", "", "  → Add a follow-up", "", "", "  " + CURSOR_STATUS_NO_API])
-CURSOR_ODD_BAR = CURSOR_SCREEN.replace(CURSOR_STATUS_NO_API, "[repo] {Auto} | a status bar from a newer cursor")
+# A reworded ' | '-separated bar is still chrome; a bar of another shape is not.
+CURSOR_ODD_BAR = CURSOR_SCREEN.replace(CURSOR_STATUS_NO_API, "a status bar from a newer cursor")
 CODEX_SCREEN = "\n".join(["› Ask Codex to do anything", "", "  " + CODEX_STATUS,
                           "  ← for agents · ? for shortcuts"])
 CURSOR_AGENT = [{"pane_id": "w1:p1", "name": "coder", "agent": "cursor"}]

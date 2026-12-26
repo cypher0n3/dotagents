@@ -1,0 +1,12 @@
+
+ say hi
+
+
+ Error: Connection error.: connect ECONNREFUSED 127.0.0.1:11434
+
+── ⠹ Retrying (1/3) in 2s... (escape to cancel) ────────────────────────────────
+
+────────────────────────────────────────────────────────────────────────────────
+/tmp/work
+50.1%/33k (auto)                         (ollama-local)   qwen3.5:9b • medium
+ctx 50%
