@@ -102,4 +102,4 @@ Run this checklist in order for an ephemeral or on-call seat and report every st
 5. Remove only the per-seat trust entries the captain added for this seat.
 
 Keep unlanded work and report it rather than deleting it.
-The tools never accept a trust dialog or write a trust entry on the agent's behalf.
+The tools never accept a trust dialog, and write a trust entry only under `--trust` on launch or relaunch ([spec](../../../docs/specs/fleet-config.md#the-trust-switch)).

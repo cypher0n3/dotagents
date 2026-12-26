@@ -1244,13 +1244,40 @@ The tool SHALL launch a listed agent that is not running, SHALL relaunch a liste
 `agent launch` SHALL refuse an agent that is already running.
 The pane SHALL be the PANE argument when it is given, and that pane SHALL be at a shell prompt; otherwise the agent's existing tab; otherwise a new tab named after the agent.
 The tool SHALL start the agent in its home, SHALL wait a bounded time until herdr reports it ready, and SHALL set its thread name.
-A `trusted_workspaces` kind SHALL be refused before start when its home is not listed in the kind's record, and the tool SHALL NOT write that record.
-A kind's `start_args` SHALL lead the arguments of every generated start and resume; a kind's own trust flag there SHALL be used only in folders of a repository the operator has already trusted, and the tool itself SHALL NOT write the record that flag makes the kind write.
+A `trusted_workspaces` kind SHALL be refused before start when its home is not listed in the kind's record, and the tool SHALL NOT write that record, except as R-FLEET-241 and R-FLEET-242 allow.
+A kind's `start_args` SHALL lead the arguments of every generated start and resume; a kind's own trust flag there SHALL be used only in folders of a repository the operator has already trusted, and the tool itself SHALL NOT write the record that flag makes the kind write, except as R-FLEET-241 and R-FLEET-242 allow.
 A `prompt_per_folder` kind whose trust record is absent SHALL start, and SHALL stop at the trust dialog with status `needs_trust` and exit 3, leaving the agent up and not sending the naming line; a relaunch of a running agent checks that record before the exit as R-FLEET-228 requires.
 That report SHALL name the pane, the trust step text, and the remaining command, which the operator runs after accepting the dialog.
 A non-zero `herdr agent start` whose error is `agent_not_ready` SHALL NOT be reported as a failed start.
 `--dry-run` on launch, relaunch, or stop SHALL print the generated commands and the checks' results and SHALL change nothing.
 A kind with `verified: false` SHALL produce that dry-run output only.
+
+### R-FLEET-241: Trust Switch Proof
+
+`agent launch` and `agent relaunch` SHALL accept `--trust`, which is off by default, and without it their behavior SHALL NOT change.
+With `--trust`, the tool SHALL first prove, from the kind's own trust record, that the operator already trusts the main checkout of the git repository that holds the agent home, where a linked worktree maps to its main checkout.
+A home that only claims another repository's git directory SHALL NOT gain that repository's trust.
+When that is not proven, including a home in no git repository and a record the tool cannot read, the tool SHALL refuse before it starts or exits anything, with an `Error:` that names the folder the operator must trust.
+The tool SHALL NOT infer trust from a path name, from another kind's record, or from repository content.
+
+Rationale: The switch lets a new worktree or agent home of a repository the operator already trusts start without the trust dialog, and no other folder.
+
+### R-FLEET-242: Trust Switch Grant
+
+When R-FLEET-241 is proven and the agent home is not already trusted, `--trust` SHALL make this start or resume trusted for that home alone, and never for a parent folder or the whole repository.
+The tool SHALL do so with the kind's own trust flag for interactive starts, added to this start or resume only, where the kind has one, and otherwise by writing the kind's trust record for that home.
+The tool SHALL NOT write a record whose format is unverified, SHALL NOT overwrite an explicit untrusted value for the home, SHALL NOT pass a flag that skips permissions, and SHALL NOT answer a trust dialog.
+A record write SHALL change only the entry for that home, SHALL keep the rest of the operator's file and its mode, SHALL follow a symbolic link to the real file, and SHALL replace the file atomically.
+It SHALL refuse, and write nothing, when the file's content cannot be parsed or changes while the write is made.
+When the home is already trusted, `--trust` SHALL add nothing.
+
+Rationale: The record files are the operator's live settings, and other processes write them too.
+
+### R-FLEET-243: Trust Switch Visibility
+
+`--dry-run` with `--trust` SHALL show what would be done and SHALL change nothing, including every trust record.
+A trust change SHALL be appended to the fleet event log as other agent actions are, and SHALL be shown in the result.
+A launch that stops at `needs_trust`, a relaunch refused for an untrusted home, and a `trusted_workspaces` refusal SHALL name `--trust` only when it would apply.
 
 ### R-FLEET-134: Do Not Interrupt a Turn
 
