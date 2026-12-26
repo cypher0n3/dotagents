@@ -34,6 +34,7 @@ Run `python3 scripts/decision_log.py add "QUESTION" --option TEXT --option TEXT 
 - Add `--blocks TASK_ID ...` for the work the card blocks and `--requester NAME` for who asks.
 - An automated requester passes `--key KEY` so a repeated `add` reports the open card instead of opening another, and later runs `close --key KEY --reason TEXT`.
   Without a key, an `add` that repeats an open card's type, question, and options returns that card with `created: false`.
+- Backdate a card with `--at` only to move an older decision into the log.
 
 The tool assigns the card's letter, and letters are never reused.
 
