@@ -115,6 +115,7 @@ class PowerShellExternalTest(PowerShellTestCase):
         self.assertIn("linked: " + str(self.skills / "gamma"), result.stdout)
         self.assertEqual((self.skills / "gamma").resolve(), (clone / "skills/gamma").resolve())
         self.assertEqual(self.block(), ["/skills/gamma"])
+        self.assertNotIn("note: source vendor", result.stdout)
         upstream.commit("second", "delta")
         result = self.install()
         self.assertRegex(result.stdout, r"note: source vendor: updated \w+ -> \w+: 1 commit, newest: second")

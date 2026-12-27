@@ -109,8 +109,22 @@ class ParseTest(TempTestCase):
 class RunGitTest(unittest.TestCase):
     """The git call is bounded, and its failures say why."""
 
+    def test_a_cut_never_leaves_part_of_a_token(self) -> None:
+        subject = "x" * 80 + " https://ghp_SECRETTOKEN@github.com/o/r.git"
+        with mock.patch.object(git_sources, "is_ancestor", return_value=True), \
+                mock.patch.object(git_sources, "run_git", side_effect=["1", subject]):
+            report = git_sources.move_report(Path("/c"), "a" * 40, "b" * 40)
+        self.assertNotIn("ghp_", report)
+        self.assertIn("https://github.com/o/r.git"[:12], report)
+
+    def test_a_git_failure_after_the_move_gives_a_report_with_hashes_only(self) -> None:
+        with mock.patch.object(git_sources, "is_ancestor", return_value=True), \
+                mock.patch.object(git_sources, "run_git", side_effect=git_sources.GitError("boom")):
+            self.assertEqual(git_sources.move_report(Path("/c"), "a" * 40, "b" * 40), f"{'a' * 9} -> {'b' * 9}")
+
     def test_a_report_never_shows_a_user_name(self) -> None:
-        with mock.patch.object(git_sources, "run_git", side_effect=["2", "see https://tok@host/x now"]):
+        with mock.patch.object(git_sources, "is_ancestor", return_value=True), \
+                mock.patch.object(git_sources, "run_git", side_effect=["2", "see https://tok@host/x now"]):
             report = git_sources.move_report(Path("/c"), "a" * 40, "b" * 40)
         self.assertEqual(report, f"{'a' * 9} -> {'b' * 9}: 2 commits, newest: see https://host/x now")
 
@@ -230,11 +244,50 @@ class SyncTest(CommandTestCase):
         self.upstream.git("push", "-q", str(self.upstream.bare), "v1")
         self.configure("    ref: v1\n")
         self.plan("--fetch")
-        self.upstream.commit("second", "gamma")
+        second = self.upstream.commit("second", "gamma")
         self.upstream.git("tag", "-f", "v1")
         self.upstream.git("push", "-q", "--force", str(self.upstream.bare), "v1")
         _, lines = self.plan("--fetch")
-        self.assertEqual(len(self.last_notes), 1)
+        self.assertEqual(self.last_notes, [f"source vendor: updated {self.first[:9]} -> {second[:9]}: 1 commit,"
+                                           " newest: second"])
+
+    def test_a_tag_moved_back_is_reported_as_a_rewind(self) -> None:
+        second = self.upstream.commit("second", "gamma")
+        self.upstream.git("tag", "v1")
+        self.upstream.git("push", "-q", str(self.upstream.bare), "v1")
+        self.configure("    ref: v1\n")
+        self.plan("--fetch")
+        self.upstream.git("tag", "-f", "v1", self.first)
+        self.upstream.git("push", "-q", "--force", str(self.upstream.bare), "v1")
+        status, lines = self.plan("--fetch")
+        self.assertEqual(status, 0)
+        self.assertEqual(self.last_notes, [f"source vendor: updated {second[:9]} -> {self.first[:9]}:"
+                                           " not a fast-forward: rewound, 1 commit dropped"])
+        self.assertEqual(self.warnings(lines), "")
+        self.assertEqual(self.head(), self.first)
+
+    def test_a_commit_ref_changed_in_the_configuration_is_reported(self) -> None:
+        second = self.upstream.commit("second", "gamma")
+        self.configure(f"    ref: {self.first[:12]}\n")
+        self.plan("--fetch")
+        self.configure(f"    ref: {second[:12]}\n")
+        self.plan("--fetch")
+        self.assertEqual(self.last_notes, [f"source vendor: updated {self.first[:9]} -> {second[:9]}: 1 commit,"
+                                           " newest: second"])
+        self.configure(f"    ref: {self.first[:12]}\n")
+        self.plan("--fetch")
+        self.assertEqual(self.last_notes, [f"source vendor: updated {second[:9]} -> {self.first[:9]}:"
+                                           " not a fast-forward: rewound, 1 commit dropped"])
+
+    def test_control_characters_in_a_subject_never_reach_the_plan_raw(self) -> None:
+        self.configure()
+        self.plan("--fetch")
+        self.upstream.commit("tab\there \x1b[31mred", "gamma")
+        _, output = self.run_main("plan", "--no-xorc", "--fetch")
+        note = next(line for line in output.splitlines() if line.startswith("note\t"))
+        self.assertEqual(note.count("\t"), 1)
+        self.assertNotIn("\x1b", note)
+        self.assertIn("tab\\there \\x1b[31mred", note)
 
     def test_a_dry_run_reports_no_move(self) -> None:
         self.configure()

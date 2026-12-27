@@ -476,5 +476,8 @@ When git cannot run, a clone or update SHALL fail as R-EXTSKILL-075 says, and th
 
 A `url:` source without a `ref` SHALL follow the default branch of the repository, and no document SHALL recommend a `ref` to pin it.
 Whenever an install moves the checkout of a source to another commit, the helper SHALL print a `note` line of the plan, and both installers SHALL show it as an informational line, not a warning.
-The line SHALL give the source name, the old and new short commits, the number of commits the new checkout has that the old one lacked, and the subject of the newest commit, with the user name of any URL removed.
-A first clone SHALL NOT be reported.
+The line SHALL give the source name, the old and new short commits, the number of commits the new checkout has that the old one lacked, and the subject of the newest commit.
+The subject SHALL have the user name of any URL removed before it is cut at 100 characters.
+When the old commit is not an ancestor of the new one, the line SHALL say "not a fast-forward: rewound" and the number of commits the new checkout dropped, and SHALL give no subject.
+When git fails after the checkout moved, the line SHALL give the two commits only, and SHALL NOT be a warning.
+A first clone and a dry run SHALL NOT be reported.

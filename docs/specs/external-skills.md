@@ -132,7 +132,11 @@ A source without a `ref` follows the repository's default branch, which is the i
 ### Update Reports
 
 Whenever an install moves the checkout of a source to another commit, the installer reports it as information, not as a warning.
-The report is one line with the source name, the old and new short commits, the number of commits the new checkout has that the old one lacked, and the subject of the newest commit, cut at 100 characters.
+The report is one line with the source name, the old and new short commits, the number of commits the new checkout has that the old one lacked, and the subject of the newest commit.
+The subject has its URL user names removed first and is then cut at 100 characters, so a cut never leaves part of a token.
+When the old commit is not an ancestor of the new one, as when a tag was moved back or a `ref` names an older commit, the line says "not a fast-forward: rewound" and how many commits the new checkout dropped, and gives no subject.
+When git fails after the checkout moved, the line gives the two commits only, and the failure is not a warning.
+A dry run makes no report, because it checks nothing out.
 The helper prints it as a `note` line of the plan, and both installers show it as a normal informational line.
 A first clone is not a move and has no report.
 The report never shows the user name of a URL.

@@ -164,13 +164,24 @@ def sync(url: str, ref: str, clone: Path) -> str:
 
 
 def move_report(clone: Path, old: str, new: str) -> str:
-    """Return "<old> -> <new>: N commits, newest: <subject>" for a checkout that moved, with short hashes.
+    """Return the one-line report of a checkout that moved from old to new, with short hashes.
 
-    The count is the commits of the new checkout that the old one lacks. The subject is cut at 100 characters.
+    A move forward reads "<old> -> <new>: N commits, newest: <subject>", where N is the commits of the new
+    checkout that the old one lacks. When the old commit is not an ancestor of the new one, it reads
+    "<old> -> <new>: not a fast-forward: rewound, M commits dropped", where M is the commits only the old one has.
+    The subject is redacted first and then cut at 100 characters. When git fails, the report has the hashes only,
+    because the checkout has already moved.
     """
-    count = run_git("rev-list", "--count", f"{old}..{new}", cwd=clone)
-    subject = run_git("log", "-1", "--format=%s", new, cwd=clone)
-    return redact(f"{old[:9]} -> {new[:9]}: {count} commit{'' if count == '1' else 's'}, newest: {subject[:100]}")
+    head = f"{old[:9]} -> {new[:9]}"
+    try:
+        if not is_ancestor(clone, old, new):
+            dropped = run_git("rev-list", "--count", f"{new}..{old}", cwd=clone)
+            return f"{head}: not a fast-forward: rewound, {dropped} commit{'' if dropped == '1' else 's'} dropped"
+        count = run_git("rev-list", "--count", f"{old}..{new}", cwd=clone)
+        subject = redact(run_git("log", "-1", "--format=%s", new, cwd=clone))
+    except GitError:
+        return head
+    return f"{head}: {count} commit{'' if count == '1' else 's'}, newest: {subject[:100]}"
 
 
 def is_ancestor(clone: Path, head: str, target: str) -> bool:
