@@ -73,7 +73,7 @@ The file uses the YAML subset that [`agent_front_matter.py`](../../.ci_scripts/a
 
 ## Git Sources
 
-Traces To: R-EXTSKILL-018, R-EXTSKILL-069 through R-EXTSKILL-087
+Traces To: R-EXTSKILL-018, R-EXTSKILL-069 through R-EXTSKILL-088
 
 A `url:` source is a git repository that the installer clones and keeps up to date, so a user adds a skill repository by naming its URL.
 Its skills are the subfolders of `subdir`, or of the repository root without one, that hold a `SKILL.md`, and every rule for `path:` sources applies to them, including exclusions, clashes, prefixes, links, and stale cleanup.
@@ -127,11 +127,20 @@ A URL, `ref`, and `subdir` are checked when the configuration is read: a URL mus
 A violation is a configuration error.
 
 External skills are content that agents read and may act on, whatever their source.
-A branch that moves hands the repository's owner the power to change what the agent is told, so a `ref` that names a tag or a commit is the way to pin a source.
+A source without a `ref` follows the repository's default branch, which is the intended default; a `ref` that names a tag or a commit pins a source.
+
+### Update Reports
+
+Whenever an install moves the checkout of a source to another commit, the installer reports it as information, not as a warning.
+The report is one line with the source name, the old and new short commits, the number of commits the new checkout has that the old one lacked, and the subject of the newest commit, cut at 100 characters.
+The helper prints it as a `note` line of the plan, and both installers show it as a normal informational line.
+A first clone is not a move and has no report.
+The report never shows the user name of a URL.
 
 ## Open Questions
 
-These choices are security-relevant and the owner has not confirmed them.
+These choices are security-relevant.
+The owner has answered question 4, and the others are not yet confirmed.
 The installer implements the narrowest reading of each, so confirming it changes nothing, and widening it is a later change.
 
 1. Allowed URL forms.
@@ -143,8 +152,8 @@ The installer implements the narrowest reading of each, so confirming it changes
    Built: never.
    A source that needs a build step, a hook, or submodules is not supported.
 4. Trust in a moving branch.
-   Built: no signature or hash check; a source without a `ref` follows the default branch, so its owner can change what agents are told.
-   Open: whether a default should pin, or the installer should show what changed on each update.
+   Answered by the owner: a source without a `ref` follows the default branch, and that is the intended default; pinning stays an option and nothing recommends it.
+   Built: no signature or hash check, and each move of a checkout is reported under [Update Reports](#update-reports).
 5. Credentials.
    Built: git's own credential helpers and ssh keys, with no prompts; ssh runs with `BatchMode=yes` unless `GIT_SSH_COMMAND` is set.
 6. Clone cleanup.

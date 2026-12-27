@@ -124,11 +124,12 @@ def resolve_target(clone: Path, ref: str) -> tuple[str, str]:
     raise GitError(f"the repository has no branch, tag, or commit named '{ref}'")
 
 
-def sync(url: str, ref: str, clone: Path) -> None:
+def sync(url: str, ref: str, clone: Path) -> str:
     """Clone the repository when there is no clone, else fetch, then check out the wanted commit detached.
 
     A branch moves only forward: a branch that no longer contains the checked-out commit is an error,
     and so is a clone of another repository. Raises GitError, leaving any earlier clone as it was.
+    Returns a one-line report when the checkout moved from an earlier commit, else an empty string.
     """
     fresh = not os.path.lexists(clone)
     try:
@@ -154,10 +155,22 @@ def sync(url: str, ref: str, clone: Path) -> None:
                 raise GitError(f"the branch no longer contains the checked-out commit {head[:12]};"
                                f" delete {clone} to clone again")
             run_git("checkout", "--quiet", "--detach", target, cwd=clone)
+            return "" if fresh else move_report(clone, head, target)
+        return ""
     except GitError:
         if fresh:
             shutil.rmtree(clone, ignore_errors=True)
         raise
+
+
+def move_report(clone: Path, old: str, new: str) -> str:
+    """Return "<old> -> <new>: N commits, newest: <subject>" for a checkout that moved, with short hashes.
+
+    The count is the commits of the new checkout that the old one lacks. The subject is cut at 100 characters.
+    """
+    count = run_git("rev-list", "--count", f"{old}..{new}", cwd=clone)
+    subject = run_git("log", "-1", "--format=%s", new, cwd=clone)
+    return redact(f"{old[:9]} -> {new[:9]}: {count} commit{'' if count == '1' else 's'}, newest: {subject[:100]}")
 
 
 def is_ancestor(clone: Path, head: str, target: str) -> bool:
@@ -203,12 +216,12 @@ def inside(path: Path, folder: Path) -> bool:
     return Path(os.path.realpath(path)).is_relative_to(os.path.realpath(folder))
 
 
-def update_clones(sources: Iterable[Any], warnings: list[str], fetch: bool) -> None:
+def update_clones(sources: Iterable[Any], warnings: list[str], notes: list[str], fetch: bool) -> None:
     """Clone or update the repository of each source that has a clone, or say what is missing when fetch is false.
 
     A source is a Source of external_skills.py.
 
-    A failure is a warning, and an earlier clone stays in use.
+    A failure is a warning, and an earlier clone stays in use. A checkout that moved is a note.
     """
     for source in sources:
         if source.clone is None:
@@ -218,7 +231,9 @@ def update_clones(sources: Iterable[Any], warnings: list[str], fetch: bool) -> N
                 warnings.append(f"source {source.name}: {source.url} would be cloned to {source.clone}")
             continue
         try:
-            sync(source.url, source.ref, source.clone)
+            moved = sync(source.url, source.ref, source.clone)
+            if moved:
+                notes.append(f"source {source.name}: updated {moved}")
         except GitError as error:
             kept = "; the earlier clone stays in use" if source.clone.is_dir() else "; the source is skipped"
             warnings.append(f"source {source.name}: could not update {source.url}: {error}{kept}")

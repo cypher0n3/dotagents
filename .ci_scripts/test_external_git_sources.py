@@ -7,6 +7,7 @@ import os
 import stat
 import subprocess
 import unittest
+from pathlib import Path
 from unittest import mock
 
 from external_skills_test_support import CommandTestCase, TempTestCase, Upstream, external_skills, make_skill
@@ -108,6 +109,11 @@ class ParseTest(TempTestCase):
 class RunGitTest(unittest.TestCase):
     """The git call is bounded, and its failures say why."""
 
+    def test_a_report_never_shows_a_user_name(self) -> None:
+        with mock.patch.object(git_sources, "run_git", side_effect=["2", "see https://tok@host/x now"]):
+            report = git_sources.move_report(Path("/c"), "a" * 40, "b" * 40)
+        self.assertEqual(report, f"{'a' * 9} -> {'b' * 9}: 2 commits, newest: see https://host/x now")
+
     def test_a_user_name_in_a_url_is_never_printed(self) -> None:
         self.assertEqual(git_sources.redact("fatal: https://ghp_SECRET@github.com/o/r.git x ssh://git@h/a"),
                          "fatal: https://github.com/o/r.git x ssh://h/a")
@@ -154,6 +160,7 @@ class SyncTest(CommandTestCase):
         self.upstream = Upstream(self.root)
         self.first = self.upstream.commit("first", "alpha", "beta")
         self.clones = self.root / "clones"
+        self.last_notes: list[str] = []
         os.environ[git_sources.CLONE_DIR_ENV] = str(self.clones)
         self.addCleanup(os.environ.pop, git_sources.CLONE_DIR_ENV, None)
 
@@ -163,7 +170,9 @@ class SyncTest(CommandTestCase):
 
     def plan(self, *args: str) -> tuple[int, list[list[str]]]:
         status, output = self.run_main("plan", "--no-xorc", *args)
-        return status, [line.split("\t") for line in output.splitlines()]
+        lines = [line.split("\t") for line in output.splitlines()]
+        self.last_notes = [line[1] for line in lines if line[0] == "note"]
+        return status, [line for line in lines if line[0] != "note"]
 
     def head(self) -> str:
         return git(self.clones / "vendor", "rev-parse", "HEAD")
@@ -194,6 +203,45 @@ class SyncTest(CommandTestCase):
         _, lines = self.plan()
         self.assertEqual([line[1] for line in lines], ["alpha", "beta"])
         self.assertEqual(self.head(), self.first)
+
+    def test_a_move_is_reported_as_a_note_and_not_a_warning(self) -> None:
+        self.configure()
+        _, lines = self.plan("--fetch")
+        self.assertEqual(self.last_notes, [], "a first clone is not a move")
+        self.upstream.commit("second", "gamma")
+        third = self.upstream.commit("Add delta to the vendor skills", "delta")
+        _, lines = self.plan("--fetch")
+        self.assertEqual(self.last_notes, [f"source vendor: updated {self.first[:9]} -> {third[:9]}: 2 commits,"
+                                         " newest: Add delta to the vendor skills"])
+        self.assertEqual(self.warnings(lines), "")
+        _, lines = self.plan("--fetch")
+        self.assertEqual(self.last_notes, [], "no move, no note")
+
+    def test_one_commit_is_singular_and_a_long_subject_is_cut(self) -> None:
+        self.configure()
+        self.plan("--fetch")
+        self.upstream.commit("x" * 150, "gamma")
+        _, lines = self.plan("--fetch")
+        self.assertIn(": 1 commit, newest: " + "x" * 100, self.last_notes[0])
+        self.assertNotIn("x" * 101, self.last_notes[0])
+
+    def test_a_moved_tag_is_reported_too(self) -> None:
+        self.upstream.git("tag", "v1")
+        self.upstream.git("push", "-q", str(self.upstream.bare), "v1")
+        self.configure("    ref: v1\n")
+        self.plan("--fetch")
+        self.upstream.commit("second", "gamma")
+        self.upstream.git("tag", "-f", "v1")
+        self.upstream.git("push", "-q", "--force", str(self.upstream.bare), "v1")
+        _, lines = self.plan("--fetch")
+        self.assertEqual(len(self.last_notes), 1)
+
+    def test_a_dry_run_reports_no_move(self) -> None:
+        self.configure()
+        self.plan("--fetch")
+        self.upstream.commit("second", "gamma")
+        _, lines = self.plan()
+        self.assertEqual(self.last_notes, [])
 
     def test_a_later_fetch_fast_forwards(self) -> None:
         self.configure()

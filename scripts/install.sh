@@ -459,6 +459,7 @@ install_external_skills() {
         path="${skills_dir}/${name}"
         case "$action" in
             warn) echo "  warning: ${name}" >&2 ;;
+            note) echo "  note: ${name}" ;;
             error | problem) echo "  error: ${name}" >&2 ;;
             skip)
                 echo "  warning: skipping skills/${name}: ${value}" >&2

@@ -465,9 +465,16 @@ The helper SHALL clone and update only when asked with `plan --fetch`, and both 
 
 ### R-EXTSKILL-086: Open Security Choices Recorded
 
-The specification SHALL list the security-relevant choices of `url:` sources that the owner has not confirmed, with what is built for each.
+The specification SHALL list the security-relevant choices of `url:` sources, with what is built for each and which the owner has answered.
 
 ### R-EXTSKILL-087: Git Needed
 
 A `url:` source needs git.
 When git cannot run, a clone or update SHALL fail as R-EXTSKILL-075 says, and the install SHALL go on.
+
+### R-EXTSKILL-088: Default Branch and Update Reports
+
+A `url:` source without a `ref` SHALL follow the default branch of the repository, and no document SHALL recommend a `ref` to pin it.
+Whenever an install moves the checkout of a source to another commit, the helper SHALL print a `note` line of the plan, and both installers SHALL show it as an informational line, not a warning.
+The line SHALL give the source name, the old and new short commits, the number of commits the new checkout has that the old one lacked, and the subject of the newest commit, with the user name of any URL removed.
+A first clone SHALL NOT be reported.

@@ -9,6 +9,7 @@ Commands:
 
   plan          Print the plan, one tab-separated action per line:
                   warn<TAB>message      something the user should know
+                  note<TAB>message      information, such as a source that moved to new commits
                   error<TAB>message     a configuration error; nothing is installed
                   skip<TAB>name<TAB>reason  another tool manages this link; leave it
                   keep<TAB>name<TAB>path    another tool's link to a configured skill;
@@ -524,6 +525,7 @@ def build_plan(repo: Path, xorc: Path | None = None, fetch: bool = False) -> tup
     entries stay as they are. An unplanned line says that nothing was decided about private skills.
     """
     warnings: list[str] = []
+    notes: list[str] = []
     warnings += [f"an interrupted install left an earlier copy in {path}; delete it if you do not need it"
                  for path in private_skills.interrupted_copies(repo)]
     exclude_path = exclude_file(repo)
@@ -537,7 +539,7 @@ def build_plan(repo: Path, xorc: Path | None = None, fetch: bool = False) -> tup
             return [plan_line("warn", line) for line in warnings] + skipped, 0
         errors = errors or [f"{repo} is not a git clone git can read, so external skills cannot be kept out of git"]
         return skipped + [plan_line("error", line) for line in errors] + ["unplanned"], 2
-    git_sources.update_clones([] if errors else sources, warnings, fetch)
+    git_sources.update_clones([] if errors else sources, warnings, notes, fetch)
     private = private_plan(repo, sources, tracked)
     warnings.extend(private.warnings)
     actions = plan_actions(repo / "skills", sources, managed, tracked, warnings, private=frozenset(private.handled))
@@ -546,7 +548,8 @@ def build_plan(repo: Path, xorc: Path | None = None, fetch: bool = False) -> tup
     kept = {name for action, name, _ in actions if action == "keep"} | set(private.targets(repo))
     extra = private_lines(repo, private, xorc, warnings)
     planned = [plan_line(*action) for action in actions] + leftover_lines(repo / "skills", actions)
-    return ([plan_line("warn", line) for line in warnings] + skip_lines(repo, managed, kept)
+    return ([plan_line("warn", line) for line in warnings] + [plan_line("note", line) for line in notes]
+            + skip_lines(repo, managed, kept)
             + [plan_line("error", line) for line in errors]
             + planned + extra), 2 if errors else 0
 

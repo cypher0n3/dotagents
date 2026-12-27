@@ -252,7 +252,7 @@ Both installers link each external skill into `skills/` before linking skills in
 A source is a local folder (`path:`) or a git repository (`url:`, with an optional `ref` and `subdir`).
 For a `url:` source, `just install` clones the repository on the first install and fast-forwards it on each later one; a failed update is a warning, and the earlier clone stays in use.
 Clones live in `${XDG_DATA_HOME:-~/.local/share}/dotagents/external/<name>`; set `clone_dir` in the configuration file or `DOTAGENTS_EXTERNAL_DIR` to move them.
-Pin a source with a tag or a commit as its `ref`, because a source without one follows the repository's default branch.
+A source without a `ref` follows the repository's default branch, and each install that moves a clone reports the commits it pulled in.
 The installer runs no code from a clone, and `--dry-run` never touches the network.
 [External Skills](docs/specs/external-skills.md) specifies the rules, including the security choices still open for review.
 

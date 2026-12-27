@@ -216,8 +216,11 @@ class InstallExternalTest(LinkTestCase):
         result = self.install()
         self.assertIn(f"linked: {self.skills / 'gamma'} -> {clone / 'skills/gamma'}", result.stdout)
         self.assertEqual(self.block(), ["/skills/gamma"])
+        self.assertNotIn("note: source vendor", result.stdout)
         upstream.commit("second", "delta")
         result = self.install()
+        self.assertRegex(result.stdout, r"  note: source vendor: updated \w+ -> \w+: 1 commit, newest: second")
+        self.assertNotIn("source vendor: updated", result.stderr)
         self.assertIn(f"linked: {self.skills / 'delta'}", result.stdout)
         self.assertEqual((self.home / ".claude/skills/delta").resolve(), (clone / "skills/delta").resolve())
 

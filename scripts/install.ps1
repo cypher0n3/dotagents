@@ -1205,6 +1205,7 @@ function Install-ExternalSkills {
         $action, $name, $value = "$line" -split "`t", 3
         switch ($action) {
             'warn' { Write-Detail "warning: $name" }
+            'note' { Write-Detail "note: $name" }
             { $_ -in 'error', 'problem' } { Write-Detail "error: $name" }
             'skip' { Skip-SkillLink $name $value }
             'keep' { Write-Detail "ok: $(Join-Path $skillsDir $name) (linked by another tool)" }
