@@ -20,6 +20,8 @@ Every fleet tool takes [tolerant switches](references/fleet-rules.md#tolerant-cl
 Use canonical `captain`, `quartermaster`, and `admiral` names in new configuration and reports.
 Old lead and coordinator input names remain permanent aliases in flags, config keys, role values, and environment variables; tools write canonical names.
 
+Search the decision logs, work logs, task boards, and inboxes together with `fleet_search.py`; `--help` lists its rg-style options.
+
 Never create a roster, a cached pane map, or any other copy of state.
 Keep a fleet on one host, and keep each repository as a sibling checkout under `repos/<name>/`, never nested.
 
