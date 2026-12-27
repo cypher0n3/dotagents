@@ -212,7 +212,7 @@ class SyncTest(CommandTestCase):
         third = self.upstream.commit("Add delta to the vendor skills", "delta")
         _, lines = self.plan("--fetch")
         self.assertEqual(self.last_notes, [f"source vendor: updated {self.first[:9]} -> {third[:9]}: 2 commits,"
-                                          " newest: Add delta to the vendor skills"])
+                                           " newest: Add delta to the vendor skills"])
         self.assertEqual(self.warnings(lines), "")
         _, lines = self.plan("--fetch")
         self.assertEqual(self.last_notes, [], "no move, no note")
