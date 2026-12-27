@@ -17,5 +17,6 @@ locked_file = importlib.import_module("locked_file")
 cli_tolerance = importlib.import_module("cli_tolerance")
 file_repair = importlib.import_module("file_repair")
 config_paths = importlib.import_module("config_paths")
+text_search = importlib.import_module("text_search")
 
 fleet_config = importlib.import_module("fleet_config")

@@ -8,7 +8,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
-from . import cli_tolerance, ref_config, refs
+from . import cli_tolerance, ref_config, refs, text_search
 from .display import print_task_tree, task_line
 from .errors import TodosError
 from .loading import load_view
@@ -18,7 +18,7 @@ from .models import OPEN_STATUSES, TaskFilters, Todo, ancestors, parse_todo, pri
 def list_todos(
     file_path: Path, kind_filter: str, *, status_filter: str | None = None,
     priority_filter: str | None = None, tag_filter: str | None = None, repo_filter: str | None = None,
-    ref_filter: list[refs.Spec] | None = None, any_ref: bool = False, search: str | None = None,
+    ref_filter: list[refs.Spec] | None = None, any_ref: bool = False, search: text_search.Matcher | None = None,
     show_all: bool = False,
 ) -> int:
     """List tasks matching the filters; only open tasks unless a status is given."""
@@ -44,7 +44,7 @@ def list_todos(
         (("status", status_filter), ("priority", priority_filter), ("tag", tag_filter), ("repo", repo_filter))
         if value
     ] + [f"ref={spec.text()}" for spec in ref_filter or []] + (["any"] if any_ref and ref_filter else []) + (
-        [f"search={search}"] if search else [])
+        [f"search={' | '.join(search.options.patterns)}"] if search else [])
     label = "Todos" if status_filter else "Open todos"
     if not todos:
         line = cli_tolerance.output.summary("no tasks match")
@@ -92,9 +92,8 @@ def _ref_filters_hold(raw: dict[str, Any], filters: TaskFilters, inherited: list
         if not (any(hits) if filters.any_ref else all(hits)):
             return False
     if filters.search:
-        needle = filters.search.casefold()
         texts = [str(raw.get("title", "")), str(raw.get("description", "")), *(str(ref["id"]) for ref in held)]
-        return any(needle in text.casefold() for text in texts)
+        return filters.search.accepts("\n".join(texts))
     return True
 
 

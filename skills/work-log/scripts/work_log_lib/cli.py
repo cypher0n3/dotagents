@@ -9,7 +9,7 @@ from collections.abc import Callable
 from datetime import datetime, timezone
 from pathlib import Path
 
-from . import cli_tolerance
+from . import cli_tolerance, text_search
 from .commands import HANDLERS, Run
 from .entries import APPEND_KINDS, KINDS
 from .location import Context
@@ -122,7 +122,8 @@ def _add_filters(parser: TolerantParser) -> None:
     parser.add_argument("--repo")
     parser.add_argument("--kind", choices=KINDS, help="The entry's kind")
     parser.add_argument("--append-kind", choices=APPEND_KINDS, help="Entries with an append of this kind")
-    parser.add_argument("--search", help="Case-insensitive text in title, body, and appends")
+    text_search.add_arguments(parser, help_text="Regular expression found in the title, body, and appends; ignores "
+                                                "case unless it has a capital letter")
     parser.add_argument("--limit", type=_positive, metavar="N", help="Only the newest N")
 
 

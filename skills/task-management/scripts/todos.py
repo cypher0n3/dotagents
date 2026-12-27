@@ -12,7 +12,8 @@ from pathlib import Path
 if not __package__:
     sys.path.insert(0, str(Path(__file__).parent))
 
-from todos_lib import cli_tolerance
+from todos_lib import cli_tolerance, text_search
+from todos_lib.errors import TodosError
 from todos_lib.advanced_commands import clean_todos, meta_command, move_todo
 from todos_lib.basic_commands import add_todo, init_file, remove_todo
 from todos_lib.cli_parser import setup_arg_parser
@@ -58,6 +59,14 @@ def _check_past_time(parser: argparse.ArgumentParser, args: argparse.Namespace) 
             parser.error("--at cannot be combined with --created", 1)
 
 
+def _matcher(args: argparse.Namespace) -> text_search.Matcher | None:
+    """Return the matcher the search switches ask for, or None; an invalid pattern is a TodosError."""
+    try:
+        return text_search.from_args(args)
+    except text_search.PatternError as error:
+        raise TodosError(str(error)) from error
+
+
 def run_command(args: argparse.Namespace) -> int:
     """Run the parsed command on its todos file; each mutating command holds the file's lock from load to write."""
     path = args.file or get_default_path()
@@ -68,7 +77,7 @@ def run_command(args: argparse.Namespace) -> int:
         "init": lambda: init_file(path, args.title),
         "list": lambda: list_todos(path, args.kind, status_filter=args.status, priority_filter=args.priority,
                                    tag_filter=args.tag, repo_filter=args.repo, ref_filter=args.ref,
-                                   any_ref=args.any, search=args.search, show_all=args.all),
+                                   any_ref=args.any, search=_matcher(args), show_all=args.all),
         "show": lambda: show_todo(path, args.task_id),
         "add": lambda: add_todo(path, args, args.dry_run),
         "update": lambda: update_todo(path, args.task_id, args, args.dry_run),

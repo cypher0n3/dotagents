@@ -11,7 +11,7 @@ from datetime import datetime
 from pathlib import Path
 from typing import Any
 
-from . import cli_tolerance, entries, file_repair, store, yaml_lite, zones
+from . import cli_tolerance, entries, file_repair, store, text_search, yaml_lite, zones
 from .entries import Citation, Day, DayFile, Filters
 from .errors import ArgumentError, WorkLogError
 from .export import export
@@ -184,8 +184,12 @@ def _selected_days(run: Run) -> list[DayFile]:
 
 
 def _filters(args: argparse.Namespace) -> Filters:
+    try:
+        search = text_search.from_args(args)
+    except text_search.PatternError as error:
+        raise ArgumentError(str(error)) from error
     return Filters(agent=args.agent, task=args.task, repo=args.repo, kind=args.kind, append_kind=args.append_kind,
-                   search=args.search, limit=args.limit)
+                   search=search, limit=args.limit)
 
 
 def _list(run: Run) -> int:

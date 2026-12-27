@@ -7,7 +7,7 @@ from dataclasses import dataclass
 from datetime import datetime, timezone
 from typing import Any
 
-from . import cli_tolerance
+from . import cli_tolerance, text_search
 from .errors import TodosError
 
 
@@ -43,7 +43,7 @@ class TaskFilters:
     repo: str | None = None
     refs: list[Any] | None = None
     any_ref: bool = False
-    search: str | None = None
+    search: text_search.Matcher | None = None
 
 
 def parse_datetime(value: Any) -> datetime | None:

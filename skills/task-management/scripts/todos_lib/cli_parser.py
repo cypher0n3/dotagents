@@ -5,7 +5,7 @@ import sys
 from collections.abc import Callable
 from pathlib import Path
 
-from . import cli_tolerance, ref_help
+from . import cli_tolerance, ref_help, text_search
 from .models import ASSIGNEE_KINDS, FILE_OPS, PRIORITIES, STATUSES
 from .ref_config import TRACKER_TYPES
 from .refs import parse_ref, parse_spec
@@ -61,7 +61,8 @@ def setup_arg_parser() -> cli_tolerance.TolerantParser:
     lst.add_argument("--ref", action="append", type=parse_spec, metavar="SPEC",
                      help="Filter by a ref, own or inherited: KIND, KIND:ID, or KIND:PREFIX*; repeat to AND")
     lst.add_argument("--any", action="store_true", help="Match tasks with any --ref given instead of all")
-    lst.add_argument("--search", help="Filter by text in the title, description, or ref IDs, ignoring case")
+    text_search.add_arguments(lst, help_text="Filter by a regular expression found in the title, description, or ref "
+                                             "IDs; ignores case unless it has a capital letter")
     cli_tolerance.output.add_output_switches(lst)
 
     _command(sub, "show", "Show a task with all fields and subtasks", task_id=True, dry_run=False)

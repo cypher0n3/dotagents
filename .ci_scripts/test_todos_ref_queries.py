@@ -54,7 +54,7 @@ class SearchTest(RefCase):
     """list --search over titles, descriptions, and ref IDs (R-TODOS-107)."""
 
     def test_title_description_and_ref_ids(self) -> None:
-        self.assertEqual(self.listed("--search", "BLANK PAGE"), ["fix"])
+        self.assertEqual(self.listed("--search", "BLANK PAGE", "-i"), ["fix"])
         self.assertEqual(self.listed("--search", "chapter three"), ["ch3"])
         self.assertEqual(self.listed("--search", "core-12"), ["fix"])
 

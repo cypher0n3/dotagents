@@ -8,6 +8,7 @@ from datetime import date as Date, timedelta
 from pathlib import Path
 from typing import Any
 
+from . import text_search
 from .errors import ArgumentError, WorkLogError
 from .store import code_of, instant
 
@@ -192,7 +193,7 @@ class Filters:
     repo: str | None = None
     kind: str | None = None
     append_kind: str | None = None
-    search: str | None = None
+    search: text_search.Matcher | None = None
     limit: int | None = None
 
     def matches(self, entry: dict[str, Any]) -> bool:
@@ -204,14 +205,14 @@ class Filters:
             (self.repo, lambda: self.repo in entry.get("repos", [])),
             (self.kind, lambda: entry["kind"] == self.kind),
             (self.append_kind, lambda: any(item.get("kind") == self.append_kind for item in appends)),
-            (self.search, lambda: self.search.casefold() in _searchable(entry)),
+            (self.search, lambda: self.search.accepts(_searchable(entry))),
         )
         return all(wanted is None or check() for wanted, check in checks)
 
 
 def _searchable(entry: dict[str, Any]) -> str:
     texts = [entry["title"], entry.get("body", ""), *(item["text"] for item in entry.get("appends", []))]
-    return "\n".join(texts).casefold()
+    return "\n".join(texts)
 
 
 def select(days: list[DayFile], filters: Filters) -> list[tuple[DayFile, dict[str, Any]]]:

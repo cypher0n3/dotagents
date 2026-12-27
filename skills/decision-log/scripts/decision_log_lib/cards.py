@@ -432,7 +432,7 @@ def _matches(card: dict[str, Any], filters: dict[str, Any], now: datetime) -> bo
         "all" in statuses or card["status"] in statuses,
         not filters.get("overdue") or is_overdue(card, now),
         filters.get("key") is None or card.get("key") == filters["key"],
-        filters.get("search") is None or filters["search"].lower() in _search_text(card),
+        filters.get("search") is None or filters["search"].accepts(_search_text(card)),
         filters.get("ruling") is None or filters["ruling"] in card_rulings(card),
         filters.get("type") is None or card["type"] == filters["type"],
         filters.get("session") is None or card.get("session") == filters["session"],
@@ -445,7 +445,7 @@ def _matches(card: dict[str, Any], filters: dict[str, Any], now: datetime) -> bo
 def _search_text(card: dict[str, Any]) -> str:
     parts = [card["question"], card.get("context", ""), card.get("key", ""), card.get("answer", {}).get("note", "")]
     parts.extend(option["text"] for option in card.get("options", []))
-    return "\n".join(parts).lower()
+    return "\n".join(parts)
 
 
 def changed_at(card: dict[str, Any]) -> str:

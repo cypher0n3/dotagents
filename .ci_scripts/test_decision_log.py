@@ -219,7 +219,7 @@ class ReadTests(LogTestCase):
         self.assertEqual([(c["letter"], c["overdue"]) for c in late], [("A", True)])
 
     def test_list_search_key_and_ruling(self) -> None:
-        self.assertEqual([c["letter"] for c in self.cards("list", "--status", "all", "--search", "RATE")], ["A"])
+        self.assertEqual([c["letter"] for c in self.cards("list", "--status", "all", "--search", "RATE", "-i")], ["A"])
         self.assertEqual([c["letter"] for c in self.cards("list", "--status", "all", "--search", "eighty")], ["B"])
         self.assertEqual([c["letter"] for c in self.cards("list", "--status", "all", "--search", "right")],
                          ["A", "B", "C"])
