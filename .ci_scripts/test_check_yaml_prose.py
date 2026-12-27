@@ -27,6 +27,61 @@ class CheckLineTests(unittest.TestCase):
         self.assertEqual(check_yaml_prose.check_line(data), [])
 
 
+class MultilineQuoteTests(unittest.TestCase):
+    def _problems(self, text):
+        return list(check_yaml_prose.check_file(text.splitlines(keepends=True)))
+
+    def test_double_and_single_quoted_strings_across_lines_fail(self):
+        for text, line in (('a: "first part\n  second part"\n', 1), ("a: 'first part\n  second part'\n", 1),
+                           ('- "first part\n  second part"\n', 1), ('list:\n  - key: "first\n    second"\n', 2)):
+            with self.subTest(text=text):
+                self.assertEqual(self._problems(text), [(line, check_yaml_prose.MULTILINE_QUOTED)])
+
+    def test_a_quoted_key_with_an_open_quoted_value_fails(self):
+        self.assertEqual(self._problems('"key": "first\n  second"\n'), [(1, check_yaml_prose.MULTILINE_QUOTED)])
+
+    def test_closed_quotes_escapes_and_doubled_single_quotes_pass(self):
+        for text in ('a: "one \\" two"\n', "a: 'it''s fine'\n", '"key": "value"\n', "a: \"x\" # 'note\n"):
+            with self.subTest(text=text):
+                self.assertEqual(self._problems(text), [])
+
+    def test_quotes_inside_block_scalars_and_comments_pass(self):
+        text = "notes: >-\n  He said \"start\n  and stop.\nnext: |\n  'open\n# a \"comment\nend: 1\n"
+        self.assertEqual(self._problems(text), [])
+
+    def test_an_escaped_backslash_closes_the_quote_and_later_quotes_are_checked(self):
+        text = 'a: "x\n  y\\\\"\nb: "open\n  close"\n'
+        self.assertEqual([n for n, _ in self._problems(text)], [1, 3])
+
+    def test_a_continuation_line_ending_in_the_other_quote_does_not_close(self):
+        text = "a: \"first\n  the dogs'\n  bark\"\nb: \"open\n  close\"\n"
+        self.assertEqual([n for n, _ in self._problems(text)], [1, 4])
+
+    def test_a_quote_on_a_plain_scalar_continuation_line_passes(self):
+        self.assertEqual(self._problems('a: this is plain\n  "continued text\nb: 1\n'), [])
+
+    def test_sibling_keys_of_a_sequence_item_block_are_checked(self):
+        text = '- run: |\n    echo\n  name: "open\n    close"\n'
+        self.assertEqual(self._problems(text), [(3, check_yaml_prose.MULTILINE_QUOTED)])
+
+    def test_keys_with_colons_or_a_leading_dash_are_checked(self):
+        for text in ('a:b: "open\n  c"\n', '-x: "open\n  c"\n'):
+            with self.subTest(text=text):
+                self.assertEqual(self._problems(text), [(1, check_yaml_prose.MULTILINE_QUOTED)])
+
+    def test_items_after_a_block_in_a_nested_sequence_are_checked(self):
+        self.assertEqual(self._problems('- - |\n    x\n  - "o\n    c"\n'), [(3, check_yaml_prose.MULTILINE_QUOTED)])
+
+    def test_a_quote_after_an_anchor_or_tag_is_checked(self):
+        for text in ('a: &x "o\n  c"\n', 'a: !!str "o\n  c"\n'):
+            with self.subTest(text=text):
+                self.assertEqual(self._problems(text), [(1, check_yaml_prose.MULTILINE_QUOTED)])
+
+    def test_lines_after_a_block_scalar_are_checked_again(self):
+        text = "notes: |\n  body\nb: \"open\n  close\"\n"
+        self.assertEqual(self._problems(text), [(3, check_yaml_prose.MULTILINE_QUOTED)])
+
+
 class MainTests(unittest.TestCase):
     def _run(self, text):
         with tempfile.NamedTemporaryFile("w", suffix=".yaml", delete=False, encoding="utf-8") as handle:
