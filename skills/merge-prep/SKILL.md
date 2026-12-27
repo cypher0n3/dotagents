@@ -1,6 +1,6 @@
 ---
 name: merge-prep
-description: Prepare a branch for merge by consolidating its commits, then publish it and watch its checks. Invoke only when explicitly called by user.
+description: Prepare a branch for merge by consolidating its commits, then publish it as a pull or merge request and watch its checks. Use this skill whenever landing code through a pull request or merge request.
 user-invocable: true
 disable-model-invocation: false
 ---
