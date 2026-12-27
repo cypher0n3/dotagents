@@ -8,7 +8,8 @@
 - Propose wording for approval before editing any SKILL.md, AGENTS.md, AGENTS.override.md, or agent-definition text.
 - Fix all lint findings regardless of source related to your direct work; never suppress them without explicit approval.
 - Use the linter's autofix where it follows the repo's config (e.g. `markdownlint-cli2 --fix <path>`) before fixing findings by hand.
-- For structured data outputs that are saved to a file or meant to be read/interpreted by humans (even in stdout for example), ALWAYS prefer YAML over JSON, NDJSON, etc. whenever possible.
+- For structured data that people read, saved to a file or printed, ALWAYS prefer YAML over JSON, NDJSON, etc. whenever possible.
+- For short data records that only agents read, prefer NDJSON, one record per line, so a record costs one line to read.
 
 ## Commits
 
