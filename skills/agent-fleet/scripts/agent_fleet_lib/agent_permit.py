@@ -28,6 +28,9 @@ def authorized(io, found: list, fleet: str, name: str, *, action: str, captains_
     who = seat_on(found, pane)
     if who is None:
         raise FleetError(f"caller pane {pane} is not a live agent")
+    if not who.name:
+        raise FleetError(f"caller pane {pane} has no herdr agent name, so it cannot be identified; "
+                         f"name it with: herdr agent rename {pane} <your agent name>")
     loaded = policy(io, fleet)
     quartermaster = quartermaster_role.resolve_role_holder(loaded, io.env, io.home) if loaded else None
     permitted = captains_allowed([captain["name"] for captain in (loaded or {}).get("captains", [])])
