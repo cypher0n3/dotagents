@@ -443,12 +443,67 @@ class PiStatusRuleTest(unittest.TestCase):
         rule = "─" * 40
         for label in ("⠇ Working", "⠋ Working... (escape to cancel)", "⠹ Retrying (1/3) in 2s... (escape to cancel)"):
             with self.subTest(label):
-                lines = ["output", rule, "message", "", f"── {label} {rule}", "", rule, "ctx 1%"]
+                status = f"── {label} {rule}"
+                lines = ["output", rule, "message", "", status, "", "─" * len(status), "ctx 1%"]
                 check_lines_empty(lines, load_tui_profile("pi", None))
+
+    def test_a_rule_with_status_and_cwd_labels_frames_the_box(self) -> None:
+        rule = "─" * 40
+        status = f"── ⠇ Working {rule} ~/projects/repo/worker (main) • worker {rule}"
+        lines = ["output", rule, "message", "", status, "", "─" * len(status), "ctx 1%"]
+        check_lines_empty(lines, load_tui_profile("pi", None))
+
+    def test_any_labels_between_the_rule_ends_frame_the_box(self) -> None:
+        rule = "─" * 40
+        for status in (f"── ⠇ Working {rule} ~/projects/repo (main) • worker {rule} 3 queued ──",
+                       f"──[ busy ]{rule}[ 12s ]──", f"─ {rule}▸ new layout ◂{rule} ─"):
+            with self.subTest(status):
+                lines = ["output", rule, "message", "", status, "", "─" * len(status), "ctx 1%"]
+                check_lines_empty(lines, load_tui_profile("pi", None))
+
+    def test_a_typed_rule_like_line_leaves_the_box_not_empty(self) -> None:
+        rule = "─" * 40
+        lines = ["output", f"── ⠇ Working {rule}", f"── my note {rule}", "draft", rule, "ctx 1%"]
+        with self.assertRaises(SendError):
+            check_lines_empty(lines, load_tui_profile("pi", None))
+
+    def test_typed_equals_dividers_never_pass_for_the_top_rule(self) -> None:
+        rule = "─" * 40
+        drafts = (["> fix this", "== a == b ====================", ""], ["> notes", "====================x=", ">"],
+                  ["> plain", "=" * 30, ""])
+        for kind in ("pi", "agy", "xorc", "claude"):
+            for draft in drafts:
+                with self.subTest(kind=kind, draft=draft), self.assertRaises(SendError):
+                    check_lines_empty(["output", rule, *draft, rule, "ctx 1%"], load_tui_profile(kind, None))
+
+    def test_pasted_rules_in_a_draft_never_pass_for_the_top_rule(self) -> None:
+        rule = "─" * 80
+        drafts = (["> fix the bug", "──── step 1 ──── step 2 ────────────────", ""], ["> notes", "─" * 30, ">"])
+        for kind in ("pi", "agy", "xorc", "claude"):
+            for draft in drafts:
+                with self.subTest(kind=kind, draft=draft), self.assertRaises(SendError):
+                    check_lines_empty(["output", rule, *draft, rule, "ctx 1%"], load_tui_profile(kind, None))
+
+    def test_indented_near_width_rules_in_a_draft_never_pass_for_the_top_rule(self) -> None:
+        bottom = "─" * 80
+        top = "─" * 70 + " worker ─"
+        screens = ([top, "❯ hello", "  " + "─" * 78, "  ", bottom], [top, "❯ hello", "  " + "─" * 78, "  >", bottom],
+                   [top, "> hello", "  " + "─" * 78, "  Model: x", bottom], [top, "❯ 你好", "  " + "─" * 76, "", bottom],
+                   [bottom, "> hello", " " + "─" * 79, " ", bottom])
+        for kind in ("pi", "agy", "xorc", "claude"):
+            for screen in screens:
+                with self.subTest(kind=kind, screen=screen), self.assertRaises(SendError):
+                    check_lines_empty(screen, load_tui_profile(kind, None))
+
+    def test_known_gap_a_column_0_pane_width_rule_in_a_pi_draft_reads_empty(self) -> None:
+        # Documented gap in safe-send.md: a draft cannot be told from the box here. Pinned so a change is deliberate.
+        screen = ["─" * 80, "hello", "─" * 78, "", "─" * 80, "ctx 1%"]
+        check_lines_empty(screen, load_tui_profile("pi", None))
 
     def test_typed_text_under_a_status_rule_refuses(self) -> None:
         rule = "─" * 40
-        lines = ["output", f"── ⠇ Working... (escape to cancel) {rule}", "draft", rule, "ctx 1%"]
+        status = f"── ⠇ Working... (escape to cancel) {rule}"
+        lines = ["output", status, "draft", "─" * len(status), "ctx 1%"]
         with self.assertRaises(SendError) as ctx:
             check_lines_empty(lines, load_tui_profile("pi", None))
         self.assertEqual(ctx.exception.reason, "typed_text")
@@ -494,8 +549,14 @@ class CheckScreenEmptyTest(unittest.TestCase):
         check_screen(screen, "claude")
 
     def test_passes_with_known_chrome(self) -> None:
-        screen = "──────────────────────\n> \n❯ \nModel: claude-4\n──────────────────────\n"
+        screen = "──────────────────────\n❯ \n──────────────────────\nModel: claude-4\n"
         check_screen(screen, "claude")
+
+    def test_an_empty_box_holds_one_line(self) -> None:
+        screen = "──────────────────────\n❯ \n\n──────────────────────\n"
+        with self.assertRaises(SendError) as ctx:
+            check_screen(screen, "claude")
+        self.assertEqual(ctx.exception.reason, "typed_text")
 
     def test_fails_when_input_has_text(self) -> None:
         screen = "──────────────────────\n> \n/goal-dire\n──────────────────────\n"

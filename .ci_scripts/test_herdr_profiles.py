@@ -28,6 +28,22 @@ FIXTURES = Path(__file__).parent / "fixtures" / "herdr_screens"
 CURSOR_R9 = ("cursor_working_task_row_113cols", "cursor_working_task_row_56cols", "cursor_working_no_task_row_56cols")
 
 
+def relabel(screen: str, old: str, new: str) -> str:
+    """Swap a label on the box borders, as a TUI redraws it: the dash run before the label shrinks or grows so the
+    border keeps its width. Other lines get a plain replace."""
+    lines = []
+    for line in screen.split("\n"):
+        at = line.find(old)
+        if at < 0 or line.lstrip()[:1] not in "╭╰─━":
+            lines.append(line.replace(old, new))
+            continue
+        cut = line.rfind("─", 0, at) + 1
+        grow = len(old) - len(new)
+        head = line[:cut] + "─" * grow if grow >= 0 else line[:cut + grow]
+        lines.append(head + line[cut:].replace(old, new, 1))
+    return "\n".join(lines)
+
+
 def fixture(name: str) -> str:
     """Return one captured screen."""
     return (FIXTURES / f"{name}.txt").read_text(encoding="utf-8")
@@ -36,7 +52,7 @@ def fixture(name: str) -> str:
 CLAUDE_TITLED = "\n".join([
     "✻ Worked for 30s",
     "",
-    RULE + " CONTROL ─",
+    RULE[:-10] + " worker ─",
     "❯ ",
     RULE,
     "  [projects] {Opus · medium} | ctx ━━╌╌╌╌╌╌╌╌ 15% | 7d 30%",
@@ -235,7 +251,7 @@ class CapturedScreenTest(unittest.TestCase):
 def framed(kind: str, top: str, row: str) -> str:
     """Build a screen whose input box sits between the given top rule and a plain rule, as kind draws it."""
     prompt = {"agy": "> ", "xorc": "> "}.get(kind, "❯ ")
-    return "\n".join(["reply text", "", top, prompt + row, RULE, "status line"])
+    return "\n".join(["reply text", "", top, prompt + row, "─" * len(top), "status line"])
 
 
 class ShapeNotWordingTest(unittest.TestCase):
@@ -247,7 +263,7 @@ class ShapeNotWordingTest(unittest.TestCase):
 
     def test_any_labelled_rule_frames_the_box_for_every_rule_kind(self) -> None:
         for kind in ("claude", "agy", "pi", "xorc"):
-            for top in self.TOPS + (() if kind == "claude" else ("=" * 30, "== x " + "=" * 30)):
+            for top in self.TOPS:
                 with self.subTest(kind=kind, top=top):
                     check_screen(framed(kind, top, ""), kind)
                     self.assert_typed(framed(kind, top, "half typed"), kind)
@@ -260,7 +276,7 @@ class ShapeNotWordingTest(unittest.TestCase):
     def test_grok_bottom_border_takes_any_label(self) -> None:
         for label in ("Grok 9 (max)", "Grok X.X (high) · new-mode", "Nova 1 [fast]"):
             with self.subTest(label=label):
-                screen = fixture("grok_idle").replace("Grok X.X (high) · auto-review", label)
+                screen = relabel(fixture("grok_idle"), "Grok X.X (high) · auto-review", label)
                 check_screen(screen, "grok")
                 self.assert_typed(screen.replace("│ ❯ ", "│ ❯ draft", 1).replace("draft    ", "draft", 1), "grok")
 

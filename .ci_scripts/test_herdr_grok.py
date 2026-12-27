@@ -6,7 +6,7 @@ from __future__ import annotations
 import unittest
 
 from herdr_test_support import FakeHerdr, HerdrSendTestCase, check_screen
-from test_herdr_profiles import fixture
+from test_herdr_profiles import fixture, relabel
 
 from herdr_lib.checks import check_raw_screen
 from herdr_lib.errors import SendError
@@ -43,7 +43,7 @@ class GrokProfileTests(unittest.TestCase):
             for effort in EFFORTS:
                 with self.subTest(mode=mode, effort=effort):
                     for state in ("empty", "draft"):
-                        screen = fixture(f"grok_mode_{mode}_{state}").replace("(high)", f"({effort})")
+                        screen = relabel(fixture(f"grok_mode_{mode}_{state}"), "(high)", f"({effort})")
                         if state == "empty":
                             check_screen(screen, "grok")
                         else:
@@ -54,9 +54,9 @@ class GrokProfileTests(unittest.TestCase):
     def test_new_efforts_and_modes_frame_the_box_and_drafts_still_refuse(self) -> None:
         for old, label in (("(high)", "(max)"), ("(high)", "(ultra)"), ("auto-review", "unknown-mode")):
             with self.subTest(label=label):
-                check_screen(fixture("grok_idle").replace(old, label), "grok")
+                check_screen(relabel(fixture("grok_idle"), old, label), "grok")
                 with self.assertRaises(SendError) as caught:
-                    check_screen(fixture("grok_typed").replace(old, label), "grok")
+                    check_screen(relabel(fixture("grok_typed"), old, label), "grok")
                 self.assertEqual(caught.exception.reason, "typed_text")
 
     def test_queued_input_and_send_now_hint_refuse(self) -> None:
