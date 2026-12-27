@@ -32,7 +32,11 @@ Rationale: The last line is the one an agent sees even when it reads only the en
 
 ### R-FLEET-182: Large Output is Saved to a File
 
-When a tool's output is longer than 200 lines, the tool SHALL save the whole output to a new file under `$XDG_STATE_HOME`, and SHALL print only the file's path, the number of lines saved, and the summary line.
+When a tool's output is longer than 200 lines, the tool SHALL save the whole output to a new file in a private per-user folder under the system temp directory, and SHALL print only the file's path, the number of lines saved, and the summary line.
+The per-user folder SHALL have mode `0700`, and a tool SHALL NOT use a folder that is a symlink, that is not a folder, or that another user owns, and SHALL print the whole output with a note on standard error instead.
+Each save SHALL delete the files the tool saved there more than 30 days ago, or `AGENT_TOOL_OUTPUT_DAYS` days ago, and a failure to delete SHALL be a note on standard error and SHALL NOT fail the tool or lose its output.
+
+Rationale: A shared temp directory is writable by every user, and saved files would otherwise pile up.
 
 ### R-FLEET-183: Notes on Standard Error and No Terminal Decoration
 

@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import os
+import tempfile
 import unittest
 from pathlib import Path
 
@@ -114,7 +116,7 @@ class BudgetCliTests(GrantCase):
         first = out.splitlines()[0]
         if first.startswith("Output: "):
             saved = Path(first.split(" saved to ", 1)[1])
-            self.assertTrue(saved.is_relative_to(self.home / "state" / "agent-tool-output"))
+            self.assertTrue(saved.is_relative_to(Path(tempfile.gettempdir()) / f"agent-tool-output-{os.getuid()}"))
             out = saved.read_text(encoding="utf-8")
         return yamlio.yaml_lite.loads(out)
 

@@ -25,7 +25,7 @@ The tools in scope, each an `argparse` command line, are:
 - `skills/herdr/scripts/herdr_send.py`, the safe-send CLI
 - `skills/task-management/scripts/todos.py`
 - `skills/work-log/scripts/work_log.py` and `refresh_timezone_codes.py`
-- `skills/agent-fleet/scripts/kickoff.py`, `fleet_monitor_policy.py`, `meter_reader.py`, `event_log.py`, `fleet_monitor.py`, `fleet_monitor_watchdog.py`, `seat_watch.py`, `repo_hygiene.py`, `fleet_agents.py`, `fleet_backends.py`, `fleet_notify.py`, and `agent_mail.py`
+- `skills/agent-fleet/scripts/kickoff.py`, `fleet_monitor_policy.py`, `meter_reader.py`, `event_log.py`, `fleet_monitor.py`, `fleet_monitor_watchdog.py`, `seat_watch.py`, `repo_hygiene.py`, `fleet_agents.py`, `fleet_backends.py`, `fleet_notify.py`, `agent_mail.py`, and `fleet_search.py`
 
 The `herdr` binary and any non-Python command are out of scope.
 Every tool has a section under [Tool Sections](#tool-sections), and a tool whose section lists nothing for a rule uses the shared rule alone.
@@ -392,15 +392,18 @@ A tool that adopts it uses these parts and keeps no output-shaping logic of its 
   Problems are never passed to `cap`.
 - `summary(text, hidden=0)` returns the summary line, `Summary: TEXT`, with `; N fine items not listed; rerun with --all` added when `hidden` is above zero.
 - `emit(text, out, err, tool, env)` writes `text`, whose last line is the summary line, to `out`.
-  When `text` has more than `MAX_LINES`, 200, lines, it instead saves `text` to a new file `<tool>-<random>.txt` under `$XDG_STATE_HOME/agent-tool-output/`, default `~/.local/state/agent-tool-output/`, and writes `Output: N lines saved to PATH` and then the summary line.
+  When `text` has more than `MAX_LINES`, 200, lines, it instead saves `text` to a new file `<tool>-<random>.txt` in the folder `agent-tool-output-<uid>` under `$TMPDIR` from the environment, else `tempfile.gettempdir()`, and writes `Output: N lines saved to PATH` and then the summary line.
+  The folder is created with mode `0700`; a folder the user owns with looser permissions is set back to `0700`.
+  If the folder is a symlink or not a folder, or another user owns it, `emit` refuses it, never follows it, and prints as it does when the file cannot be written.
   If the file cannot be written, it writes `text` to `out` unchanged and reports the failure with `note_fix` on `err`, so no output is lost.
-  The saved files are not cleaned up by the tool.
+  Each save then deletes the regular files in that folder, named `<tool>-<random>.txt`, whose modification time is more than 30 days old; `AGENT_TOOL_OUTPUT_DAYS`, a whole number of days of at least 1, replaces the 30, and any other value is reported with `note_fix` on `err` and the 30 is used.
+  A failure to list or delete is reported with `note_fix` on `err` and never fails the command or loses the output just printed.
 - `on_terminal(stream)` is true only when `stream` is a terminal.
   A tool writes a banner, colour codes, or progress output only to a stream for which it is true; the adopting tools below write none.
 
 Notes, such as `note_default` and `note_fix` lines, go to standard error, as [Golden Rule](#golden-rule) already orders.
 
-The adopting tools are `kickoff.py`, `fleet_setup_check.py`, the `agent check` command of `fleet_agents.py`, the `refs` and `list` commands of `todos.py`, the `list` command of `decision_log.py`, the `list` command of `work_log.py`, the `list` command of `fleet_backends.py`, the `list` command of `agent_mail.py`, the `list` command of `fleet_budget.py`, and the `pending list` command of `herdr_send.py` with `--yaml`; adopting the other tools in [Scope](#scope) is later work.
+The adopting tools are `kickoff.py`, `fleet_setup_check.py`, the `agent check` command of `fleet_agents.py`, the `refs` and `list` commands of `todos.py`, the `list` command of `decision_log.py`, the `list` command of `work_log.py`, the `list` command of `fleet_backends.py`, the `list` command of `agent_mail.py`, the `list` command of `fleet_budget.py`, `fleet_search.py`, and the `pending list` command of `herdr_send.py` with `--yaml`; adopting the other tools in [Scope](#scope) is later work.
 `event_log.py` prints one line per call and never a list, so it has nothing to adopt.
 
 - `kickoff.py` passes the `items` of `todos` and the `unread` of `inbox` through `cap`, with the board or inbox path as the pointer.
@@ -446,7 +449,7 @@ Command synonyms:
 - `add` only: `--asker` resolves to `--requester`.
 - `answer`: `--choice` and `--chosen` resolve to `--option`; `--quote` and `--words` to `--evidence`; `--where` to `--evidence-where`; `--when` to `--evidence-when`; `--comment` to `--note`; `--answered-by` to `--by`; `--ref` to `--record`.
 - `close`: `--why` resolves to `--reason`, and `--replaced-by` to `--superseded-by`.
-- `list`: `--query` resolves to `--search`, and `--state` to `--status`.
+- `list`: `--query` resolves to `--search`, and `--state` to `--status`; `--search`, with `-e` and `--regexp`, is the pattern switch of [The Matcher](fleet-search.md#the-matcher), whose other switches `list` takes too.
 
 Letter arguments:
 
@@ -501,7 +504,7 @@ Command synonyms:
 
 - `add`, `add-history`, and `append`: `--type` resolves to `--kind`.
 - `append`: `--message` and `--note` resolve to `--text`.
-- `list` and `export`: `--query` resolves to `--search`, `--since` to `--from`, `--until` to `--to`, and `--day` to `--date`.
+- `list` and `export`: `--query` resolves to `--search`, `--since` to `--from`, `--until` to `--to`, and `--day` to `--date`; `--search` takes the switches of [The Matcher](fleet-search.md#the-matcher).
 - `show` and `delete`: `--day` resolves to `--date`.
 
 Free-text switches: the `TITLE` of `add` and `add-history`, `--body`, and `--text`.
@@ -624,6 +627,18 @@ Letter arguments: none.
 Free-text switches: `--text`, read as [Escaped Line Breaks](#escaped-line-breaks) orders.
 Agent names are folded to their `agents` map key, with a `Note:` line, as [Naming Agents](agent-mail.md#naming-agents) says.
 Usage errors keep exit code `2`; a refused name or a missing id exits `1`.
+
+### `fleet_search.py`
+
+`fleet_search.py` adds the tool-wide synonyms `--search` and `--query`, resolving to `--regexp`, `--sources`, resolving to `--source`, and `--fleet-name`, resolving to `--fleet`.
+The pattern is the optional positional `PATTERN`, or `-e`/`--regexp`; a value that starts with `-` is given as `--regexp=VALUE`.
+`--source` takes names separated by commas and may repeat; the names are folded to lower case.
+Letter arguments: none.
+Free-text switches: none.
+Derived defaults: none; the current fleet is found as [Fleet Search](fleet-search.md) says, and `--fleet` is never read from `$FLEET_MONITOR_FLEET`.
+Usage errors, each with exit code `2` and a corrected example: no pattern, an invalid pattern, an unknown source, a `--limit` below `1`, a negative `-C`, and `-l` with `-c`.
+A fleet that is unknown, or whose files cannot be read, is a runtime error or problem with exit code `1`.
+It adopts [Agent-Friendly Output](#agent-friendly-output): its summary is `N hits`, with `; K left out by --limit; rerun without it` when `--limit` cut hits and `; P problems` when files could not be read, or `no hits`, and it parses as one more top-level key, `Summary`.
 
 ## Traceability
 
