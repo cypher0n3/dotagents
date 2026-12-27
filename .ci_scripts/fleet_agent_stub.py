@@ -163,8 +163,9 @@ def main() -> None:
             name = text.split(maxsplit=1)[1]
             title = settings.get('title', name + (' | repo' if kind == 'codex' else ''))
             print('\033]0;' + title + '\007', end='', flush=True)
-            if settings.get('rename_output', True):
-                print('Renamed to ' + name, flush=True)
+            output = settings.get('rename_output', True)
+            if output:
+                print(output.format(name=name) if isinstance(output, str) else 'Renamed to ' + name, flush=True)
         print(screen, flush=True)
         report_turn(kind, settings.get('session', 'sess-1'), text, 'idle')
 

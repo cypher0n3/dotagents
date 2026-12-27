@@ -201,6 +201,26 @@ class ClaudeSessionTests(RealRunCase):
         self.assertIn("naming did not take", err)
         self.assertTrue(any("/rename" in line for line in self.shown(out)["remaining"]))
 
+    def test_a_pi_name_set_line_confirms_naming(self) -> None:
+        self.write_config(config_text("Coder", "pi"))
+        self.configure_stub("pi", title="\u03c0 - Coder - repo", rename_output="Session name set: {name}")
+        code, _out, err = self.command("agent", "launch", "Coder")
+        self.assertEqual((code, err), (0, ""))
+
+    def test_a_pi_title_alone_confirms_naming(self) -> None:
+        self.write_config(config_text("Coder", "pi"))
+        self.configure_stub("pi", title="\u03c0 - Coder - repo", rename_output="")
+        code, _out, err = self.command("agent", "launch", "Coder")
+        self.assertEqual((code, err), (0, ""))
+
+    def test_a_name_set_line_for_another_name_does_not_count(self) -> None:
+        self.write_config(config_text("Coder", "pi"))
+        self.configure_stub("pi", title="\u03c0 - Other - repo", rename_output="Session name set: Other")
+        with mock.patch.object(agent_live, "confirm_named", short_naming_wait):
+            code, _out, err = self.command("agent", "launch", "Coder")
+        self.assertEqual(code, 1)
+        self.assertIn("naming did not take", err)
+
     def codex_title(self, title: str) -> tuple[int, str, str]:
         """Run real naming confirmation against a title emitted by the stub."""
         self.write_config(config_text("Coder", "codex"))

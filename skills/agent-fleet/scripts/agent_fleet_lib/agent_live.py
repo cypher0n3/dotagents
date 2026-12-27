@@ -156,7 +156,8 @@ def execute(io, command: str) -> None:
 
 def confirm_named(io, target: Target, *, before: list[str]) -> bool:
     """Return whether the naming send took within the herdr timeout: the title matches the kind's rule, or a line
-    added after before says the session was renamed. A kind without session naming has nothing to confirm."""
+    added after before names the agent and says it was renamed or its name was set, as pi's "Session name set:"
+    does. A kind without session naming has nothing to confirm."""
     if not target.spec.get("session_naming"):
         return True
     deadline = _mono(io) + BOUND_SECONDS
@@ -165,11 +166,16 @@ def confirm_named(io, target: Target, *, before: list[str]) -> bool:
         seat = unique_named_seat(seats(io, target.kinds, name=target.name), target.name)
         lines = trust.lines_after(before, pane_history(io, seat.pane)) if seat else []
         titled = bool(seat and _title_matches(target.spec, target.name, seat.title))
-        if titled or any(wanted in line.casefold() and "renamed" in line.casefold() for line in lines):
+        if titled or any(_says_named(line.casefold(), wanted) for line in lines):
             return True
         if _mono(io) >= deadline:
             return False
         _sleep(io, min(POLL_SECONDS, max(0.0, deadline - _mono(io))))
+
+
+def _says_named(line: str, wanted: str) -> bool:
+    """Return whether a casefolded pane line reports that the session took the casefolded name wanted."""
+    return wanted in line and ("renamed" in line or "name set" in line)
 
 
 def _title_matches(spec: dict, name: str, title: str) -> bool:
