@@ -134,7 +134,7 @@ class ReadTests(WorkLogTestCase):
     def test_list_filters(self) -> None:
         cases = {("--agent", "Reviewer"): ["Found a leak"], ("--task", "T1"): ["Built the parser"],
                  ("--repo", "app"): ["Built the parser"], ("--kind", "finding"): ["Found a leak"],
-                 ("--append-kind", "result"): ["Found a leak"], ("--search", "ABC"): ["Found a leak"],
+                 ("--append-kind", "result"): ["Found a leak"], ("--search", "ABC", "-i"): ["Found a leak"],
                  ("--search", "table"): ["Built the parser"], ("--limit", "1"): ["Found a leak"]}
         for argv, expected in cases.items():
             with self.subTest(argv=argv):

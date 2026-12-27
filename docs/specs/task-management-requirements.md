@@ -509,7 +509,7 @@ A subtask SHALL carry every ref of its ancestors, in addition to its own, wherev
 
 ### R-TODOS-107: Search
 
-`list --search TEXT` SHALL print only tasks whose title, description, or the ID of one of their own or inherited refs contains `TEXT`, ignoring case.
+`list --search PATTERN` SHALL print only tasks whose title, description, or the ID of one of their own or inherited refs matches the pattern, as [R-FLEET-244](fleet-search-requirements.md#r-fleet-244-one-rg-style-matcher) reads patterns.
 
 ### R-TODOS-108: Refs Listing
 

@@ -65,7 +65,7 @@ class DecisionLogTableTests(unittest.TestCase):
     def test_close_and_list_synonyms(self) -> None:
         self.check([(["close", "a", "--why", "w"], "reason", "w"),
                     (["close", "a", "--reason", "w", "--replaced-by", "b"], "superseded_by", "B"),
-                    (["list", "--query", "q"], "search", "q"), (["list", "--state", "OPEN"], "status", ["open"])])
+                    (["list", "--query", "q"], "search", ["q"]), (["list", "--state", "OPEN"], "status", ["open"])])
 
     def test_letters_fold_and_option_text_does_not(self) -> None:
         self.check([(["add", "Q", "--parent", "a", "--follows", "b"], "parent", "A"),

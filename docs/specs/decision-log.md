@@ -310,7 +310,7 @@ The result must hold everything a decision needs, or nothing is written.
 - `--status STATUS` filters by status and may be repeated; the default is `open`, or every status when `--ruling`, `--session`, or `--key` is given, and `all` matches every status.
 - `--overdue` keeps only open cards whose deadline has passed, which is the scan for silent defaults that now apply.
 - `--key KEY` keeps only cards holding that key.
-- `--search TEXT` keeps only cards whose question, context, option texts, key, or answer note contain the text, ignoring case.
+- `--search PATTERN` keeps only cards whose question, context, option texts, key, or answer note match the pattern, read as [R-FLEET-244](fleet-search-requirements.md#r-fleet-244-one-rg-style-matcher) and [The Matcher](fleet-search.md#the-matcher) read it, with `-e`, `-F`, `-i`, `-s`, `-S`, `-w`, `-x`, `-v`, and `-U`; a pattern with no capital letter ignores case.
   `list --status answered --search TEXT` is the lookup of recorded rulings to run before asking the operator again.
 - `--ruling N` keeps only the card holding ruling number `N`, current or revised, given as a number or a citation.
 - `--type TYPE` keeps only decisions or only questions.

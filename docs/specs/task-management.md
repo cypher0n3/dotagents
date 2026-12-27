@@ -454,8 +454,8 @@ Traces To: R-TODOS-105, R-TODOS-106, R-TODOS-107
 `list --ref SPEC` repeats, and each `SPEC` is `KIND`, `KIND:ID`, or `KIND:PREFIX*`, with an optional `@TRACKER` after the kind; kind and tracker are resolved as for an add, and only a trailing `*` is a wildcard.
 A spec matches a ref when the kinds are equal, the trackers are equal when the spec names one, and the ID is equal, starts with the prefix, or is not given.
 A task matches the `--ref` filter when every spec matches one of its effective refs, or with `--any` when at least one does; `--any` without `--ref` changes nothing.
-`list --search TEXT` matches when `TEXT`, folded to lower case, is in the folded title, description, or ID of an effective ref.
-The heading shows `search=TEXT` for it.
+`list --search PATTERN` matches when the pattern, read as [The Matcher](fleet-search.md#the-matcher) reads patterns, with `-e`, `-F`, `-i`, `-s`, `-S`, `-w`, `-x`, `-v`, and `-U`, matches the title, description, and effective ref IDs joined by line breaks; a pattern with no capital letter ignores case.
+The heading shows `search=` and the patterns, joined by ` | `, for it.
 
 ### Refs Command
 

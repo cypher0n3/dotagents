@@ -194,7 +194,7 @@ There is no `init`: `add` creates today's folder and file.
 - `list` prints a summary of each matching entry: its citation, `kind`, `title`, `agent`, `task`, `created`, `changed_at` (the last append's time, else `created`), and `appends` as a count.
   It reads today's file by default; `--date DATE` reads one day, and `--from DATE --to DATE` reads every day file from the first date to the last, inclusive, in date order.
   A date is `YYYY-MM-DD`, and `today` and `yesterday` are accepted.
-  It filters with `--agent`, `--task`, `--repo`, `--kind` (the entry's kind), `--append-kind KIND` (entries with at least one append of that kind), and `--search TEXT` over title, body, and appends, ignoring case, and it takes `--limit N` for the newest `N`.
+  It filters with `--agent`, `--task`, `--repo`, `--kind` (the entry's kind), `--append-kind KIND` (entries with at least one append of that kind), and `--search PATTERN` over title, body, and appends, read as [The Matcher](fleet-search.md#the-matcher) reads patterns, with `-e`, `-F`, `-i`, `-s`, `-S`, `-w`, `-x`, `-v`, and `-U`, where a pattern with no capital letter ignores case, and it takes `--limit N` for the newest `N`.
   A day with no file adds nothing and is not an error.
   `--from` without `--to` ends today, with a `Note:` line; `--to` without `--from`, and `--date` with either, are usage errors with exit `1`.
   Each summary also holds the file's zone as `timezone`, and a historical entry's summary holds `historical: true` and its `recorded_at`.

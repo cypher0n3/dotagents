@@ -12,7 +12,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
-from . import answers, cards, cli_tolerance, export, file_repair, repair, store, timefilter, yaml_lite
+from . import answers, cards, cli_tolerance, export, file_repair, repair, store, text_search, timefilter, yaml_lite
 from .errors import ArgumentError, DecisionLogError
 from .location import Context, check_log_id
 
@@ -84,7 +84,9 @@ def build_parser() -> TolerantParser:
                          help="Default: open, or every status with --ruling, --session, or --key")
     listing.add_argument("--overdue", action="store_true", help="Only open cards past their deadline")
     listing.add_argument("--key")
-    listing.add_argument("--search", help="Case-insensitive text in question, context, options, key, or answer note")
+    text_search.add_arguments(
+        listing, help_text="Regular expression found in the question, context, options, key, or answer note; ignores "
+                           "case unless it has a capital letter")
     listing.add_argument("--ruling", help="A ruling number or <log-id>:<number>")
     listing.add_argument("--type", choices=cards.TYPES)
     listing.add_argument("--session", help="Only this session's cards, in ask order")
@@ -257,11 +259,19 @@ def _ruling_number(data: dict[str, Any], text: str | None) -> int | None:
     return int(value)
 
 
+def _matcher(args: argparse.Namespace) -> text_search.Matcher | None:
+    """Return the matcher the search switches ask for, or None; an invalid pattern is an argument error."""
+    try:
+        return text_search.from_args(args)
+    except text_search.PatternError as error:
+        raise ArgumentError(str(error)) from error
+
+
 def _list(run: Run) -> int:
     args = run.args
     data = run.read()
     filters = {"statuses": args.status, "overdue": args.overdue, "key": args.key,
-               "search": args.search, "ruling": _ruling_number(data, args.ruling), "type": args.type,
+               "search": _matcher(args), "ruling": _ruling_number(data, args.ruling), "type": args.type,
                "session": args.session, "since": args.since, "until": args.until}
     listed = cards.list_cards(data, filters, run.now)
     line = cli_tolerance.output.summary(f"{len(listed)} cards listed" if listed else "no cards match")
