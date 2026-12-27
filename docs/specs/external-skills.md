@@ -2,17 +2,17 @@
 
 ## Status and Scope
 
-Implemented for `path:` sources.
-`url:` sources are proposed in [External Skills: Git Sources](../draft_specs/external-skills-git-sources.md) and not built, so the installer rejects a `url:` entry as an error until they are.
+Implemented for `path:` and `url:` sources.
+[Open Questions](#open-questions) lists the security-relevant choices of `url:` sources that the owner has not yet confirmed.
 The requirements are in [External Skills Requirements](external-skills-requirements.md).
 
-Traces To: R-EXTSKILL-001, R-EXTSKILL-018
+Traces To: R-EXTSKILL-001
 
 This specification describes how a user adds skills from other repositories to an install of `dotagents`, through an untracked configuration file.
 The tracked [`skills/`](../../skills/README.md) packages are unchanged; external skills are installed beside them and never committed.
 
 `path:` entries name a local folder the user manages.
-`url:` entries, which the installer would clone and update, are the proposed second step.
+`url:` entries name a git repository that the installer clones and updates itself; see [Git Sources](#git-sources).
 
 ## Goals and Non-Goals
 
@@ -28,7 +28,7 @@ The installer does not edit, build, or vet an external skill's content.
 
 ## Configuration File
 
-Traces To: R-EXTSKILL-007 through R-EXTSKILL-020
+Traces To: R-EXTSKILL-007 through R-EXTSKILL-020, R-EXTSKILL-069
 
 The installer reads the first of these that exists:
 
@@ -41,13 +41,14 @@ The tracked [`external-skills.example.yaml`](../../external-skills.example.yaml)
 
 ```yaml
 schema: 1
+clone_dir: ~/.local/share/dotagents/external   # optional
 sources:
   - name: team
     path: ~/src/team-skills/skills
     prefix: team-
     exclude: [scratch]
   - name: vendor
-    url: https://example.com/vendor/skills.git   # second step
+    url: https://example.com/vendor/skills.git
     ref: main
     subdir: skills
 ```
@@ -55,9 +56,10 @@ sources:
 Each source has:
 
 - `name` (required): a unique label, used in warnings and as the clone folder name for `url:` sources.
+  For a `url:` source it must start with a letter or digit and have only letters, digits, `.`, `_`, and `-`.
 - Exactly one of `path:` or `url:`.
   - `path`: a folder whose immediate subfolders are skills; `~` and environment variables expand, and a relative path resolves against the configuration file's folder.
-  - `url`: a git repository; the second step clones it into `.cache/external-skills/<name>` and updates it on each install.
+  - `url`: a git repository that the installer clones and updates on each install; see [Git Sources](#git-sources).
 - `ref` and `subdir` (`url:` only, optional): the branch, tag, or commit to check out, and the folder inside the clone that holds the skills.
 - `prefix` (optional): the name prefix for this source's skills when their names clash; see [Name Clashes](#name-clashes).
 - `exclude` (optional): skill names from this source not to install.
@@ -65,8 +67,87 @@ Each source has:
 A skill is a subfolder that contains `SKILL.md`; other subfolders are ignored.
 An unknown key, a missing `name`, both or neither of `path:` and `url:`, or a duplicate `name` is an error, and the installer installs no external skills until it is fixed.
 A `path:` folder that does not exist is a warning, and that source is skipped.
+The top-level `clone_dir` key (optional) names the folder for the clones of `url:` sources; see [Git Sources](#git-sources).
 
 The file uses the YAML subset that [`agent_front_matter.py`](../../.ci_scripts/agent_front_matter.py) parses, so no YAML library is needed.
+
+## Git Sources
+
+Traces To: R-EXTSKILL-018, R-EXTSKILL-069 through R-EXTSKILL-087
+
+A `url:` source is a git repository that the installer clones and keeps up to date, so a user adds a skill repository by naming its URL.
+Its skills are the subfolders of `subdir`, or of the repository root without one, that hold a `SKILL.md`, and every rule for `path:` sources applies to them, including exclusions, clashes, prefixes, links, and stale cleanup.
+
+### Where Clones Live
+
+The clone of a source is the folder `<name>` inside the clone folder.
+The clone folder is the first of these that is set:
+
+1. The environment variable `DOTAGENTS_EXTERNAL_DIR`.
+2. The `clone_dir` key of the configuration file.
+3. `${XDG_DATA_HOME:-~/.local/share}/dotagents/external`.
+
+`~` and environment variables expand in the first two, and a relative `clone_dir` resolves against the configuration file's folder.
+A blank `XDG_DATA_HOME` counts as unset.
+The clone folder is outside the repository, so git never sees a clone.
+Skills link into the clone, so a user who deletes a clone breaks those links until the next install clones it again.
+An earlier proposal put clones in `.cache/external-skills/<name>`; clones moved to the data folder because they are downloaded content that survives a cleaned cache and may be shared by several checkouts.
+
+### Cloning and Updating
+
+On each install that is not a dry run, the installer does this for each `url:` source, before it plans anything:
+
+1. When there is no clone, it clones the repository.
+   When the folder exists, it must be a clone whose `origin` is the configured URL; a folder that is not a clone, or one of another repository, is a warning and is left alone.
+2. Otherwise it fetches branches and tags from `origin`.
+3. It resolves what to check out and checks out that commit detached, so a clone never has a branch of its own.
+   - Without a `ref`, the commit is the tip of the remote's default branch.
+   - With a `ref`, the first match of a branch of that name on `origin`, a tag of that name, or a commit whose hash starts with `ref` of at least seven hexadecimal characters.
+     No match is a warning.
+4. A branch, or the default branch, only moves forward: when the checked-out commit is not an ancestor of the new tip, for example after a force-push, the clone stays as it is with a warning that says to delete it to clone again.
+   A tag or a commit is checked out as it is.
+
+A failed clone or update is a warning, and the previous clone, if any, stays in use.
+A failed first clone leaves no folder behind, and that source installs nothing.
+Local edits in a clone are kept unless the checkout would overwrite them, which is a failed update.
+Every git call has a ten-minute limit, never prompts for credentials, and uses only the https, ssh, and file protocols.
+The installer never deletes a clone, including one whose source the configuration no longer lists.
+
+`--dry-run` never clones or fetches.
+It plans from the clones that exist, and says which clones it would make.
+
+### What a Clone Cannot Do
+
+The installer runs no code that comes from a clone.
+It does not run its hooks, build steps, or scripts, and it does not initialize submodules.
+Git runs with hooks and the file monitor off, and with submodules off, whatever the user's git configuration says.
+A skill, or a `subdir`, that is a link leading outside its clone is skipped with a warning, so a repository cannot link a skill to files elsewhere on the machine.
+A URL, `ref`, and `subdir` are checked when the configuration is read: a URL must be `https://`, `ssh://`, `file://`, or `user@host:path`, must not hold a password, and must not start with a hyphen; a `ref` is a plain branch, tag, or commit name; and a `subdir` is a relative folder with no `..`.
+A violation is a configuration error.
+
+External skills are content that agents read and may act on, whatever their source.
+A branch that moves hands the repository's owner the power to change what the agent is told, so a `ref` that names a tag or a commit is the way to pin a source.
+
+## Open Questions
+
+These choices are security-relevant and the owner has not confirmed them.
+The installer implements the narrowest reading of each, so confirming it changes nothing, and widening it is a later change.
+
+1. Allowed URL forms.
+   Built: `https://`, `ssh://`, `file://`, and `user@host:path`.
+   Refused: `http://`, `git://`, `ftp://`, transport helpers such as `ext::`, plain local paths (use `path:`), and a password in the URL.
+2. Allowed refs.
+   Built: a plain branch, tag, or commit name; a branch ranks above a tag of the same name; branches only fast-forward; tags and commits may move or pin freely.
+3. Running code from a clone.
+   Built: never.
+   A source that needs a build step, a hook, or submodules is not supported.
+4. Trust in a moving branch.
+   Built: no signature or hash check; a source without a `ref` follows the default branch, so its owner can change what agents are told.
+   Open: whether a default should pin, or the installer should show what changed on each update.
+5. Credentials.
+   Built: git's own credential helpers and ssh keys, with no prompts; ssh runs with `BatchMode=yes` unless `GIT_SSH_COMMAND` is set.
+6. Clone cleanup.
+   Built: clones are never deleted, so a removed source leaves its clone behind.
 
 ## Name Clashes
 
@@ -202,7 +283,7 @@ The list is `STRAY_FILES` in `.ci_scripts/tracked_skills.py`, and `.gitignore` h
 
 Traces To: R-EXTSKILL-065 through R-EXTSKILL-068
 
-One standard-library Python helper, `scripts/external_skills.py`, reads the configuration, applies exclusions and clash rules, and prints the plan: each skill's source, installed name, and whether it is a link or a renamed copy, plus the links to skip and the stale entries to remove.
+One standard-library Python helper, `scripts/external_skills.py`, with `scripts/git_sources.py` for the git calls, reads the configuration, clones or updates `url:` sources when the installer runs `plan --fetch`, applies exclusions and clash rules, and prints the plan: each skill's source, installed name, and whether it is a link or a renamed copy, plus the links to skip and the stale entries to remove.
 Every line of the plan is escaped, so no name, path, or message can add a field or a line to it, and a path that would need escaping is skipped.
 Both installers run it and carry out the plan, so the rules live in one place.
 Without Python, the installers skip external skills and print a notice; everything else installs as before.
