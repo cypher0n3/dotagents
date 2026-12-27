@@ -30,6 +30,8 @@ These are the language-neutral standards; a language skill such as go-developer 
   Duplication is cheaper than the wrong abstraction.
 - Remove dead code, commented-out blocks, and unreachable branches in the code your change touches.
   Version control is the archive.
+- Make each state machine explicit: one closed set of states and the transitions allowed between them, in one place, not states implied by flags, strings, or checks spread across the code.
+- Emit structured output (YAML for people, typed data between programs), not free text that a person or program must parse.
 
 ## Spec Compliance
 
