@@ -1196,7 +1196,7 @@ function Install-ExternalSkills {
     $planArgs = @('plan')
     if ($NoXorc) { $planArgs += '--no-xorc' }
     $blockArgs = @()
-    if ($DryRun) { $blockArgs += '--dry-run' } else { $planArgs += '--record' }
+    if ($DryRun) { $blockArgs += '--dry-run' } else { $planArgs += @('--fetch', '--record') }
     $plan = Invoke-ExternalHelper @planArgs
     # 2 is a problem the plan describes; with any other failure there is no plan.
     $script:privatePlanned = $plan.Status -in 0, 2

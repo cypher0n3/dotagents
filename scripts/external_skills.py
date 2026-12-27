@@ -38,7 +38,9 @@ Commands:
                 A copy line also refreshes an existing copy, so no remove line
                 precedes it. Exit status 2 means errors; private skills are then
                 still planned, unless the plan says unplanned, and external
-                skills stay as they are. Names are valid skill names, and any
+                skills stay as they are. --fetch first clones or updates the repository of
+                each `url:` source, and a failure there is a warning; without it nothing
+                touches the network. Names are valid skill names, and any
                 character that could split a line is escaped. --record first
                 records the planned entries in the managed block, so that they
                 stay the installer's when it is interrupted. With --no-xorc the plan
@@ -85,7 +87,7 @@ from pathlib import Path
 REPO_ROOT = Path(__file__).resolve().parent.parent
 CONFIG_NAME = "external-skills.yaml"
 SCHEMA = 1
-TOP_KEYS = ("schema", "sources")
+TOP_KEYS = ("schema", "sources", "clone_dir")
 SOURCE_KEYS = ("name", "path", "url", "ref", "subdir", "prefix", "exclude")
 URL_ONLY_KEYS = ("ref", "subdir")
 # Characters that would split or forge a line of the plan or of the exclude file, or that cannot be printed.
@@ -105,6 +107,7 @@ list_entries = tracked_skills.list_entries
 if str(REPO_ROOT / "scripts") not in sys.path:
     sys.path.insert(0, str(REPO_ROOT / "scripts"))
 private_skills = importlib.import_module("private_skills")
+git_sources = importlib.import_module("git_sources")
 exclude_block = importlib.import_module("exclude_block")
 skill_copies = importlib.import_module("skill_copies")
 is_link, link_target = private_skills.is_link, private_skills.link_target
@@ -129,12 +132,19 @@ def plan_line(*fields: object) -> str:
 
 @dataclass(frozen=True)
 class Source:
-    """One validated `path:` source from the configuration."""
+    """One validated source from the configuration.
+
+    A `url:` source has its repository's URL, its ref, and the folder of its clone; its path is the
+    folder inside that clone that holds the skills.
+    """
 
     name: str
     path: Path
     prefix: str
     exclude: frozenset[str]
+    url: str = ""
+    ref: str = ""
+    clone: Path | None = None
 
 
 def config_candidates(repo: Path) -> list[Path]:
@@ -173,7 +183,7 @@ def source_errors(entry: dict, where: str) -> list[str]:
     if has_path == has_url:
         errors.append(f"{where}: give exactly one of 'path' or 'url'")
     elif has_url:
-        errors.append(f"{where}: 'url' sources are not supported yet; this version installs 'path' sources only")
+        errors.extend(git_sources.url_source_errors(entry, where))
     elif not isinstance(entry["path"], str) or not entry["path"]:
         errors.append(f"{where}: 'path' must be a string")
     else:
@@ -183,6 +193,16 @@ def source_errors(entry: dict, where: str) -> list[str]:
     if "exclude" in entry and not is_string_list(entry["exclude"]):
         errors.append(f"{where}: 'exclude' must be a list of skill names")
     return errors
+
+
+def make_source(entry: dict, config_path: Path, clones: Path) -> Source:
+    """Return the Source for a valid entry; a `url:` source's path is its subdir inside its clone."""
+    prefix, exclude = entry.get("prefix", ""), frozenset(entry.get("exclude", []))
+    if "url" not in entry:
+        return Source(entry["name"], expand_path(entry["path"], config_path), prefix, exclude)
+    clone = clones / entry["name"]
+    return Source(entry["name"], clone / entry.get("subdir", ""), prefix, exclude, entry["url"],
+                  entry.get("ref", ""), clone)
 
 
 def parse_sources(data: dict, config_path: Path) -> list[Source]:
@@ -197,6 +217,8 @@ def parse_sources(data: dict, config_path: Path) -> list[Source]:
 
     sources: list[Source] = []
     seen: set[str] = set()
+    clones = git_sources.clone_root(data, os.environ, lambda raw: expand_path(raw, config_path),
+                                    where, errors)
     for index, entry in enumerate(entries, start=1):
         label = f"{where}: source {index}"
         if not isinstance(entry, dict):
@@ -209,8 +231,7 @@ def parse_sources(data: dict, config_path: Path) -> list[Source]:
         seen.add(name if isinstance(name, str) else "")
         errors.extend(problems)
         if not problems:
-            sources.append(Source(name, expand_path(entry["path"], config_path),
-                                  entry.get("prefix", ""), frozenset(entry.get("exclude", []))))
+            sources.append(make_source(entry, config_path, clones))
     if errors:
         raise ConfigError("\n".join(errors), sources)
     return sources
@@ -331,9 +352,16 @@ class Planner:
     def add_source(self, source: Source, skip: frozenset[str] = frozenset()) -> None:
         """Claim a name for each skill in the source, except excluded names and those in skip."""
         if not source.path.is_dir():
-            self.warnings.append(f"source {source.name}: {source.path} is not a folder; skipped")
+            if source.clone is None or source.clone.is_dir():
+                self.warnings.append(f"source {source.name}: {source.path} is not a folder; skipped")
+            return
+        if source.clone is not None and not git_sources.inside(source.path, source.clone):
+            self.warnings.append(f"source {source.name}: {source.path} leads outside its clone; skipped")
             return
         for skill in list_entries(source.path):
+            if source.clone is not None and not git_sources.inside(skill, source.clone):
+                self.warnings.append(f"source {source.name}: skipped {skill}; it leads outside the clone")
+                continue
             try:
                 wanted = (skill / "SKILL.md").is_file() and skill.name not in source.exclude and skill.name not in skip
             except OSError as error:
@@ -488,7 +516,7 @@ def without_removals(actions: list[tuple[str, str, str]]) -> list[tuple[str, str
     return [action for action in actions if action[0] != "remove" or action[1] in replaced]
 
 
-def build_plan(repo: Path, xorc: Path | None = None) -> tuple[list[str], int]:
+def build_plan(repo: Path, xorc: Path | None = None, fetch: bool = False) -> tuple[list[str], int]:
     """Return the plan's output lines and the exit status for the plan command.
 
     xorc is Xorc's configuration folder, or None to leave Xorc's native skills root alone. With an
@@ -509,6 +537,7 @@ def build_plan(repo: Path, xorc: Path | None = None) -> tuple[list[str], int]:
             return [plan_line("warn", line) for line in warnings] + skipped, 0
         errors = errors or [f"{repo} is not a git clone git can read, so external skills cannot be kept out of git"]
         return skipped + [plan_line("error", line) for line in errors] + ["unplanned"], 2
+    git_sources.update_clones([] if errors else sources, warnings, fetch)
     private = private_plan(repo, sources, tracked)
     warnings.extend(private.warnings)
     actions = plan_actions(repo / "skills", sources, managed, tracked, warnings, private=frozenset(private.handled))
@@ -594,6 +623,7 @@ def main(argv: list[str] | None = None) -> int:
     commands = parser.add_subparsers(dest="command", required=True)
     plan = commands.add_parser("plan", help="print the plan")
     plan.add_argument("--no-xorc", action="store_true", help="leave Xorc's native skills root alone")
+    plan.add_argument("--fetch", action="store_true", help="clone or update the repositories of 'url' sources")
     plan.add_argument("--record", action="store_true", help="record the planned entries in the managed block")
     build = commands.add_parser("build", help="build a merged copy")
     build.add_argument("name")
@@ -616,7 +646,8 @@ def main(argv: list[str] | None = None) -> int:
     # Not resolved: links must name the path the installer runs from, so a later install knows them as its own.
     repo = Path(os.path.abspath(args.repo))
     if args.command == "plan":
-        lines, status = build_plan(repo, None if args.no_xorc else private_skills.xorc_config_dir(dict(os.environ)))
+        lines, status = build_plan(repo, None if args.no_xorc else private_skills.xorc_config_dir(dict(os.environ)),
+                                   args.fetch)
         for line in record_plan(repo, lines) if args.record and not status else lines:
             print(line)
         return status

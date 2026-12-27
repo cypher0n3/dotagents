@@ -13,7 +13,7 @@ from scratch_env import make_temp_dir
 
 QUIET = ("-NoStatusline", "-NoAttribution", "-NoHermes")
 COPIED = ("scripts/install.ps1", "scripts/install_settings.py", "scripts/external_skills.py",
-          "scripts/exclude_block.py", "scripts/skill_copies.py",
+          "scripts/exclude_block.py", "scripts/skill_copies.py", "scripts/git_sources.py",
           "scripts/private_skills.py", ".ci_scripts/generate_agents.py", ".ci_scripts/agent_front_matter.py",
           ".ci_scripts/tracked_skills.py", ".ci_scripts/agent_source.py", ".ci_scripts/agent_render.py")
 TRACKED = "---\nname: alpha\ndescription: Alpha. Use this skill when testing.\n---\n# Alpha\n"

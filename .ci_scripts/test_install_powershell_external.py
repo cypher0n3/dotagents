@@ -8,13 +8,14 @@ import subprocess
 from git_test_support import STRAY_NAMES, scrubbed_os_environ, write_strays
 from powershell_test_support import REPO, PowerShellTestCase
 from scratch_env import make_temp_dir
+from external_skills_test_support import Upstream
 
 QUIET = ("-NoStatusline", "-NoAttribution", "-NoHermes")
 START = "# >>> dotagents external skills (managed by the installer; do not edit)"
 END = "# <<< dotagents external skills"
 # The installer, the helper, and the modules they and the agent generator import.
 COPIED = ("scripts/install.ps1", "scripts/install_settings.py", "scripts/external_skills.py",
-          "scripts/exclude_block.py", "scripts/skill_copies.py",
+          "scripts/exclude_block.py", "scripts/skill_copies.py", "scripts/git_sources.py",
           "scripts/private_skills.py", ".ci_scripts/generate_agents.py", ".ci_scripts/agent_front_matter.py",
           ".ci_scripts/tracked_skills.py", ".ci_scripts/agent_source.py", ".ci_scripts/agent_render.py")
 
@@ -102,6 +103,19 @@ class PowerShellExternalTest(PowerShellTestCase):
         self.assertTrue((self.team / "review/SKILL.md").is_file())
         self.assertEqual(self.block(), [])
 
+    def test_a_git_source_is_cloned_and_linked_but_not_in_a_dry_run(self):
+        upstream = Upstream(make_temp_dir(self).resolve())
+        upstream.commit("first", "gamma")
+        clone = self.home / ".local/share/dotagents/external/vendor"
+        self.configure(f"  - name: vendor\n    url: '{upstream.url}'\n    subdir: skills\n")
+        result = self.install("-DryRun")
+        self.assertIn("would be cloned to", result.stdout)
+        self.assertFalse(clone.exists())
+        result = self.install()
+        self.assertIn("linked: " + str(self.skills / "gamma"), result.stdout)
+        self.assertEqual((self.skills / "gamma").resolve(), (clone / "skills/gamma").resolve())
+        self.assertEqual(self.block(), ["/skills/gamma"])
+
     def test_dry_run_changes_nothing(self):
         self.configure(self.team_source())
         result = self.install("-DryRun")
@@ -111,9 +125,9 @@ class PowerShellExternalTest(PowerShellTestCase):
         self.assertNotIn(START, self.exclude.read_text(encoding="utf-8"))
 
     def test_configuration_error_changes_nothing(self):
-        self.configure("  - name: vendor\n    url: https://example.com/vendor.git\n")
+        self.configure("  - name: vendor\n    url: ftp://example.com/vendor.git\n")
         result = self.install()
-        self.assertIn("'url' sources are not supported yet", result.stdout)
+        self.assertIn("'url' must start with", result.stdout)
         self.assertIn("external skills were not changed", result.stdout)
         self.assertNotIn(START, self.exclude.read_text(encoding="utf-8"))
 

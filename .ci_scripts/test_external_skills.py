@@ -72,8 +72,9 @@ class ValidationTest(TempTestCase):
 
     def test_tracked_example_is_valid(self) -> None:
         sources = external_skills.load_sources(REPO / "external-skills.example.yaml")
-        self.assertEqual(sources, [external_skills.Source("team", self.home / "src/team-skills/skills", "team-",
-                                                          frozenset({"scratch"}))])
+        self.assertEqual(sources[0], external_skills.Source("team", self.home / "src/team-skills/skills", "team-",
+                                                            frozenset({"scratch"})))
+        self.assertEqual([source.name for source in sources], ["team", "vendor"])
 
     def test_paths_expand_home_variables_and_relative(self) -> None:
         with mock.patch.dict(os.environ, {"SKILLS_ROOT": "/opt/skills"}):
@@ -100,7 +101,7 @@ class ValidationTest(TempTestCase):
             ("  - path: p\n", "'name' is required"),
             ("  - name: a\n    path: p\n    url: https://x/y.git\n", "exactly one of 'path' or 'url'"),
             ("  - name: a\n", "exactly one of 'path' or 'url'"),
-            ("  - name: a\n    url: https://x/y.git\n    ref: main\n", "'url' sources are not supported yet"),
+            ("  - name: a\n    url: ftp://x/y.git\n", "'url' must start with https://, ssh://, file://"),
             ("  - name: a\n    path: p\n    subdir: s\n", "'subdir' applies to 'url' sources only"),
             ("  - name: a\n    path: 3\n", "'path' must be a string"),
             ("  - name: a\n    path: p\n    prefix: 4\n", "'prefix' must be a string"),
@@ -265,14 +266,14 @@ class CommandTest(CommandTestCase):
                          ["?? external-skills.yaml"])
 
     def test_config_error_exits_two_and_plans_nothing(self) -> None:
-        self.config.write_text("schema: 1\nsources:\n  - name: v\n    url: https://x/y.git\n", encoding="utf-8")
+        self.config.write_text("schema: 1\nsources:\n  - name: v\n    colour: red\n    path: p\n", encoding="utf-8")
         (self.repo / "skills/old").symlink_to(self.team / "review")
         self.run_main("write-block", "old")
         status, output = self.run_main("plan")
         self.assertEqual(status, 2)
         self.assertEqual(len(output.splitlines()), 1)
         self.assertTrue(output.startswith("error\t"))
-        self.assertIn("not supported yet", output)
+        self.assertIn("unknown key 'colour'", output)
 
     def test_copy_and_remove_commands_report_failures(self) -> None:
         (self.repo / "skills/mine").mkdir()

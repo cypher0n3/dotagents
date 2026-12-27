@@ -11,6 +11,7 @@ import sys
 import unittest
 from pathlib import Path
 
+from git_test_support import git, git_env
 from repo_copy import isolated_environ
 from scratch_env import make_temp_dir
 
@@ -66,3 +67,27 @@ class CommandTestCase(TempTestCase):
         with contextlib.redirect_stdout(output):
             status = external_skills.main(["--repo", str(self.repo), *args])
         return status, output.getvalue()
+
+
+class Upstream:
+    """A local bare git repository that stands in for a remote, with a working clone to commit in."""
+
+    def __init__(self, root: Path) -> None:
+        self.work, self.bare = root / "upstream-work", root / "upstream.git"
+        self.work.mkdir(parents=True)
+        subprocess.run(["git", "init", "-q", "-b", "main", str(self.work)], check=True, env=git_env())
+        subprocess.run(["git", "init", "-q", "--bare", "-b", "main", str(self.bare)], check=True, env=git_env())
+        self.url = self.bare.as_uri()
+
+    def git(self, *args: str) -> str:
+        return git(self.work, *args)
+
+    def commit(self, message: str, *skills: str, folder: str = "skills") -> str:
+        """Add a skill to the folder, commit, push main to the bare repository, and return the commit."""
+        for name in skills:
+            if not (self.work / folder / name).exists():
+                make_skill(self.work / folder, name)
+        self.git("add", "--all")
+        self.git("commit", "-q", "-m", message)
+        self.git("push", "-q", "--force", str(self.bare), "main")
+        return self.git("rev-parse", "HEAD")

@@ -158,7 +158,7 @@ class LinkTestCase(unittest.TestCase):
         self.repo = root / "repo"
         (self.repo / "scripts").mkdir(parents=True)
         for script in ("install.sh", "install_settings.py", "external_skills.py", "private_skills.py",
-                       "exclude_block.py", "skill_copies.py"):
+                       "exclude_block.py", "skill_copies.py", "git_sources.py"):
             shutil.copy(REPO / "scripts" / script, self.repo / "scripts" / script)
         (self.repo / ".ci_scripts").mkdir()
         # external_skills.py also imports tracked_skills.py.

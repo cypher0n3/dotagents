@@ -247,10 +247,14 @@ Both installers link each external skill into `skills/` before linking skills in
 - A `skills/` link that another tool manages, such as an `omarchy-*` link, is skipped with a warning and never removed.
 - Each entry, and each such link, is recorded in a marked block of `.git/info/exclude`, so `git status` stays clean, and an entry the configuration no longer lists is removed on the next install.
 - The repository's checks skip every `skills/` entry git does not track.
-- External skills need Python; without it the installers skip them with a notice.
+- External skills need Python, and `url:` sources need git; without Python the installers skip them with a notice.
 
-Only local `path:` sources are supported so far.
-[External Skills](docs/specs/external-skills.md) specifies the rules, and [External Skills: Git Sources](docs/draft_specs/external-skills-git-sources.md) proposes the `url:` sources planned next.
+A source is a local folder (`path:`) or a git repository (`url:`, with an optional `ref` and `subdir`).
+For a `url:` source, `just install` clones the repository on the first install and fast-forwards it on each later one; a failed update is a warning, and the earlier clone stays in use.
+Clones live in `${XDG_DATA_HOME:-~/.local/share}/dotagents/external/<name>`; set `clone_dir` in the configuration file or `DOTAGENTS_EXTERNAL_DIR` to move them.
+Pin a source with a tag or a commit as its `ref`, because a source without one follows the repository's default branch.
+The installer runs no code from a clone, and `--dry-run` never touches the network.
+[External Skills](docs/specs/external-skills.md) specifies the rules, including the security choices still open for review.
 
 ### Private Forks
 
@@ -301,7 +305,7 @@ Dry runs, unchanged files, and files first created by the current install produc
 - [docs/docs_standards/](docs/docs_standards/README.md) - skill, agent, and Markdown authoring standards.
 - [docs/specs/](docs/specs/README.md) - specifications for implemented designs.
 - [.ci_scripts/](.ci_scripts/README.md) - standard-library validation helpers, the agent generator, their unit tests, and the Python lint requirements.
-- [scripts/](scripts/install.sh) - the installers, the settings step the Bash installer runs, the external and private skills helpers both installers run, and the private-fork setup, sync, and scaffold commands.
+- [scripts/](scripts/install.sh) - the installers, the settings step the Bash installer runs, the external skills helper (with its git module) and private skills helper both installers run, and the private-fork setup, sync, and scaffold commands.
 - [templates/private-fork/](templates/private-fork/README.md) - generic templates a private fork copies.
 - [claude/](claude/statusline-command.sh) - Claude Code configuration kept in this repository and linked into `~/.claude`.
 - [cursor/](cursor/statusline-command.sh) - Cursor CLI configuration kept in this repository and linked into `~/.cursor`.

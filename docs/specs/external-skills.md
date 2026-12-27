@@ -99,7 +99,7 @@ On each install that is not a dry run, the installer does this for each `url:` s
 
 1. When there is no clone, it clones the repository.
    When the folder exists, it must be a clone whose `origin` is the configured URL; a folder that is not a clone, or one of another repository, is a warning and is left alone.
-2. Otherwise it fetches branches and tags from `origin`.
+2. Otherwise it fetches every branch and tag from `origin`, forcing tags that moved and pruning branches and tags that the remote no longer has.
 3. It resolves what to check out and checks out that commit detached, so a clone never has a branch of its own.
    - Without a `ref`, the commit is the tip of the remote's default branch.
    - With a `ref`, the first match of a branch of that name on `origin`, a tag of that name, or a commit whose hash starts with `ref` of at least seven hexadecimal characters.
@@ -120,9 +120,10 @@ It plans from the clones that exist, and says which clones it would make.
 
 The installer runs no code that comes from a clone.
 It does not run its hooks, build steps, or scripts, and it does not initialize submodules.
+No message it prints shows the user name of a URL.
 Git runs with hooks and the file monitor off, and with submodules off, whatever the user's git configuration says.
 A skill, or a `subdir`, that is a link leading outside its clone is skipped with a warning, so a repository cannot link a skill to files elsewhere on the machine.
-A URL, `ref`, and `subdir` are checked when the configuration is read: a URL must be `https://`, `ssh://`, `file://`, or `user@host:path`, must not hold a password, and must not start with a hyphen; a `ref` is a plain branch, tag, or commit name; and a `subdir` is a relative folder with no `..`.
+A URL, `ref`, and `subdir` are checked when the configuration is read: a URL must be `https://`, `ssh://`, `file://`, or `user@host:path`, must not hold a password, must not start with a hyphen, and must not name a user unless it is `ssh://` or the `user@host:path` form, because a token can sit in a user name; a `ref` is a plain branch, tag, or commit name; and a `subdir` is a relative folder with no `..`.
 A violation is a configuration error.
 
 External skills are content that agents read and may act on, whatever their source.
@@ -135,7 +136,7 @@ The installer implements the narrowest reading of each, so confirming it changes
 
 1. Allowed URL forms.
    Built: `https://`, `ssh://`, `file://`, and `user@host:path`.
-   Refused: `http://`, `git://`, `ftp://`, transport helpers such as `ext::`, plain local paths (use `path:`), and a password in the URL.
+   Refused: `http://`, `git://`, `ftp://`, transport helpers such as `ext::`, plain local paths (use `path:`), and a password in any URL or a user name in an `https://` or `file://` URL.
 2. Allowed refs.
    Built: a plain branch, tag, or commit name; a branch ranks above a tag of the same name; branches only fast-forward; tags and commits may move or pin freely.
 3. Running code from a clone.

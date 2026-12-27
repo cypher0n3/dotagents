@@ -4,6 +4,10 @@
 # external-skills.yaml at the repository root, which git ignores, and edit it.
 # See docs/specs/external-skills.md for the rules.
 schema: 1
+# Optional: the folder for the clones of git sources.
+# The default is ${XDG_DATA_HOME:-~/.local/share}/dotagents/external.
+# The environment variable DOTAGENTS_EXTERNAL_DIR overrides this key.
+# clone_dir: ~/.local/share/dotagents/external
 sources:
   # A folder whose immediate subfolders are skills. ~ and environment variables
   # expand, and a relative path resolves against this file's folder.
@@ -13,4 +17,12 @@ sources:
     prefix: team-
     # Optional: skill names from this source not to install.
     exclude: [scratch]
-    # Git sources (url:, with optional ref: and subdir:) are the specification's second step and are not supported yet; the installer rejects them.
+  # A git repository that the installer clones on the first install and updates on each later one.
+  # A clone lives in <clone_dir>/<name>, and the installer never runs anything from it.
+  # The url is https://, ssh://, file://, or user@host:path.
+  - name: vendor
+    url: https://github.com/example/vendor-skills.git
+    # Optional: a branch, tag, or commit; the default is the repository's default branch.
+    ref: main
+    # Optional: the folder inside the repository that holds the skills.
+    subdir: skills

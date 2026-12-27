@@ -396,6 +396,7 @@ Its skills SHALL be the subfolders of `subdir`, or of the clone's root without o
 ### R-EXTSKILL-072: Clone and Update Each Install
 
 Each install that is not a dry run SHALL clone the repository of each `url:` source when there is no clone, and otherwise fetch from `origin`, before it plans.
+The fetch SHALL force moved tags and prune branches and tags that the remote no longer has, and a failed git call SHALL put git's own error text in the warning.
 
 ### R-EXTSKILL-073: Checkout of the Wanted Commit
 
@@ -424,6 +425,8 @@ A checkout that would overwrite a local edit SHALL fail as an update under R-EXT
 
 A `url` SHALL be `https://`, `ssh://`, `file://`, or `user@host:path`.
 It SHALL NOT hold a password, contain whitespace or a control character, or start with a hyphen.
+It SHALL NOT name a user unless it is `ssh://` or the `user@host:path` form, because a token can sit in a user name.
+No message of the installer SHALL show the user name of a URL.
 
 ### R-EXTSKILL-078: Plain Ref and Subdir
 
