@@ -2,7 +2,6 @@
   "claude": {
     "steer": "none_verified",
     "faint_is_suggestion": true,
-    "frame_rule_regex": "^\\s*(?=.*[─━]{20})[─━]+(?: [^\\s─━](?:[^─━]*[^\\s─━])? [─━]+)?\\s*$",
     "idle_chrome_patterns": [
       "^\\s*>\\s*$",
       "^\\s*❯\\s*$",

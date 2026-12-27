@@ -9,6 +9,7 @@ import functools
 import json
 import os
 import re
+import unicodedata
 from pathlib import Path
 from typing import Any
 
@@ -293,11 +294,26 @@ def screen_lines(text: str, profile: dict[str, Any] | None) -> list[str]:
     return lines
 
 
+FRAME_WIDTH_SLACK = 5
+
+
+def _width(line: str) -> int:
+    """Return the terminal columns line fills, counting wide characters as two and ignoring trailing spaces."""
+    return sum(2 if unicodedata.east_asian_width(char) in "WF" else 1 for char in line.rstrip())
+
+
 def find_input_frame(lines: list[str], frame_rule_regex: str) -> list[str]:
-    """Return the lines between the last two rule lines, the framed input box."""
+    """Return the lines between the last two rule lines, the framed input box.
+
+    A TUI draws both edges of its box across the pane. A top edge wider than the bottom one, or more than
+    FRAME_WIDTH_SLACK columns narrower (room for a titled edge), is text pasted into the box, and the box is
+    refused rather than read from the wrong line.
+    """
     frame_rule = re.compile(frame_rule_regex)
     rule_indices = [i for i, line in enumerate(lines) if frame_rule.match(line)]
-    input_lines = lines[rule_indices[-2] + 1:rule_indices[-1]] if len(rule_indices) >= 2 else []
+    framed = len(rule_indices) >= 2 and 0 <= (
+        _width(lines[rule_indices[-1]]) - _width(lines[rule_indices[-2]])) <= FRAME_WIDTH_SLACK
+    input_lines = lines[rule_indices[-2] + 1:rule_indices[-1]] if framed else []
 
     if not input_lines:
         raise SendError(
@@ -362,8 +378,8 @@ def _strip_footer(region: list[str], profile: dict[str, Any]) -> list[str]:
 
 
 # The shared frame rule shape (references/safe-send.md, Checks): a line that begins and ends with rule characters,
-# holding a run of at least 20, with at most one space-padded label of any text between two rule runs.
-RULE_SHAPE = r"^\s*(?=.*[─━=]{20})[─━=]+(?: [^\s─━=](?:[^─━=]*[^\s─━=])? [─━=]+)?\s*$"
+# holding a run of at least 20; anything may sit between its ends.
+RULE_SHAPE = r"^(?=.*[─━]{20})[─━].*[─━]\s*$"
 
 
 def input_region(lines: list[str], profile: dict[str, Any]) -> list[str]:
@@ -406,7 +422,7 @@ def check_lines_empty(lines: list[str], profile: dict[str, Any]) -> None:
         )
     input_lines = input_region(lines, profile)
     unknown = unknown_lines(input_lines, profile)
-    if not unknown:
+    if not unknown and ("prompt_regex" in profile or len(input_lines) == 1):
         return
     chrome_patterns = [re.compile(p) for p in profile["idle_chrome_patterns"]]
     prompt_row_empty = "prompt_regex" in profile and all(
