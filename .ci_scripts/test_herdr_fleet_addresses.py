@@ -31,7 +31,7 @@ class FleetAddressTests(ReaderCase):
     def test_foreign_only_unique_match_is_target_missing(self) -> None:
         herdr = FakeHerdr(agents=[{"pane_id": "w3:p1", "name": "Ada", "agent": "codex",
                                   "cwd": str(self.base / "other")}])
-        herdr.workspaces = [{"id": "w1", "name": "home"}, {"id": "w3", "name": "other"}]
+        herdr.workspaces = [{"workspace_id": "w1", "label": "home"}, {"workspace_id": "w3", "label": "other"}]
         with self.assertRaises(SendError) as caught:
             self.resolve(herdr)
         self.assertEqual(caught.exception.reason, "target_missing")
@@ -39,7 +39,7 @@ class FleetAddressTests(ReaderCase):
     def test_foreign_only_repeated_matches_are_target_missing(self) -> None:
         herdr = FakeHerdr(agents=[{"pane_id": f"w{number}:p1", "name": "Ada", "agent": "codex",
                                   "cwd": str(self.base / f"other{number}")} for number in (3, 4)])
-        herdr.workspaces = [{"id": "w1", "name": "home"}, {"id": "w3", "name": "other"}]
+        herdr.workspaces = [{"workspace_id": "w1", "label": "home"}, {"workspace_id": "w3", "label": "other"}]
         with self.assertRaises(SendError) as caught:
             self.resolve(herdr)
         self.assertEqual(caught.exception.reason, "target_missing")
@@ -52,13 +52,13 @@ class FleetAddressTests(ReaderCase):
     def test_workspace_membership_allows_a_worker_in_its_worktree(self) -> None:
         herdr = FakeHerdr(agents=[{"pane_id": "w1:p1", "name": "Ada", "agent": "codex",
                                   "cwd": str(self.work / "repos" / "app")}])
-        herdr.workspaces = [{"id": "w1", "name": "Home"}]
+        herdr.workspaces = [{"workspace_id": "w1", "label": "Home"}]
         self.assertEqual(self.resolve(herdr, "ada@HOME"), ("w1:p1", "Ada", "codex"))
 
     def test_foreign_unmapped_target_with_default_fleet_needs_no_local_entry(self) -> None:
         self.path.write_text(CONFIG, encoding="utf-8")
         herdr = FakeHerdr(agents=[{"pane_id": "w2:p1", "name": "Bob", "agent": "codex"}])
-        herdr.workspaces = [{"id": "w1", "name": "home"}, {"id": "w2", "name": "other"}]
+        herdr.workspaces = [{"workspace_id": "w1", "label": "home"}, {"workspace_id": "w2", "label": "other"}]
         before = set(self.work.rglob("*"))
         self.assertEqual(checks.resolve_target(herdr, "Bob@other", None, "w1:p9"),
                          ("w2:p1", "Bob", "codex"))
@@ -67,7 +67,7 @@ class FleetAddressTests(ReaderCase):
     def test_foreign_same_name_with_default_fleet_does_not_prepare_local_inbox(self) -> None:
         self.path.write_text(CONFIG, encoding="utf-8")
         herdr = FakeHerdr(agents=[{"pane_id": "w2:p1", "name": "Ada", "agent": "codex"}])
-        herdr.workspaces = [{"id": "w1", "name": "home"}, {"id": "w2", "name": "other"}]
+        herdr.workspaces = [{"workspace_id": "w1", "label": "home"}, {"workspace_id": "w2", "label": "other"}]
         before = set(self.work.rglob("*"))
         self.assertEqual(checks.resolve_target(herdr, "Ada@other", None, "w1:p9"),
                          ("w2:p1", "Ada", "codex"))
@@ -76,7 +76,7 @@ class FleetAddressTests(ReaderCase):
     def test_local_qualified_target_still_prepares_its_inbox(self) -> None:
         self.path.write_text(CONFIG, encoding="utf-8")
         herdr = FakeHerdr(agents=[{"pane_id": "w1:p1", "name": "Ada", "agent": "codex"}])
-        herdr.workspaces = [{"id": "w1", "name": "home"}]
+        herdr.workspaces = [{"workspace_id": "w1", "label": "home"}]
         self.assertEqual(checks.resolve_target(herdr, "Ada@home", None, "w1:p9"),
                          ("w1:p1", "Ada", "codex"))
         self.assertTrue((self.load().inbox_dir("Ada") / "read").is_dir())
@@ -86,7 +86,7 @@ class FleetAddressTests(ReaderCase):
         herdr = FakeHerdr(agents=[
             {"pane_id": "w1:p1", "name": "Ada", "agent": "codex", "cwd": str(self.load().home("Ada"))},
             {"pane_id": "w2:p9", "name": "Wren", "agent": "claude"}])
-        herdr.workspaces = [{"id": "w1", "name": "workers"}, {"id": "w2", "name": "home"}]
+        herdr.workspaces = [{"workspace_id": "w1", "label": "workers"}, {"workspace_id": "w2", "label": "home"}]
         identity = sender.resolve_sender(herdr, None, "w1:p1", external=False, target="w2:p9")
         self.assertEqual(identity.full, "Ada@home")
         self.assertEqual(checks.resolve_target(herdr, identity.full, None, "w2:p9", dry_run=True),
@@ -95,7 +95,7 @@ class FleetAddressTests(ReaderCase):
     def test_local_fleet_from_a_worker_uses_the_captains_workspace(self) -> None:
         self.path.write_text(CONFIG, encoding="utf-8")
         herdr = FakeHerdr(agents=[{"pane_id": "w2:p9", "name": "Wren", "agent": "claude"}])
-        herdr.workspaces = [{"id": "w1", "name": "workers"}, {"id": "w2", "name": "home"}]
+        herdr.workspaces = [{"workspace_id": "w1", "label": "workers"}, {"workspace_id": "w2", "label": "home"}]
         self.assertEqual(address.local_fleet(herdr, self.load(), "w1:p1"), "home")
 
     def test_captain_anchor_does_not_accept_a_foreign_home(self) -> None:
@@ -103,8 +103,8 @@ class FleetAddressTests(ReaderCase):
         herdr = FakeHerdr(agents=[
             {"pane_id": "w3:p1", "name": "Ada", "agent": "codex", "cwd": str(self.base / "other")},
             {"pane_id": "w2:p9", "name": "Wren", "agent": "claude"}])
-        herdr.workspaces = [{"id": "w1", "name": "workers"}, {"id": "w2", "name": "home"},
-                            {"id": "w3", "name": "other"}]
+        herdr.workspaces = [{"workspace_id": "w1", "label": "workers"}, {"workspace_id": "w2", "label": "home"},
+                            {"workspace_id": "w3", "label": "other"}]
         with self.assertRaises(SendError) as caught:
             checks.resolve_target(herdr, "Ada@home", None, "w2:p9", dry_run=True)
         self.assertEqual(caught.exception.reason, "target_missing")

@@ -19,7 +19,7 @@ class IdentityTests(ReaderCase):
                    "agents:\n  Ada:\n    purpose: Builds.\n    kind: codex\n    role: builder\n")
         self.config = self.load()
         self.seat = {"name": "ada", "pane_id": "w1:p2", "workspace_id": "w1"}
-        self.workspaces = [{"id": "w1", "name": "MyFleet"}]
+        self.workspaces = [{"workspace_id": "w1", "label": "MyFleet"}]
 
     def resolve(self, sender: str | None = None, *, external: bool = False):
         return identity.resolve(self.config, sender, self.seat if not external else None,

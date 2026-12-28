@@ -51,7 +51,7 @@ class LongMessageTests(MultiLineCase):
         config.write_text(CONFIG.replace('fleet: "alpha"\n', ""), encoding="utf-8")
         herdr = FakeHerdr(agents=[{"pane_id": "w1:p1", "name": "coder", "agent": "claude",
                                   "cwd": str(self.work / "agents" / "coder" if home else self.work.parent / "other")}])
-        herdr.workspaces = [{"id": "w1", "name": "alpha" if home else "other"}]
+        herdr.workspaces = [{"workspace_id": "w1", "label": "alpha" if home else "other"}]
         return herdr
 
     def files(self) -> list[Path]:
@@ -78,7 +78,7 @@ class LongMessageTests(MultiLineCase):
                     {"pane_id": "w1:p1", "name": "coder", "agent": "claude",
                      "cwd": str(self.work / "agents" / "coder")},
                     {"pane_id": "w2:p1", "name": "coder", "agent": "claude", "cwd": str(self.work.parent / "other")}])
-                herdr.workspaces = [{"id": "w1", "name": "alpha"}, {"id": "w2", "name": "other"}]
+                herdr.workspaces = [{"workspace_id": "w1", "label": "alpha"}, {"workspace_id": "w2", "label": "other"}]
                 before = set(self.work.rglob("*"))
                 report, code = self.quiet(herdr, "prompt", "coder@other", "--from", "lead@alpha", "--text", LONG,
                                           *flags)
@@ -91,7 +91,7 @@ class LongMessageTests(MultiLineCase):
         herdr = FakeHerdr(agents=[
             {"pane_id": "w1:p1", "name": "coder", "agent": "claude", "cwd": str(self.work / "agents" / "coder")},
             {"pane_id": "w2:p1", "name": "coder", "agent": "claude", "cwd": str(self.work.parent / "other")}])
-        herdr.workspaces = [{"id": "w1", "name": "alpha"}, {"id": "w2", "name": "other"}]
+        herdr.workspaces = [{"workspace_id": "w1", "label": "alpha"}, {"workspace_id": "w2", "label": "other"}]
         report, code = self.quiet(herdr, "prompt", "coder@alpha", "--from", "lead@alpha", "--text", LONG)
         self.assertEqual(code, EXIT_SUCCESS, report)
         [path] = self.files()
@@ -102,7 +102,7 @@ class LongMessageTests(MultiLineCase):
     def test_foreign_pane_namesake_never_receives_a_local_inbox_pointer(self) -> None:
         herdr = FakeHerdr(agents=[{"pane_id": "w2:p1", "name": "coder", "agent": "claude",
                                   "cwd": str(self.work.parent / "other")}])
-        herdr.workspaces = [{"id": "w1", "name": "alpha"}, {"id": "w2", "name": "other"}]
+        herdr.workspaces = [{"workspace_id": "w1", "label": "alpha"}, {"workspace_id": "w2", "label": "other"}]
         before = set(self.work.rglob("*"))
         report, code = self.quiet(herdr, "prompt", "w2:p1", "--from", "lead@alpha", "--text", LONG)
         self.assertEqual(code, EXIT_INVALID_INPUT, report)
@@ -114,7 +114,7 @@ class LongMessageTests(MultiLineCase):
         self.prompt(herdr, "--text", LONG)
         before = {path: path.read_bytes() for path in self.files()}
         sent = len(herdr.sent)
-        herdr.workspaces = [{"id": "w1", "name": "other"}]
+        herdr.workspaces = [{"workspace_id": "w1", "label": "other"}]
         report, code = self.quiet(herdr, "prompt", "coder@other", "--from", "lead@alpha", "--text", LONG)
         self.assertEqual(code, EXIT_INVALID_INPUT, report)
         self.assertEqual({path: path.read_bytes() for path in self.files()}, before)
@@ -157,7 +157,7 @@ class LongMessageTests(MultiLineCase):
     def test_one_prompt_loads_the_fleet_configuration_once(self) -> None:
         herdr = FakeHerdr(agents=[{"pane_id": "w1:p1", "name": "coder", "agent": "claude",
                                   "cwd": str(self.work / "agents" / "coder")}])
-        herdr.workspaces = [{"id": "w1", "name": "alpha"}]
+        herdr.workspaces = [{"workspace_id": "w1", "label": "alpha"}]
         load = long_message.fleet_config.load
         with mock.patch.object(long_message.fleet_config, "load", wraps=load) as loads:
             report, code = self.quiet(herdr, "prompt", "coder@alpha", "--from", "lead", "--text", LONG)
@@ -166,7 +166,7 @@ class LongMessageTests(MultiLineCase):
 
     def test_the_daemons_fleet_selection_applies_to_the_address_as_well_as_the_sender(self) -> None:
         herdr = self.workspace_default()
-        herdr.workspaces = [{"id": "w1", "name": "unnamed"}]
+        herdr.workspaces = [{"workspace_id": "w1", "label": "unnamed"}]
         with mock.patch.dict(os.environ, {"FLEET_MONITOR_FLEET": "alpha"}):
             report, code = self.external(herdr, "coder@alpha")
         self.assertEqual(code, EXIT_SUCCESS, report)

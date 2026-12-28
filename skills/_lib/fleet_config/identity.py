@@ -57,9 +57,9 @@ def fleet_name(config, seat: Mapping | None, workspaces: Sequence[Mapping], work
                   str(seat.get("pane_id", "")).split(":", 1)[0])
     selected = workspace or _captain_workspace(config, seats) or current
     matches = [row for row in workspaces if str(row.get("id") or row.get("workspace_id")) == selected]
-    if len(matches) != 1 or not matches[0].get("name"):
+    if len(matches) != 1 or not matches[0].get("label"):
         return None
-    fleet = str(matches[0]["name"]).lower()
+    fleet = str(matches[0]["label"]).lower()
     names.require_name(fleet)
     return fleet
 

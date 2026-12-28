@@ -80,7 +80,7 @@ def _recipient_fleet(target, config, local: str | None, own_pane: str | None) ->
         return local
     workspaces = list_workspaces(target.runner)
     workspace = str(seat.get("workspace_id") or seat.get("workspace") or target.pane_id.split(":", 1)[0])
-    return next((str(row["name"]).lower() for row in workspaces if row.get("name") and
+    return next((str(row["label"]).lower() for row in workspaces if row.get("label") and
                  str(row.get("id") or row.get("workspace_id")) == workspace), None)
 
 
