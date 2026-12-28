@@ -9,6 +9,7 @@ import io
 import os
 from datetime import datetime, timezone
 from pathlib import Path
+from types import SimpleNamespace
 from unittest import mock
 
 from herdr_test_support import FakeHerdr
@@ -129,6 +130,15 @@ class LongMessageTests(MultiLineCase):
         self.assertIn(LONG, path.read_text())
         self.assertEqual(herdr.sent, [["agent", "prompt", "w1:p1",
                                       f"[agent lead@alpha@ext, not operator] REPORT: {path}"]])
+
+    def test_recipient_fleet_is_the_label_of_a_label_only_workspace_row(self) -> None:
+        herdr = FakeHerdr(agents=[{"pane_id": "w2:p1", "name": "coder", "agent": "claude",
+                                  "cwd": str(self.work.parent / "elsewhere")}])
+        herdr.workspaces = [{"workspace_id": "w1", "label": "alpha"}, {"workspace_id": "w2", "label": "Beta"}]
+        target = SimpleNamespace(requested="coder", pane_id="w2:p1", name="coder", runner=herdr)
+        config = SimpleNamespace(entry_key=lambda name: None)
+        fleet = long_message._recipient_fleet(target, config, "alpha", "w1:p9")
+        self.assertEqual(fleet, "beta")
 
     def test_external_long_message_dry_run_uses_verified_workspace_default(self) -> None:
         herdr = self.workspace_default()
