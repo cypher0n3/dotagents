@@ -72,6 +72,7 @@ Edit canonical documents only after the ledger covers the complete source.
 - Preserve rationale that prevents future maintainers from repeating a rejected design or misreading a constraint.
 - Separate normative requirements from implementation design without weakening either side.
 - Rewrite and reorganize freely when meaning remains equivalent and every source detail stays traceable.
+- Leave no history ("moved from", "superseded") or build status in the promoted text; report moves in the hand-off.
 - Consolidate genuine duplication, but map every duplicated source location to the consolidated target.
 - Split large canonical documents or introduce focused sections instead of shortening content to fit.
 - Update IDs, anchors, indexes, backlinks, and cross-references as part of the same promotion.

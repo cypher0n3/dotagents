@@ -31,6 +31,7 @@ Ask for direction when repository sources conflict or when the requested change 
 - Avoid vague qualifiers such as "appropriate," "reasonable," or "as needed" unless they are objectively defined.
 - Preserve established terminology and link to canonical definitions instead of duplicating them.
 - Separate rationale and examples from normative text when local structure permits them.
+- State the intended state, never build status.
 
 ## Preserve Identity and Traceability
 
