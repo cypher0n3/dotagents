@@ -260,9 +260,14 @@ The value, and the refusal of a future time, are those of [Past Times](cli-toler
 
 ### Text and Date Fields
 
-Traces To: R-TODOS-042, R-TODOS-047, R-TODOS-048
+Traces To: R-TODOS-042, R-TODOS-047, R-TODOS-048, R-TODOS-113
 
 `--description`, `--blocked-reason`, `--due`, and `--created` go through `set_or_clear`: a non-empty value sets the field, an empty string deletes it, and an absent flag leaves it.
+`update --append-description TEXT` (alias `--description-append`) and `--prepend-description TEXT` (alias `--description-prepend`) join TEXT to the description after or before it, separated by a blank line; with no description, TEXT becomes the description.
+Blank or whitespace-only TEXT changes nothing.
+Before the join, the existing description's trailing whitespace and TEXT's surrounding whitespace are trimmed.
+Given together, the prepended text comes first and the appended text last.
+Either switch with `--description` is the argument error `--append-description and --prepend-description cannot be combined with --description`, with exit code 1.
 `add` has no `--created`, and sets `created` itself, from the clock or from `--at`.
 `--title` replaces the title and has no clearing form.
 `--due` is checked as a real `YYYY-MM-DD` date before any change.

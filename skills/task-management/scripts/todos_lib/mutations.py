@@ -183,7 +183,19 @@ def _update_scalar_fields(task: dict[str, Any], args: argparse.Namespace) -> lis
         change = set_or_clear(task, field, _arg(args, field))
         if change:
             updates.append(change)
+    updates.extend(_extend_description(task, args))
     return updates
+
+
+def _extend_description(task: dict[str, Any], args: argparse.Namespace) -> list[str]:
+    """Join --prepend-description before and --append-description after the description, a blank line between."""
+    before, after = (_arg(args, name) or "" for name in ("prepend_description", "append_description"))
+    before, after = before.strip(), after.strip()
+    if not before and not after:
+        return []
+    parts = [before, (task.get("description") or "").rstrip(), after]
+    task["description"] = "\n\n".join(part for part in parts if part)
+    return [f"description='{task['description']}'"]
 
 
 def _update_assignee(task: dict[str, Any], args: argparse.Namespace) -> list[str]:

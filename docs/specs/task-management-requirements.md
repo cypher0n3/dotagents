@@ -278,6 +278,14 @@ A day given without a time SHALL mean the start of that day in UTC.
 
 `update` given an empty string for `--description`, `--blocked-reason`, `--due`, or `--created` SHALL remove that field.
 
+### R-TODOS-113: Extending a Description
+
+`update` SHALL add text after the description with `--append-description`, alias `--description-append`, and before it with `--prepend-description`, alias `--description-prepend`, with a blank line between the new text and the existing description.
+A task with no description SHALL take the text as its description.
+Blank or whitespace-only text SHALL change nothing.
+Before the join, the existing description's trailing whitespace and the new text's surrounding whitespace SHALL be trimmed.
+Either switch given with `--description` SHALL exit with code 1 and change nothing.
+
 ### R-TODOS-049: List Field Editing
 
 `add` and `update` SHALL set, add to, remove from, and clear the lists `depends_on`, `tags`, `repos`, and `acceptance_criteria` through their flags.

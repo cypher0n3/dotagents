@@ -14,6 +14,7 @@
 - Setting `done` records `completed`; moving a task out of `done` removes it.
 - `--blocked-reason` alone sets `blocked`; with another status it is an argument error.
   Leaving `blocked` removes the reason.
+- `--append-description` and `--prepend-description` add text with a blank line between, and cannot be combined with `--description`.
 
 ## Dependencies
 
