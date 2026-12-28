@@ -3,7 +3,7 @@
 ## Overview
 
 This document defines the requirements for external skills: skills that a user adds from other repositories to an install of `dotagents` through an untracked configuration file.
-The first step, `path:` sources, is implemented; the second step, `url:` sources, is not, and this document covers it only by the requirement that a `url:` entry is an error.
+Sources are local folders (`path:`) or git repositories that the installer clones and updates (`url:`).
 The [External Skills](external-skills.md) specification describes how these requirements are met.
 
 ## Scope and Goals Requirements
@@ -62,7 +62,7 @@ The repository SHALL track an example configuration file, `external-skills.examp
 
 ### R-EXTSKILL-011: Source Identity
 
-Each source SHALL have a required `name`, a unique label used in warnings.
+Each source SHALL have a required `name`, a unique label used in warnings and, for a `url:` source, as the name of its clone folder.
 
 ### R-EXTSKILL-012: Source Kind
 
@@ -92,11 +92,11 @@ Other subfolders SHALL be ignored.
 An unknown key, a missing `name`, both or neither of `path:` and `url:`, or a duplicate `name` SHALL be an error.
 After such an error the installer SHALL install no external skills until it is fixed.
 
-### R-EXTSKILL-018: Git Sources Rejected
+### R-EXTSKILL-018: Invalid Git Source is an Error
 
-A `url:` entry SHALL be rejected as an error, with the consequence of R-EXTSKILL-017, because `url:` sources are not implemented.
+A `url:` entry whose `name`, `url`, `ref`, or `subdir` breaks the rules of R-EXTSKILL-070, R-EXTSKILL-077, and R-EXTSKILL-078 SHALL be an error, with the consequence of R-EXTSKILL-017.
 
-Rationale: `url:` sources are only proposed, in [External Skills: Git Sources](../draft_specs/external-skills-git-sources.md); the installer must refuse the entry rather than ignore it silently.
+Rationale: The installer must refuse an entry it cannot make safe rather than ignore it silently.
 
 ### R-EXTSKILL-019: Missing Path Folder
 
@@ -353,7 +353,7 @@ These requirements keep the rules in one place and define behavior when the help
 
 ### R-EXTSKILL-065: One Helper Plans
 
-One standard-library Python helper, `scripts/external_skills.py`, SHALL read the configuration, apply exclusions and clash rules, and print the plan.
+One standard-library Python helper, `scripts/external_skills.py`, with `scripts/git_sources.py` for the git calls, SHALL read the configuration, apply exclusions and clash rules, and print the plan.
 The plan SHALL state each skill's source, installed name, and whether it is a link or a renamed copy, plus the links to skip and the stale entries to remove.
 Both installers SHALL run the helper and carry out the plan, so that the rules live in one place.
 
@@ -372,3 +372,112 @@ Everything else SHALL install as before.
 The helper SHALL need git to tell tracked skills apart.
 When git cannot list them, the helper SHALL plan nothing beyond skipping the links other tools manage.
 A configuration file or a non-empty managed block SHALL then be an error, and otherwise there SHALL be nothing to do.
+
+## Git Source Requirements
+
+These requirements define `url:` sources: git repositories that the installer clones and updates.
+
+### R-EXTSKILL-069: Clone Folder Setting
+
+The folder for clones SHALL be the first of these that is set: the environment variable `DOTAGENTS_EXTERNAL_DIR`, the `clone_dir` key of the configuration file, and `${XDG_DATA_HOME:-~/.local/share}/dotagents/external`.
+`~` and environment variables SHALL expand in the first two, a relative `clone_dir` SHALL resolve against the configuration file's folder, and a blank `XDG_DATA_HOME` SHALL count as unset.
+A `clone_dir` that is not a nonempty string SHALL be an error.
+
+### R-EXTSKILL-070: Git Source Keys
+
+A `url:` source SHALL have a `url` and MAY have `ref` and `subdir`, all strings.
+Its `name` SHALL start with a letter or digit and have only letters, digits, `.`, `_`, and `-`, because it names the clone folder.
+
+### R-EXTSKILL-071: Clone Location
+
+The clone of a `url:` source SHALL be the folder `<name>` inside the clone folder of R-EXTSKILL-069, outside the repository.
+Its skills SHALL be the subfolders of `subdir`, or of the clone's root without one, that R-EXTSKILL-016 counts as skills, and every rule for `path:` sources SHALL apply to them.
+
+### R-EXTSKILL-072: Clone and Update Each Install
+
+Each install that is not a dry run SHALL clone the repository of each `url:` source when there is no clone, and otherwise fetch from `origin`, before it plans.
+The fetch SHALL force moved tags and prune branches and tags that the remote no longer has, and a failed git call SHALL put git's own error text in the warning.
+
+### R-EXTSKILL-073: Checkout of the Wanted Commit
+
+The installer SHALL check out the wanted commit detached.
+Without a `ref` it SHALL be the tip of the remote's default branch.
+With a `ref` it SHALL be the first match of a branch on `origin` of that name, a tag of that name, and a commit whose abbreviated hash is the `ref`, of at least seven hexadecimal characters.
+A `ref` with no match SHALL be a warning.
+
+### R-EXTSKILL-074: Branches Only Move Forward
+
+When the wanted commit comes from a branch, the installer SHALL check it out only when the checked-out commit is its ancestor.
+Otherwise the clone SHALL stay as it is, with a warning that says to delete it to clone again.
+A tag or a commit SHALL be checked out as it is.
+
+### R-EXTSKILL-075: Failed Clone or Update Warns
+
+A failed clone or update SHALL be a warning, and the previous clone, if any, SHALL stay in use.
+A failed first clone SHALL leave no folder behind, and that source SHALL install nothing.
+
+### R-EXTSKILL-076: Clone Identity and Local Edits
+
+A clone folder that is not a git clone, or whose `origin` is not the configured `url`, SHALL be left as it is with a warning.
+A checkout that would overwrite a local edit SHALL fail as an update under R-EXTSKILL-075.
+
+### R-EXTSKILL-077: Allowed URLs
+
+A `url` SHALL be `https://`, `ssh://`, `file://`, or `user@host:path`.
+It SHALL NOT hold a password, contain whitespace or a control character, or start with a hyphen.
+It SHALL NOT name a user unless it is `ssh://` or the `user@host:path` form, because a token can sit in a user name.
+No message of the installer SHALL show the user name of a URL.
+
+### R-EXTSKILL-078: Plain Ref and Subdir
+
+A `ref` SHALL be a plain branch, tag, or commit name of letters, digits, `.`, `_`, `-`, and `/`, that does not start with `-` or `.`, and has no `..`, `//`, trailing `/` or `.`, or `.lock` ending.
+A `subdir` SHALL be a relative folder with no `..` and no backslash.
+
+### R-EXTSKILL-079: No Code From a Clone
+
+The installer SHALL NOT run any code that comes from a clone.
+Git SHALL run with hooks, the file monitor, and submodule recursion off, whatever the user's git configuration says, and the installer SHALL NOT initialize submodules.
+
+### R-EXTSKILL-080: Bounded Git Calls
+
+Every git call SHALL end after a fixed time limit, SHALL NOT prompt for credentials, and SHALL use only the https, ssh, and file protocols.
+
+### R-EXTSKILL-081: Links out of a Clone
+
+A skill, or a `subdir`, that leads outside its clone through a link SHALL be skipped with a warning.
+
+### R-EXTSKILL-082: Git Dry Run
+
+`--dry-run` SHALL NOT clone or fetch.
+It SHALL plan from the clones that exist and SHALL say which clones it would make.
+
+### R-EXTSKILL-083: Clones Are Never Deleted
+
+The installer SHALL NOT delete a clone, including one whose source the configuration no longer lists.
+
+### R-EXTSKILL-084: Configuration Errors Fetch Nothing
+
+With a configuration error under R-EXTSKILL-017, the installer SHALL NOT clone or fetch.
+
+### R-EXTSKILL-085: Fetch Flag
+
+The helper SHALL clone and update only when asked with `plan --fetch`, and both installers SHALL ask for it on every install that is not a dry run.
+
+### R-EXTSKILL-086: Open Security Choices Recorded
+
+The specification SHALL list the security-relevant choices of `url:` sources, with what is built for each and which the owner has answered.
+
+### R-EXTSKILL-087: Git Needed
+
+A `url:` source needs git.
+When git cannot run, a clone or update SHALL fail as R-EXTSKILL-075 says, and the install SHALL go on.
+
+### R-EXTSKILL-088: Default Branch and Update Reports
+
+A `url:` source without a `ref` SHALL follow the default branch of the repository, and no document SHALL recommend a `ref` to pin it.
+Whenever an install moves the checkout of a source to another commit, the helper SHALL print a `note` line of the plan, and both installers SHALL show it as an informational line, not a warning.
+The line SHALL give the source name, the old and new short commits, the number of commits the new checkout has that the old one lacked, and the subject of the newest commit.
+The subject SHALL have the user name of any URL removed before it is cut at 100 characters.
+When the old commit is not an ancestor of the new one, the line SHALL say "not a fast-forward: rewound" and the number of commits the new checkout dropped, and SHALL give no subject.
+When git fails after the checkout moved, the line SHALL give the two commits only, and SHALL NOT be a warning.
+A first clone and a dry run SHALL NOT be reported.

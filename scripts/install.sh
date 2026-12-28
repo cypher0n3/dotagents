@@ -450,7 +450,7 @@ install_external_skills() {
         return 0
     fi
     [ "$no_xorc" -eq 0 ] || plan_args+=(--no-xorc)
-    if [ "$dry_run" -eq 1 ]; then block_args+=(--dry-run); else plan_args+=(--record); fi
+    if [ "$dry_run" -eq 1 ]; then block_args+=(--dry-run); else plan_args+=(--fetch --record); fi
     private_planned=1
     plan="$(python3 "$helper" --repo "$repo_root" "${plan_args[@]}")" || status=$?
     # 2 is a problem the plan describes; with any other failure there is no plan.
@@ -459,6 +459,7 @@ install_external_skills() {
         path="${skills_dir}/${name}"
         case "$action" in
             warn) echo "  warning: ${name}" >&2 ;;
+            note) echo "  note: ${name}" ;;
             error | problem) echo "  error: ${name}" >&2 ;;
             skip)
                 echo "  warning: skipping skills/${name}: ${value}" >&2

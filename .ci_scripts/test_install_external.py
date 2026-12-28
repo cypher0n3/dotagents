@@ -12,6 +12,7 @@ from pathlib import Path
 from git_test_support import STRAY_NAMES, scrubbed_os_environ, write_strays
 from install_test_support import SKILL_TARGETS, LinkTestCase, tools_without_python
 from scratch_env import make_temp_dir
+from external_skills_test_support import Upstream
 
 START = "# >>> dotagents external skills (managed by the installer; do not edit)"
 END = "# <<< dotagents external skills"
@@ -129,9 +130,9 @@ class InstallExternalTest(LinkTestCase):
     def test_configuration_error_changes_nothing(self) -> None:
         self.configure(self.team_source())
         self.install()
-        self.configure("  - name: vendor\n    url: https://example.com/vendor.git\n")
+        self.configure("  - name: vendor\n    url: ftp://example.com/vendor.git\n")
         result = self.install()
-        self.assertIn("'url' sources are not supported yet", result.stderr)
+        self.assertIn("'url' must start with", result.stderr)
         self.assertIn("external skills were not changed", result.stderr)
         self.assertTrue((self.skills / "review").is_symlink())
         self.assertEqual(self.block(), ["/skills/review"])
@@ -199,6 +200,34 @@ class InstallExternalTest(LinkTestCase):
         self.install()
         self.assertEqual(len(list(copy.iterdir())), len(STRAY_NAMES) + 3)
         self.assertEqual(tool.resolve(), copy.resolve())
+
+    def test_a_git_source_is_cloned_updated_and_linked(self) -> None:
+        upstream = Upstream(make_temp_dir(self))
+        upstream.commit("first", "gamma")
+        data = self.home / "data"
+        self.env["XDG_DATA_HOME"] = str(data)
+        self.configure(f"  - name: vendor\n    url: {upstream.url}\n    subdir: skills\n")
+        clone = data / "dotagents/external/vendor"
+
+        result = self.install("--dry-run")
+        self.assertIn(f"would be cloned to {clone}", result.stderr)
+        self.assertFalse(clone.exists())
+
+        result = self.install()
+        self.assertIn(f"linked: {self.skills / 'gamma'} -> {clone / 'skills/gamma'}", result.stdout)
+        self.assertEqual(self.block(), ["/skills/gamma"])
+        self.assertNotIn("note: source vendor", result.stdout)
+        upstream.commit("second", "delta")
+        result = self.install()
+        self.assertRegex(result.stdout, r"  note: source vendor: updated \w+ -> \w+: 1 commit, newest: second")
+        self.assertNotIn("source vendor: updated", result.stderr)
+        self.assertIn(f"linked: {self.skills / 'delta'}", result.stdout)
+        self.assertEqual((self.home / ".claude/skills/delta").resolve(), (clone / "skills/delta").resolve())
+
+        upstream.bare.rename(upstream.bare.parent / "gone.git")
+        result = self.install()
+        self.assertIn("the earlier clone stays in use", result.stderr)
+        self.assertTrue((self.skills / "gamma").is_symlink())
 
     def test_without_python_external_skills_are_skipped(self) -> None:
         self.configure(self.team_source())

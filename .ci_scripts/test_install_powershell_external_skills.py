@@ -12,8 +12,8 @@ from scratch_env import make_temp_dir
 
 # The helper and the modules it and the agent generator import.
 COPIED = ("scripts/external_skills.py", "scripts/private_skills.py", "scripts/exclude_block.py",
-          "scripts/skill_copies.py", ".ci_scripts/generate_agents.py", ".ci_scripts/agent_front_matter.py",
-          ".ci_scripts/tracked_skills.py",
+          "scripts/skill_copies.py", "scripts/git_sources.py", ".ci_scripts/generate_agents.py",
+          ".ci_scripts/agent_front_matter.py", ".ci_scripts/tracked_skills.py",
           ".ci_scripts/agent_source.py", ".ci_scripts/agent_render.py")
 FLAGS = ("-NoStatusline", "-NoAttribution", "-NoHermes", "-NoXorc")
 
