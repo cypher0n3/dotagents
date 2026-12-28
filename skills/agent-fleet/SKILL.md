@@ -74,6 +74,7 @@ You may leave one inbox note for an envoy, updated while unread, giving how many
 Record any decision the owner gives you directly.
 Dispatch work only through the kind's goal-loop command, or a `TASK:` prompt for a kind with `goal_loop: false`; plain prompts are for acknowledgments, coordination, and close-outs.
 Every brief requires a report-back with artifact paths or commit hashes and evidence, and cites the definition of done in spec-bound lanes.
+Group related units into build-and-test batches per `references/dispatch-batching.md`.
 For an ephemeral seat, require the result file and fixed completion line from `references/fleet-lifetimes.md`; never read its pane as the result or completion proof.
 For a persistent or on-call seat, after dispatching, read the target pane three to five times about 30 seconds apart, then again 5 to 10 minutes later; silence is not receipt.
 Name every repository a task touches with `repos`, and mark a multi-repository task `lands_together: true`.
