@@ -57,6 +57,14 @@ type UserID string  // distinct from string; use ~string in a constraint to acce
 - **Accept interfaces, return structs**: callers depend on behavior; concrete returns aid clarity and evolution.
 - Add an interface only where the `senior-developer` skill allows a seam.
 
+## Contracts
+
+- HTTP APIs other than RPC services: write the OpenAPI 3 document first, and generate server and client types with `oapi-codegen` or `ogen`; never hand-write a type the contract defines.
+- RPC and messages: write Protobuf first, lint it and check breaking changes with `buf`, and generate code with `buf generate`, using `connect-go` for RPC.
+- Data and configuration files: define a JSON Schema for JSON or YAML input, or a schema suited to the format, and validate input against it on load.
+- On Go 1.24 or later, record the generators as `tool` directives in `go.mod`; on older toolchains, use a `tools.go` file with a build tag.
+  Keep them current, put a `//go:generate` line in a hand-written Go file of each package that holds generated code, commit the generated code, and fail CI when regenerating changes it.
+
 ## Values and Pointers
 
 - Use **values** by default.
