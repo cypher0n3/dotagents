@@ -41,6 +41,7 @@ These skills set the implementation and review bar for code changes.
 - [`engineering-principles`](engineering-principles/SKILL.md) - Applies good engineering principles and working preferences to coding, design, review, infrastructure, and tooling work.
 - [`senior-developer`](senior-developer/SKILL.md) - Enforces senior developer coding standards: simple readable code, spec compliance, testability, and strict coverage.
 - [`go-developer`](go-developer/SKILL.md) - Applies modern Go semantics, type safety, and secure secret handling when writing or refactoring Go.
+- [`python-developer`](python-developer/SKILL.md) - Applies modern Python practice, with separate rules for automation and agent tooling and for user applications.
 - [`python-test-automation`](python-test-automation/SKILL.md) - Guides writing Python functional and end-to-end tests that validate application behavior.
 - [`senior-go-dev-reviewer`](senior-go-dev-reviewer/SKILL.md) - Performs adversarial Go code review against specs, best practices, and production readiness.
 - [`code-review-precision`](code-review-precision/SKILL.md) - Keeps a review to the findings that are real and worth acting on.

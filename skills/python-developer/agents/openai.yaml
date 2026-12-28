@@ -1,0 +1,4 @@
+interface:
+  display_name: "Python Developer"
+  short_description: "Write modern, typed Python for tooling or apps"
+  default_prompt: "Use $python-developer to write or refactor this Python code to current standards."

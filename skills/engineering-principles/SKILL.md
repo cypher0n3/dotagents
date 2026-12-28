@@ -214,7 +214,7 @@ When principles conflict, resolve them in this order:
 - **Data:** PostgreSQL and SQLite; XDG paths for config, data, and state.
 - **Containers:** Prefer rootless Podman, and use Docker or Kubernetes only where the repository already runs them.
 - **IaC:** Default to Ansible, use Terraform only to bootstrap Ansible, and do not treat Terraform as a second source of truth.
-- **Python:** Keep CI and helper Python standard-library-only with offline unit tests.
+- **Python:** Follow `python-developer`, and keep CI and helper Python standard-library-only with offline unit tests.
 - **Shell:** Format with `shfmt -i 2 -ci` and check with shellcheck.
 
 ### Testing and CI
