@@ -282,6 +282,8 @@ A day given without a time SHALL mean the start of that day in UTC.
 
 `update` SHALL add text after the description with `--append-description`, alias `--description-append`, and before it with `--prepend-description`, alias `--description-prepend`, with a blank line between the new text and the existing description.
 A task with no description SHALL take the text as its description.
+Blank or whitespace-only text SHALL change nothing.
+Before the join, the existing description's trailing whitespace and the new text's surrounding whitespace SHALL be trimmed.
 Either switch given with `--description` SHALL exit with code 1 and change nothing.
 
 ### R-TODOS-049: List Field Editing
