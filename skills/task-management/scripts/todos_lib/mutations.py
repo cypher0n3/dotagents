@@ -189,10 +189,11 @@ def _update_scalar_fields(task: dict[str, Any], args: argparse.Namespace) -> lis
 
 def _extend_description(task: dict[str, Any], args: argparse.Namespace) -> list[str]:
     """Join --prepend-description before and --append-description after the description, a blank line between."""
-    before, after = _arg(args, "prepend_description"), _arg(args, "append_description")
+    before, after = (_arg(args, name) or "" for name in ("prepend_description", "append_description"))
+    before, after = before.strip(), after.strip()
     if not before and not after:
         return []
-    parts = [before, task.get("description"), after]
+    parts = [before, (task.get("description") or "").rstrip(), after]
     task["description"] = "\n\n".join(part for part in parts if part)
     return [f"description='{task['description']}'"]
 

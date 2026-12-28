@@ -37,7 +37,8 @@ def check_arguments(parser: argparse.ArgumentParser, args: argparse.Namespace) -
             parser.error(f"--blocked-reason sets status to blocked; it cannot be combined with --status {args.status}",
                          1)
         if args.description is not None and (
-                getattr(args, "append_description", None) or getattr(args, "prepend_description", None)):
+                getattr(args, "append_description", None) is not None
+                or getattr(args, "prepend_description", None) is not None):
             parser.error("--append-description and --prepend-description cannot be combined with --description", 1)
         try:
             if args.due:
