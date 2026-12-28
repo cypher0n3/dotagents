@@ -128,12 +128,12 @@ validate-doc-links:
 
 # Create a worktree for BRANCH from BASE, linked to the main checkout's CI tools.
 # DIR defaults to a sibling of the main checkout named <repo>_NAME; never inside the repository.
-[positional-arguments]
-wt-add NAME BRANCH BASE="upstream/main" DIR="":
+# Values arrive as environment variables ($-parameters), never interpolated into the shell.
+wt-add $NAME $BRANCH $BASE="upstream/main" $DIR="":
     #!/usr/bin/env bash
     set -euo pipefail
-    name="$1" branch="$2" base="$3" dir="$4"
-    main="$(git -C {{ quote(root_dir) }} worktree list --porcelain | sed -n '1s/^worktree //p')"
+    name="$NAME" branch="$BRANCH" base="$BASE" dir="$DIR"
+    main="$(git -C "{{ root_dir }}" worktree list --porcelain | sed -n '1s/^worktree //p')"
     [ -n "$dir" ] || dir="$(dirname "$main")/$(basename "$main")_$name"
     dir="$(python3 -c 'import os, sys; print(os.path.realpath(sys.argv[1]))' "$dir")"
     while read -r key tree; do
