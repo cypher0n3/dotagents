@@ -26,7 +26,7 @@ If those signals conflict or establish no target, ask rather than guessing or co
 1. Treat requirements as the source of truth, then technical specs, then current implementation, and read all three before planning.
 2. If requirements or specs are missing, ambiguous, or contradictory, stop and call out the gap.
 3. Plan only the work the user directed and the defects it discovers; a spec, review, or register entry is a finding, not a task, until the user directs it.
-4. Give each task exactly one focus area or feature, sized as one red-green-refactor cycle: one failing test or gate, one production change in one package or symbol family, one cleanup, one landing.
+4. Give each task exactly one focus area or feature, sized as one red-green-refactor cycle: one failing test or gate, one production change in one package or symbol family, one cleanup; it lands with its batch.
 5. Make each task self-contained, with its own Requirements and Specifications list, Discovery, Red, Green, Refactor, Testing, and Closeout.
 6. For code changes, use BDD/TDD: update behavior specs first, write failing tests, make the smallest change that passes them, refactor only when green, and add functional tests for user-facing or API-facing behavior.
 7. End each phase with a validation gate and an explicit hold point, such as "do not start the next task until this passes".
