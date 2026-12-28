@@ -220,6 +220,10 @@ Fake only what the real one cannot do in a test, such as fail on demand or fix t
 Expose `just ci` as the single full gate in every repository.
 Run checks and gates as the `just-ci` skill directs.
 
+### Build Services for Live Change
+
+When designing or building a long-running service or server, read [references/services.md](references/services.md) first.
+
 ### Configuration Precedence
 
 Most specific wins, always.
