@@ -62,7 +62,7 @@ def qualify(runner, target: str, agents: list[dict], fleet: FleetSelection) -> t
     if configured is not None:
         return name, configured
     ids = {str(row.get("id") or row.get("workspace_id")) for row in list_workspaces(runner)
-           if str(row.get("name", "")).casefold() == label.casefold()}
+           if str(row.get("label", "")).casefold() == label.casefold()}
     return name, [row for row in agents if str(row.get("workspace_id") or row.get("workspace") or
                                                str(row.get("pane_id", "")).split(":", 1)[0]) in ids]
 

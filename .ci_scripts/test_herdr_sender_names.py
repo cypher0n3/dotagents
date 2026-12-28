@@ -111,7 +111,7 @@ class SenderIntegrationTests(ReaderCase):
             {"pane_id": "w1:p9", "name": "ada", "agent": "codex"},
             {"pane_id": "w2:p2", "name": "wren", "agent": "claude"},
             {"pane_id": "w1:p1", "name": "coder", "agent": "claude"}])
-        herdr.workspaces = [{"id": "w1", "name": "Workers"}, {"id": "w2", "name": "FleetHome"}]
+        herdr.workspaces = [{"workspace_id": "w1", "label": "Workers"}, {"workspace_id": "w2", "label": "FleetHome"}]
         args = setup_arg_parser().parse_args(["prompt", "w1:p1", "--text", "hello", "--dry-run"])
         env = {**self.env, "AGENT_WORK_ROOT": str(self.work), "HERDR_ENV": "1", "HERDR_PANE_ID": "w1:p9"}
         with mock.patch.dict(os.environ, env, clear=True):
