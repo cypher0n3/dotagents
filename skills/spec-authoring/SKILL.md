@@ -33,6 +33,7 @@ Ask for direction when source documents conflict or when the user has not author
 - Keep one source of truth per contract and link to it.
 - Avoid introducing normative requirement obligations in specifications when repository policy reserves them for requirements.
 - Preserve compatibility constraints and edge cases from source requirements and existing contracts.
+- State only the intended state; no build status ("to build", "not yet implemented", "planned") or tags naming the task that asked for it.
 
 ## Structure Each Specification Item
 
