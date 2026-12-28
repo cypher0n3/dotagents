@@ -6,13 +6,16 @@ __pycache__/
 .cursor/
 .generated.*/
 generated/
+.markdownlint-repo
 .markdownlint-repo/
 .markdownlint-rules
 .markdownlint-rules/
 .pytest_cache/
 .tmp/
+.venv
 .venv/
 .vscode/
+node_modules
 node_modules/
 output/
 skills/synced/

@@ -27,7 +27,7 @@ setup: install-markdownlint venv
 
 # Local CI: everything that gates a merge in this repository. Agents are
 # generated first, so every later check sees the current generated files.
-ci: generate-agents docs-check validate-skills validate-agents validate-skills-spec lint-python test-python smoke-todos smoke-herdr-send test-powershell lint-sh lint-yaml
+ci: generate-agents scan-private docs-check validate-skills validate-agents validate-skills-spec lint-python test-python smoke-todos smoke-herdr-send test-powershell lint-sh lint-yaml
     @:
 
 # Generate every tool's agent files from agent_sources/ into generated/, which is not committed.
@@ -51,8 +51,21 @@ install-markdownlint:
         exit 1
     }
     command -v git >/dev/null 2>&1 || { echo "Error: git required."; exit 1; }
-    if [ ! -d "$REPO_DIR" ]; then
+    # A shared checkout named by DOCS_AS_CODE_TOOLS replaces the local clone; it is pulled when older than a day.
+    if [ -n "${DOCS_AS_CODE_TOOLS:-}" ]; then
+        REPO_DIR="$DOCS_AS_CODE_TOOLS"
+        [ -d "$REPO_DIR/markdownlint-rules" ] || {
+            echo "Error: DOCS_AS_CODE_TOOLS=$REPO_DIR holds no docs-as-code-tools checkout; clone $REPO_URL there or unset it." >&2
+            exit 1
+        }
+        stamp="$(git -C "$REPO_DIR" rev-parse --path-format=absolute --git-path FETCH_HEAD)"
+        if [ -z "$(find "$stamp" -mmin -1440 2>/dev/null)" ]; then
+            git -C "$REPO_DIR" pull --ff-only ||
+                echo "Warning: could not fast-forward $REPO_DIR; keeping its current rules." >&2
+        fi
+    elif [ ! -d "$REPO_DIR" ]; then
         git clone --depth 1 "$REPO_URL" "$REPO_DIR"
+        echo "Hint: set DOCS_AS_CODE_TOOLS to a shared docs-as-code-tools checkout to skip this clone in each repository." >&2
     else
         git -C "$REPO_DIR" fetch origin main
         git -C "$REPO_DIR" merge --ff-only origin/main ||
@@ -112,6 +125,84 @@ validate-skills-spec:
 # Validate relative Markdown links and heading anchors across the repository.
 validate-doc-links:
     @python3 "{{ root_dir }}/.ci_scripts/validate_doc_links.py" "{{ root_dir }}"
+
+# Create a worktree for BRANCH from BASE, linked to the main checkout's CI tools.
+# DIR defaults to a sibling of the main checkout named <repo>_NAME; never inside the repository.
+[positional-arguments]
+wt-add NAME BRANCH BASE="upstream/main" DIR="":
+    #!/usr/bin/env bash
+    set -euo pipefail
+    name="$1" branch="$2" base="$3" dir="$4"
+    main="$(git -C {{ quote(root_dir) }} worktree list --porcelain | sed -n '1s/^worktree //p')"
+    [ -n "$dir" ] || dir="$(dirname "$main")/$(basename "$main")_$name"
+    dir="$(python3 -c 'import os, sys; print(os.path.realpath(sys.argv[1]))' "$dir")"
+    while read -r key tree; do
+        [ "$key" = worktree ] || continue
+        case "$dir/" in "$tree"/*) echo "Error: $dir is inside the worktree $tree; pick a folder outside every worktree." >&2; exit 1 ;; esac
+    done < <(git -C "$main" worktree list --porcelain)
+    [ -e "$dir" ] && { echo "Error: $dir already exists." >&2; exit 1; }
+    [ -d "$main/.venv" ] || just --justfile "$main/justfile" venv
+    [ -e "$main/.markdownlint-rules" ] || just --justfile "$main/justfile" install-markdownlint
+    git -C "$main" worktree add "$dir" -b "$branch" "$base"
+    for shared in .venv .markdownlint-repo .markdownlint-rules node_modules; do
+        if [ -e "$main/$shared" ] && [ ! -e "$dir/$shared" ]; then ln -s "$main/$shared" "$dir/$shared"; fi
+    done
+    echo "$dir"
+
+# Fail when a committed file holds a home-folder path with a user name, or a private name from the pattern file.
+# Both scans print file names only, so a matching name is never shown.
+scan-private:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    cd "{{ root_dir }}"
+    # The private fork holds private names by design: skip on its CI and on a branch with commits from the private branch.
+    if [ -n "${GITLAB_CI:-}" ]; then echo "scan-private: skipped: private fork CI"; exit 0; fi
+    private="${PRIVATE_BRANCH:-origin/priv}"
+    if git rev-parse -q --verify "$private" >/dev/null && git rev-parse -q --verify upstream/main >/dev/null &&
+        [ -n "$(comm -12 <(git rev-list upstream/main..HEAD | sort) <(git rev-list upstream/main.."$private" | sort))" ]; then
+        echo "scan-private: skipped: this branch carries commits from $private"
+        exit 0
+    fi
+    mapfile -d '' files < <(git ls-files -z -co --exclude-standard)
+    # grep exits 1 for no match; anything higher is a read or pattern error and fails the scan.
+    list() {
+        local status=0 out
+        out=$(mktemp)
+        grep -lZE "$@" -- "${files[@]}" > "$out" || status=$?
+        [ "$status" -le 1 ] || { rm -f "$out"; echo "Error: scan-private could not read the files or the patterns." >&2; exit 2; }
+        listed=()
+        mapfile -d '' listed < "$out"
+        rm -f "$out"
+    }
+    # Test fixtures use made-up home folders; only the current user's own folder is a leak here, and the pattern file names the rest.
+    user="$(printf '%s' "${USER:-$(id -un)}" | sed 's/[][\\.^$*+?(){}|/]/\\&/g')"
+    home="/(home|Users)/$user(/|\\b)"
+    sample='^$'
+    list "$home"
+    hits=()
+    for f in "${listed[@]}"; do
+        found=$(grep -oE "$home/?" -- "$f") || { echo "Error: scan-private could not read $f." >&2; exit 2; }
+        if grep -qvE "$sample" <<<"$found"; then hits+=("$f"); fi
+    done
+    if [ "${#hits[@]}" -gt 0 ]; then
+        printf '%s\n' "${hits[@]}"
+        echo "Error: a home-folder path with a user name is committed in the files above." >&2
+        exit 1
+    fi
+    patterns="${PRIVATE_PATTERNS_FILE:-${XDG_CONFIG_HOME:-$HOME/.config}/agent-fleet/private-patterns.txt}"
+    if [ -f "$patterns" ]; then
+        list -f "$patterns"
+        if [ "${#listed[@]}" -gt 0 ]; then
+            printf '%s\n' "${listed[@]}"
+            echo "Error: a private name is committed in the files above." >&2
+            exit 1
+        fi
+    elif [ -n "${CI:-}" ]; then
+        echo "Error: scan-private: no pattern file in CI; set the PRIVATE_PATTERNS secret." >&2
+        exit 1
+    else
+        echo "scan-private: skipped: no pattern file at $patterns"
+    fi
 
 # Create .venv and install the Python lint tools from .ci_scripts/requirements-lint.txt.
 venv:
