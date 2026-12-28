@@ -35,9 +35,19 @@ jobs:
         run: git config --global --add safe.directory "$GITHUB_WORKSPACE"
       - name: Install the Agent Skills reference validator
         run: pip install --root-user-action=ignore --no-cache-dir skills-ref==0.1.1
+      - name: Write the private-name patterns
+        # The patterns live in an Actions secret and are never echoed; the scan prints file names only.
+        env:
+          PRIVATE_PATTERNS: ${{ secrets.PRIVATE_PATTERNS }}
+        run: |
+          if [ -n "$PRIVATE_PATTERNS" ]; then
+            patterns="$(mktemp)"
+            printf '%s\n' "$PRIVATE_PATTERNS" > "$patterns"
+            echo "PRIVATE_PATTERNS_FILE=$patterns" >> "$GITHUB_ENV"
+          fi
       # Agents are generated first, because nothing generated is committed.
       - name: Validate and test
-        run: just generate-agents validate-skills validate-skills-spec validate-agents validate-doc-links test-python-main smoke-todos smoke-herdr-send
+        run: just scan-private generate-agents validate-skills validate-skills-spec validate-agents validate-doc-links test-python-main smoke-todos smoke-herdr-send
 
   python-lint:
     name: Lint Python

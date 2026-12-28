@@ -18,7 +18,7 @@ noidle_captain = lib("noidle_captain")
 
 class HungMessageTests(unittest.TestCase):
     def test_long_names_and_paths_keep_the_action_and_complete_card_location(self) -> None:
-        name = "control-alpha-captain"
+        name = "example-fleet-captain"
         action = f"Check its pane, or run fleet_agents.py agent relaunch {name}"
         key = f"no-idle:{name}"
         ctx = SimpleNamespace(pane_bad={name: 0}, now=1200, policy=lib("policy").with_defaults({}))

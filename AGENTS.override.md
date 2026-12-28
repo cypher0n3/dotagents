@@ -18,6 +18,9 @@
 - Keep Python under [`.ci_scripts/`](./.ci_scripts/README.md), `scripts/`, and `skills/` standard library only, with an offline unit test beside each `.ci_scripts/` script; third-party lint tools belong only in `.ci_scripts/requirements-lint.txt`.
 - Put Python only under `.ci_scripts/`, `scripts/`, or `skills/`, where `just lint-python` checks it; split a file rather than weaken a lint threshold.
 - Keep [`.gitlab-ci.yml`](./.gitlab-ci.yml) and [`.github/workflows/ci.yml`](./.github/workflows/ci.yml) in sync.
+- Create a worktree with `just wt-add NAME BRANCH [BASE] [DIR]`, which links the main checkout's `.venv` and lint rules so `just ci` runs at once; `DIR` must lie outside every worktree.
+- When `DOCS_AS_CODE_TOOLS` is unset, offer once to clone `docs-as-code-tools` to a shared path and add `export DOCS_AS_CODE_TOOLS=<path>` to the user's shell profile; change the profile only with the user's OK.
+- When `scan-private` reports no pattern file, offer to create `~/.config/agent-fleet/private-patterns.txt` (one extended regex per line: hosts, private repos, agent and user names) with the user's names, and to set it as the repository's `PRIVATE_PATTERNS` Actions secret with `gh secret set PRIVATE_PATTERNS < <file>`; never print the patterns.
 - Do not run [`scripts/install.sh`](./scripts/install.sh) without direction; it changes symlinks in the user's home directory.
 - This repository does not use Gherkin feature files; requirements, specifications, and unit and functional tests are its acceptance layer.
 
