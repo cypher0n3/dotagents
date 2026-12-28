@@ -21,6 +21,7 @@ A specified but unbuilt capability is debt with a name, and a capability silentl
 Only the user defers scope.
 When the code proves the better design, change the contract on purpose so all three agree again.
 This holds for any contract, including a rulebook, a spec, or a plan.
+Define each interface between components (an API, a message, a file or configuration format) as a machine-readable contract before the code, using the best-supported contract tooling for the language, and generate or validate the code from that contract.
 
 ### Hold Everything to One High Bar
 
@@ -207,7 +208,7 @@ When principles conflict, resolve them in this order:
 
 ### Languages and Stack
 
-- **Languages:** Go or another type-safe, memory-safe, compiled language is primary for serious projects; Python for tests, E2E harnesses, and CI helpers; Bash for automation; Gherkin for acceptance specs; PowerShell where unavoidable.
+- **Languages:** Go or another type-safe, memory-safe, compiled language is primary for serious projects, with Rust where it gives a significant performance gain over Go, such as low-level systems work, not web applications; Python for tests, E2E harnesses, and CI helpers; Bash for automation; Gherkin for acceptance specs; PowerShell where unavoidable.
   Follow the repository's language when it already has one, and do not migrate a codebase unless the user asks.
 - **Go:** Follow `go-developer`, and build static binaries where survivability matters.
 - **Data:** PostgreSQL and SQLite; XDG paths for config, data, and state.
