@@ -153,6 +153,13 @@ def _add_field_args(cmd: argparse.ArgumentParser, update: bool) -> None:
     cmd.add_argument("--status", choices=STATUSES, help="Task status")
     cmd.add_argument("--priority", choices=PRIORITIES, help="Task priority")
     cmd.add_argument("--description", type=_free_text("--description"), help=f"Task description{clear}")
+    if update:
+        cmd.add_argument("--append-description", "--description-append", type=_free_text("--append-description"),
+                         metavar="TEXT", help="Add TEXT after the description, after a blank line; "
+                                              "sets it if there is none; not with --description")
+        cmd.add_argument("--prepend-description", "--description-prepend", type=_free_text("--prepend-description"),
+                         metavar="TEXT", help="Add TEXT before the description, before a blank line; "
+                                              "sets it if there is none; not with --description")
     cmd.add_argument("--blocked-reason", type=_free_text("--blocked-reason"),
                      help=f"Reason the task is blocked; sets status to blocked{clear}")
     cmd.add_argument("--due", help=f"Due date, YYYY-MM-DD{clear}")
