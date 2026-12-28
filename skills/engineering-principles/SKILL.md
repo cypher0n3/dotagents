@@ -82,6 +82,11 @@ Prefer open-source, local-first, and self-hostable software wherever possible.
 Upgrade in place over a rebuild, extract reusable libraries, and repair what you have before replacing it.
 Plan around real constraints instead of assuming ideal conditions.
 
+### Track Current Versions
+
+Track current releases instead of pinning versions, so each update picks up fixes and security patches.
+Pin a version only when the user asks for it.
+
 ## Making Decisions
 
 ### Decide From a Short Set of Options
