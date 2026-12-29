@@ -5,6 +5,7 @@ from __future__ import annotations
 import re
 import sys
 from pathlib import Path
+from typing import TextIO
 
 from . import fleet_config
 from .errors import ArgumentError, DecisionLogError
@@ -48,6 +49,19 @@ class Context(fleet_config.ToolContext):
         if caller.name is not None:
             recorder["agent"] = caller.name
         return recorder
+
+    def applied_by(self, stderr: TextIO) -> str:
+        """Return who applies an interim ruling: the resolved agent, else the herdr pane, else `outside herdr`.
+
+        The resolver's notes on skipped sources go to stderr.
+        """
+        try:
+            caller = fleet_config.resolve_caller(self.fleet, self.env, self.cwd)
+        except fleet_config.FleetConfigError as error:
+            raise self.error(str(error)) from error
+        for note in caller.notes:
+            print(note, file=stderr)
+        return caller.name or self.env.get("HERDR_PANE_ID") or OUTSIDE_HERDR
 
 
 def derive_log_id(name: str) -> str:

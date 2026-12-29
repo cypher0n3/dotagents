@@ -14,12 +14,15 @@ from typing import Any
 from . import option_refs
 from .errors import ArgumentError, DecisionLogError
 
-STATUSES = ("open", "answered", "withdrawn", "superseded")
-TYPES = ("decision", "question")
+STATUSES = ("open", "interim", "answered", "withdrawn", "superseded")
+TYPES = ("decision", "question", "ruling")
+# The statuses of a card nobody has resolved: it is listed by default and still blocks its work.
+UNRESOLVED = ("open", "interim")
 TIMESTAMP_FORMAT = "%Y-%m-%dT%H:%M:%SZ"
 # The order a card's keys are written in.
-CARD_KEYS = ("letter", "type", "key", "session", "ask", "parent", "follows", "question", "context", "owner",
-             "options", "option_history", "recommendation", "silent_default", "status", "requester", "blocks",
+CARD_KEYS = ("letter", "type", "key", "session", "ask", "parent", "follows", "question", "statement", "evidence",
+             "scope", "tags", "ruling", "context", "owner", "options", "option_history", "recommendation",
+             "silent_default", "status", "interim", "requester", "blocks",
              "created", "historical", "recorded_at", "answer", "revisions", "closed")
 _LETTER = re.compile(r"[A-Z]+")
 _DURATION = re.compile(r"^(\d+)([mhd])$")
@@ -66,6 +69,7 @@ class NewCard:
     blocks: list[str] = field(default_factory=list)
     key: str | None = None
     at: str | None = None
+    supersedes: list[str] = field(default_factory=list)
 
 
 def timestamp(moment: datetime) -> str:
@@ -158,7 +162,9 @@ def card_answers(card: dict[str, Any]) -> list[dict[str, Any]]:
 
 
 def card_rulings(card: dict[str, Any]) -> list[int]:
-    """Return every ruling number a card holds."""
+    """Return every ruling number a card holds: a ruling card's own, or those of its answers."""
+    if card["type"] == "ruling":
+        return [card["ruling"]] if "ruling" in card else []
     return [answer["ruling"] for answer in card_answers(card) if "ruling" in answer]
 
 
@@ -186,10 +192,10 @@ def require(data: dict[str, Any], letter: str) -> tuple[str, dict[str, Any]]:
     return found
 
 
-def require_open(data: dict[str, Any], letter: str) -> dict[str, Any]:
-    """Return the open card holding letter, or raise DecisionLogError."""
+def require_open(data: dict[str, Any], letter: str, *, interim: bool = False) -> dict[str, Any]:
+    """Return the open card holding letter, or raise DecisionLogError; interim also takes an interim card."""
     _, card = require(data, letter)
-    if card["status"] != "open":
+    if card["status"] != "open" and not (interim and card["status"] == "interim"):
         raise DecisionLogError(f"Card {letter} is {card['status']}, not open")
     return card
 
@@ -218,7 +224,7 @@ def add_card(data: dict[str, Any], new: NewCard, now: datetime, notes: list[str]
     """Open a card, or report the open card that already holds new.key; return the add result."""
     if new.key is not None:
         for card in data["open"]:
-            if card["status"] == "open" and card.get("key") == new.key:
+            if card["status"] in UNRESOLVED and card.get("key") == new.key:
                 return {"letter": card["letter"], "created": False}
     new.choices.options = option_refs.clean_texts(new.choices.options, notes)
     if new.key is None:
@@ -227,6 +233,7 @@ def add_card(data: dict[str, Any], new: NewCard, now: datetime, notes: list[str]
                 notes.append("returned the existing card, which already holds this request")
                 return {"letter": card["letter"], "created": False}
     card = _build_card(data, new, next_letter(data), now, notes)
+    supersede_cards(data, new.supersedes, card["letter"], now)
     data["open"].append(card)
     result = {"letter": card["letter"], "created": True}
     if "ask" in card:
@@ -340,8 +347,8 @@ def promote_card(data: dict[str, Any], letter: str, choices: Choices, now: datet
 
 def close_card(data: dict[str, Any], letter: str, reason: str, superseded_by: str | None,
                now: datetime) -> dict[str, Any]:
-    """Withdraw an open card, or mark it superseded by another card; return the card."""
-    card = require_open(data, letter)
+    """Withdraw an open or interim card, or mark it superseded by another card; return the card."""
+    card = require_open(data, letter, interim=True)
     closed = {"reason": reason}
     if superseded_by is not None:
         if superseded_by == letter:
@@ -354,9 +361,26 @@ def close_card(data: dict[str, Any], letter: str, reason: str, superseded_by: st
     return card
 
 
+def supersede_cards(data: dict[str, Any], letters: list[str], replacement: str, now: datetime) -> None:
+    """Mark each named open, interim, or answered ruling card superseded by replacement.
+
+    A refusal leaves every card as it was.
+    """
+    targets = []
+    for letter in dict.fromkeys(letters):
+        _, card = require(data, letter)
+        if card["status"] not in UNRESOLVED and not (card["type"] == "ruling" and card["status"] == "answered"):
+            raise DecisionLogError(f"Card {letter} is {card['status']}, not open")
+        targets.append(card)
+    for card in targets:
+        card["status"] = "superseded"
+        card["closed"] = {"reason": f"Superseded by {replacement}", "superseded_by": replacement,
+                          "at": timestamp(now)}
+
+
 def close_by_key(data: dict[str, Any], key: str, reason: str, now: datetime) -> list[str]:
     """Withdraw every open card holding key; return their letters, possibly none."""
-    letters = [card["letter"] for card in data["open"] if card["status"] == "open" and card.get("key") == key]
+    letters = [card["letter"] for card in data["open"] if card["status"] in UNRESOLVED and card.get("key") == key]
     for letter in letters:
         close_card(data, letter, reason, None, now)
     return letters
@@ -365,7 +389,7 @@ def close_by_key(data: dict[str, Any], key: str, reason: str, now: datetime) -> 
 def archive_cards(data: dict[str, Any], letters: list[str]) -> list[str]:
     """Move the named resolved cards, or every resolved card, to the answered section."""
     if not letters:
-        letters = [card["letter"] for card in data["open"] if card["status"] != "open"]
+        letters = [card["letter"] for card in data["open"] if card["status"] not in UNRESOLVED]
     moving = [_archivable(data, letter) for letter in letters]
     for card in moving:
         data["open"].remove(card)
@@ -377,7 +401,7 @@ def _archivable(data: dict[str, Any], letter: str) -> dict[str, Any]:
     section, card = require(data, letter)
     if section == "answered":
         raise DecisionLogError(f"Card {letter} is already archived")
-    if card["status"] == "open":
+    if card["status"] in UNRESOLVED:
         raise DecisionLogError(f"Card {letter} is still open")
     return card
 
@@ -388,7 +412,7 @@ def check_card(data: dict[str, Any], letter: str) -> tuple[dict[str, Any], int]:
     if found is None:
         return {"letter": letter, "exists": False}, CHECK_MISSING
     _, card = found
-    code = CHECK_OPEN if card["status"] == "open" else CHECK_RESOLVED
+    code = CHECK_OPEN if card["status"] in UNRESOLVED else CHECK_RESOLVED
     return {"letter": letter, "exists": True, "status": card["status"]}, code
 
 
@@ -423,7 +447,7 @@ def default_statuses(filters: dict[str, Any]) -> list[str]:
     if filters.get("statuses"):
         return filters["statuses"]
     named = any(filters.get(name) is not None for name in ("ruling", "session", "key"))
-    return ["all"] if named else ["open"]
+    return ["all"] if named else list(UNRESOLVED)
 
 
 def _matches(card: dict[str, Any], filters: dict[str, Any], now: datetime) -> bool:
@@ -443,33 +467,46 @@ def _matches(card: dict[str, Any], filters: dict[str, Any], now: datetime) -> bo
 
 
 def _search_text(card: dict[str, Any]) -> str:
-    parts = [card["question"], card.get("context", ""), card.get("key", ""), card.get("answer", {}).get("note", "")]
+    parts = [card.get("question", ""), card.get("context", ""), card.get("key", ""),
+             card.get("answer", {}).get("note", ""), card.get("statement", ""), card.get("scope", "")]
     parts.extend(option["text"] for option in card.get("options", []))
+    parts.extend(card.get("tags", []))
+    parts.append(card.get("evidence", {}).get("quote", ""))
     return "\n".join(parts)
 
 
 def changed_at(card: dict[str, Any]) -> str:
     """Return the current answer/closing recording time, or creation time for an open card."""
-    if card["status"] == "answered":
+    if card["status"] == "answered" and "answer" in card:
         return card["answer"]["at"]
     if card["status"] in ("withdrawn", "superseded"):
         return card["closed"]["at"]
+    if card["status"] == "interim":
+        return card["interim"]["at"]
     return card["created"]
 
 
 def _summary(section: str, card: dict[str, Any], now: datetime) -> dict[str, Any]:
     summary = {"letter": card["letter"], "type": card["type"]}
     summary.update({name: card[name] for name in ("session", "ask", "owner") if name in card})
-    summary.update(status=card["status"], section=section, question=card["question"], changed_at=changed_at(card))
+    summary.update(status=card["status"], section=section)
+    if card["type"] == "ruling":
+        summary.update({name: card[name] for name in ("statement", "scope", "tags") if name in card})
+    else:
+        summary["question"] = card["question"]
+    summary["changed_at"] = changed_at(card)
     summary.update({name: card[name] for name in ("historical", "recorded_at") if name in card})
     deadline = card.get("silent_default", {}).get("deadline")
     if deadline is not None:
         summary["deadline"] = deadline
     answer = card.get("answer", {})
-    if "ruling" in answer:
-        summary["ruling"] = answer["ruling"]
-    if answer:
-        summary["quote"] = answer["evidence"]["quote"]
+    if card["type"] == "ruling":
+        summary.update(quote=card["evidence"]["quote"], ruling=card["ruling"])
+    else:
+        if "ruling" in answer:
+            summary["ruling"] = answer["ruling"]
+        if answer:
+            summary["quote"] = answer["evidence"]["quote"]
     if is_overdue(card, now):
         summary["overdue"] = True
     return summary

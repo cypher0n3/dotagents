@@ -9,7 +9,7 @@ from datetime import datetime, timedelta, timezone
 from typing import Any
 
 from . import option_refs
-from .cards import TIMESTAMP_FORMAT, reorder, require, timestamp
+from .cards import TIMESTAMP_FORMAT, UNRESOLVED, reorder, require, timestamp
 from .errors import ArgumentError, DecisionLogError
 
 # Clock skew allowed between the operator's words and this machine; later evidence is refused.
@@ -39,10 +39,12 @@ def answer_card(data: dict[str, Any], letter: str, answer: Answer, now: datetime
     one only when answer.operator says the evidence quotes the operator.
     """
     _, card = require(data, letter)
+    if card["type"] == "ruling":
+        raise DecisionLogError(f"Card {letter} is {card['status']}, not open")
     _check_state(card, letter, answer.revise)
     if answer.option is None and answer.note is None and answer.option_text is None:
         raise ArgumentError("An answer needs --option or --note")
-    _check_evidence_time(answer.evidence["when"], now)
+    check_evidence_time(answer.evidence["when"], now)
     option = _answer_option(card, answer, now, notes)
     recorded: dict[str, Any] = {name: value for name, value in
                                 (("option", option), ("note", answer.note), ("by", answer.by))
@@ -55,6 +57,8 @@ def answer_card(data: dict[str, Any], letter: str, answer: Answer, now: datetime
     recorded["evidence"] = dict(answer.evidence)
     recorded["recorded_by"] = dict(answer.recorded_by)
     recorded["at"] = timestamp(now)
+    if card["status"] == "interim":
+        recorded["interim_result"] = "confirmed" if option == card["interim"]["option"] else "overturned"
     if answer.revise:
         card["revisions"] = [*card.get("revisions", []), card["answer"]]
     card["status"] = "answered"
@@ -63,7 +67,7 @@ def answer_card(data: dict[str, Any], letter: str, answer: Answer, now: datetime
     return card
 
 
-def _check_evidence_time(when: str, now: datetime) -> None:
+def check_evidence_time(when: str, now: datetime) -> None:
     """Refuse an evidence time that is not a UTC timestamp or is more than EVIDENCE_SKEW after now."""
     try:
         given = datetime.strptime(when, TIMESTAMP_FORMAT).replace(tzinfo=timezone.utc)
@@ -78,7 +82,7 @@ def _check_state(card: dict[str, Any], letter: str, revise: bool) -> None:
         raise DecisionLogError(f"Card {letter} is {card['status']}; --revise needs an answered card")
     if not revise and card["status"] == "answered":
         raise DecisionLogError(f"Card {letter} is already answered; pass --revise to record a new answer")
-    if not revise and card["status"] != "open":
+    if not revise and card["status"] not in UNRESOLVED:
         raise DecisionLogError(f"Card {letter} is {card['status']}, not open")
 
 

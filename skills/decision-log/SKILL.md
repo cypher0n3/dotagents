@@ -1,6 +1,6 @@
 ---
 name: decision-log
-description: Keep a YAML log of lettered decisions an operator owes, open questions, and unfixed review findings, with recommendations, silent defaults, numbered rulings, and answer history. Use this skill when work needs an operator decision, an open question, or an unfixed review finding recorded, checked, or answered.
+description: Keep a YAML log of lettered decisions an operator owes, open questions, and unfixed review findings, with recommendations, silent defaults, numbered rulings, standing and interim rulings, and answer history. Use this skill when work needs an operator decision, an open question, or an unfixed review finding recorded, checked, or answered.
 ---
 
 # Decision Log
@@ -48,7 +48,7 @@ The tool assigns the card's letter, and letters are never reused.
 
 ## Checking and Answering
 
-- Before asking again, run `list --status answered --search TEXT` for a recorded ruling.
+- Before asking again, run `list --status answered --search TEXT` for a recorded ruling; ruling cards appear there too.
 - Run `check LETTER` to confirm a cited blocker: exit 0 means open, 3 means resolved (the blocker is stale), and 4 means no such card.
   Exit 1 is an error to report; never read it as "no blocker".
 - Run `list --status answered --since WHEN` for recent answers, archived cards included; `--since` and `--until` take a timestamp, a UTC date, or a duration ago such as `24h`, combine with other filters, and match each card's `changed_at`.
@@ -62,5 +62,13 @@ The tool assigns the card's letter, and letters are never reused.
 - Withdraw a card with `close LETTER --reason TEXT`, or replace it with `--superseded-by LETTER`.
 - After an answer lands, re-check everything the card blocks, then run `archive` to move resolved cards to the answered section.
 - Run `show LETTER`, `show <log-id>:<number>`, or `show --ruling N` for a whole card, and `COMMAND --help` for every option.
+
+## Standing and Interim Rulings
+
+- Record a standing operator ruling given outside any card with `add "STATEMENT" --type ruling --evidence QUOTE`, plus `--evidence-where`, `--evidence-when`, `--scope TEXT`, and `--tag TAG` as they apply; it takes the next ruling number and is cited `<log-id>:<number>`.
+  Quote the operator exactly; a ruling card without a verbatim quote is refused.
+- Replace a ruling or an answered card with `add ... --supersedes LETTER`; the old card moves to `superseded` and keeps its number.
+- When you must act before the owner answers, record your own ruling with `interim LETTER --option OPTION --reason TEXT`; the card stays open and still blocks, and the owner's later answer marks it `confirmed` or `overturned`.
+- Run `export --rulings` for every ruling in number order as Markdown.
 
 See `assets/decision-log-schema.json` for the file's JSON Schema.
