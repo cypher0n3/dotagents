@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
-from . import admiral_role, quartermaster_role
+import sys
+
+from . import admiral_role, fleet_config, quartermaster_role
 from .agent_target import Target
 from .errors import FleetError
 from .herdr import caller_pane, seat_on
@@ -32,19 +34,43 @@ def authorized(io, found: list, fleet: str, name: str, *, action: str, captains_
         raise FleetError(f"caller pane {pane} has no herdr agent name, so it cannot be identified; "
                          f"name it with: herdr agent rename {pane} <your agent name>")
     loaded = policy(io, fleet)
+    actor = seat_actor(io, who)
     quartermaster = quartermaster_role.resolve_role_holder(loaded, io.env, io.home) if loaded else None
     permitted = captains_allowed([captain["name"] for captain in (loaded or {}).get("captains", [])])
     allowed = {item.casefold() for item in permitted}
     if quartermaster:
         allowed.add(quartermaster.casefold())
     admiral = admiral_role.name(loaded or {})
-    if who.name.casefold() == name.casefold():
+    if actor.casefold() == name.casefold():
         raise FleetError(self_refusal([*permitted, quartermaster, admiral], action, name))
     if admiral:
         allowed.add(admiral.casefold())
-    if who.name.casefold() in allowed:
-        return who.name
+    if actor.casefold() in allowed:
+        return actor
     raise FleetError(refusal(permitted, quartermaster, action, name))
+
+
+def seat_actor(io, who) -> str:
+    """Return the seat's name, refusing when another caller source names a different agent.
+
+    The live seat is the pane's answer, so the resolver checks only AGENT_FLEET_AGENT and the agent folder, and no
+    second herdr call runs. Those sources may agree with the seat, but never widen what the pane alone allows,
+    including when the seat's name is not in the agents map.
+    """
+    try:
+        config = fleet_config.load(io.env, io.cwd)
+        others = {key: value for key, value in io.env.items() if key != "HERDR_PANE_ID"}
+        resolved = fleet_config.resolve_caller(config, others, io.cwd)
+    except fleet_config.FleetConfigError as error:
+        raise FleetError(str(error)) from error
+    for note in resolved.notes:
+        print(note, file=getattr(io, "err", None) or sys.stderr)
+    seat = config.entry_key(who.name) or who.name
+    if resolved.name is not None and resolved.name.casefold() != seat.casefold():
+        named = ", ".join(f"{source} names {value!r}" for source, value in resolved.sources.items())
+        raise FleetError(f"caller pane is seat {who.name!r}, but {named}; the pane decides who acts, "
+                         "so fix the source that is wrong")
+    return who.name
 
 
 def policy(io, fleet: str) -> dict | None:

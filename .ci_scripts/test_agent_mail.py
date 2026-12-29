@@ -3,6 +3,7 @@
 
 from __future__ import annotations
 
+import importlib
 import json
 import os
 import subprocess
@@ -18,6 +19,7 @@ mail = lib("mail")
 mail_cli = lib("mail_cli")
 herdr = lib("herdr")
 yaml_lite = lib("yamlio").yaml_lite
+caller = importlib.import_module("fleet_config.caller")
 
 SCRIPT = SCRIPTS / "agent_mail.py"
 NOW = 1_797_585_000.0  # 2026-12-18T09:10:00Z
@@ -462,6 +464,35 @@ class DeliverTests(MailCase):
         self.assertEqual(mail.front_matter("no front matter"), (None, "no front matter"))
         self.assertEqual(mail.front_matter("---\nunclosed"), (None, "---\nunclosed"))
         self.assertEqual(mail.front_matter("---\n- a\n---\nx"), (None, "---\n- a\n---\nx"))
+
+
+class CallerSourceTests(MailCase):
+    """current_agent reads every caller source through the shared resolver (skills/_lib/fleet_config/caller.py)."""
+
+    def test_the_environment_names_an_agent_outside_its_folder(self) -> None:
+        self.send("builder-1", "--from", "fleetlead", "--text", "x")
+        self.env["AGENT_FLEET_AGENT"] = "builder-1"
+        code, out, err = self.mail("list")
+        self.assertEqual(code, 0, err)
+        self.assertIn("Note: defaulted AGENT to builder-1", err)
+        self.assertEqual(len(yaml_lite.loads(out)["items"]), 1)
+
+    def test_the_environment_and_the_agent_folder_disagree_and_are_refused(self) -> None:
+        self.cwd = self.work / "agents" / "fleetlead"
+        self.env["AGENT_FLEET_AGENT"] = "builder-1"
+        code, _, err = self.mail("list")
+        self.assertEqual(code, 2)
+        self.assertIn("the caller sources disagree", err)
+        self.assertIn("AGENT_FLEET_AGENT: builder-1", err)
+        self.assertIn("agent folder: FleetLead", err)
+
+    def test_a_note_prints_when_herdr_cannot_name_the_pane(self) -> None:
+        self.env["HERDR_PANE_ID"] = "w1:p1"
+        with mock.patch.object(caller.shutil, "which", return_value=None):
+            code, _, err = self.mail("list")
+        self.assertEqual(code, 2)
+        self.assertIn("Note: herdr could not name pane w1:p1; skipped", err)
+        self.assertIn("no inbox", err)
 
 
 if __name__ == "__main__":

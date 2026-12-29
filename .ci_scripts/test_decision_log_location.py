@@ -93,6 +93,27 @@ class ContextTests(LogTestCase):
             with self.subTest(env=env, cwd=cwd):
                 self.assertEqual(self.context(env, cwd).recorded_by(), expected)
 
+    def test_recorded_by_takes_the_agent_from_the_environment(self) -> None:
+        cases = (
+            ({"AGENT_FLEET_AGENT": "captain"}, self.inside, {"pane": "outside herdr", "agent": "captain"}),
+            ({"AGENT_FLEET_AGENT": "Captain"}, self.inside, {"pane": "outside herdr", "agent": "captain"}),
+        )
+        for env, cwd, expected in cases:
+            with self.subTest(env=env):
+                self.assertEqual(self.context(env, cwd).recorded_by(), expected)
+
+    def test_recorded_by_refuses_disagreeing_caller_sources(self) -> None:
+        (self.fleet / "agents" / "coder").mkdir()
+        (self.fleet / "agents" / "fleet-config.yaml").write_text(
+            "agents:\n  captain:\n    purpose: Captains.\n    kind: pi\n"
+            "  coder:\n    purpose: Code.\n    kind: pi\n", encoding="utf-8")
+        with self.assertRaises(errors.DecisionLogError) as raised:
+            self.context({"AGENT_FLEET_AGENT": "coder"}, self.fleet / "agents" / "captain").recorded_by()
+        message = str(raised.exception)
+        self.assertIn("the caller sources disagree", message)
+        self.assertIn("AGENT_FLEET_AGENT: coder", message)
+        self.assertIn("agent folder: captain", message)
+
 
 class CliLocationTests(LogTestCase):
     def run_in(self, cwd: Path, *argv: str, env: dict | None = None) -> subprocess.CompletedProcess:

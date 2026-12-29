@@ -66,9 +66,18 @@ class Call:
         return key
 
     def current_agent(self) -> str | None:
-        """Return the agent whose folder the current directory is in, or None."""
-        found = self.config.infer_agent(self.io.cwd)
-        return mail.match_key(self.config, found) if found else None
+        """Return the agent every caller source names, or None when no source answers.
+
+        Sources that disagree are a usage error; a source that cannot answer is skipped with a note.
+        """
+        try:
+            caller = fleet_config.resolve_caller(self.config, self.io.env, self.io.cwd)
+        except fleet_config.FleetConfigError as error:
+            self.usage(str(error))
+            return None
+        for note in caller.notes:
+            print(note, file=self.io.err)
+        return mail.match_key(self.config, caller.name) if caller.name else None
 
 
 def build_parser() -> cli_tolerance.TolerantParser:

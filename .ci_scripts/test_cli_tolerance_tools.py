@@ -93,6 +93,7 @@ class DecisionLogDefaultTests(LogTestCase):
         self.assertEqual(err, "Note: read --choice as --option\nNote: read a as A\n"
                               "Note: defaulted --evidence-where to herdr pane p_9\n"
                               "Note: defaulted --evidence-when to 2026-12-11T10:00:00Z\n"
+                              "Note: herdr could not name pane p_9; skipped\n"
                               "Note: read a as option A\n")
         answer = self.ok("show", "A")["card"]["answer"]
         self.assertEqual(answer["evidence"],
