@@ -1,0 +1,7 @@
+# Lock files beside shared records (agent-fleet Locked Writes).
+*.lock
+*.lock.break
+# Agent inboxes, which hold mail, not tracked work.
+_inbox/
+# Scratch output an agent writes while working.
+tmp/
