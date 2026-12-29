@@ -149,3 +149,27 @@ def _agent_entries(directory: Path) -> list[Path]:
         if previous != entry:
             raise FleetConfigError(f"duplicate agent folders: {previous} and {entry}")
     return found
+
+
+def homes_named(work_root: Path, agents_file: str, root: str, name: str) -> list[tuple[Path, Path | None]]:
+    """Return (home, lane folder) for every existing home of the agent name, agents file or not.
+
+    A home sits at the template name component, directly or in one `+lane` folder under the same parent, followed
+    by the rest of the template's directory part. Unlike discover, only the name folder must exist. A result with
+    several homes is for the caller to refuse.
+    """
+    parts = _directory_parts(agents_file, root)
+    at = next(index for index, part in enumerate(parts) if part in NAME_TOKENS)
+    bases = [work_root]
+    for part in parts[:at]:
+        bases = [found[0] for base in bases if (found := _entries(base, part)) and found[0].is_dir()]
+    folders: list[tuple[Path, Path | None]] = []
+    for base in bases:
+        for entry in _entries(base):
+            if entry.name.startswith("+"):
+                folders.extend((peer, entry) for peer in _entries(entry)
+                               if not peer.name.startswith(("+", "-")) and peer.name.casefold() == name.casefold())
+            elif not entry.name.startswith("-") and entry.name.casefold() == name.casefold():
+                folders.append((entry, None))
+    rest = "/".join(parts[at + 1:])
+    return [(resolve(folder, rest) if rest else folder, lane) for folder, lane in folders]

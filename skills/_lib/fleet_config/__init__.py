@@ -7,7 +7,7 @@ from __future__ import annotations
 
 from .caller import Caller, resolve as resolve_caller
 from .discovery import ConfigPlaces, config_places
-from .identity import Identity, fleet_name, resolve as resolve_identity
+from .identity import Identity, fleet_name, resolve as resolve_identity, role_of
 from .layout import FleetConfigError, FleetSelectionError
 from .meta import MetaSettings
 from .roles import load_roles
@@ -21,6 +21,7 @@ from .loader import (CONFIG_NAME, FleetConfig, check_config_path, check_document
 __all__ = ["FleetSelectionError", "check_legacy", "CONFIG_NAME", "FleetConfig", "FleetConfigError", "check_config_path",
            "check_document", "load",
            "writable_path", "prepare_inbox", "ConfigPlaces", "config_places",
-           "MetaSettings", "load_roles", "fleet_name", "Identity", "resolve_identity", "rename_key", "repair_names",
+           "MetaSettings", "load_roles", "fleet_name", "Identity", "resolve_identity", "role_of", "rename_key",
+           "repair_names",
            "ToolContext",
            "unique_named", "ROUTINE_WORK", "captain_name", "standalone_captain", "Caller", "resolve_caller"]

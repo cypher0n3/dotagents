@@ -297,7 +297,7 @@ def _finish_inboxes(io, api: Api, plan: Plan, old_inbox: Path) -> None:
         new_inbox.parent.mkdir(parents=True, exist_ok=True)
         old_inbox.rename(new_inbox)
     for name in (plan.peer, *plan.new_peers):
-        config.ensure_inbox(name, io.err)
+        config.ensure_inbox(name, io.err, create_home=True)
 
 
 def _rewrite_board(io, fleet: str, api: Api, plan: Plan) -> None:
@@ -370,7 +370,7 @@ def _rename_plan(io, args, fleet: str, api: Api, loaded: tuple) -> Plan:
     if any(str(entry.get("lane", "")).casefold() == new.casefold() for entry in entries.values()):
         raise FleetError(f"new name {new!r} equals a lane name; a lane may not share an agent's name")
     lane = str(entries[source].get("lane", "")).lower()
-    new_home = config.root_dir() / f"+{lane}" / new.lower() if lane else config.home(new)
+    new_home = config.root_dir() / f"+{lane}" / new.lower() if lane else config.planned_home(new)
     plan = Plan(source=source, old=source, peer=new, lane=lane, homes=(config.home(source), new_home),
                 new_peers=[], files=(_board_path(io, fleet, config), _watch_path(io, fleet)))
     _plan_move(config, plan)

@@ -44,7 +44,7 @@ def _configured_target(runner, name: str, fleet: str, agents: list[dict],
 def in_home(config: fleet_config.FleetConfig, name: str, seat: dict) -> bool:
     """Return whether a live seat runs in the configured home of the agent named name, not a foreign namesake's."""
     key = config.entry_key(name)
-    return bool(key and seat.get("cwd") and Path(seat["cwd"]).resolve() == config.home(key).resolve())
+    return bool(key and seat.get("cwd") and Path(seat["cwd"]).resolve() == config.planned_home(key).resolve())
 
 
 def qualify(runner, target: str, agents: list[dict], fleet: FleetSelection) -> tuple[str, list[dict]]:

@@ -55,7 +55,7 @@ def _fleet_place(config: fleet_config.FleetConfig, fleet: str, todos: str) -> Pl
         names.setdefault(name.casefold(), name)
     return Place(fleet, config.data_dir() / "decisions.yaml", log_root,
                  root / todos if todos else config.data_dir() / "todos.yaml",
-                 {name: config.inbox_dir(name) for name in sorted(names.values(), key=str.casefold)})
+                 {name: config.planned_inbox_dir(name) for name in sorted(names.values(), key=str.casefold)})
 
 
 def _user_place(env: Mapping[str, str], cwd: Path) -> Place:

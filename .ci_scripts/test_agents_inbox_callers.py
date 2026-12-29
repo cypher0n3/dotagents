@@ -1,4 +1,4 @@
-"""Known-agent home and inbox completion at each fleet entry point (R-PEER-010)."""
+"""Known-agent inbox completion at each fleet entry point, which never creates a missing home (R-PEER-010)."""
 
 import contextlib
 import io
@@ -32,11 +32,21 @@ class InboxCallerTests(ReaderCase):
         self.assertTrue((self.inbox / "read").is_dir())
         self.assertEqual((self.inbox / ".gitignore").read_text(), "*\n")
 
-    def test_daemon_wake_write_completes_known_home_and_inbox(self):
+    def test_daemon_wake_write_completes_the_inbox_of_a_known_home(self):
+        self.home.mkdir()
         path = lib("wakefile").write_wake(self.inbox, "id", "WAKE: review\n")
         self.assertEqual(path.read_text(), "WAKE: review\n")
         self.assert_complete()
-        self.assertEqual(self.notes.getvalue().count("Note: created"), 4)
+        self.assertEqual(self.notes.getvalue().count("Note: created"), 3)
+        self.assertNotIn(f"Note: created {self.home}\n", self.notes.getvalue())
+
+    def test_daemon_writes_refuse_a_known_agent_without_a_home_and_create_nothing(self):
+        before = sorted(self.work.rglob("*"))
+        for write, args in ((lib("wakefile").write_wake, ("id", "text")), (lib("alerts").write_alert, ("key", 1, "t"))):
+            with self.subTest(write=write.__name__), self.assertRaisesRegex(
+                    fleet_config.FleetConfigError, r"no folder for agent 'coder'.*fleet_agents\.py add"):
+                write(self.inbox, *args)
+        self.assertEqual(sorted(self.work.rglob("*")), before)
 
     def test_daemon_alert_write_completes_existing_inbox(self):
         self.inbox.mkdir(parents=True)
@@ -73,8 +83,7 @@ class InboxCallerTests(ReaderCase):
 
     def assert_untouched(self, err: str):
         self.assertFalse(self.home.exists())
-        for path in (self.home, self.inbox, self.inbox / "read", self.inbox / ".gitignore"):
-            self.assertIn(f"Note: would create {path}", err)
+        self.assertIn("Note: no folder for agent coder", err)
         self.assertNotIn("Note: created", err)
 
     def test_audit_reports_missing_known_home_without_creating_it(self):
@@ -101,7 +110,8 @@ class InboxCallerTests(ReaderCase):
             module.main(["agent", "check", "--fleet", "demo"], edges)
         self.assert_untouched(err.getvalue())
 
-    def test_kickoff_completes_known_home_and_hides_ignore_file(self):
+    def test_kickoff_completes_known_inbox_and_hides_ignore_file(self):
+        self.home.mkdir()
         module = lib("kickoff")
         out, err = io.StringIO(), io.StringIO()
         edges = module.Io(self.env, self.home, lib("herdr").Herdr(FakeHerdrRun()), lib("hygiene").git_runner,
@@ -113,6 +123,7 @@ class InboxCallerTests(ReaderCase):
         self.assertEqual(document["inbox"]["unread"], [])
 
     def test_herdr_send_completes_known_agent_inbox(self):
+        self.home.mkdir()
         checks = import_lib("herdr_lib.checks")
         runner = mock.Mock()
         runner.run.return_value = {"result": {"agents": [
@@ -122,10 +133,22 @@ class InboxCallerTests(ReaderCase):
         self.assert_complete()
 
     def test_herdr_send_dry_run_does_not_create_paths(self):
+        self.home.mkdir()
         checks = import_lib("herdr_lib.checks")
         runner = mock.Mock()
         runner.run.return_value = {"result": {"agents": [
             {"pane_id": "w1:p1", "name": "coder", "agent": "codex"}]}}
         with mock.patch.object(checks.Path, "cwd", return_value=self.work):
             checks.resolve_target(runner, "coder", None, None, dry_run=True)
-        self.assertFalse(self.home.exists())
+        self.assertFalse(self.inbox.exists())
+
+    def test_herdr_send_refuses_a_known_agent_without_a_home_and_creates_nothing(self):
+        checks = import_lib("herdr_lib.checks")
+        runner = mock.Mock()
+        runner.run.return_value = {"result": {"agents": [
+            {"pane_id": "w1:p1", "name": "coder", "agent": "codex"}]}}
+        for dry_run in (False, True):
+            with self.subTest(dry_run=dry_run), mock.patch.object(checks.Path, "cwd", return_value=self.work):
+                with self.assertRaisesRegex(import_lib("herdr_lib.errors").SendError, "no folder for agent 'coder'"):
+                    checks.resolve_target(runner, "coder", None, None, dry_run=dry_run)
+            self.assertFalse(self.home.exists())

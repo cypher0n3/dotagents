@@ -123,7 +123,7 @@ class TrustBeforeExitTests(TrustFileCase):
 class TrustTests(RealRunCase):
     def home_of(self, name: str) -> Path:
         """Return the configured on-disk agent home."""
-        return lib("workroot").config_for(self.env, self.work, work_root=self.work).home(name).resolve()
+        return lib("workroot").config_for(self.env, self.work, work_root=self.work).planned_home(name).resolve()
 
     def write_settings(self, home: Path, listed: bool) -> None:
         """Write an isolated Antigravity workspace trust record."""

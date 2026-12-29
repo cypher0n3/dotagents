@@ -34,7 +34,7 @@ class SwitchRunCase(RealRunCase):
         self.old.mkdir()
 
     def configured_home(self) -> Path:
-        return lib("workroot").config_for(self.env, self.work, work_root=self.work).home("Coder")
+        return lib("workroot").config_for(self.env, self.work, work_root=self.work).planned_home("Coder")
 
     def claude(self, trusted: list[Path]) -> Path:
         self.write_config(config_text("Coder", "claude"))

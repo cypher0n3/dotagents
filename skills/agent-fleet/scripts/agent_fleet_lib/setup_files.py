@@ -127,7 +127,7 @@ def check_inboxes(layout: Layout, settings: Settings, dry_run: bool, report: Rep
     for name in settings.agents:
         notes = io.StringIO()
         try:
-            inbox = layout.config.ensure_inbox(name, notes, dry_run)
+            inbox = layout.config.ensure_inbox(name, notes, dry_run, create_home=True)
         except (fleet_config.FleetConfigError, OSError) as error:
             report.add("inboxes", name, WRONG, f"refused: {error}")
             continue

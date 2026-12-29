@@ -87,10 +87,10 @@ def resolve(config, sender: str | None, seat: Mapping | None, workspaces: Sequen
     if fleet is None:
         raise FleetConfigError("cannot derive fleet from the workspace; pass --from NAME@FLEET")
     names.require_name(fleet)
-    return Identity(name, fleet, _role(config, name))
+    return Identity(name, fleet, role_of(config, name))
 
 
-def _role(config, name: str) -> str | None:
+def role_of(config, name: str) -> str | None:
     """Find the configured job, retaining only the established legacy name fallbacks."""
     role = config.entries.get(name, {}).get("role")
     if role is None and not any("role" in entry for entry in config.entries.values()):

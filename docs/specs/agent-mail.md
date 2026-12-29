@@ -26,7 +26,7 @@ Each inbox holds:
 - `.gitignore`, holding the single line `*`, so mail is never committed.
 
 The tool creates missing paths through the shared reader's [Missing Inboxes](fleet-config.md#missing-inboxes) rule, which resolves and checks every path first, refusing an escape from the agent root, including through a symlink.
-It then creates, in this order, whatever is missing: the agent folder, `_inbox/`, `read/`, and `.gitignore`, and prints `Note: created <path>` for each.
+It finds the agent's existing home by name and then creates, in this order, whatever is missing: `_inbox/`, `read/`, and `.gitignore`, and prints `Note: created <path>` for each; it never creates the agent's home, and refuses a known agent with no home or two, naming the candidates.
 Existing files, including an existing `.gitignore`, are left unchanged; an existing inbox missing `read/` or `.gitignore` gets them added, with a Note each.
 This applies to `send`, to `list`, and to `read` and `delete` for any agent in the map.
 
@@ -91,10 +91,12 @@ A full file name given as the id, with `.md` or `-wake.md`, is read as the id, w
 
 ## Commands
 
-Traces To: R-MAIL-001, R-MAIL-006, R-MAIL-008, R-MAIL-010
+Traces To: R-MAIL-001, R-MAIL-006, R-MAIL-008, R-MAIL-010, R-MAIL-011
 
 - `send AGENT --text TEXT` or `send AGENT --file PATH` writes the message and prints its `id` and `path`.
   `--subject TEXT` is optional.
+  It then sends the recipient a notice through the safe-send gate naming the sender, the subject, and the path, and prints `notified: true`, or `notified: false` with `notify_reason`; a notice that cannot be sent never fails or undoes the delivery, and a busy recipient's notice is kept for later delivery.
+  `--no-notify` sends no notice; an envoy recipient gets none unless `--notify-envoy` is given, and the two switches together are a usage error; a dry run sends nothing.
   `--text` follows [Escaped Line Breaks](cli-tolerance.md#escaped-line-breaks); `--file` copies the file's text.
   Exactly one of the two is required, and empty text is refused.
 - `list [AGENT]` prints the unread items of the inbox, oldest first.
@@ -143,6 +145,7 @@ Traces To: R-MAIL-007
 When `herdr_send.py prompt` has content over the 2000-character limit of [Safe-Send Integration](agent-fleet.md#safe-send-integration), measured on its delivery path after line breaks are folded where that path folds them, it no longer leaves the file to the sender.
 It runs the tool's send path in-process, through `herdr_lib/long_message.py`, which imports `agent_fleet_lib.mail` from the agent-fleet skill beside the herdr skill.
 The recipient retains the target's resolved `<name>@<fleet>` identity and inbox configuration through placement; an unresolved recipient fleet is refused before writing a message or reusing a local namesake's pointer.
+When the recipient's seat is verified in its home in the loaded configuration, that fleet is used whatever workspace the sender's pane is in, so a sender outside the fleet's workspace, such as an envoy, reaches the inbox; otherwise the sender's workspace decides.
 The sender is the full `<name>@<fleet>` identity resolved from `--from` or its pane-derived default under [Sender Names](fleet-roles.md#sender-names), and the text keeps its line breaks, a carriage return read as a line feed.
 It then sends `REPORT: <path>` with the path the send path returned, in place of the content.
 The old `<date>-<sender>-<topic>.md` name carried a topic, which would become the subject; `herdr_send.py` has no topic, so these messages have no subject.
@@ -167,8 +170,8 @@ Traces To: R-MAIL-009
 
 The owner settled these questions before the tool was built.
 
-- Missing agent folders: the shared reader creates the folder too, for any tool, rather than only `agent_mail.py`, so there is one rule; the owner sometimes spawns agents by hand.
-  This reversed the earlier rule that a missing agent folder is a setup finding, never created as an inbox repair.
+- Missing agent folders: no tool creates an agent's home except the commands that create or move an agent and setup's repair; the shared reader finds the home by name and refuses a missing one.
+  This reversed the rule that the shared reader creates a missing folder for any tool, after a send created a stray folder for an agent whose real home was in a lane folder; agents name only the agent and the tools route.
 - Reading another agent's mail: anyone may, as anyone may list it, rather than only the owner unless `--agent` is given.
 - `.gitignore` in an existing inbox: added with a Note, so no inbox is ever committed by accident, rather than only in inboxes the tool creates.
 - Old `<date>-<sender>-<topic>.md` files: listed as messages, rather than left out, since nothing is lost.
