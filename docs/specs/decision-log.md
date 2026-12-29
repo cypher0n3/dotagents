@@ -306,12 +306,12 @@ It is for backfill only, and the switch's help says so.
 
 A key lets an automated requester open a card once and close it later without tracking the letter.
 
-- At most one card with status `open` or `interim` may hold a given key.
+- At most one card with status `open` or `interim`, or answered ruling card, may hold a given key.
 - `add --key KEY` with an open or interim card already holding that key changes nothing and reports the existing card.
 - A key on a resolved card does not block a new card with the same key, so a condition that clears and recurs opens a fresh card.
 - An interim card is not resolved: it holds its key as an open card does.
 - `close --key KEY` closes every open or interim card holding the key.
-- A ruling card holds its key for good: `add --type ruling --key KEY` with a ruling card already holding that key changes nothing and reports the existing card.
+- An answered ruling card holds its key until a later card supersedes it: `add --type ruling --key KEY` with an answered ruling card already holding that key changes nothing and reports the existing card.
 - `add` without `--key` follows [Retried Commands](cli-tolerance.md#retried-commands), which return an open card that already holds the same request.
 
 The fleet-monitor daemon's `stuck-input` card uses a key naming the fleet and the stuck draft, so it opens one card per stuck draft and closes that card itself once the captain's input box is empty, as the [fleet-monitor daemon](agent-fleet.md#fleet-monitor-daemon) requires.
@@ -482,7 +482,7 @@ The tool checks what the schema subset cannot express:
 - Letters are unique across both sections.
 - A card holds both `historical` and `recorded_at`, or neither.
 - Ruling numbers are unique, and none exceeds `meta.last_ruling`.
-- At most one open or interim card holds each key.
+- At most one open or interim card, or answered ruling card, holds each key.
 - A card's `answer` appears only when it is answered and not a ruling card, `revisions` only beside an `answer`, and `closed` only when it is withdrawn or superseded.
 - A ruling card holds a statement, a non-empty evidence quote, and a ruling number, has status `answered` or `superseded`, and holds none of `question`, `options`, `recommendation`, and `answer`; no other card holds a ruling-card field.
 - A card holds an `interim` mapping, naming one of its options, when its status is `interim` or an answer holds `interim_result`, and otherwise only when it is withdrawn or superseded.

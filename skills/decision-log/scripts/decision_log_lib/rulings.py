@@ -30,7 +30,7 @@ def add_ruling(data: dict[str, Any], new: NewRuling, now: datetime) -> dict[str,
     """Record a ruling card, or report the ruling card that already holds new.key; return the add result."""
     if new.key is not None:
         for _, card in all_cards(data):
-            if card["type"] == "ruling" and card.get("key") == new.key:
+            if card["type"] == "ruling" and card["status"] == "answered" and card.get("key") == new.key:
                 return {"letter": card["letter"], "created": False}
     check_evidence_time(new.evidence["when"], now)
     letter = next_letter(data)

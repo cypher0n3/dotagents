@@ -443,6 +443,8 @@ def _check_ruling_arguments(parser: TolerantParser, args: argparse.Namespace, no
     others = {"--option": args.option, "--recommend": args.recommend, "--reason": args.reason,
               "--owner": args.owner, "--context": args.context, "--default": args.default,
               "--deadline": args.deadline}
+    others.update({"--session": args.session, "--parent": args.parent, "--follows": args.follows,
+                   "--blocks": args.blocks, "--requester": args.requester})
     for switch, value in others.items():
         if value:
             parser.error(f"{switch} is not allowed with --type ruling", 1)

@@ -17,7 +17,7 @@ SCHEMA = json.loads(SCHEMA_PATH.read_text(encoding="utf-8"))
 SECTIONS = ("open", "answered")
 # The fields only a ruling card holds, and the ones it must not.
 RULING_FIELDS = ("statement", "evidence", "scope", "tags", "ruling")
-NOT_RULING_FIELDS = ("question", "options", "recommendation", "answer")
+NOT_RULING_FIELDS = ("question", "options", "recommendation", "silent_default", "answer")
 
 
 def load(path: Path) -> dict[str, Any]:
@@ -72,13 +72,18 @@ def _check_rules(data: dict[str, Any]) -> None:
             if card["letter"] in letters:
                 raise DecisionLogError(f"Duplicate letter: {card['letter']}")
             letters.add(card["letter"])
-            if card["status"] in UNRESOLVED and "key" in card:
+            if _holds_key(card) and "key" in card:
                 if card["key"] in open_keys:
                     raise DecisionLogError(f"Two open cards hold key: {card['key']}")
                 open_keys.add(card["key"])
     cards = {card["letter"]: card for section in SECTIONS for card in data[section]}
     for card in cards.values():
         _check_links(card, cards)
+
+
+def _holds_key(card: dict[str, Any]) -> bool:
+    """Return whether the card's key is taken: it is unresolved, or it is an answered ruling card."""
+    return card["status"] in UNRESOLVED or (card["type"] == "ruling" and card["status"] == "answered")
 
 
 def _check_links(card: dict[str, Any], cards: dict[str, dict[str, Any]]) -> None:

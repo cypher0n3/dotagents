@@ -76,6 +76,18 @@ class RulingAddTests(LogTestCase):
         self.assertEqual(self.ok(*RULING, "--key", "k"), {"letter": "A", "created": False})
         self.assertEqual(self.path.read_bytes(), before)
 
+    def test_key_is_free_again_after_the_ruling_card_is_superseded(self) -> None:
+        self.ok(*RULING, "--key", "k")
+        self.ok("add", "New.", "--type", "ruling", "--evidence", "e", "--evidence-where", "w", "--evidence-when",
+                "2026-12-11T09:00:00Z", "--supersedes", "A")
+        self.assertEqual(self.ok(*RULING, "--key", "k"), {"letter": "C", "created": True})
+
+    def test_ruling_flags_of_other_cards_are_usage_errors(self) -> None:
+        for flags in (("--session", "s"), ("--parent", "A"), ("--follows", "A"), ("--blocks", "t1"),
+                      ("--requester", "captain")):
+            with self.subTest(flags=flags):
+                self.arg_fails(*RULING, *flags, message=flags[0])
+
     def test_at_makes_a_historical_ruling_card(self) -> None:
         self.ok(*RULING, "--at", "2026-12-01T08:00:00Z")
         card = self.data()["open"][0]
@@ -228,6 +240,27 @@ class RulingCheckTests(LogTestCase):
         for name, changes in cases.items():
             with self.subTest(name=name), self.assertRaises(Exception):
                 store.validate(self.broken(**changes))
+
+    def test_a_silent_default_is_refused(self) -> None:
+        with self.assertRaises(Exception):
+            store.validate(self.broken(silent_default={"text": "d"}))
+
+    def test_two_answered_ruling_cards_may_not_share_a_key(self) -> None:
+        data = self.broken(key="k")
+        data["open"].append({**data["open"][0], "letter": "B", "ruling": 2})
+        data["meta"]["last_ruling"] = 2
+        with self.assertRaises(Exception):
+            store.validate(data)
+        data["open"][1]["status"] = "superseded"
+        data["open"][1]["closed"] = {"reason": "r", "superseded_by": "A", "at": "2026-12-11T10:00:00Z"}
+        store.validate(data)
+
+    def test_an_answered_ruling_and_an_open_card_may_not_share_a_key(self) -> None:
+        self.add()
+        data = self.broken(key="k")
+        data["open"][1]["key"] = "k"
+        with self.assertRaises(Exception):
+            store.validate(data)
 
     def test_ruling_fields_are_refused_on_other_types(self) -> None:
         self.add()
