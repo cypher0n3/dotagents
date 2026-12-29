@@ -117,8 +117,12 @@ class RealRunCase(unittest.TestCase):
         self.pane = ''
 
     def write_config(self, text: str = MAP) -> None:
-        """Write the fleet map exercised by the command."""
+        """Write the fleet map exercised by the command, and give each agent a home as `agent add` would."""
         self.path.write_text(text, encoding='utf-8')
+        agents = self.work / 'agents'
+        for name in yaml_lite.loads(text).get('agents', {}):
+            if not any(path.name.casefold() == name.casefold() for path in agents.iterdir()):
+                (agents / name.lower()).mkdir()
 
     def write_registry(self) -> None:
         """Write the backend registry used by the custom-launch tests."""
@@ -161,7 +165,7 @@ class RealRunCase(unittest.TestCase):
             values['screen'] = screen
         self.configure_stub(kind, **values)
         config = lib('workroot').config_for(self.env, self.work, work_root=self.work)
-        directory = cwd or config.home(name)
+        directory = cwd or config.planned_home(name)
         directory.mkdir(parents=True, exist_ok=True)
         before = {row['pane_id'] for row in self.rows('pane')}
         self.session.command(['tab', 'create', '--workspace', self.session.workspace,

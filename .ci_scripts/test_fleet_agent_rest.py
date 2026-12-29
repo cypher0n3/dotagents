@@ -88,24 +88,25 @@ class NameClearTests(RealRunCase):
 
 
 class HomeTests(RealRunCase):
-    def test_launch_creates_the_agent_home_before_opening_a_tab(self) -> None:
+    def test_launch_refuses_a_missing_agent_home_and_creates_nothing(self) -> None:
         self.write_config()
         previous = Path(self.home_path)
         shutil.rmtree(previous)
-        home = previous.with_name("implementer")
         code, _out, err = self.command("agent", "launch", "Implementer")
-        self.assertEqual((code, err), (0, ""))
-        self.assertTrue(home.is_dir())
-        created = next(call for call in self.calls() if call[:2] == ["tab", "create"])
-        self.assertEqual(flag(created, "--cwd"), str(home))
+        self.assertEqual(code, 1)
+        self.assertIn("no folder for agent 'Implementer'", err)
+        self.assertIn("fleet_agents.py add", err)
+        self.assertFalse(previous.exists())
+        self.assertFalse(previous.with_name("implementer").exists())
+        self.assertEqual([call for call in self.calls() if call[:2] == ["tab", "create"]], [])
 
     def test_a_home_outside_the_agent_root_is_refused(self) -> None:
         layout = "root: agents\nlayout:\n  agents_file: \"outside/{Name}/AGENTS.md\"\n"
         self.write_config(MAP.replace("root: agents\n", layout, 1))
+        (self.work / "outside" / "Implementer").mkdir(parents=True)
         code, _out, err = self.command("agent", "launch", "Implementer")
         self.assertEqual(code, 1)
         self.assertIn(str(self.work / "outside" / "Implementer"), err)
-        self.assertFalse((self.work / "outside" / "Implementer").exists())
         self.assertEqual([call for call in self.calls() if call[:2] == ["tab", "create"]], [])
 
     def test_launch_uses_the_on_disk_agent_root(self) -> None:

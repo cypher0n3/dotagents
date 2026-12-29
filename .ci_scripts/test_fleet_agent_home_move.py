@@ -29,7 +29,7 @@ class HomeMoveTests(RealRunCase):
         self.old.mkdir()
 
     def home_of(self) -> Path:
-        return lib("workroot").config_for(self.env, self.work, work_root=self.work).home("Coder").resolve()
+        return lib("workroot").config_for(self.env, self.work, work_root=self.work).planned_home("Coder").resolve()
 
     def store(self, folder: Path) -> Path:
         return self.home / ".claude" / "projects" / session_move.folder_slug(folder)
