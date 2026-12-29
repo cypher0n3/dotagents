@@ -53,13 +53,14 @@ def authorized(io, found: list, fleet: str, name: str, *, action: str, captains_
 def seat_actor(io, who) -> str:
     """Return the seat's name, refusing when another caller source names a different agent.
 
-    The pane source answers from the live seat itself, so no second herdr call runs; AGENT_FLEET_AGENT or the
-    agent folder may agree with the seat, but never widen what the pane alone allows, including when the seat's
-    name is not in the agents map.
+    The live seat is the pane's answer, so the resolver checks only AGENT_FLEET_AGENT and the agent folder, and no
+    second herdr call runs. Those sources may agree with the seat, but never widen what the pane alone allows,
+    including when the seat's name is not in the agents map.
     """
     try:
         config = fleet_config.load(io.env, io.cwd)
-        resolved = fleet_config.resolve_caller(config, io.env, io.cwd, pane_name=lambda pane: who.name)
+        others = {key: value for key, value in io.env.items() if key != "HERDR_PANE_ID"}
+        resolved = fleet_config.resolve_caller(config, others, io.cwd)
     except fleet_config.FleetConfigError as error:
         raise FleetError(str(error)) from error
     for note in resolved.notes:

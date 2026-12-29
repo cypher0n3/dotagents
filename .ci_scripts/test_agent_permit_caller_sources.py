@@ -39,9 +39,8 @@ class PermitSourceTests(unittest.TestCase):
         with self.assertRaises(lib("errors").FleetError) as caught:
             lib("agent_permit").caller(self.io(AGENT_FLEET_AGENT="coder"), target, [seat], "alpha", action="stop")
         message = str(caught.exception)
-        self.assertIn("the caller sources disagree", message)
-        self.assertIn("AGENT_FLEET_AGENT: coder", message)
-        self.assertIn("herdr pane w1:p1: captain", message)
+        self.assertIn("caller pane is seat 'captain'", message)
+        self.assertIn("AGENT_FLEET_AGENT names 'coder'", message)
 
     def test_the_agent_folder_naming_another_agent_than_the_seat_is_refused(self) -> None:
         seat = SimpleNamespace(name="captain", pane="w1:p1")
@@ -50,9 +49,8 @@ class PermitSourceTests(unittest.TestCase):
         with self.assertRaises(lib("errors").FleetError) as caught:
             lib("agent_permit").caller(io, target, [seat], "alpha", action="stop")
         message = str(caught.exception)
-        self.assertIn("the caller sources disagree", message)
-        self.assertIn("agent folder: coder", message)
-        self.assertIn("herdr pane w1:p1: captain", message)
+        self.assertIn("caller pane is seat 'captain'", message)
+        self.assertIn("agent folder names 'coder'", message)
 
     def test_env_agreeing_with_the_seat_keeps_the_seat(self) -> None:
         seat = SimpleNamespace(name="captain", pane="w1:p1")
