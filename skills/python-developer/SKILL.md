@@ -19,9 +19,15 @@ description: Applies modern Python practice, with separate rules for automation 
 - Raise specific exceptions, never a bare `except:`; catch only what you handle.
 - Keep secrets out of arguments, logs, and exceptions.
 
+## Contracts
+
+- Data and file formats: define each format once as a Pydantic model and generate its JSON Schema from the model; fail CI when a committed schema differs from its model or rejects its example.
+  Automation and agent tooling uses the models only in development and CI and reads the generated schemas with the standard library; a user application validates with the models at run time.
+- Functions: state preconditions and postconditions as PEP 316 docstring contracts (`pre:`, `post:`, `inv:`) or leading `assert` statements, and run CrossHair over them in CI; a user application may use `icontract` decorators instead, which CrossHair also checks.
+
 ## Automation and Agent Tooling
 
-- Standard library only, with no install step; the script works from any working directory and finds its own files relative to `Path(__file__).resolve().parent`.
+- Standard library only at run time, with no install step (CI and development checks may use other packages); the script works from any working directory and finds its own files relative to `Path(__file__).resolve().parent`.
 - Small files with one job each, a `main()` that returns an exit code, and `argparse` for switches.
 - Offline unit tests beside each script, with full line and branch coverage.
 - Lint with the repository's own tools, and never add a suppression.

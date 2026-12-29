@@ -22,6 +22,8 @@ Only the user defers scope.
 When the code proves the better design, change the contract on purpose so all three agree again.
 This holds for any contract, including a rulebook, a spec, or a plan.
 Define each interface between components (an API, a message, a file or configuration format) as a machine-readable contract before the code, using the best-supported contract tooling for the language, and generate or validate the code from that contract.
+State each public function's preconditions, postconditions, and invariants as contracts that the gate checks with the language's best-supported verification tooling, so a broken contract fails CI instead of surfacing in use.
+Tools that only CI and developers run, for generation, checking, or verification, may add dependencies that the shipped code may not.
 
 ### Hold Everything to One High Bar
 
@@ -214,7 +216,7 @@ When principles conflict, resolve them in this order:
 - **Data:** PostgreSQL and SQLite; XDG paths for config, data, and state.
 - **Containers:** Prefer rootless Podman, and use Docker or Kubernetes only where the repository already runs them.
 - **IaC:** Default to Ansible, use Terraform only to bootstrap Ansible, and do not treat Terraform as a second source of truth.
-- **Python:** Follow `python-developer`, and keep CI and helper Python standard-library-only with offline unit tests.
+- **Python:** Follow `python-developer`, and keep shipped helper Python standard-library-only, with offline unit tests; CI and development checks may use other packages.
 - **Shell:** Format with `shfmt -i 2 -ci` and check with shellcheck.
 
 ### Testing and CI
