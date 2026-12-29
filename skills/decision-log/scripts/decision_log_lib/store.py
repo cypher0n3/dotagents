@@ -9,12 +9,15 @@ from pathlib import Path
 from typing import Any
 
 from . import file_repair, locked_file, schema_lite, yaml_lite
-from .cards import card_answers, card_rulings
+from .cards import UNRESOLVED, card_answers, card_rulings
 from .errors import DecisionLogError
 
 SCHEMA_PATH = Path(__file__).resolve().parents[2] / "assets" / "decision-log-schema.json"
 SCHEMA = json.loads(SCHEMA_PATH.read_text(encoding="utf-8"))
 SECTIONS = ("open", "answered")
+# The fields only a ruling card holds, and the ones it must not.
+RULING_FIELDS = ("statement", "evidence", "scope", "tags", "ruling")
+NOT_RULING_FIELDS = ("question", "options", "recommendation", "answer")
 
 
 def load(path: Path) -> dict[str, Any]:
@@ -69,7 +72,7 @@ def _check_rules(data: dict[str, Any]) -> None:
             if card["letter"] in letters:
                 raise DecisionLogError(f"Duplicate letter: {card['letter']}")
             letters.add(card["letter"])
-            if card["status"] == "open" and "key" in card:
+            if card["status"] in UNRESOLVED and "key" in card:
                 if card["key"] in open_keys:
                     raise DecisionLogError(f"Two open cards hold key: {card['key']}")
                 open_keys.add(card["key"])
@@ -101,7 +104,7 @@ def _check_card(card: dict[str, Any], section: str) -> None:
         raise DecisionLogError(f"Card {letter} is archived but still open")
     if ("historical" in card) != ("recorded_at" in card):
         raise DecisionLogError(f"Card {letter} must hold both historical and recorded_at, or neither")
-    if ("answer" in card) != (status == "answered"):
+    if ("answer" in card) != (status == "answered" and card["type"] != "ruling"):
         raise DecisionLogError(f"Card {letter} must hold an answer exactly when it is answered")
     if ("closed" in card) != (status in ("withdrawn", "superseded")):
         raise DecisionLogError(f"Card {letter} must hold closed exactly when it is withdrawn or superseded")
@@ -111,12 +114,21 @@ def _check_card(card: dict[str, Any], section: str) -> None:
         raise DecisionLogError(f"Card {letter} holds revisions but no answer")
     _check_type(card)
     _check_options(card)
+    _check_interim(card)
 
 
 def _check_type(card: dict[str, Any]) -> None:
     """A decision needs options, a recommendation, a silent default, and numbered rulings; a question needs an
     owner and context and has no silent default."""
     letter = card["letter"]
+    if card["type"] == "ruling":
+        _check_ruling_card(card)
+        return
+    stray = [name for name in RULING_FIELDS if name in card]
+    if stray:
+        raise DecisionLogError(f"Card {letter} is not a ruling but holds {', '.join(stray)}")
+    if "question" not in card:
+        raise DecisionLogError(f"Card {letter} lacks question")
     if card["type"] == "decision":
         missing = [name for name in ("options", "recommendation", "silent_default") if name not in card]
         if missing:
@@ -129,6 +141,38 @@ def _check_type(card: dict[str, Any]) -> None:
         raise DecisionLogError(f"Question {letter} lacks {', '.join(missing)}")
     if "silent_default" in card:
         raise DecisionLogError(f"Question {letter} has a silent default; promote it to a decision first")
+
+
+def _check_ruling_card(card: dict[str, Any]) -> None:
+    """A ruling card holds a statement, evidence, and a ruling number, is answered or superseded, and holds no
+    question, options, recommendation, or answer."""
+    letter = card["letter"]
+    missing = [name for name in ("statement", "evidence", "ruling") if name not in card]
+    if missing:
+        raise DecisionLogError(f"Ruling {letter} lacks {', '.join(missing)}")
+    if card["status"] not in ("answered", "superseded"):
+        raise DecisionLogError(f"Ruling {letter} is {card['status']}; it can only be answered or superseded")
+    stray = [name for name in NOT_RULING_FIELDS if name in card]
+    if stray:
+        raise DecisionLogError(f"Ruling {letter} must not hold {', '.join(stray)}")
+
+
+def _check_interim(card: dict[str, Any]) -> None:
+    """An interim block exists when the card is interim or an answer carries an interim result, and it names an
+    option the card holds; a withdrawn or superseded card keeps it as audit."""
+    letter, status = card["letter"], card["status"]
+    resulted = any("interim_result" in answer for answer in card_answers(card))
+    needed = status == "interim" or resulted
+    allowed = needed or status in ("withdrawn", "superseded")
+    if "interim" not in card:
+        if needed:
+            raise DecisionLogError(f"Card {letter} must hold an interim block when it is interim or has an interim "
+                                   "result")
+        return
+    if not allowed:
+        raise DecisionLogError(f"Card {letter} holds an interim block but is {status} with no interim result")
+    if card["interim"]["option"] not in [option["id"] for option in card.get("options", [])]:
+        raise DecisionLogError(f"Card {letter} has an interim ruling for an unknown option")
 
 
 def _check_options(card: dict[str, Any]) -> None:

@@ -32,17 +32,22 @@
     },
     "card": {
       "type": "object",
-      "required": ["letter", "type", "question", "status", "created"],
+      "required": ["letter", "type", "status", "created"],
       "additionalProperties": false,
       "properties": {
         "letter": {"$ref": "#/$defs/letter"},
-        "type": {"type": "string", "enum": ["decision", "question"]},
+        "type": {"type": "string", "enum": ["decision", "question", "ruling"]},
         "key": {"$ref": "#/$defs/text"},
         "session": {"$ref": "#/$defs/text"},
         "ask": {"type": "string", "pattern": "^Q[1-9][0-9]*[a-z]?$"},
         "parent": {"$ref": "#/$defs/letter"},
         "follows": {"$ref": "#/$defs/letter"},
         "question": {"$ref": "#/$defs/text"},
+        "statement": {"$ref": "#/$defs/text"},
+        "evidence": {"$ref": "#/$defs/evidence"},
+        "scope": {"$ref": "#/$defs/text"},
+        "tags": {"type": "array", "items": {"$ref": "#/$defs/text"}, "uniqueItems": true},
+        "ruling": {"type": "integer", "minimum": 1},
         "context": {"$ref": "#/$defs/text"},
         "owner": {"$ref": "#/$defs/text"},
         "options": {"type": "array", "items": {"$ref": "#/$defs/option"}},
@@ -71,7 +76,18 @@
           "additionalProperties": false,
           "properties": {"text": {"$ref": "#/$defs/text"}, "deadline": {"$ref": "#/$defs/timestamp"}}
         },
-        "status": {"type": "string", "enum": ["open", "answered", "withdrawn", "superseded"]},
+        "status": {"type": "string", "enum": ["open", "interim", "answered", "withdrawn", "superseded"]},
+        "interim": {
+          "type": "object",
+          "required": ["option", "reason", "applied_by", "at"],
+          "additionalProperties": false,
+          "properties": {
+            "option": {"type": "string", "pattern": "^[A-Z]$"},
+            "reason": {"$ref": "#/$defs/text"},
+            "applied_by": {"$ref": "#/$defs/text"},
+            "at": {"$ref": "#/$defs/timestamp"}
+          }
+        },
         "requester": {"$ref": "#/$defs/text"},
         "blocks": {"type": "array", "items": {"$ref": "#/$defs/text"}, "uniqueItems": true},
         "created": {"$ref": "#/$defs/timestamp"},
@@ -91,6 +107,16 @@
         }
       }
     },
+    "evidence": {
+      "type": "object",
+      "required": ["quote", "where", "when"],
+      "additionalProperties": false,
+      "properties": {
+        "quote": {"$ref": "#/$defs/text"},
+        "where": {"$ref": "#/$defs/text"},
+        "when": {"$ref": "#/$defs/timestamp"}
+      }
+    },
     "answer": {
       "type": "object",
       "required": ["evidence", "recorded_by", "at"],
@@ -100,17 +126,9 @@
         "note": {"$ref": "#/$defs/text"},
         "by": {"$ref": "#/$defs/text"},
         "ruling": {"type": "integer", "minimum": 1},
+        "interim_result": {"type": "string", "enum": ["confirmed", "overturned"]},
         "record": {"$ref": "#/$defs/text"},
-        "evidence": {
-          "type": "object",
-          "required": ["quote", "where", "when"],
-          "additionalProperties": false,
-          "properties": {
-            "quote": {"$ref": "#/$defs/text"},
-            "where": {"$ref": "#/$defs/text"},
-            "when": {"$ref": "#/$defs/timestamp"}
-          }
-        },
+        "evidence": {"$ref": "#/$defs/evidence"},
         "recorded_by": {
           "type": "object",
           "required": ["pane"],

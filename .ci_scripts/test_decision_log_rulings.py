@@ -1,0 +1,250 @@
+#!/usr/bin/env python3
+"""Offline tests for decision-log ruling cards: adding, superseding, finding, exporting, and checking them."""
+
+from __future__ import annotations
+
+import unittest
+
+from decision_log_test_support import LogTestCase, store, yaml_lite
+
+EVIDENCE_BLOCK = {"quote": "q", "where": "w", "when": "2026-12-11T09:59:00Z"}
+RULING = ("add", "Use YAML for logs.", "--type", "ruling", "--evidence", "YAML it is.", "--evidence-where",
+          "operator session", "--evidence-when", "2026-12-11T09:59:00Z")
+
+
+class RulingAddTests(LogTestCase):
+    def setUp(self) -> None:
+        super().setUp()
+        self.ok("init", "--log-id", "ops")
+
+    def test_ruling_card_is_answered_and_takes_the_next_ruling_number(self) -> None:
+        self.assertEqual(self.ok(*RULING, "--scope", "all logs", "--tag", "format", "--tag", "yaml"),
+                         {"letter": "A", "created": True})
+        data = self.data()
+        card = data["open"][0]
+        self.assertEqual(list(card), ["letter", "type", "statement", "evidence", "scope", "tags", "ruling", "status",
+                                      "created"])
+        self.assertEqual((card["type"], card["status"], card["ruling"]), ("ruling", "answered", 1))
+        self.assertEqual(card["evidence"], {"quote": "YAML it is.", "where": "operator session",
+                                            "when": "2026-12-11T09:59:00Z"})
+        self.assertEqual((card["scope"], card["tags"]), ("all logs", ["format", "yaml"]))
+        self.assertEqual(data["meta"]["last_ruling"], 1)
+
+    def test_optional_fields_are_omitted_and_rulings_count_on(self) -> None:
+        self.add()
+        self.ok("answer", "A", "--option", "A")
+        self.ok(*RULING)
+        card = self.data()["open"][1]
+        self.assertEqual((card["ruling"], card["letter"]), (2, "B"))
+        for name in ("scope", "tags", "key"):
+            self.assertNotIn(name, card)
+
+    def test_tags_may_come_in_one_option(self) -> None:
+        self.ok(*RULING, "--tag", "a", "b")
+        self.assertEqual(self.data()["open"][0]["tags"], ["a", "b"])
+
+    def test_evidence_where_and_when_default(self) -> None:
+        self.ok("add", "S.", "--type", "ruling", "--evidence", "Q.", "--evidence-where", "x")
+        self.assertEqual(self.data()["open"][0]["evidence"]["when"], "2026-12-11T10:00:00Z")
+
+    def test_evidence_is_required_and_non_empty(self) -> None:
+        for argv in (("add", "S.", "--type", "ruling"), ("add", "S.", "--type", "ruling", "--evidence", "")):
+            with self.subTest(argv=argv):
+                self.arg_fails(*argv, message="--evidence")
+        self.assertEqual(self.data()["open"], [])
+
+    def test_forbidden_flags_are_usage_errors_that_write_nothing(self) -> None:
+        for flags in (("--option", "A", "--option", "B"), ("--recommend", "A"), ("--owner", "operator"),
+                      ("--context", "c"), ("--default", "d"), ("--deadline", "24h"), ("--reason", "r")):
+            with self.subTest(flags=flags):
+                self.arg_fails(*RULING, *flags, message=flags[0])
+        self.assertEqual(self.data()["open"], [])
+
+    def test_ruling_flags_are_refused_on_other_types(self) -> None:
+        for flags in (("--scope", "s"), ("--tag", "t"), ("--evidence", "q")):
+            with self.subTest(flags=flags):
+                self.arg_fails("add", "Q?", "--option", "L", "--option", "R", "--recommend", "A", "--reason", "r",
+                               "--default", "d", *flags, message=flags[0])
+
+    def test_future_evidence_is_refused(self) -> None:
+        self.arg_fails("add", "S.", "--type", "ruling", "--evidence", "Q.", "--evidence-where", "x",
+                       "--evidence-when", "2026-12-11T11:00:00Z", message="future")
+
+    def test_key_reports_the_existing_ruling_card(self) -> None:
+        self.ok(*RULING, "--key", "k")
+        before = self.path.read_bytes()
+        self.assertEqual(self.ok(*RULING, "--key", "k"), {"letter": "A", "created": False})
+        self.assertEqual(self.path.read_bytes(), before)
+
+    def test_at_makes_a_historical_ruling_card(self) -> None:
+        self.ok(*RULING, "--at", "2026-12-01T08:00:00Z")
+        card = self.data()["open"][0]
+        self.assertEqual((card["created"], card["historical"]), ("2026-12-01T08:00:00Z", True))
+
+
+class RulingStateTests(LogTestCase):
+    def setUp(self) -> None:
+        super().setUp()
+        self.ok("init", "--log-id", "ops")
+        self.ok(*RULING)
+
+    def test_answer_promote_close_and_interim_are_refused_without_writing(self) -> None:
+        for argv in (("answer", "A", "--note", "x"), ("answer", "A", "--note", "x", "--revise"),
+                     ("promote", "A", "--option", "x", "--option", "y", "--recommend", "A", "--reason", "r",
+                      "--default", "d"),
+                     ("close", "A", "--reason", "gone"), ("interim", "A", "--option", "A", "--reason", "r")):
+            with self.subTest(argv=argv):
+                self.fails(*argv, message="Card A is answered, not open")
+
+    def test_supersedes_closes_an_answered_ruling_card(self) -> None:
+        self.assertEqual(self.ok("add", "Use TOML.", "--type", "ruling", "--evidence", "TOML now.",
+                                 "--evidence-where", "w", "--supersedes", "A"), {"letter": "B", "created": True})
+        old = self.data()["open"][0]
+        self.assertEqual(old["status"], "superseded")
+        self.assertEqual((old["closed"]["superseded_by"], old["ruling"]), ("B", 1))
+        self.assertEqual(self.data()["open"][1]["ruling"], 2)
+
+    def test_supersedes_refuses_an_unknown_or_closed_card_and_writes_nothing(self) -> None:
+        self.fails("add", "x", "--type", "ruling", "--evidence", "e", "--evidence-where", "w", "--evidence-when",
+                   "2026-12-11T09:00:00Z", "--supersedes", "Z",
+                   message="No card with letter Z")
+        self.ok("add", "New.", "--type", "ruling", "--evidence", "e", "--evidence-where", "w", "--supersedes", "A")
+        self.fails("add", "x", "--type", "ruling", "--evidence", "e", "--evidence-where", "w", "--evidence-when",
+                   "2026-12-11T09:00:00Z", "--supersedes", "A",
+                   message="Card A is superseded, not open")
+
+    def test_supersedes_closes_an_open_card_too(self) -> None:
+        self.add()
+        self.ok("add", "New.", "--type", "ruling", "--evidence", "e", "--evidence-where", "w", "--supersedes", "B")
+        self.assertEqual(self.data()["open"][1]["status"], "superseded")
+
+    def test_archive_moves_ruling_cards(self) -> None:
+        self.ok("archive", "A")
+        data = self.data()
+        self.assertEqual((data["open"], data["answered"][0]["letter"]), ([], "A"))
+
+
+class RulingFindTests(LogTestCase):
+    def setUp(self) -> None:
+        super().setUp()
+        self.ok("init", "--log-id", "ops")
+        self.add()
+        self.ok("answer", "A", "--option", "B")
+        self.ok(*RULING, "--scope", "logs", "--tag", "format")
+
+    def test_list_by_ruling_status_and_search(self) -> None:
+        for argv in (("list", "--ruling", "2"), ("list", "--ruling", "ops:2"),
+                     ("list", "--status", "answered", "--type", "ruling"),
+                     ("list", "--status", "answered", "--search", "YAML")):
+            with self.subTest(argv=argv):
+                self.assertEqual([card["letter"] for card in self.cards(*argv)], ["B"])
+
+    def test_search_finds_scope_tags_and_evidence(self) -> None:
+        for text in ("logs", "format", "YAML it"):
+            with self.subTest(text=text):
+                self.assertIn("B", [card["letter"] for card in self.cards("list", "--status", "all", "--search",
+                                                                          text)])
+
+    def test_summary_fields(self) -> None:
+        summary = self.cards("list", "--ruling", "2")[0]
+        self.assertEqual(summary, {"letter": "B", "type": "ruling", "status": "answered", "section": "open",
+                                   "statement": "Use YAML for logs.", "scope": "logs", "tags": ["format"],
+                                   "changed_at": "2026-12-11T10:00:00Z", "quote": "YAML it is.", "ruling": 2})
+
+    def test_show_by_letter_citation_and_ruling(self) -> None:
+        for argv in (("show", "B"), ("show", "ops:2"), ("show", "--ruling", "2")):
+            with self.subTest(argv=argv):
+                self.assertEqual(self.ok(*argv)["card"]["statement"], "Use YAML for logs.")
+
+    def test_check_reports_a_ruling_card_as_resolved(self) -> None:
+        self.assertEqual(self.run_cli("check", "B")[0], 3)
+
+
+class RulingExportTests(LogTestCase):
+    def setUp(self) -> None:
+        super().setUp()
+        self.ok("init", "--log-id", "ops")
+
+    def test_rulings_export_mixes_both_kinds_in_ruling_number_order(self) -> None:
+        self.ok(*RULING, "--scope", "logs", "--tag", "format")
+        self.add()
+        self.ok("answer", "B", "--option", "A")
+        code, out, err = self.run_cli("export", "--rulings")
+        self.assertEqual(code, 0, err)
+        self.assertLess(out.index("`ops:1`"), out.index("`ops:2`"))
+        self.assertIn("- Statement: Use YAML for logs.", out)
+        self.assertIn("- Scope: logs", out)
+        self.assertIn("- Tags: format", out)
+        self.assertIn("- Question: Which way?", out)
+
+    def test_rulings_export_skips_superseded_cards_and_refuses_an_empty_log(self) -> None:
+        self.fails("export", "--rulings", message="No rulings")
+        self.ok(*RULING)
+        self.ok("add", "New.", "--type", "ruling", "--evidence", "e", "--evidence-where", "w", "--supersedes", "A")
+        out = self.run_cli("export", "--rulings")[1]
+        self.assertNotIn("Use YAML", out)
+        self.assertIn("New.", out)
+
+    def test_export_needs_exactly_one_of_session_and_rulings(self) -> None:
+        self.usage_fails("export", code=2, message="--session")
+        self.usage_fails("export", "--rulings", "--session", "s", code=2, message="not allowed")
+
+
+class RulingCheckTests(LogTestCase):
+    def setUp(self) -> None:
+        super().setUp()
+        self.ok("init", "--log-id", "ops")
+        self.ok(*RULING)
+
+    def broken(self, **changes: object) -> dict:
+        data = self.data()
+        card = data["open"][0]
+        for name, value in changes.items():
+            if value is None:
+                del card[name]
+            else:
+                card[name] = value
+        return data
+
+    def test_a_valid_ruling_card_passes(self) -> None:
+        store.validate(self.data())
+
+    def test_invalid_ruling_cards_are_refused(self) -> None:
+        extra_options = [{"id": "A", "text": "x"}]
+        cases = {
+            "no statement": {"statement": None},
+            "no ruling number": {"ruling": None},
+            "empty quote": {"evidence": {"quote": "", "where": "w", "when": "2026-12-11T09:59:00Z"}},
+            "no evidence": {"evidence": None},
+            "open status": {"status": "open"},
+            "withdrawn status": {"status": "withdrawn", "closed": {"reason": "r", "at": "2026-12-11T10:00:00Z"}},
+            "question": {"question": "Q?"},
+            "options": {"options": extra_options},
+            "recommendation": {"recommendation": {"option": "A", "reason": "r"}},
+            "answer": {"answer": {"note": "n", "evidence": EVIDENCE_BLOCK, "recorded_by": {"pane": "p"},
+                                  "at": "2026-12-11T10:00:00Z"}},
+            "duplicate tags": {"tags": ["a", "a"]},
+        }
+        for name, changes in cases.items():
+            with self.subTest(name=name), self.assertRaises(Exception):
+                store.validate(self.broken(**changes))
+
+    def test_ruling_fields_are_refused_on_other_types(self) -> None:
+        self.add()
+        data = self.data()
+        data["open"][1]["statement"] = "x"
+        with self.assertRaises(Exception):
+            store.validate(data)
+
+    def test_duplicate_ruling_numbers_are_refused(self) -> None:
+        data = self.data()
+        data["open"].append({**data["open"][0], "letter": "B"})
+        with self.assertRaises(Exception):
+            store.validate(data)
+
+    def test_text_round_trips_through_yaml(self) -> None:
+        self.assertEqual(yaml_lite.loads(self.path.read_text(encoding="utf-8"))["open"][0]["ruling"], 1)
+
+
+if __name__ == "__main__":
+    unittest.main()
