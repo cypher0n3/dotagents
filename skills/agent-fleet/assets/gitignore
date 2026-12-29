@@ -1,0 +1,5 @@
+# Lock files beside shared records (agent-fleet Locked Writes).
+*.lock
+*.lock.break
+# Scratch output an agent writes while working.
+tmp/

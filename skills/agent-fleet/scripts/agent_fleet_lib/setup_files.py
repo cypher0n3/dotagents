@@ -6,6 +6,7 @@ Spec: docs/specs/fleet-setup-check.md (Areas items 5 to 7) and docs/draft_specs/
 from __future__ import annotations
 
 import io
+from pathlib import Path
 
 from . import fleet_config, meta_check
 from .meta_repo import Git
@@ -14,8 +15,18 @@ from .setup_layout import Layout
 from .setup_report import INFO, MISSING, PRESENT, WRONG, Report, step
 
 
-def check_work_root(layout: Layout, report: Report) -> None:
-    """Report agents/ and agents/_data/."""
+# The standard ignore file every fleet's agents/ folder holds; it covers all folders below it.
+GITIGNORE_TEMPLATE = Path(__file__).resolve().parents[2] / "assets" / "gitignore"
+
+
+def template_entries(template: Path = GITIGNORE_TEMPLATE) -> list[str]:
+    """Return the template's entries, without comments or blank lines."""
+    lines = template.read_text(encoding="utf-8").splitlines()
+    return [line.strip() for line in lines if line.strip() and not line.lstrip().startswith("#")]
+
+
+def check_work_root(layout: Layout, report: Report, dry_run: bool = False) -> None:
+    """Report agents/ and agents/_data/, and add any missing template entry to agents/.gitignore."""
     for item_id, path in (("agents-folder", layout.agents_dir), ("data-folder", layout.data_dir)):
         relative = layout.relative(path)
         if path.is_dir():
@@ -23,6 +34,38 @@ def check_work_root(layout: Layout, report: Report) -> None:
         else:
             report.add("work-root", item_id, MISSING, f"{relative} is missing",
                        step("Agent folders and shared records live here.", f"Create {relative}?", "Yes", "No"))
+    if layout.agents_dir.is_dir():
+        _ensure_gitignore(layout, report, dry_run)
+
+
+def _ensure_gitignore(layout: Layout, report: Report, dry_run: bool) -> None:
+    """Append the template entries agents/.gitignore lacks; existing lines stay unchanged."""
+    target = layout.agents_dir / ".gitignore"
+    relative = layout.relative(target).rstrip("/")
+    try:
+        existing = target.read_text(encoding="utf-8") if target.exists() else ""
+    except (OSError, UnicodeError) as error:
+        report.add("work-root", "gitignore", WRONG, f"{relative} is unreadable: {error}")
+        return
+    # Git keeps a leading space as part of the pattern and drops trailing spaces, so only the right side is trimmed.
+    have = {line.rstrip() for line in existing.splitlines()}
+    missing = [entry for entry in template_entries() if entry not in have]
+    if not missing:
+        report.add("work-root", "gitignore", PRESENT, f"{relative} holds the standard entries")
+        return
+    if dry_run:
+        report.notes.append(f"Note: would add {', '.join(missing)} to {relative}")
+        report.add("work-root", "gitignore", MISSING, f"{relative} lacks {', '.join(missing)}")
+        return
+    try:
+        prefix = "" if not existing or existing.endswith("\n") else "\n"
+        with target.open("a", encoding="utf-8") as handle:
+            handle.write(prefix + "".join(f"{entry}\n" for entry in missing))
+    except OSError as error:
+        report.add("work-root", "gitignore", WRONG, f"{relative} could not be written: {error}")
+        return
+    report.notes.append(f"Note: added {', '.join(missing)} to {relative}")
+    report.add("work-root", "gitignore", PRESENT, f"{relative} holds the standard entries")
 
 
 def _home(layout: Layout, name: str, entry: dict, report: Report) -> None:

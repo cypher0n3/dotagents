@@ -83,7 +83,7 @@ def run(args: object, io: Io) -> int:
     layout = layout_for(work_root, settings.paths)
     check_inboxes(layout, settings, args.dry_run, report)
     layout = layout_for(work_root, settings.paths)
-    check_work_root(layout, report)
+    check_work_root(layout, report, args.dry_run)
     check_homes(layout, settings, report)
     check_task_board(layout, report, settings.standalone)
     check_decision_log(layout, io.env, report)

@@ -55,6 +55,7 @@ class World:
             (self.agents / folder / "_inbox" / "read").mkdir(parents=True)
         for inbox in self.agents.rglob("_inbox"):
             (inbox / ".gitignore").write_text("*", encoding="utf-8")
+        (self.agents / ".gitignore").write_text("*.lock\n*.lock.break\ntmp/\n", encoding="utf-8")
         data = self.agents / "_data"
         data.mkdir()
         (data / "todos.yaml").write_text("todos: []\n", encoding="utf-8")
