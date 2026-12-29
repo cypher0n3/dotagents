@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import re
+import sys
 from pathlib import Path
 
 from . import fleet_config
@@ -33,11 +34,19 @@ class Context(fleet_config.ToolContext):
         return derive_log_id(root.name if root is not None else path.resolve().parent.name)
 
     def recorded_by(self) -> dict[str, str]:
-        """Return who is recording an answer: the herdr pane, and the agent whose home cwd is in."""
+        """Return who is recording an answer: the herdr pane, and the agent the caller sources name.
+
+        Sources that disagree are an error naming them; a source that cannot answer is skipped with a note.
+        """
         recorder = {"pane": self.env.get("HERDR_PANE_ID") or OUTSIDE_HERDR}
-        agent = self.fleet.agent_at(self.cwd)
-        if agent is not None:
-            recorder["agent"] = agent
+        try:
+            caller = fleet_config.resolve_caller(self.fleet, self.env, self.cwd)
+        except fleet_config.FleetConfigError as error:
+            raise self.error(str(error)) from error
+        for note in caller.notes:
+            print(note, file=sys.stderr)
+        if caller.name is not None:
+            recorder["agent"] = caller.name
         return recorder
 
 
