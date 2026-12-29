@@ -28,7 +28,7 @@ class LongMessageTests(MultiLineCase):
         super().setUp()
         temp = make_temp_dir(self)
         self.work = temp / "work"
-        (self.work / "agents").mkdir(parents=True)
+        (self.work / "agents" / "coder").mkdir(parents=True)
         (self.work / "agents" / "fleet-config.yaml").write_text(CONFIG, encoding="utf-8")
         os.environ.update(AGENT_WORK_ROOT=str(self.work), XDG_CONFIG_HOME=str(self.work.parent / "cfg"))
         self.inbox = self.work / "agents" / "coder" / "_inbox"
@@ -121,6 +121,26 @@ class LongMessageTests(MultiLineCase):
         self.assertEqual({path: path.read_bytes() for path in self.files()}, before)
         self.assertEqual(len(herdr.sent), sent)
 
+    def test_sender_outside_the_fleet_workspace_reaches_a_verified_recipient(self) -> None:
+        herdr = self.workspace_default()
+        herdr.workspaces.append({"workspace_id": "w3", "label": "owner"})
+        with mock.patch.dict(os.environ, {"HERDR_PANE_ID": "w3:p9"}):
+            report, code = self.quiet(herdr, "prompt", "coder", "--from", "envoy", "--text", LONG)
+        self.assertEqual(code, EXIT_SUCCESS, report)
+        [path] = self.files()
+        self.assertIn(LONG, path.read_text(encoding="utf-8"))
+        self.assertEqual(herdr.sent[0][2], "w1:p1")
+        self.assertIn(str(path), herdr.sent[0][3])
+
+    def test_sender_outside_the_fleet_workspace_cannot_reach_a_recipient_away_from_home(self) -> None:
+        herdr = self.workspace_default(home=False)
+        herdr.workspaces.append({"workspace_id": "w3", "label": "owner"})
+        with mock.patch.dict(os.environ, {"HERDR_PANE_ID": "w3:p9"}):
+            report, code = self.quiet(herdr, "prompt", "coder", "--from", "envoy", "--text", LONG)
+        self.assertEqual(code, EXIT_INVALID_INPUT, report)
+        self.assertEqual(self.files(), [])
+        self.assertEqual(herdr.sent, [])
+
     def test_external_long_message_uses_verified_recipient_workspace_default(self) -> None:
         herdr = self.workspace_default()
         report, code = self.external(herdr, "w1:p1")
@@ -209,14 +229,14 @@ class LongMessageTests(MultiLineCase):
         herdr = FakeHerdr()
         report, code, err = self.prompt(herdr, "--text", LONG, "--dry-run")
         self.assertEqual(code, EXIT_SUCCESS, report)
-        self.assertFalse((self.work / "agents" / "coder").exists())
+        self.assertFalse(self.inbox.exists())
         self.assertIn(f"Note: would create {self.inbox}", err)
         self.assertIn(f"REPORT: {self.inbox}/", report["text"])
 
     def test_short_dry_run_creates_no_inbox(self) -> None:
         _, code, err = self.prompt(FakeHerdr(), "--text", "short", "--dry-run")
         self.assertEqual(code, EXIT_SUCCESS)
-        self.assertFalse((self.work / "agents" / "coder").exists())
+        self.assertFalse(self.inbox.exists())
         self.assertIn("Note: would create", err)
 
     def test_no_fleet_inbox_refuses_long_content_without_sending(self) -> None:

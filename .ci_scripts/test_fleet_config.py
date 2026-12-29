@@ -59,9 +59,11 @@ class PlaceholderTests(ReaderCase):
                    'root: agents/data\nlayout:\n  agents_file: "agents/{Name}/AGENTS.md"\n'
                    '  inbox: "{root}/in/{name}/"\n')
         config = self.load()
-        self.assertEqual(config.agents_file_path("FleetCaptain"), self.work / "agents" / "FleetCaptain" / "AGENTS.md")
-        self.assertEqual(config.home("FleetCaptain"), self.work / "agents" / "FleetCaptain")
-        self.assertEqual(config.inbox_dir("FleetCaptain"), self.work / "agents" / "data" / "in" / "fleetcaptain")
+        self.assertEqual(config.planned_agents_file_path("FleetCaptain"),
+                         self.work / "agents" / "FleetCaptain" / "AGENTS.md")
+        self.assertEqual(config.planned_home("FleetCaptain"), self.work / "agents" / "FleetCaptain")
+        self.assertEqual(config.planned_inbox_dir("FleetCaptain"),
+                         self.work / "agents" / "data" / "in" / "fleetcaptain")
         self.assertEqual(config.root_dir(), self.work / "agents" / "data")
 
     def test_unknown_placeholder_names_the_template_and_token(self) -> None:
@@ -87,7 +89,7 @@ class PlaceholderTests(ReaderCase):
     def test_dotdot_that_stays_inside_is_allowed(self) -> None:
         self.write(self.work / "agents" / "fleet-config.yaml",
                    'root: agents/a/b\nlayout:\n  inbox: "{root}/../in/{name}"\n')
-        self.assertEqual(self.load().inbox_dir("x"), self.work / "agents" / "a" / "in" / "x")
+        self.assertEqual(self.load().planned_inbox_dir("x"), self.work / "agents" / "a" / "in" / "x")
 
     def test_bad_agent_names_are_refused(self) -> None:
         (self.work / "agents").mkdir()

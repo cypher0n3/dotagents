@@ -363,7 +363,7 @@ def prepare_inbox(inbox: Path, env: Mapping[str, str] | None = None) -> Path:
             raise FleetConfigError(f"unknown agent inbox {inbox}; no fleet configuration")
         return inbox
     for name in config.entries:
-        if str(config.inbox_dir(name).resolve()).casefold() == str(inbox.resolve()).casefold():
+        if str(config.planned_inbox_dir(name).resolve()).casefold() == str(inbox.resolve()).casefold():
             return config.ensure_inbox(name)
     boundary = layout.resolve(config.require_work_root(), "agents")
     paths = (inbox.absolute(), inbox.resolve())

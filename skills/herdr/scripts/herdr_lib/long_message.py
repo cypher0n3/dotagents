@@ -59,14 +59,15 @@ def destination(target, own_pane: str | None) -> Recipient:
 
 
 def _local_fleet(target, config, own_pane: str | None) -> str | None:
-    """Use verified recipient context when an external caller has no workspace of its own."""
-    local = address.local_fleet(target.runner, config, own_pane)
-    if local or own_pane:
-        return local
+    """Return the selected fleet: the recipient's, when its seat is verified in its home in this configuration.
+
+    The sender's own workspace decides only otherwise, so a sender outside the fleet's workspace, such as an envoy
+    working with the owner, still reaches a verified recipient's inbox.
+    """
     seat = next((row for row in list_agents(target.runner) if row.get("pane_id") == target.pane_id), {})
     if address.in_home(config, target.name, seat):
         return address.local_fleet(target.runner, config, target.pane_id)
-    return None
+    return address.local_fleet(target.runner, config, own_pane) if own_pane else None
 
 
 def _recipient_fleet(target, config, local: str | None, own_pane: str | None) -> str | None:

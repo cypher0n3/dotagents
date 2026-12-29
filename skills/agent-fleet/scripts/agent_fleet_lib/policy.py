@@ -291,7 +291,7 @@ def get_key(policy: dict, key: str) -> object:
 def default_inbox(work_area: str, name: str, env: Mapping[str, str]) -> str:
     """Return the captain's default inbox from the work area's layout.inbox (R-FLEET-076)."""
     try:
-        return str(fleet_config.load(env, Path(work_area), work_root=Path(work_area)).inbox_dir(name))
+        return str(fleet_config.load(env, Path(work_area), work_root=Path(work_area)).planned_inbox_dir(name))
     except fleet_config.FleetConfigError as error:
         raise FleetError(str(error)) from error
 

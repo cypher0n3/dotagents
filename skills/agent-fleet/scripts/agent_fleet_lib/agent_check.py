@@ -61,7 +61,7 @@ def _differences(config, entries: dict, found: list[Seat]) -> list[dict]:
         seen.add(seat.pane)
         if seat.kind.casefold() != kind.casefold():
             rows.append(_difference(name, "wrong_kind", kind))
-        if not seat.cwd or Path(seat.cwd).resolve() != config.home(name).resolve():
+        if not seat.cwd or Path(seat.cwd).resolve() != config.planned_home(name).resolve():
             rows.append(_difference(name, "wrong_home", kind))
     for seat in found:
         if seat.pane in seen or not seat.name or seat.name.casefold() in known:

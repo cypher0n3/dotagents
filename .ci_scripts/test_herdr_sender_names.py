@@ -70,6 +70,11 @@ class SenderNameTests(unittest.TestCase):
 
 
 class SenderIntegrationTests(ReaderCase):
+    def setUp(self) -> None:
+        super().setUp()
+        for home in ("ada", "wren", "coder"):
+            (self.work / "agents" / home).mkdir(parents=True)
+
     def test_default_sender_header_uses_configured_name_and_role(self) -> None:
         self.write(self.work / "agents" / "fleet-config.yaml",
                    "agents:\n  Ada:\n    purpose: Builds.\n    kind: codex\n    role: builder\n")
@@ -85,7 +90,7 @@ class SenderIntegrationTests(ReaderCase):
         self.assertEqual(herdr.sent, [])
 
     def test_unconfigured_caller_needs_explicit_from(self) -> None:
-        (self.work / "agents").mkdir()
+        (self.work / "agents").mkdir(exist_ok=True)
         herdr = FakeHerdr()
         args = setup_arg_parser().parse_args(["prompt", "coder", "--text", "hello", "--dry-run"])
         env = {**self.env, "AGENT_WORK_ROOT": str(self.work), "HERDR_ENV": "1", "HERDR_PANE_ID": "w1:p9"}
@@ -93,7 +98,7 @@ class SenderIntegrationTests(ReaderCase):
             commands.run_prompt(args, herdr)
 
     def test_full_target_address_selects_its_workspace(self) -> None:
-        (self.work / "agents").mkdir()
+        (self.work / "agents").mkdir(exist_ok=True)
         herdr = FakeHerdr()
         args = setup_arg_parser().parse_args(["prompt", "coder@test", "--text", "hello", "--dry-run",
                                              "--from", "Ada@test"])

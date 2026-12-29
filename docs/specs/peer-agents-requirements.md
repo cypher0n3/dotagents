@@ -48,7 +48,9 @@ Tools SHALL derive an absent `lane` from the folder and reject a supplied lane t
 
 ### R-PEER-010: Known Agents Get Inboxes
 
-When using or setting up a known map agent's inbox, fleet tooling SHALL create its missing home, inbox, read subfolder, and `.gitignore` containing `*`, with one note naming each created path, and create none for an unknown name.
+When using or setting up a known map agent's inbox, fleet tooling SHALL find the agent's existing home by name and create its missing inbox, read subfolder, and `.gitignore` containing `*`, with one note naming each created path.
+Only commands that create or move an agent, and the explicit setup repair, SHALL create an agent home; any other tool SHALL refuse a known agent with no home, or with two, naming the candidates and the remedy, and SHALL create nothing.
+An agent SHALL name only the other agent; the tools SHALL resolve every folder from the fleet configuration and the folders on disk.
 Commands that only check or report, such as fleet entry validation, the agent check, and the raw-herdr audit, SHALL create none of these paths and SHALL print one note naming each path that is missing.
 
 ### R-PEER-011: Peers Stay Distinct

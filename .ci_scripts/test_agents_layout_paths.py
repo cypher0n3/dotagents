@@ -28,10 +28,10 @@ class AgentsPathsTests(ReaderCase):
               mock.patch.object(io_ops.Path, "cwd", return_value=self.work)):
             self.assertEqual(io_ops.get_default_path(), self.work / "agents" / "_data" / "todos.yaml")
 
-    def test_known_agent_gets_a_home_and_complete_inbox(self):
+    def test_a_creating_command_gives_a_known_agent_a_home_and_complete_inbox(self):
         config = self.load()
         notes = io.StringIO()
-        inbox = config.ensure_inbox("coder", notes)
+        inbox = config.ensure_inbox("coder", notes, create_home=True)
         self.assertTrue(inbox.parent.is_dir())
         self.assertTrue((inbox / "read").is_dir())
         self.assertEqual((inbox / ".gitignore").read_text(), "*\n")
@@ -41,6 +41,11 @@ class AgentsPathsTests(ReaderCase):
         notes.truncate()
         config.ensure_inbox("coder", notes)
         self.assertEqual(notes.getvalue(), "")
+
+    def test_other_commands_leave_a_missing_home_alone(self):
+        with self.assertRaisesRegex(ValueError, "no folder for agent 'coder'"):
+            self.load().ensure_inbox("coder", io.StringIO())
+        self.assertFalse((self.work / "agents" / "coder").exists())
 
     def test_existing_inbox_gets_missing_parts(self):
         inbox = self.work / "agents" / "coder" / "_inbox"
@@ -58,12 +63,12 @@ class AgentsPathsTests(ReaderCase):
                    'layout:\n  agents_file: "{root}/{name}/instructions/AGENTS.md"\n')
         config = self.load()
         notes = io.StringIO()
-        inbox = config.ensure_inbox("coder", notes, dry_run=True)
+        inbox = config.ensure_inbox("coder", notes, dry_run=True, create_home=True)
         self.assertFalse((self.work / "agents" / "+builders").exists())
         self.assertTrue(all(line.startswith("Note: would create ") for line in notes.getvalue().splitlines()))
         self.assertEqual(inbox, self.work / "agents" / "+builders" / "coder" / "instructions" / "_inbox")
         notes = io.StringIO()
-        self.assertEqual(config.ensure_inbox("coder", notes), inbox)
+        self.assertEqual(config.ensure_inbox("coder", notes, create_home=True), inbox)
         self.assertEqual((inbox / ".gitignore").read_text(), "*\n")
         (inbox / ".gitignore").write_text("keep my rules\n")
         config.ensure_inbox("coder", io.StringIO())
@@ -77,7 +82,7 @@ class AgentsPathsTests(ReaderCase):
             with self.subTest(dry_run=dry_run):
                 notes = io.StringIO()
                 with self.assertRaisesRegex(ValueError, "must be a directory"):
-                    self.load().ensure_inbox("coder", notes, dry_run=dry_run)
+                    self.load().ensure_inbox("coder", notes, dry_run=dry_run, create_home=True)
                 self.assertFalse((self.work / "agents" / "coder").exists())
                 self.assertEqual(notes.getvalue(), "")
 

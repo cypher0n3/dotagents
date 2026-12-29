@@ -67,15 +67,16 @@ def pane_for_launch(io, target: Target, requested: str | None) -> tuple[str, tup
     return NEW_PANE, (command_gen.tab_line(_workspace(io), str(target.home), target.name),)
 
 
-def prepare_home(target: Target, *, create: bool) -> None:
-    """Create the agent home when it is inside the agent root. Any other path is refused."""
+def prepare_home(target: Target) -> None:
+    """Refuse an agent home outside the agent root or not on disk; a launch never creates one."""
     home = Path(target.home)
     root = target.config.root_dir()
     resolved, base = home.resolve(), Path(root).resolve()
     if resolved == base or not resolved.is_relative_to(base):
         raise FleetError(f"agent home {home} is not inside {root}")
-    if create:
-        home.mkdir(parents=True, exist_ok=True)
+    if not home.is_dir():
+        raise FleetError(f"agent home {home} does not exist; create the agent with `fleet_agents.py add`, "
+                         "or fix the folder")
 
 
 def down_pane(io, target: Target, recorded: tuple[str, str] | None) -> str:

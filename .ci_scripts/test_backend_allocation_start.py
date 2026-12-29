@@ -35,6 +35,8 @@ class StartTests(BackendsCase):
         self.write_fleet("alpha", self.work, "ws-a")
         self.document = {"agents": {name: {"purpose": "code", "kind": "pi", "backend": "gpu-a"}
                                     for name in ("One", "Two")}}
+        for name in ("one", "two"):
+            (self.work / "agents" / name).mkdir(parents=True)
         self.write_config()
         self.registry = [backend(lanes=1, lane_limits=[{"holder": "alpha", "lanes": 1, "ruling": "example:1"}])]
         self.write_registry()

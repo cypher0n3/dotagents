@@ -106,7 +106,7 @@ def check_inboxes(config: fleet_config.FleetConfig, dry_run: bool, result: Check
     for name in config.entries:
         notes = io.StringIO()
         try:
-            inbox = config.ensure_inbox(name, notes, dry_run=dry_run)
+            inbox = config.ensure_inbox(name, notes, dry_run=dry_run, create_home=True)
         except fleet_config.FleetConfigError as error:
             result.add(f"inbox-{name}", WRONG, name, str(error))
             continue

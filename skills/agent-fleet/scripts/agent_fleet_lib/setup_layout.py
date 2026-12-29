@@ -50,7 +50,7 @@ class Layout:
         found = self.folders.get(name.lower())
         if found is not None:
             return found.path
-        home = self.config.home(name)
+        home = self.config.planned_home(name)
         return home.parent / f"{LANE_MARK}{lane.lower()}" / home.name if lane else home
 
     def relative(self, path: Path) -> str:

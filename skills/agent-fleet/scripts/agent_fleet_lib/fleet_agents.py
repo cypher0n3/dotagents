@@ -477,8 +477,8 @@ def _find(entries: dict, name: str) -> str:
 
 def _view(config, name: str, entry: dict) -> dict:
     shown = {**config.entries.get(name, {}), **entry}
-    shown["home"] = str(config.home(name))
-    shown["inbox"] = str(config.inbox_dir(name))
+    shown["home"] = str(config.planned_home(name))
+    shown["inbox"] = str(config.planned_inbox_dir(name))
     return shown
 
 

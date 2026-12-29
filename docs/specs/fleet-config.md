@@ -940,14 +940,15 @@ Refuse a lane name that equals any agent name case-insensitively, naming both, b
 Traces To: R-PEER-010
 
 A known agent is a key of the `agents` map.
-When a tool uses a known agent's inbox, the shared reader creates, in this order, whatever is missing: the agent folder, `_inbox/`, `read/`, and `.gitignore`, which holds the single line `*` so mail is never committed.
+When a tool uses a known agent's inbox, the shared reader finds the agent's home by name under the agent root, directly or in a lane folder, whether or not it holds the agents file, and never by the layout template; the template only says where a new agent would go.
+It then creates, in this order, whatever is missing: `_inbox/`, `read/`, and `.gitignore`, which holds the single line `*` so mail is never committed.
 It prints `Note: created <path>` for each, or `Note: would create <path>` on a dry run, which creates nothing.
-The agent folder is created too, because an agent may be started by hand before its folder exists; a missing peer's folder goes in its configured lane folder.
+A known agent with no home, or with two, is refused with the candidates and the remedy (`fleet_agents.py add`, or fix the folder), and nothing is created; only the commands that create or move an agent, and setup's repair of missing folders, create a home.
 Resolve and validate the home, inbox, `read/`, and `.gitignore` paths before creating anything; refuse an escape from the configured agent root, including through a symlink.
 Existing files, an existing `.gitignore` included, are unchanged, and an existing inbox gains only the `read/` or `.gitignore` it lacks.
 A file where one of the folders belongs is left in place for the caller to report.
 A path another sender creates first, between the check and the creation, is already there: it is neither an error nor noted.
-With a custom `layout.inbox`, a missing peer's inbox is worked out from the same lane folder as its new home.
+With a custom `layout.inbox`, a peer's inbox is worked out from the same lane folder as its home.
 An unknown agent is refused without creating a folder; a lane is not an agent and has no inbox.
 Kickoff, `herdr_send.py`, [Agent Mail](agent-mail.md), daemon wake and alert writes, setup, and the meta-repository check use this one helper; peer inboxes are created in the lane subfolder.
 `fleet_agents.py entry validate`, `fleet_agents.py agent check`, and kickoff's raw-herdr audit only report: they run the helper as a dry run for every known agent, so they create nothing and print `Note: would create <path>` for each missing path.

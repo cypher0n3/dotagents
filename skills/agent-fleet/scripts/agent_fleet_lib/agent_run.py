@@ -83,7 +83,7 @@ def _launch(io, args, fleet: str, api: Api) -> int:
         raise FleetError(f"{target.name} is already running")
     grant = trust_grant.plan(io, args, target)
     grant.require_listed(io, target, "launch")
-    agent_live.prepare_home(target, create=not _previewing(args, target))
+    agent_live.prepare_home(target)
     pane, prelude = agent_live.pane_for_launch(io, target, args.pane)
     plan = _plan(target, pane, "", True, agent_live.tools(io), exit_too=False, prelude=prelude)
     agent_live.require_rename(io, target.spec)
@@ -130,7 +130,7 @@ def _relaunch_up(io, args, fleet: str, api: Api, target: Target, *, caller: str,
     if problem:
         raise FleetError(problem)
     move, shown = _planned_move(io, target, spec, live, session=session, fresh=args.fresh, pending=pending)
-    agent_live.prepare_home(target, create=not _previewing(args, target))
+    agent_live.prepare_home(target)
     prelude = (command_gen.cd_line(live.pane, str(target.home)),)
     logged = session_log.PENDING if pending else session
     plan = _plan(target, live.pane, "" if pending else session, args.fresh, agent_live.tools(io), exit_too=True,
@@ -198,7 +198,7 @@ def _relaunch_down(io, args, fleet: str, api: Api, target: Target, *, caller: st
         raise FleetError(agent_live.NO_SESSION)
     grant = trust_grant.plan(io, args, target)
     grant.require_listed(io, target, "relaunch")
-    agent_live.prepare_home(target, create=not _previewing(args, target))
+    agent_live.prepare_home(target)
     pane = agent_live.down_pane(io, target, recorded)
     prelude = (command_gen.cd_line(pane, str(target.home)),)
     plan = _plan(target, pane, session, args.fresh, agent_live.tools(io), exit_too=False, prelude=prelude)

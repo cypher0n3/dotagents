@@ -20,6 +20,8 @@ class FleetAddressTests(ReaderCase):
     def setUp(self) -> None:
         super().setUp()
         self.path = self.write(self.work / "agents" / "fleet-config.yaml", "fleet: home\n" + CONFIG)
+        for home in ("ada", "wren"):
+            (self.work / "agents" / home).mkdir()
         environment = mock.patch.dict(os.environ, {**self.env, "AGENT_WORK_ROOT": str(self.work),
                                                    "HERDR_ENV": "1", "HERDR_PANE_ID": "w1:p9"}, clear=True)
         environment.start()

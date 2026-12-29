@@ -76,7 +76,7 @@ def register(config: FleetConfig, rows: Iterable[Mapping], workspaces: set[str],
     current = _reload(current)
     for name in added:
         print(f"Note: added detected agent {name}", file=stream)
-        current.ensure_inbox(name, stream)
+        current.ensure_inbox(name, stream, create_home=True)
     return current
 
 
@@ -107,4 +107,4 @@ def _validate_additions(config: FleetConfig, entries: dict, added: list[str]) ->
     if problems:
         raise FleetConfigError("; ".join(problems))
     for name in added:
-        planned.ensure_inbox(name, io.StringIO(), dry_run=True)
+        planned.ensure_inbox(name, io.StringIO(), dry_run=True, create_home=True)

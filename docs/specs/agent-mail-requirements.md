@@ -54,3 +54,10 @@ When more unread items remain, it SHALL say how many.
 The limit SHALL default to 10 and SHALL be configurable, with a per-call override.
 
 Rationale: an agent reads every waiting message in one call without piping the output through `head` or `tail`, and a failure part way leaves the rest unread.
+
+### R-MAIL-011: Inbox Notice
+
+After writing a message, `send` SHALL tell the recipient through the safe-send gate that it has a new inbox item, unless `--no-notify` is given or the recipient is an envoy and `--notify-envoy` is not given.
+A notice that cannot be sent SHALL NOT fail or undo the delivery, and the output SHALL say whether the notice was sent and, when not, why.
+
+Rationale: a message nobody is told about waits until the recipient next drains; an envoy works with the owner and is messaged only to answer its own requests, so it is not prompted by default.
