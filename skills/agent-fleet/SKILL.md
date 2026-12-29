@@ -60,7 +60,7 @@ From your agent folder, run this skill's `scripts/kickoff.py` at the start of ev
 Run `fleet_agents.py agent check` too, and settle each difference before dispatching.
 Trust kickoff's YAML over memory; `references/kickoff-usage.md` explains it.
 Update your board items with the `task-management` CLI at pickup and at completion.
-Handle inbox messages only with `agent_mail.py` (`--help` lists its commands; [Agent Mail Usage](references/agent-mail-usage.md)); at kickoff and on each wake, run `drain`, which prints unread messages oldest first and moves each to `read/`; run it again while it reports more; `delete --force` needs the user's explicit approval.
+Read and file inbox messages only with `agent_mail.py`, and send as [Sending and Dispatching](#sending-and-dispatching) directs (`--help` lists its commands; [Agent Mail Usage](references/agent-mail-usage.md)); at kickoff and on each wake, run `drain`, which prints unread messages oldest first and moves each to `read/`; run it again while it reports more; `delete --force` needs the user's explicit approval.
 
 ## Sending and Dispatching
 
