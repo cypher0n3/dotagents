@@ -188,13 +188,13 @@ class CheckTests(MetaCase):
         self.assertTrue((inbox / "read").is_dir())
         self.assertIn(f"Note: created {inbox / 'read'}", err)
 
-    def test_missing_agent_folder_is_created(self) -> None:
+    def test_missing_agent_folder_is_a_finding_and_is_not_created(self) -> None:
         home = self.world.agents / "builder"
         shutil.rmtree(home)
-        code, document, _, err = self.world.run("check")
-        self.assertEqual((code, document["findings"]), (0, []))
-        self.assertTrue((home / "_inbox" / "read").is_dir())
-        self.assertIn(f"Note: created {home}", err)
+        code, document, _, _ = self.world.run("check")
+        self.assertEqual((code, [finding["id"] for finding in document["findings"]]), (3, ["inbox-Builder"]))
+        self.assertIn("no folder for agent", document["findings"][0]["detail"])
+        self.assertFalse(home.exists())
 
     def test_file_where_the_inbox_belongs_is_a_finding(self) -> None:
         inbox = self.world.agents / "builder" / "_inbox"

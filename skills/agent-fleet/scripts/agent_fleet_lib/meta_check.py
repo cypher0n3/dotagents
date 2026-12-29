@@ -102,11 +102,12 @@ def _check_children(children: list[Child], settings: fleet_config.MetaSettings, 
 
 
 def check_inboxes(config: fleet_config.FleetConfig, dry_run: bool, result: CheckResult) -> None:
-    """Create each known agent's missing folder and inbox through the shared reader (spec: Missing Inboxes)."""
+    """Create each known agent's missing inbox through the shared reader (spec: Missing Inboxes); a missing home is
+    reported as wrong, never created."""
     for name in config.entries:
         notes = io.StringIO()
         try:
-            inbox = config.ensure_inbox(name, notes, dry_run=dry_run, create_home=True)
+            inbox = config.ensure_inbox(name, notes, dry_run=dry_run)
         except fleet_config.FleetConfigError as error:
             result.add(f"inbox-{name}", WRONG, name, str(error))
             continue

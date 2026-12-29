@@ -214,3 +214,13 @@ class LaunchAndWakeTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class NoticeTextTests(unittest.TestCase):
+    """The notice stays short, so it never becomes a long message of its own."""
+
+    def test_a_long_subject_is_cut_in_the_notice(self) -> None:
+        text = lib("mail_notice").notice_text("lead", "s" * 5000, Path("/x/_inbox/item.md"))
+        self.assertLess(len(text), 400)
+        self.assertIn("s" * 197 + "...", text)
+        self.assertNotIn("s" * 198, text)

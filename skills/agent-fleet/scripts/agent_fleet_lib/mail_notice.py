@@ -27,9 +27,15 @@ def skip_reason(config: fleet_config.FleetConfig, recipient: str, *, no_notify: 
     return None
 
 
+SUBJECT_LIMIT = 200
+
+
 def notice_text(sender: str, subject: str | None, path: Path) -> str:
     """Return the one-paragraph notice: who sent the item, its subject, and where it is."""
-    return f"New inbox item from {sender}: {subject or '(no subject)'}. Read it at {path}"
+    shown = subject or "(no subject)"
+    if len(shown) > SUBJECT_LIMIT:
+        shown = shown[:SUBJECT_LIMIT - 3] + "..."
+    return f"New inbox item from {sender}: {shown}. Read it at {path}"
 
 
 def send_through_gate(recipient: str, sender: str, text: str, external: bool) -> tuple[bool, str]:
