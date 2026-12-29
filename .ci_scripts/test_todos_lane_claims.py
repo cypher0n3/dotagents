@@ -89,6 +89,75 @@ class LaneClaimTests(ReaderCase):
         self.assertNotEqual(self.command("oak", "update", "task", "--status", "pending")[0], 0)
         self.assertEqual(self.path.read_bytes(), before)
 
+    def test_claimant_releases_its_own_claim(self):
+        self.assertEqual(self.command("juniper", "start", "task")[0], 0)
+        code, output = self.command("juniper", "update", "task", "--status", "pending")
+        self.assertEqual(code, 0, output)
+        self.assertNotIn("claimed_by", self.task())
+
+    def test_leaving_in_progress_for_any_status_clears_the_claim(self):
+        for status in ("done", "blocked", "cancelled"):
+            with self.subTest(status=status):
+                self.path.write_text("todos:\n  - id: task\n    title: Build\n    assignee: builders\n")
+                self.assertEqual(self.command("juniper", "start", "task")[0], 0)
+                args = ("done", "task") if status == "done" else ("update", "task", "--status", status)
+                code, output = self.command("juniper", *args)
+                self.assertEqual(code, 0, output)
+                self.assertEqual(self.task()["status"], status)
+                self.assertNotIn("claimed_by", self.task())
+
+    def test_top_captain_releases_its_own_claim(self):
+        entries = {name: {"purpose": "Builds.", "kind": "codex", "captain": "captain"}
+                   for name in ("juniper", "oak")}
+        entries["captain"] = {"purpose": "Leads.", "kind": "codex", "role": "captain"}
+        self.write(self.work / "agents" / "fleet-config.yaml", yaml_lite.dumps({"agents": entries}))
+        self.path.write_text("todos:\n  - id: task\n    title: Lead\n    assignee: captain\n")
+        self.assertEqual(self.command("captain", "start", "task")[0], 0)
+        self.assertEqual(self.task()["claimed_by"], "captain")
+        code, output = self.command("captain", "done", "task")
+        self.assertEqual(code, 0, output)
+        self.assertNotIn("claimed_by", self.task())
+
+    def test_peer_cannot_finish_another_claim(self):
+        self.assertEqual(self.command("juniper", "start", "task")[0], 0)
+        before = self.path.read_bytes()
+        code, output = self.command("oak", "done", "task")
+        self.assertNotEqual(code, 0)
+        self.assertIn("only 'juniper' or captain 'captain'", output)
+        self.assertEqual(self.path.read_bytes(), before)
+
+    def test_claim_by_removed_agent_is_a_clear_error(self):
+        self.assertEqual(self.command("juniper", "start", "task")[0], 0)
+        self.path.write_text(self.path.read_text(encoding="utf-8").replace("claimed_by: juniper", "claimed_by: gone"),
+                             encoding="utf-8")
+        before = self.path.read_bytes()
+        code, output = self.command("captain", "done", "task")
+        self.assertNotEqual(code, 0)
+        self.assertIn("claimed by 'gone', which is not an agent", output)
+        self.assertNotIn("Traceback", output)
+        self.assertEqual(self.path.read_bytes(), before)
+
+    def test_blocked_reason_alone_follows_the_release_rules(self):
+        self.assertEqual(self.command("juniper", "start", "task")[0], 0)
+        before = self.path.read_bytes()
+        code, output = self.command("oak", "update", "task", "--blocked-reason", "waiting")
+        self.assertNotEqual(code, 0)
+        self.assertIn("only 'juniper' or captain 'captain'", output)
+        self.assertEqual(self.path.read_bytes(), before)
+        code, output = self.command("juniper", "update", "task", "--blocked-reason", "waiting")
+        self.assertEqual(code, 0, output)
+        self.assertEqual(self.task()["status"], "blocked")
+        self.assertNotIn("claimed_by", self.task())
+
+    def test_claimed_task_without_fleet_configuration_is_refused(self):
+        self.assertEqual(self.command("juniper", "start", "task")[0], 0)
+        (self.work / "agents" / "fleet-config.yaml").unlink()
+        before = self.path.read_bytes()
+        code, output = self.command("oak", "done", "task")
+        self.assertNotEqual(code, 0)
+        self.assertIn("no fleet configuration was found", output)
+        self.assertEqual(self.path.read_bytes(), before)
+
     def test_update_start_and_dry_run_have_the_same_checks(self):
         before = self.path.read_bytes()
         self.assertEqual(self.command("juniper", "start", "task", "--dry-run")[0], 0)
