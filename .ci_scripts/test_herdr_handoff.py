@@ -11,7 +11,7 @@ from unittest import mock
 
 from herdr_test_support import EMPTY_SCREEN, TYPED_SCREEN, FakeHerdr, HerdrSendTestCase
 
-from herdr_lib import commands, deliverer, handoff, pending
+from herdr_lib import deliverer, delivery, handoff, pending
 from herdr_lib.exit_codes import EXIT_BUSY, EXIT_SUCCESS
 
 
@@ -163,14 +163,14 @@ class HandoffTest(HerdrSendTestCase):
     def test_expiry_logged_only_when_the_kill_moved_it(self) -> None:
         message_id = self.save_old("taken")
         herdr = FakeHerdr(screens=[TYPED_SCREEN])
-        original = commands.Delivery.attempt
+        original = delivery.Delivery.attempt
 
-        def claim_then_refuse(delivery: commands.Delivery) -> None:
+        def claim_then_refuse(delivery: delivery.Delivery) -> None:
             self.store().claim(message_id, "someone")
             self.clock.now += 4000
             original(delivery)
 
-        with mock.patch.object(commands.Delivery, "attempt", claim_then_refuse), \
+        with mock.patch.object(delivery.Delivery, "attempt", claim_then_refuse), \
                 mock.patch.object(pending.PaneStore, "sweep"):
             event = deliverer.deliver_one(herdr, self.store(), self.store().waiting()[0], 2.0)
         self.assertTrue(event.startswith(f"unsettled {message_id}"), event)

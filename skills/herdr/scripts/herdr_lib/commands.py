@@ -31,9 +31,10 @@ from .checks import (
     resolve_target,
     verify_state_unchanged,
 )
+from .delivery import RECHECK, Delivery, refusal_block, unconfirmed_fields
 from .errors import SendError
 from .exit_codes import (
-    EXIT_BUSY,
+    EXIT_BLOCKED,
     EXIT_HERDR_ERROR,
     EXIT_INVALID_INPUT,
     EXIT_NOT_IN_HERDR,
@@ -45,15 +46,13 @@ from .address import FleetSelection
 from .runner import HerdrRunner
 from .report import render
 from .sender import resolve_sender
-from .steer import Steerer, steer_method
+from .steer import steer_method
 
 Report = dict[str, Any]
 
 # Waiting cannot fix these, so they fail on the first pass.
 HARD_EXIT_CODES = {EXIT_TARGET_ERROR, EXIT_NOT_IN_HERDR, EXIT_HERDR_ERROR, EXIT_INVALID_INPUT}
 FAIL_FAST_REASONS = {"no_profile"}
-# Internal: a send just happened, so check again at once instead of backing off.
-RECHECK = "recheck"
 # Refusals that say the profile or detection does not fit the target, not that the target is busy.
 # Only these let --raw-fallback (tier 3) send; see references/safe-send.md.
 RAW_FALLBACK_REASONS = {"no_profile", "unrecognized_chrome", "target_missing"}
@@ -234,6 +233,28 @@ class Target:
         except SendError as e:
             self.observed["refresh_error"] = e.message
 
+    def blocked_after_send(self) -> str | None:
+        """Re-read the state once after a send; when a prompt is open, return the visible screen, else None.
+
+        A pane herdr no longer lists has no state to read, and a read failure cannot show a prompt,
+        so it is recorded on the report and counts as no prompt.
+        """
+        if self.undetected == "target_missing":
+            return None
+        try:
+            agent = get_agent_snapshot(self.runner, self.pane_id)
+        except SendError as e:
+            self.observed["post_send_error"] = e.message
+            return None
+        # Not _snapshot: observed["agent_status"] stays the status the passing check saw, which steering reads.
+        self.observed["post_send_status"] = agent.get("agent_status")
+        if agent.get("agent_status") != "blocked":
+            return None
+        try:
+            return "\n".join(read_visible_screen(self.runner, self.pane_id)).strip() or "(screen empty)"
+        except SendError:
+            return "(screen unavailable)"
+
     def send_argv(self, text: str, tui: str | None = None) -> list[str]:
         """Return the herdr argv that delivers text: agent prompt for tier 1, else pane run (send-text + Enter).
 
@@ -256,13 +277,6 @@ def read_message_text(args: Namespace) -> str:
             raise SendError(EXIT_INVALID_INPUT, f"Failed to read file: {e}") from e
 
     return cli_tolerance.stdin_message().strip()
-
-
-def refusal_block(error: SendError | None) -> dict[str, Any] | None:
-    """Return the last_refusal block of a report."""
-    if error is None:
-        return None
-    return {"code": error.exit_code, "reason": error.reason, "detail": error.message}
 
 
 def next_step(reason: str | None, message_id: str | None = None) -> str:
@@ -388,66 +402,6 @@ def run_check(args: Namespace, runner: HerdrRunner) -> tuple[Report, int]:
         return report, _apply_failure(report, error, timed_out, None)
     report.update(result="ready", next_step="The target is ready; nothing was sent.")
     return report, EXIT_SUCCESS
-
-
-class Delivery:
-    """Deliver a target's saved messages oldest first, ending with this caller's own."""
-
-    def __init__(self, target: Target, store: pending.PaneStore, own_id: str, sender: str | None):
-        self.target = target
-        self.store = store
-        self.own_id = own_id
-        self.sender = sender
-        self.delivered_first: list[str] = []
-        self.outcome: dict[str, Any] | None = None
-
-    def _settled_elsewhere(self) -> dict[str, Any] | None:
-        """Return the final state of this caller's message if another sender settled it."""
-        if any(r["message_id"] == self.own_id for r in self.store.waiting()):
-            return None
-        sent = self.store.sent(self.own_id)
-        if sent is not None:
-            return {"result": "sent", "delivered_by": sent.get("delivered_by")}
-        dead = self.store.dead(self.own_id)
-        if dead is not None:
-            return {"result": "dead", "dead_reason": dead.get("dead_reason")}
-        return None
-
-    def attempt(self) -> None:
-        """Check the target, then send the oldest waiting message; succeed once this caller's is sent."""
-        self.outcome = self._settled_elsewhere()
-        if self.outcome is not None:
-            return
-        self.target.check_ready()
-        waiting = self.store.waiting()
-        if not waiting:
-            raise SendError(EXIT_BUSY, "Another caller is sending this message now", "claimed_elsewhere")
-        record = self.store.claim(waiting[0]["message_id"], self.sender)
-        if record is None:
-            raise SendError(EXIT_BUSY, "Another caller claimed the next message first", RECHECK)
-        try:
-            self.target.runner.send(self.target.send_argv(record["text"], record.get("tui")))
-        except SendError:
-            # herdr may have typed the text before failing, so a resend could deliver it twice.
-            self.store.kill(record["message_id"], "send_failed", ".sending")
-            raise
-        self.store.mark_sent(record["message_id"], self.sender)
-        steer = Steerer(self.target.runner, self.target.pane_id, time.sleep).after_send(
-            record["text"], record.get("tui") or self.target.tui, self.target.observed.get("agent_status"),
-            self.target.screen_before)
-        if record["message_id"] != self.own_id:
-            self.delivered_first.append(record["message_id"])
-            raise SendError(EXIT_BUSY, "Delivered an older saved message first", RECHECK)
-        self.outcome = {"result": "sent", "delivered_by": self.sender, "steer": steer}
-
-    def note_refusal(self, error: SendError, attempts: int) -> None:
-        """Record the latest refusal on the saved message."""
-        self.store.update(
-            self.own_id,
-            attempts=attempts,
-            last_refusal=refusal_block(error),
-            status_at_refusal=dict(self.target.observed),
-        )
 
 
 def _new_record(target: Target, text: str, wait: float, args: Namespace) -> dict[str, Any]:
@@ -622,6 +576,9 @@ def _prompt_report(
     elif outcome.get("result") == "sent":
         code = EXIT_SUCCESS
         report.update(result="sent", next_step="Delivered.")
+    elif outcome.get("result") == "unconfirmed":
+        code = EXIT_BLOCKED
+        report.update(unconfirmed_fields(outcome), exit_code=code)
     else:
         code = EXIT_TARGET_ERROR
         report.update(

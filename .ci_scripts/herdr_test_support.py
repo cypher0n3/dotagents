@@ -24,6 +24,7 @@ runner = importlib.import_module("herdr_lib.runner")
 message = importlib.import_module("herdr_lib.message")
 checks = importlib.import_module("herdr_lib.checks")
 commands = importlib.import_module("herdr_lib.commands")
+delivery = importlib.import_module("herdr_lib.delivery")
 handoff = importlib.import_module("herdr_lib.handoff")
 pending = importlib.import_module("herdr_lib.pending")
 SendError = importlib.import_module("herdr_lib.errors").SendError
@@ -185,9 +186,10 @@ class HerdrSendTestCase(unittest.TestCase):
         patcher.start()
         self.addCleanup(patcher.stop)
         self.clock = FakeClock()
-        clock_patch = mock.patch.object(commands, "time", self.clock)
-        clock_patch.start()
-        self.addCleanup(clock_patch.stop)
+        for module in (commands, delivery):
+            clock_patch = mock.patch.object(module, "time", self.clock)
+            clock_patch.start()
+            self.addCleanup(clock_patch.stop)
         # Never start a real background deliverer from a test; record the hand-off instead.
         self.spawned: list[list[str]] = []
         spawn_patch = mock.patch.object(handoff, "spawn_detached", lambda argv, _log: self.spawned.append(argv))
