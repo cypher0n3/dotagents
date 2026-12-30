@@ -108,7 +108,7 @@ properties:
       max_agents_working:
         type: integer
         minimum: 1
-        description: Most worker agents (not counting the captain) that may be in the working state at once; unset means no cap. At the cap the work-pending and backlog-review wakes are held as fleet full, and the tick log gives the working count and this limit.
+        description: Most worker agents (not counting the captain) that may be in the working state at once, after which work wakes are held as fleet full; unset means no cap.
   stall:
     type: object
     required:
