@@ -109,15 +109,21 @@ def _placement(ctx: Context, records: list[dict], warnings: list[str]) -> seat_o
         return seat_owner.Placement()
 
 
-def hold(capacity: Capacity, found: Found, record: dict, warnings: list[str]) -> None:
-    """Hold both low-work reasons while full, retaining their first eligible release without cooldown."""
+def working_cap(policy: dict, running: int) -> str:
+    """Return the cap detail when gates.max_agents_working is set and that many agents already work, else empty."""
+    limit = policy["gates"].get("max_agents_working")
+    return f" ({running} working, limit {limit})" if limit is not None and running >= limit else ""
+
+
+def hold(capacity: Capacity, found: Found, record: dict, warnings: list[str], cap: str = "") -> None:
+    """Hold both low-work reasons while full or at the working cap, keeping their release free of cooldown."""
     held = LOW_WORK.intersection([found.low_work])
     if not held.intersection(record.get("capacity_held") or []):
         record.pop("capacity_held", None)
-    if not capacity.full or not held:
+    if not (capacity.full or cap) or not held:
         return
     record["capacity_held"] = sorted(held)
-    warnings.extend(f"{reason}: fleet full" for reason in sorted(held))
+    warnings.extend(f"{reason}: fleet full{cap}" for reason in sorted(held))
     found.reasons[:] = [reason for reason in found.reasons if reason not in held]
 
 
@@ -126,7 +132,9 @@ def section(ctx: Context, found: Found, warnings: list[str], running: int) -> li
     if not {"work-pending", "backlog-review", "hourly-duties"}.intersection(found.reasons):
         return []
     minimum = ctx.policy["gates"]["min_other_agents_working"]
-    lines = [f"Working agents: {running}, minimum {minimum} while ready work remains"]
+    cap = ctx.policy["gates"].get("max_agents_working")
+    limit = "" if cap is None else f", limit {cap}"
+    lines = [f"Working agents: {running}, minimum {minimum} while ready work remains{limit}"]
     capacity = ctx.capacity if ctx.capacity is not None else read(ctx, warnings)
     if capacity.reading is None:
         return lines
