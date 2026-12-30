@@ -63,6 +63,9 @@ def outcome_event(message_id: str, outcome: dict[str, Any]) -> str:
         return f"dead {message_id}: {outcome.get('dead_reason')}"
     if outcome.get("result") == "sent" and outcome.get("delivered_by") != DELIVERER:
         return f"skipped {message_id} (delivered by {outcome.get('delivered_by') or 'another sender'})"
+    if outcome.get("result") == "unconfirmed":
+        return (f"unconfirmed {message_id}: a prompt opened after the send; the text may have been entered there; "
+                f"{len(outcome.get('not_sent', ()))} waiting not sent ({commands.EARLIER_UNCONFIRMED})")
     steer = outcome.get("steer") or {}
     detail = f" ({steer['detail']})" if steer.get("detail") else ""
     return f"{outcome.get('result')} {message_id} steer={steer.get('method')}:{steer.get('result')}{detail}"

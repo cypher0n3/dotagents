@@ -81,9 +81,26 @@ Bulk drops claim each message by rename, so one another caller is sending at tha
 An identical `prompt` within 60 seconds returns the existing `message_id`; `--again` sends a new copy instead.
 Saved messages live under `$HERDR_SEND_STATE_DIR`, else `$XDG_STATE_HOME/herdr-send`, default `~/.local/state/herdr-send`; change them only with `herdr_send.py`, never by editing or deleting the files.
 
+## After the Send
+
+Text and Enter go in one step on every tier; the wrapper never splits them.
+Right after the send it re-reads the agent state once, before any steering key.
+If the pane is now `blocked`, a prompt opened after the last check and the message may not have arrived.
+herdr's state does not say which kind of prompt it is, so the report always allows that the text was entered in it, which matters for a password or key prompt or a form.
+The result is `unconfirmed`, with exit `11`, `may_have_been_entered: true`, and the visible screen as `blocked_screen`.
+The message moves to `dead/` as `unconfirmed_blocked`: it is not `sent`, never resent, and no key is sent after it, not even a steering Enter.
+Read the pane; answer the prompt only with the user's approval, and resend only if the message is still needed.
+The re-read records its status as `post_send_status` in `status_at_return`; steering still uses the status the passing check saw.
+A failed re-read cannot show a prompt, so the send stays `sent` with `post_send_error` in `status_at_return`.
+
+Nothing else goes to a pane after an unconfirmed send, from the caller or the background deliverer: every message still waiting for that pane, from any sender, moves to `dead/` as `not_sent_earlier_unconfirmed`.
+The `prompt` report gives `not_sent_count`, and the deliverer logs how many.
+When the unconfirmed message is an older saved one, the caller's own message is among them, and its `prompt` returns `result: unconfirmed` with `unconfirmed_message_id` (the older one), the screen, `may_have_been_entered: true`, and `sent: false`; resend it after reading the pane.
+Senders learn of them as dead messages on their next `prompt` to the pane.
+
 ## Background Delivery
 
-A `prompt` whose message is still refused when `--wait` runs out returns at once with `result: queued`, `kept: true`, the `message_id`, and exit 0; only `result: sent` means delivered.
+A `prompt` whose message is still refused when `--wait` runs out returns at once with `result: queued`, `kept: true`, the `message_id`, and exit 0; only `result: sent` means delivered; `result: unconfirmed` does not (After the Send).
 It first starts the pane's background deliverer, `herdr_send.py deliver PANE`, detached in a new session so it outlives the caller, unless one already runs; the report's `deliverer` field reads `started` or `running`, and `log` names the log file.
 Pass `--wait N` to wait for confirmation instead, and `--no-handoff` to keep the old result (`timeout` or `refused`, with the refusal's exit code) without starting a deliverer, as the fleet-monitor daemon does before it drops a stale wake.
 If the deliverer cannot start, as on native Windows, the report carries `handoff_error`, keeps the old result and exit code, and the message stays saved.
@@ -120,7 +137,7 @@ Arguments after the token arrive unlabelled, and the target cannot tell them fro
 - `0`: sent, queued for the background deliverer (`result: queued`), ready, listed, or dropped.
 - `2`: a usage error, such as a misused `--external-caller`, a reserved `--from`, or `--no-header` with text that is not a one-line slash command; fix the command.
 - `10`: typed text, an unrecognized status line, no input box or prompt row, a state change during the checks, an unsafe submit action, a tier-3 busy sign, or no TUI profile; wait, and pass `--tui` or add a profile if none matched.
-- `11`: a blocked dialog was still open; ask the user.
+- `11`: a blocked dialog was still open, or a prompt opened right after the send (`result: unconfirmed`); ask the user.
 - `12`: working with `--disable-working`, an `unknown` state, a missing state field, or not ready; report it.
 - `13`: a missing, ambiguous, own-pane, wrong-kind, or agent-owned `run` target, or result `dead` when another caller dropped or expired your message; fix the target, or resend.
 - `14`: not inside Herdr; stop, or pass `--external-caller` when running outside herdr on purpose.
