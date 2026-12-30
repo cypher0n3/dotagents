@@ -31,10 +31,10 @@ from .checks import (
     resolve_target,
     verify_state_unchanged,
 )
+from .delivery import RECHECK, Delivery, refusal_block, unconfirmed_fields
 from .errors import SendError
 from .exit_codes import (
     EXIT_BLOCKED,
-    EXIT_BUSY,
     EXIT_HERDR_ERROR,
     EXIT_INVALID_INPUT,
     EXIT_NOT_IN_HERDR,
@@ -46,36 +46,18 @@ from .address import FleetSelection
 from .runner import HerdrRunner
 from .report import render
 from .sender import resolve_sender
-from .steer import Steerer, steer_method
+from .steer import steer_method
 
 Report = dict[str, Any]
 
 # Waiting cannot fix these, so they fail on the first pass.
 HARD_EXIT_CODES = {EXIT_TARGET_ERROR, EXIT_NOT_IN_HERDR, EXIT_HERDR_ERROR, EXIT_INVALID_INPUT}
 FAIL_FAST_REASONS = {"no_profile"}
-# Internal: a send just happened, so check again at once instead of backing off.
-RECHECK = "recheck"
-# The dead_reason of a message sent into a pane that was blocked right after the send.
-UNCONFIRMED = "unconfirmed_blocked"
-# The dead_reason of a message that was not sent because an earlier message to the pane is unconfirmed.
-EARLIER_UNCONFIRMED = "not_sent_earlier_unconfirmed"
 # Refusals that say the profile or detection does not fit the target, not that the target is busy.
 # Only these let --raw-fallback (tier 3) send; see references/safe-send.md.
 RAW_FALLBACK_REASONS = {"no_profile", "unrecognized_chrome", "target_missing"}
 # An exact herdr pane ID, such as w1:p2, as opposed to an agent name.
 PANE_ID = re.compile(r"^w[0-9A-Za-z]+:p[0-9A-Za-z]+$")
-
-UNCONFIRMED_NEXT_STEP = (
-    "Delivery is unconfirmed: a prompt opened right after the send, so the message may not have arrived, and its "
-    "text may have been entered in that prompt (it can be a password or key prompt or a form). It was not resent "
-    "and no key was sent after it. Read the pane; answer the prompt only with the user's approval, and resend only "
-    "if the message is still needed."
-)
-
-EARLIER_NEXT_STEP = (
-    "An earlier saved message to this pane is the unconfirmed one (unconfirmed_message_id); your message was not "
-    "sent and was moved to dead/, so nothing else goes to the pane. "
-)
 
 NEXT_STEPS = {
     "unsafe_submit": "Queued input owns Enter; wait for it to drain. Never press send-now to bypass this check.",
@@ -297,13 +279,6 @@ def read_message_text(args: Namespace) -> str:
     return cli_tolerance.stdin_message().strip()
 
 
-def refusal_block(error: SendError | None) -> dict[str, Any] | None:
-    """Return the last_refusal block of a report."""
-    if error is None:
-        return None
-    return {"code": error.exit_code, "reason": error.reason, "detail": error.message}
-
-
 def next_step(reason: str | None, message_id: str | None = None) -> str:
     """Say what the caller should do next."""
     step = NEXT_STEPS.get(reason or "", "Read the target pane before retrying.")
@@ -427,86 +402,6 @@ def run_check(args: Namespace, runner: HerdrRunner) -> tuple[Report, int]:
         return report, _apply_failure(report, error, timed_out, None)
     report.update(result="ready", next_step="The target is ready; nothing was sent.")
     return report, EXIT_SUCCESS
-
-
-class Delivery:
-    """Deliver a target's saved messages oldest first, ending with this caller's own."""
-
-    def __init__(self, target: Target, store: pending.PaneStore, own_id: str, sender: str | None):
-        self.target = target
-        self.store = store
-        self.own_id = own_id
-        self.sender = sender
-        self.delivered_first: list[str] = []
-        self.outcome: dict[str, Any] | None = None
-
-    def _settled_elsewhere(self) -> dict[str, Any] | None:
-        """Return the final state of this caller's message if another sender settled it."""
-        if any(r["message_id"] == self.own_id for r in self.store.waiting()):
-            return None
-        sent = self.store.sent(self.own_id)
-        if sent is not None:
-            return {"result": "sent", "delivered_by": sent.get("delivered_by")}
-        dead = self.store.dead(self.own_id)
-        if dead is not None and dead.get("dead_reason") == UNCONFIRMED:
-            return {"result": "unconfirmed", "dead_reason": UNCONFIRMED, "may_have_been_entered": True,
-                    "unconfirmed_message_id": self.own_id}
-        if dead is not None:
-            return {"result": "dead", "dead_reason": dead.get("dead_reason")}
-        return None
-
-    def attempt(self) -> None:
-        """Check the target, then send the oldest waiting message; succeed once this caller's is sent."""
-        self.outcome = self._settled_elsewhere()
-        if self.outcome is not None:
-            return
-        self.target.check_ready()
-        waiting = self.store.waiting()
-        if not waiting:
-            raise SendError(EXIT_BUSY, "Another caller is sending this message now", "claimed_elsewhere")
-        record = self.store.claim(waiting[0]["message_id"], self.sender)
-        if record is None:
-            raise SendError(EXIT_BUSY, "Another caller claimed the next message first", RECHECK)
-        try:
-            self.target.runner.send(self.target.send_argv(record["text"], record.get("tui")))
-        except SendError:
-            # herdr may have typed the text before failing, so a resend could deliver it twice.
-            self.store.kill(record["message_id"], "send_failed", ".sending")
-            raise
-        # One re-read after the one-step send; a prompt now open means the text may not have arrived.
-        screen = self.target.blocked_after_send()
-        if screen is not None:
-            self._settle_unconfirmed(record, screen)
-            return
-        self.store.mark_sent(record["message_id"], self.sender)
-        steer = Steerer(self.target.runner, self.target.pane_id, time.sleep).after_send(
-            record["text"], record.get("tui") or self.target.tui, self.target.observed.get("agent_status"),
-            self.target.screen_before)
-        if record["message_id"] != self.own_id:
-            self.delivered_first.append(record["message_id"])
-            raise SendError(EXIT_BUSY, "Delivered an older saved message first", RECHECK)
-        self.outcome = {"result": "sent", "delivered_by": self.sender, "steer": steer}
-
-    def _settle_unconfirmed(self, record: dict[str, Any], screen: str) -> None:
-        """Retire a message sent into a blocked pane: never resent, never sent, no more keys."""
-        message_id = record["message_id"]
-        self.store.kill(message_id, UNCONFIRMED, ".sending")
-        # Nothing else goes to a pane with a prompt open: every waiting message, this caller's own included, dies.
-        not_sent = [w["message_id"] for w in self.store.waiting()
-                    if self.store.kill(w["message_id"], EARLIER_UNCONFIRMED) is not None]
-        reason = EARLIER_UNCONFIRMED if message_id != self.own_id else UNCONFIRMED
-        self.outcome = {"result": "unconfirmed", "dead_reason": reason, "screen": screen,
-                        "may_have_been_entered": True, "unconfirmed_message_id": message_id,
-                        "not_sent": not_sent}
-
-    def note_refusal(self, error: SendError, attempts: int) -> None:
-        """Record the latest refusal on the saved message."""
-        self.store.update(
-            self.own_id,
-            attempts=attempts,
-            last_refusal=refusal_block(error),
-            status_at_refusal=dict(self.target.observed),
-        )
 
 
 def _new_record(target: Target, text: str, wait: float, args: Namespace) -> dict[str, Any]:
@@ -683,12 +578,7 @@ def _prompt_report(
         report.update(result="sent", next_step="Delivered.")
     elif outcome.get("result") == "unconfirmed":
         code = EXIT_BLOCKED
-        earlier = outcome.get("dead_reason") == EARLIER_UNCONFIRMED
-        report.update(result="unconfirmed", exit_code=code, may_have_been_entered=True,
-                      blocked_screen=outcome.get("screen"),
-                      unconfirmed_message_id=outcome.get("unconfirmed_message_id"), sent=False,
-                      not_sent_count=len(outcome.get("not_sent", ())),
-                      next_step=(EARLIER_NEXT_STEP if earlier else "") + UNCONFIRMED_NEXT_STEP)
+        report.update(unconfirmed_fields(outcome), exit_code=code)
     else:
         code = EXIT_TARGET_ERROR
         report.update(

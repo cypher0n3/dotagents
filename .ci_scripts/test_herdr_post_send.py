@@ -9,7 +9,7 @@ from pathlib import Path
 from herdr_test_support import FakeHerdr, HerdrSendTestCase
 from test_herdr_steer import CURSOR_AGENT, QUEUED, SECOND_ENTER, WORKING, SteerBase
 
-from herdr_lib import commands, deliverer
+from herdr_lib import deliverer, delivery
 from herdr_lib.exit_codes import EXIT_BLOCKED, EXIT_SUCCESS
 
 # Two state reads pass the checks; the third, right after the send, shows a prompt.
@@ -52,7 +52,7 @@ class PostSendCheckTest(HerdrSendTestCase):
         result, _ = self.send(FakeHerdr(statuses=BLOCKED_AFTER_SEND))
         self.assertEqual(self.store().waiting(), [])
         self.assertEqual(list(Path(self.state).rglob("sent/*.json")), [])
-        self.assertEqual(self.store().dead(result["message_id"])["dead_reason"], commands.UNCONFIRMED)
+        self.assertEqual(self.store().dead(result["message_id"])["dead_reason"], delivery.UNCONFIRMED)
 
     def test_one_step_send_is_unchanged(self) -> None:
         herdr = FakeHerdr(agents=XORC)
@@ -78,7 +78,7 @@ class PostSendCheckTest(HerdrSendTestCase):
         again, _ = self.run_cmd(herdr, "prompt", "coder", "--text", "next", "--from", "lead", "--wait", "0")
         self.assertEqual(again["result"], "queued")
         self.assertEqual(herdr.sent, [])
-        self.assertEqual(self.store().dead(first["message_id"])["dead_reason"], commands.UNCONFIRMED)
+        self.assertEqual(self.store().dead(first["message_id"])["dead_reason"], delivery.UNCONFIRMED)
 
 
 class SteerStatusTest(SteerBase):
@@ -115,11 +115,11 @@ class EarlierUnconfirmedTest(HerdrSendTestCase):
         self.assertIn("your message was not sent", result["next_step"])
         self.assertEqual(len(herdr.sent), 1)
         self.assertEqual(self.store().waiting(), [])
-        self.assertEqual(self.store().dead(older)["dead_reason"], commands.UNCONFIRMED)
-        self.assertEqual(self.store().dead(result["message_id"])["dead_reason"], commands.EARLIER_UNCONFIRMED)
+        self.assertEqual(self.store().dead(older)["dead_reason"], delivery.UNCONFIRMED)
+        self.assertEqual(self.store().dead(result["message_id"])["dead_reason"], delivery.EARLIER_UNCONFIRMED)
         self.assertEqual(result["kept"], False)
         self.assertEqual(result["not_sent_count"], 2)
-        self.assertEqual(self.store().dead(third)["dead_reason"], commands.EARLIER_UNCONFIRMED)
+        self.assertEqual(self.store().dead(third)["dead_reason"], delivery.EARLIER_UNCONFIRMED)
 
     def test_deliverer_kills_every_waiting_message_after_an_unconfirmed_send(self) -> None:
         first = self.save_old("first", age=120.0)
@@ -130,7 +130,7 @@ class EarlierUnconfirmedTest(HerdrSendTestCase):
         self.assertTrue(event.endswith("1 waiting not sent (not_sent_earlier_unconfirmed)"), event)
         self.assertEqual(len(herdr.sent), 1)
         self.assertEqual(self.store().waiting(), [])
-        self.assertEqual(self.store().dead(second)["dead_reason"], commands.EARLIER_UNCONFIRMED)
+        self.assertEqual(self.store().dead(second)["dead_reason"], delivery.EARLIER_UNCONFIRMED)
 
 
 class DelivererPostSendTest(HerdrSendTestCase):
@@ -143,7 +143,7 @@ class DelivererPostSendTest(HerdrSendTestCase):
         self.assertTrue(event.startswith(f"unconfirmed {message_id}"))
         self.assertIn("may have been entered", event)
         self.assertEqual(len(herdr.sent), 1)
-        self.assertEqual(self.store().dead(message_id)["dead_reason"], commands.UNCONFIRMED)
+        self.assertEqual(self.store().dead(message_id)["dead_reason"], delivery.UNCONFIRMED)
         self.assertEqual(self.store().waiting(), [])
 
 
