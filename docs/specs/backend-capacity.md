@@ -253,7 +253,8 @@ The daemon leaves `work-pending` and `backlog-review` out of a tick's reasons wh
 - `gates.max_agents_working` is an optional cap on worker agents in the `working` state; it is unset by default, and unset leaves every behavior above unchanged.
   While the working count is at or above the cap, the fleet counts as full: the daemon holds both low-work reasons and logs `work-pending: fleet full (<n> working, limit <m>)` or `backlog-review: fleet full (<n> working, limit <m>)`.
   A cap-held reason consumes no cooldown and no under-dispatch alarm or outcome miss counts against the captain.
-- No setting other than `gates.max_agents_working` turns the hold off.
+  The cap wins when it is below `gates.min_other_agents_working`: the fleet is full at the cap even below its minimum.
+- No setting turns this off.
 
 ## Backend Registry Tool
 

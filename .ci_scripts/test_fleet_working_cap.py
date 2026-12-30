@@ -49,6 +49,27 @@ class WorkingCapTests(DaemonCase):
         self.assertEqual(self.last()["decision"], "wake")
         self.assertIn("work-pending", self.last()["reasons"])
 
+    def test_backlog_review_is_held_at_the_cap_with_no_ready_work(self):
+        self.board([])
+        entry = self.tick(2)
+        self.assertNotIn("backlog-review", entry["reasons"])
+        self.assertIn("backlog-review: fleet full (2 working, limit 2)", entry["warnings"])
+
+    def test_no_outcome_miss_counts_while_cap_held(self):
+        self.world.agents[1] = agent("w1:p2", "coder", status="idle")
+        self.world.agents[2] = agent("w1:p3", "tester", status="idle")
+        self.policy["gates"]["max_agents_working"] = 2
+        self.write_policy()
+        daemon = self.live_daemon()
+        daemon.tick()
+        self.assertIn("captain", daemon.state["outcome_checks"])
+        self.world.agents[1] = agent("w1:p2", "coder", status="working")
+        self.world.agents[2] = agent("w1:p3", "tester", status="working")
+        self.world.advance(601)
+        daemon.tick()
+        self.assertNotIn("captain", daemon.state["outcome_checks"])
+        self.assertNotIn("MISS ", (self.state / "event_log.yaml").read_text(encoding="utf-8"))
+
 
 if __name__ == "__main__":
     unittest.main()
