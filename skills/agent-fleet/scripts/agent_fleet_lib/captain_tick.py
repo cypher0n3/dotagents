@@ -371,9 +371,11 @@ def _assess_and_wake(ctx: Context, captain: dict, record: dict, seat: Seat, warn
     if not hang_open and (snap.stalled or snap.blocked_agents):
         warnings.append("hang-batched: stall and blocked reasons wait for hang_watch.min_minutes_between_wakes")
     ctx.capacity = captain_capacity.read(ctx, warnings)
-    snap = replace(snap, full=ctx.capacity.full)
+    cap = captain_capacity.working_cap(ctx.policy, snap.workers_running)
+    full = ctx.capacity.full or bool(cap)
+    snap = replace(snap, full=full)
     found = evaluate(snap, ctx.policy, clock, hang_open)
-    captain_capacity.hold(ctx.capacity, found, record, warnings)
+    captain_capacity.hold(ctx.capacity, found, record, warnings, cap)
     check = ctx.outcome_checks.get(captain["name"]) or {}
     if check.get("violation"):
         found.evidence.append(f"Missed outcome: {check['reason']}")
@@ -383,7 +385,7 @@ def _assess_and_wake(ctx: Context, captain: dict, record: dict, seat: Seat, warn
     if skip:
         return [*entries, Entry(time=ctx.time, decision="skip", captain=captain["name"], reasons=found.reasons,
                                 skip_reason=skip, warnings=warnings, focused=seat.focused)]
-    alarm = "" if ctx.capacity.full else under_dispatch(record, found, snap.workers_running)
+    alarm = "" if full else under_dispatch(record, found, snap.workers_running)
     section = captain_capacity.section(ctx, found, warnings, snap.workers_running)
     role_holder = quartermaster_role.single_fleet_captain(ctx.policy, ctx.env, paths.user_home(ctx.env))
     coord_label = captain["name"] if (role_holder or "").casefold() == captain["name"].casefold() else ""
@@ -397,6 +399,6 @@ def _assess_and_wake(ctx: Context, captain: dict, record: dict, seat: Seat, warn
     if entry.decision == "wake":
         entries += noidle.record_captain_wake(
             ctx, captain["name"], found.reasons, entry.wake_id, snap.tasks,
-            retry_id=wake.retry_id, eligible=not ctx.capacity.full and
+            retry_id=wake.retry_id, eligible=not full and
             snap.workers_running < ctx.policy["gates"]["min_other_agents_working"])
     return [*entries, entry]

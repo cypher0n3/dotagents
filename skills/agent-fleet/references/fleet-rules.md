@@ -81,6 +81,9 @@ Wrapper behavior to expect:
 A fleet is full when it has at least one limit or assigned worker, and every backend it has a limit on, or a worker's entry names, has no spare thread or a status other than `available`.
 
 - While full, the daemon holds `work-pending` and `backlog-review` wakes and logs `work-pending: fleet full` or `backlog-review: fleet full` in the tick.
+- A fleet is also full while the working agents number at least `gates.max_agents_working`, when that setting is set (default unset, no cap).
+  The tick logs `work-pending: fleet full (<n> working, limit <m>)`, and dispatch waits until a working agent finishes.
+  Check the working count before dispatching.
 - The low-work wake still goes out when fullness cannot be shown: a worker with no `backend`, an available backend with no limit, or an unreadable limit, count, or registry.
 - Hourly duties and hang reasons keep their own cadence.
   The hourly wake still reports an empty board.

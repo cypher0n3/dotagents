@@ -46,7 +46,9 @@ def check_captain(ctx: captain_tick.Context, captain: dict) -> list[Entry]:
     if not check:
         return _check_hung_unwoken(ctx, captain)
     capacity = ctx.capacity if ctx.capacity is not None else captain_capacity.read(ctx, [])
-    if capacity.full and check["reason"] != noidle.HUNG_UNWOKEN:
+    full = capacity.full or bool(captain_capacity.working_cap(
+        ctx.policy, sum(1 for seat in captain_tick.scope(ctx, captain) if seat.state == WORKING)))
+    if full and check["reason"] != noidle.HUNG_UNWOKEN:
         return _reset(ctx, captain, check, "fleet full")
     if ctx.now < float(check["due"]) and not check.get("violation"):
         return _retry_hung_card(ctx, captain, check)

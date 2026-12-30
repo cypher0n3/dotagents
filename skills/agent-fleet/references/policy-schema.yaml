@@ -105,6 +105,10 @@ properties:
         type: integer
         minimum: 0
         description: Minimum worker agents (not counting the captain) that should be running when pending actionable work exists.
+      max_agents_working:
+        type: integer
+        minimum: 1
+        description: Most worker agents (not counting the captain) that may be in the working state at once, after which work wakes are held as fleet full; unset means no cap.
   stall:
     type: object
     required:
@@ -779,6 +783,7 @@ properties:
 #     - agent
 # gates:
 #   min_other_agents_working: 1
+#   max_agents_working: 4  # optional; unset means no cap
 # evergreen:
 #   min_units: 3
 # stall:

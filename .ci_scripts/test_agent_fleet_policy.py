@@ -126,6 +126,7 @@ class PolicyCliTests(CliCase):
         for key, value in (("stall.seconds", "5"), ("tick_seconds", "abc"), ("captains.0.name", "Bad Name"),
                            ("captains.0.work_area", "relative/path"), ("captains.0.inbox", "rel"),
                            ("hang_watch.file", "../x.yaml"),
+                           ("gates.max_agents_working", "0"), ("gates.max_agents_working", "abc"),
                            ("nope", "1"), ("gates", "x"), ("tick_seconds", "[1")):
             code, _, err = self.cli("set", key, value)
             self.assertEqual(code, 1, key)

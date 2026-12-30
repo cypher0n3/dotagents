@@ -250,6 +250,10 @@ The daemon leaves `work-pending` and `backlog-review` out of a tick's reasons wh
   A held reason consumes no cooldown, and fires on the first tick after a thread frees if the captain is idle and the low-work state still holds.
   A held backlog review fires once after release when the fleet remains below its minimum with no ready work.
   A wake delivered for another reason while full does not delay that release.
+- `gates.max_agents_working` is an optional cap on worker agents in the `working` state; it is unset by default, and unset leaves every behavior above unchanged.
+  While the working count is at or above the cap, the fleet counts as full: the daemon holds both low-work reasons and logs `work-pending: fleet full (<n> working, limit <m>)` or `backlog-review: fleet full (<n> working, limit <m>)`.
+  A cap-held reason consumes no cooldown and no under-dispatch alarm or outcome miss counts against the captain.
+  The cap wins when it is below `gates.min_other_agents_working`: the fleet is full at the cap even below its minimum.
 - No setting turns this off.
 
 ## Backend Registry Tool

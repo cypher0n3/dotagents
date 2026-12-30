@@ -85,6 +85,7 @@ Handle each wake per "Handling a WAKE" in your `AGENTS.md`; its wake id identifi
 
 1. Mine the board, including blocked items and tasks tagged `pool`.
 2. Dispatch ungated work in the same wake, and give the top pool task to any eligible idle agent.
+   Before dispatching, check the working count in the wake; at `gates.max_agents_working` do not dispatch more.
 3. Record each remaining item with a specific blocker; check each operator letter with `decision_log.py check --fleet <letter>`, and treat a resolved or missing letter as a stale blocker; with no nameable blocker, dispatch now.
 4. Write `ALARM: under-dispatch` when fewer than `gates.min_other_agents_working` agents run and this wake dispatched nothing, unless the fleet is full.
 5. Send an explicit go-ahead message at resource caps; never hold silently.

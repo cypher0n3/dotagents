@@ -1415,7 +1415,7 @@ The minimum SHALL be a floor, not a target, and a full fleet SHALL NOT trigger a
 ### R-FLEET-150: Full Fleets Hold Low-Work Wakes
 
 The daemon SHALL hold both `work-pending` and `backlog-review` while every backend the fleet can use is full or unavailable, and SHALL allow these wakes when fullness cannot be shown.
-The tick log SHALL name each held reason as `work-pending: fleet full` or `backlog-review: fleet full`.
+The tick log SHALL name each held reason as `work-pending: fleet full` or `backlog-review: fleet full`; with `gates.max_agents_working` set, a fleet with that many working agents SHALL also be full and the entry SHALL end `(<n> working, limit <m>)`, and an unset cap SHALL change nothing.
 A held reason SHALL consume no cooldown and SHALL fire on the first tick after a thread frees when the captain is idle and the low-work state still holds; a released backlog review SHALL fire once.
 Hourly duties and hang reasons SHALL keep their cadence, and the hourly wake SHALL list an empty board when applicable even while full.
 A full fleet SHALL collect neither an under-dispatch alarm nor a captain outcome miss.
