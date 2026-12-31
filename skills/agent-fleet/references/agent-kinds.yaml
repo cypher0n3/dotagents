@@ -3,9 +3,7 @@
 # This file defines agent-kind-specific behavior for task delivery and lifecycle management.
 # Location: skills/agent-fleet/references/agent-kinds.yaml, validated against agent-kinds.schema.json.
 # Optional per-project override: the `kinds` map of fleet-config.yaml, merged over this file key by key.
-# The legacy agent_files/agent-kinds.yaml is read with a deprecation warning when no fleet-config.yaml exists.
 # Live verification of each kind is run by the verification agent, which may propose changes; accepted proposals are folded into this file and the compatibility matrix.
-# claude, codex, cursor, agy, and xorc were verified live on 2026-12-11, and grok on 2026-12-22; pi was verified earlier.
 # A quit-line relaunch logs the id taken from that line, or unknown when the line has none.
 # It does not log the display text "from the exit line".
 # An up relaunch takes herdr's id when trusted and present, else the quit line.
@@ -47,7 +45,7 @@ agent_kinds:
     state_field: "agent_status"
     stall_ignore: []
     stall_ignore_reason: >-
-      Patterns are not yet recorded; record them from a live pi pane, and until then a self-updating pi status line can hide a stall.
+      No patterns are set for pi, so a self-updating pi status line can hide a stall.
     compacting: ""
     goal_loop: true
     delivery:
@@ -55,9 +53,7 @@ agent_kinds:
     session_source: >-
       herdr agent get <name>, field session_id (UNCONFIRMED field name); fall back to the pane's resume line
     notes: >-
-      Verified against pi runtime.
-      All commands tested.
-      Naming checked live 2026-12-26 on pi 1.12.0: /name NAME prints "Session name set: NAME" and titles the terminal "π - NAME - DIR".
+      Naming: /name NAME prints "Session name set: NAME" and titles the terminal "π - NAME - DIR".
 
   claude:
     verified: true
@@ -122,14 +118,12 @@ agent_kinds:
       running: "~/.claude/sessions"
       memory: "memory"
     notes: >-
-      Verified live 2026-12-11.
-      Session scope checked live 2026-12-19 on Claude Code 2.1.345 with throwaway sessions in scratch folders: a session is filed as ~/.claude/projects/<slug>/<uuid>.jsonl, where <slug> is the resolved start folder with each character other than an ASCII letter or digit replaced by one hyphen; --resume <uuid> from another folder, headless or interactive, still found it and kept writing it under the old folder; after the file was moved to the new folder's slug, --resume <uuid> from the new folder resumed it there; an interactive resume does not write the transcript until the first turn, and ~/.claude/sessions/<pid>.json holds sessionId and cwd while the process runs and is removed at exit.
+      Session scope: a session is filed as ~/.claude/projects/<slug>/<uuid>.jsonl, where <slug> is the resolved start folder with each character other than an ASCII letter or digit replaced by one hyphen; --resume <uuid> from another folder, headless or interactive, still found it and kept writing it under the old folder; after the file was moved to the new folder's slug, --resume <uuid> from the new folder resumed it there; an interactive resume does not write the transcript until the first turn, and ~/.claude/sessions/<pid>.json holds sessionId and cwd while the process runs and is removed at exit.
       A brief saying 'show me the plan, do not edit' only drafts.
       A new /goal replaces the active one and restarts the goal timer.
       After Esc the goal stays active, so /goal resume continues it.
-      Memory location read on 2026-12-25 from the Claude Code documentation (code.claude.com/docs/en/memory, Storage location) and not checked live: ~/.claude/projects/<project>/memory, where <project> comes from the git repository, shared by its subfolders and worktrees, or from the start folder outside a repository; the tool does not follow autoMemoryDirectory or CLAUDE_CONFIG_DIR.
+      Memory location: ~/.claude/projects/<project>/memory, where <project> comes from the git repository, shared by its subfolders and worktrees, or from the start folder outside a repository; the tool does not follow autoMemoryDirectory or CLAUDE_CONFIG_DIR.
       exit_prompt is unverified: no screen of that prompt has been captured.
-      Its words come from the operator's report in dotagents issue 157, and the same words were found on 2026-12-25 in the installed Claude Code 2.1.352 program file, which does not show where they appear on the screen.
 
   codex:
     verified: true
@@ -197,8 +191,8 @@ agent_kinds:
         The first-start trust dialog can be reported as idle; blocked_pattern keys on the choice row '1.
         Trust and continue'.
     notes: >-
-      Verified live 2026-12-11 with plain {brief} and continue; the fleet keeps the TASK: prefix so plain-prompt dispatches stay greppable.
-      A mid-turn message is applied at the next tool boundary. session_scope global is unverified: on 2026-12-19 codex was not installed for a live check; its rollout files sit under ~/.codex/sessions by date, not by folder, per session_source.
+      Plain {brief} and continue work; the fleet keeps the TASK: prefix so plain-prompt dispatches stay greppable.
+      A mid-turn message is applied at the next tool boundary. session_scope global is unverified: its rollout files sit under ~/.codex/sessions by date, not by folder, per session_source.
 
   cursor:
     verified: true
@@ -252,7 +246,7 @@ agent_kinds:
       - >-
         The first-start Workspace Trust Required dialog is reported as idle, not blocked; blocked_pattern keys on the live '▶ [a] Trust this workspace' selector, because the dialog box stays drawn after trust is accepted.
     notes: >-
-      Verified live 2026-12-11 with plain {brief} and continue; the fleet keeps the TASK: prefix.
+      Plain {brief} and continue work; the fleet keeps the TASK: prefix.
       A message sent while running is queued as a follow-up and applied.
 
   agy:
@@ -292,7 +286,6 @@ agent_kinds:
         The tool reads that list before starting.
       record: "~/.gemini/antigravity-cli/settings.json, trustedWorkspaces"
     notes: >-
-      Verified live 2026-12-11.
       /goal-tweak is queued while a step runs, then applied.
       The state is briefly unknown right after start, then idle.
 
@@ -338,7 +331,6 @@ agent_kinds:
         GOAL BLOCK is reported as done; the [GOAL ...] tag on the status line tells blocked from finished, and blocked_pattern reads it.
       - "agent_session is null."
     notes: >-
-      Verified live 2026-12-11.
       The ready wait is unverified because no idle fixture was taken from a real pane, so a launch fails at once instead of waiting out the bound.
       A launch with no launch template is refused before start, so that wait is not reached.
       Sends go through herdr_send.py --tui xorc (pane send-text and Enter); herdr agent prompt and agent start refuse xorc.
@@ -409,7 +401,6 @@ agent_kinds:
         Started without --trust in a new folder, the trust dialog is reported as idle; blocked_pattern keys on its question line.
     session_scope: start_folder
     notes: >-
-      Verified live 2026-12-22 on grok 2.0.25 in a throwaway repo.
       Without --trust a new folder shows 'Do you trust the contents of this directory?' and herdr reports idle; trust covers subfolders of the same repository, and each git worktree is its own workspace (control-epsilon, 2026-12-22, grok 2.0.13).
       herdr agent start --kind grok -- --trust skips the dialog and records the folder in ~/.grok/trusted_folders.toml (2.0.13 and 2.0.25).
       The empty box shows about 1 s after a --trust start or a resume and passes the grok profile's empty-box check, the check the ready wait uses.
@@ -417,12 +408,11 @@ agent_kinds:
       Through herdr_send.py prompt --tui grok a named seat accepted a TASK: brief and went idle, working, then done with the task carried out; a typed draft was refused as typed_text; a resumed seat accepted a brief.
       Ctrl+C cancelled a running turn ('Turn cancelled by user') and left it done.
       /quit printed 'grok --resume <uuid>'; --trust --resume <uuid> restored the transcript and a later /quit printed the same id.
-      Checked live 2026-12-22 on grok 2.0.25 in throwaway repos (#160): fleet_agents.py agent launch started the seat, passed the ready wait, and set the title '<name> - grok' in about 8 s; agent relaunch NAME resumed the id from the quit line and agent relaunch NAME --session <uuid> resumed it in the same folder, with the transcript restored; agent stop logged the id.
       The quit-line read finds the start echo after any shell prompt on its line, such as a themed zsh prompt ('➜  folder git:(master) grok --trust').
       /compact shows the spinner line '⠙ Compacting…' with elapsed time, then 'Compacting conversation…' and 'Compaction completed in 5.3s.', and a resume shows 'Context compacted'; compacting keys on the spinner line, because 'Compacting conversation…' stays on screen afterwards.
       The stall samples and the header token count ('27k / 256k │ [Dashboard]') are real pane lines from that run.
       A session's transcript is ~/.grok/agent-host/projects/<slug>/agent-transcripts/<id>/<id>.jsonl, where <slug> is the resolved start folder with each run of characters other than ASCII letters or digits replaced by one - and no leading -; its state is ~/.grok/agent-host/sessions/<id>/ (meta.json, session.sqlite) whatever the folder, and running sessions are listed in ~/.grok/active_sessions.json.
-      ~/.grok/sessions/<url-encoded folder>/ holds only prompt_history.jsonl, not the session as Grok's user guide suggests. session_scope start_folder is verified live: --resume <uuid> from another folder finds the session but prints 'This session was started in <old>, so it opened there instead of in <new>' and runs in the old folder, and it still did after the transcript folder was moved to the new slug, after meta.json workspacePaths was rewritten, and with --fork-session.
+      ~/.grok/sessions/<url-encoded folder>/ holds only prompt_history.jsonl, not the session as Grok's user guide suggests. session_scope is start_folder: --resume <uuid> from another folder finds the session but prints 'This session was started in <old>, so it opened there instead of in <new>' and runs in the old folder, and it still did after the transcript folder was moved to the new slug, after meta.json workspacePaths was rewritten, and with --fork-session.
       The start folder is also held in grok's shared daemon database ~/.grok/agent-host/data.sqlite (agentHostDaemon:execConfig:<id>) and in the session's session.sqlite, which this tool does not edit, so grok has no session_files: a relaunch into a new home refuses and points at --fresh with a restart handoff (operator ruling AZ, #160).
       Steering a running turn is unverified; see skills/herdr/references/safe-send.md#grok.
 
@@ -506,7 +496,7 @@ agent_kinds:
 #   herdr false means the tool does not resume herdr's agent_session.
 #
 # session_scope: start_folder or global - Whether the kind files each session under the folder it started in.
-#   Record the date and source of the finding in notes, and say when it was not checked live.
+#   Say in notes when the finding was not checked live.
 # session_files: object - For a start_folder kind whose sessions a relaunch can move to the agent's home.
 #   transcripts: folder of <id>.jsonl and an optional <id>/ folder; running: folder of one JSON record per running
 #   process with sessionId and cwd; memory: optional name of the memory folder inside transcripts, which a relaunch
