@@ -129,15 +129,16 @@ The read-only view can contain normalised data; only an explicit mutation persis
 
 ## IDs
 
-Traces To: R-TODOS-015, R-TODOS-016, R-TODOS-017, R-TODOS-018, R-TODOS-019, R-TODOS-020, R-TODOS-085, R-TODOS-086, R-FLEET-091
+Traces To: R-TODOS-015, R-TODOS-016, R-TODOS-114, R-TODOS-017, R-TODOS-018, R-TODOS-019, R-TODOS-020, R-TODOS-085, R-TODOS-086, R-FLEET-091
 
 A generated ID is built from the title in this order.
 
-1. Lowercase the title and replace each run of characters outside `a-z` and `0-9` with one hyphen.
-2. Strip leading and trailing hyphens.
-3. Cut to 30 characters; an empty result becomes `task`.
-4. While the candidate is in the set of every ID in the file, subtasks included, append `-1`, then `-2`, and so on to the cut text.
+1. Lowercase the title and take each run of `a-z` and `0-9` as one word.
+2. Join the first five words with hyphens; no words gives `task`.
+3. While the candidate is in the set of every ID in the file, subtasks included, append `-1`, then `-2`, and so on to the cut text.
 
+An ID holds at most five words, a word being a run of letters and digits.
+`add --id` and `update --new-id` cut a longer ID after its fifth word and write `Note: cut ID 'OLD' to 'NEW'; an ID holds at most 5 words`, then check the cut ID as below.
 `add --id` skips generation and skips the retried-add match, and an ID already in the file is `Error: Task ID 'ID' already exists`.
 `add` without `--id` first looks for a task at the same parent, or at the top level without `--parent`, whose title equals the given one after trimming and whose status is not `done` or `cancelled`.
 A match returns `id` and `created: false` with a `Note:` line, and writes nothing, as [Retried Commands](cli-tolerance.md#retried-commands) and R-FLEET-091 describe.

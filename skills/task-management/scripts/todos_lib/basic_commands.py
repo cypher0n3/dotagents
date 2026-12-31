@@ -11,7 +11,7 @@ from . import cli_tolerance, yaml_lite
 from .errors import TodosError
 from .io_ops import commit, lock, write_data
 from .loading import editing
-from .models import collect_all_ids, find_task_by_id, generate_id, prune_dependencies, require_task
+from .models import cap_id_words, collect_all_ids, find_task_by_id, generate_id, prune_dependencies, require_task
 from .mutations import apply_field_updates, now_iso, touch_meta
 
 
@@ -38,7 +38,7 @@ def add_todo(file_path: Path, args: argparse.Namespace, dry_run: bool = False) -
                 print(yaml_lite.dumps({"id": existing, "created": False}), end="")
                 return 0
         existing_ids = collect_all_ids(data["todos"])
-        task_id = args.id or generate_id(args.title, existing_ids)
+        task_id = cap_id_words(args.id) if args.id else generate_id(args.title, existing_ids)
         if task_id in existing_ids:
             raise TodosError(f"Task ID '{task_id}' already exists")
 
