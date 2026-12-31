@@ -746,7 +746,7 @@ The requirements are in [Relaunch Into the Configured Home Requirements](relaunc
 
 ### Kind Fields
 
-Each kind in `skills/agent-fleet/references/agent-kinds.yaml` may set these keys, and its `notes` give the date and source of the finding (R-FLEET-187):
+Each kind in `skills/agent-fleet/references/agent-kinds.yaml` may set these keys, and its `notes` mark a finding not checked live as unverified (R-FLEET-187):
 
 - `session_scope`: `start_folder` when the kind files each session under the folder it started in, or `global` when one store serves every folder.
 - `session_files`: where a `start_folder` kind keeps its files, for a kind whose sessions the tool can move.

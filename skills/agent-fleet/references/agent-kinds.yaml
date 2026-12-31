@@ -192,7 +192,7 @@ agent_kinds:
         Trust and continue'.
     notes: >-
       Plain {brief} and continue work; the fleet keeps the TASK: prefix so plain-prompt dispatches stay greppable.
-      A mid-turn message is applied at the next tool boundary. session_scope is global: its rollout files sit under ~/.codex/sessions by date, not by folder, per session_source.
+      A mid-turn message is applied at the next tool boundary. session_scope global is unverified: its rollout files sit under ~/.codex/sessions by date, not by folder, per session_source.
 
   cursor:
     verified: true
@@ -496,7 +496,7 @@ agent_kinds:
 #   herdr false means the tool does not resume herdr's agent_session.
 #
 # session_scope: start_folder or global - Whether the kind files each session under the folder it started in.
-#   Record the date and source of the finding in notes, and say when it was not checked live.
+#   Say in notes when the finding was not checked live.
 # session_files: object - For a start_folder kind whose sessions a relaunch can move to the agent's home.
 #   transcripts: folder of <id>.jsonl and an optional <id>/ folder; running: folder of one JSON record per running
 #   process with sessionId and cwd; memory: optional name of the memory folder inside transcripts, which a relaunch
