@@ -153,7 +153,7 @@ An entry is a mapping with these keys, in this order:
   Numbers restart at 1 in each day's file, so an entry is cited as `<date>:<number>`, such as `2026-12-17:3`, and the date is the log identifier.
   A bare number in a command means today's file.
 - `key`: an optional idempotency key, as in [Idempotency Keys](decision-log.md#idempotency-keys), kept within the day's file; `add --key KEY` with an entry in today's file already holding the key changes nothing and reports that entry.
-- `kind`: one of `done`, `progress`, `finding`, `handoff`, or `note`; see [Resolved Questions](#resolved-questions).
+- `kind`: one of `done`, `progress`, `finding`, `handoff`, or `note`.
 - `title`: one line saying what happened.
 - `body`: optional text with the detail, and the evidence for it.
   It is set when the entry is added and never changed.
@@ -256,21 +256,12 @@ The captain and workers add an entry when a unit starts, lands, or is handed off
 The envoy of [Envoy Agents](envoy-agents.md) pulls status from the log when the user asks, with `list --from`, so no agent has to send it routine status.
 The log is not a status mirror file under R-FLEET-019: it holds a record of past work, never live state, and liveness still comes from herdr.
 
-## Resolved Questions
+## Design Choices
 
-The owner answered these questions while the design was a draft.
-
-1. The set of entry kinds.
-   Answered by the owner: `done`, `progress`, `finding`, `handoff`, `note`, a fixed list.
-2. The identifier form.
-   Answered by the owner: positive integers cited as `<log-id>:<number>`, and with one file per day the log id is the date, as in `2026-12-17:3`.
-3. The default work log root, the only location a user can set.
-   Answered by the owner: `{root}/_data/worklog/` under the fleet work root, beside the decision log (see [Storage](#storage)).
-4. Whether `delete` of one entry leaves a tombstone.
-   Answered by the owner: no; the entry is removed and its number is never reused.
-5. Who may append to an entry.
-   Answered by the owner: any agent, with `by` recording who.
-6. Whether an `append` may carry a structured status, such as a final result, besides text.
-   Answered by the owner: yes, an optional `kind` on the append from a fixed list (`result`, `landed`, `note`), filterable in `list` (see [Entry Schema](#entry-schema) and [Commands](#commands)).
-7. The rules for changing the root's time zone.
-   Answered by the owner: keep the change command: `timezone NAME --force` plus the user's approval, effective at once from the next write; new month folders get the new suffix and existing folders are untouched.
+- An entry has one of the kinds `done`, `progress`, `finding`, `handoff`, or `note`, a fixed list.
+- An entry is cited as `<log-id>:<number>` with a positive integer, and with one file per day the log id is the date, as in `2026-12-17:3`.
+- The default work log root, the only location a user can set, is `{root}/_data/worklog/` under the fleet work root, beside the decision log (see [Storage](#storage)).
+- `delete` of one entry leaves no tombstone: the entry is removed and its number is never reused.
+- Any agent may append to an entry, with `by` recording who.
+- An `append` may carry an optional `kind` besides text, from a fixed list (`result`, `landed`, `note`), filterable in `list` (see [Entry Schema](#entry-schema) and [Commands](#commands)).
+- The root's time zone changes only through `timezone NAME --force` plus the user's approval, effective at once from the next write; new month folders get the new suffix and existing folders are untouched.

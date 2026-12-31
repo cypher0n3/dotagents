@@ -18,11 +18,6 @@ The tool is `skills/agent-fleet/scripts/fleet_meta.py`.
 
 Traces To: R-META-001 through R-META-017
 
-## Implementation Status
-
-The error-collecting library of [Reporting Every Error](#reporting-every-error) with its template script, `fleet_meta.py` with the subcommands of [Meta Tool](#meta-tool), the `meta` and `fleet` keys of the schema and shared reader, and the setup check's `meta` area are implemented.
-The pieces listed in [Not Yet Implemented](#not-yet-implemented) are not, and each stays specified here so the contract is kept.
-
 ## Fleet and Workspace
 
 A meta repository fleet follows the default of [Fleet Roles](fleet-roles.md#fleet-identity): one meta repository, one fleet, one workspace.
@@ -331,8 +326,6 @@ Every meta change, whether a pin, a decision-log card, a task-board edit, or a t
 - Hygiene: a branch other than `main`, or any worktree of the meta repository, is flagged by the hygiene check.
   A worker's change to meta files, if any, goes to a captain or meta agent to commit and is not made in a branch.
 
-Only the pin takes the lock in code today; the `commit` recipe and its helper are listed in [Not Yet Implemented](#not-yet-implemented).
-
 ## Hygiene Checks
 
 Traces To: R-META-007
@@ -357,7 +350,7 @@ The check exits 3 when it flags anything, as `repo-hygiene` does for a cap.
 It reads, and never removes, so the captain or the worktree's owner deletes.
 The meta repository's own lint runs the same check, so a nested worktree fails the gate and is not swept into other lint tools.
 
-The scan is `fleet_meta.py hygiene`; the layout-aware scan inside `repo_hygiene.py` is listed in [Not Yet Implemented](#not-yet-implemented), though `repo_hygiene.py` already counts the children's branches and worktrees against its caps.
+The scan is `fleet_meta.py hygiene`.
 
 ## Instruction Files
 
@@ -373,7 +366,7 @@ An agent reads, least specific first, each file that exists:
 Within one level the order is `meta.md`, then `AGENTS.md`, then `AGENTS.override.md`, and an override wins over the `AGENTS.md` beside it.
 Across levels, the more specific wins: the agent home over a child, a child over the meta root, the meta root over the user-wide file.
 A conflict that the order does not settle is reported to the captain and not resolved by the agent.
-The kickoff output lists each file it found, with its path, in this order, as an `instructions` key, so an agent that skipped one can see it; this kickoff output is listed in [Not Yet Implemented](#not-yet-implemented).
+The kickoff output lists each file it found, with its path, in this order, as an `instructions` key, so an agent that skipped one can see it.
 The child files are the child's own; the meta root's files never restate them (DRY), and point to them.
 
 ## Meta Repository Needs
@@ -430,8 +423,7 @@ A folder that cannot be created, for example from a read-only parent, or a file 
 The check never creates an inbox for a name that is not known, and it never removes or changes an existing inbox.
 Kickoff, setup, `herdr_send.py`, and `agent_mail.py` use the same helper.
 
-The draft this section came from cited R-PEER-DRAFT-008 for known agents and peers.
-That draft was promoted with its numbers kept, so R-PEER-008 (one entry per peer) defines what a known agent and a peer are, and R-PEER-010 (known agents get inboxes) is the inbox rule this section applies.
+R-PEER-008 (one entry per peer) defines what a known agent and a peer are, and R-PEER-010 (known agents get inboxes) is the inbox rule this section applies.
 
 ## Tracked Fleet File
 
@@ -478,8 +470,6 @@ It then runs `fleet_meta.py check`, which the setup check of [Fleet Setup Check]
 Answers live only in the configuration and the files they produced, so a later run reads those first, asks only about what is missing or changed, and shows what it would change before writing.
 An agent that cannot ask, because no user is present, stops and records a decision-log card instead of guessing.
 
-The interactive flow itself is not built; it remains the proposal of the [Fleet Setup Check](fleet-setup-check.md) draft, and the check it runs, `fleet_meta.py check`, is built.
-
 ## Examples
 
 Traces To: R-META-011
@@ -494,46 +484,15 @@ They live in the `agent-fleet` skill's references, beside its existing example, 
   The envoy role is defined in [Envoy Agents](envoy-agents.md).
   Its configuration uses `captain:` for the dispatching agent.
 
-## Changes Elsewhere
-
-These changes were made in the same change that promoted this specification:
-
-- R-FLEET-028 and the Multi-Repo Fleets section of the fleet specification are reworded for meta fleets.
-  They allow `<child>_worktrees/` folders inside the meta checkout, and replace "land under one gate" with each child's gate, then the pin.
-  They stop calling the meta checkout a plain declared checkout, and point to the meta rules instead of repeating the pinned-SHA wording.
-- Fleet Configuration and Agent File Layout ([`fleet-config.md`](fleet-config.md#meta-and-fleet-keys)) and its schema file gain the `meta` key.
-- Fleet Setup points to the setup flow of [Fleet Setup Check](fleet-setup-check.md), which asks the meta questions and whether the user wants an envoy, and links the examples above.
-  The line of Fleet Setup that told the reader to declare the meta repository as one of the checkouts is corrected.
-- R-FLEET-019 is reworded to allow the tracked fleet configuration file explicitly: the ban on `fleet.yaml`, roster files, and cached pane maps stays, and a configuration-only fleet file under a meta repository's `agents/`, as [Tracked Fleet File](#tracked-fleet-file) defines, is not a status mirror.
-- The `fleet` key is added to the schema file, and the shared reader gains the tracked file and the rule for which file wins.
-
-The kickoff and `repo-hygiene` changes of the same list are not built; see [Not Yet Implemented](#not-yet-implemented).
-
-## Not yet Implemented
-
-These parts of the contract above are not built; each stays specified in its section.
-
-- `kickoff.py` gains the `instructions` key of [Instruction Files](#instruction-files) and reads children from the inventory of [Inventory](#inventory).
-- `repo_hygiene.py` gains the layout-aware scan of [Hygiene Checks](#hygiene-checks); `fleet_meta.py hygiene` does that scan instead.
-- The `commit` subcommand or recipe helper that takes the meta lock for every other meta commit, as [Meta Writes](#meta-writes) says; only the pin takes the lock in code.
-- The interactive setup flow of [Setup Flow](#setup-flow), which remains the [Fleet Setup Check](fleet-setup-check.md) draft's.
-
 ## Decisions
 
 The owner answered every question the draft left open.
 
-1. Recovery after a partial lands-together failure.
-   Answered by the owner: fix forward, and hold every child until all are green so the case stays rare (see [Lands-Together Failure](#lands-together-failure)).
-2. Meta files that belong to a unit, such as a tracking note.
-   Answered by the owner: their own commit, before or after the pin, never inside it.
-3. Where the recorded gate result for step 3 of the [Pin Tool](#pin-tool) comes from.
-   Answered by the owner: a note the captain records on the task (child, commit, gate command, exit status, time) that the tool checks against the pinned commit, or the passing pull or merge request for that commit where the project's own rules require one (see [Gate Evidence](#gate-evidence)).
-4. Whether the check treats a missing `gates` entry as an error or a warning.
-   Answered by the owner: an error when a pin needs it, a warning otherwise.
-5. The name of the tracked fleet file.
-   Answered by the owner: `fleet-config.yaml` for a meta repository with one fleet, and `fleets.yaml` for one with several (see [Tracked Fleet File](#tracked-fleet-file)).
-   Refined by the owner: both files move under `agents/`, and the per-user `fleets.yaml` is preferred over a tracked one (see [Fleet Configuration and Agent File Layout](fleet-config.md#discovery-and-precedence)).
-6. Whether an envoy may be a meta agent that commits to the meta repository.
-   Answered by the owner: yes, and that is the default (see [Envoy Agents](envoy-agents.md#decisions)).
-7. How a meta agent differs from a captain in the pin.
-   Answered by the owner: a meta agent may make any change its agent files allow, which includes pin commits when its `AGENTS.md` allows them, and `pin_owner` may name it.
+- Recovery after a partial lands-together failure is a fix-forward, and every child is held until all are green so the case stays rare (see [Lands-Together Failure](#lands-together-failure)).
+- Meta files that belong to a unit, such as a tracking note, go in their own commit, before or after the pin, never inside it.
+- The recorded gate result for step 3 of the [Pin Tool](#pin-tool) is a note the captain records on the task (child, commit, gate command, exit status, time) that the tool checks against the pinned commit, or the passing pull or merge request for that commit where the project's own rules require one (see [Gate Evidence](#gate-evidence)).
+- The check treats a missing `gates` entry as an error when a pin needs it and a warning otherwise.
+- The tracked fleet file is `fleet-config.yaml` for a meta repository with one fleet, and `fleets.yaml` for one with several (see [Tracked Fleet File](#tracked-fleet-file)).
+  Both files live under `agents/`, and the per-user `fleets.yaml` is preferred over a tracked one (see [Fleet Configuration and Agent File Layout](fleet-config.md#discovery-and-precedence)).
+- An envoy may be a meta agent that commits to the meta repository, and that is the default (see [Envoy Agents](envoy-agents.md#decisions)).
+- A meta agent may make any change its agent files allow, which includes pin commits when its `AGENTS.md` allows them, and `pin_owner` may name it.

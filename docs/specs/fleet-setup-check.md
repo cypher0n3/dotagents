@@ -140,7 +140,7 @@ With no configuration file there is no registration and so no resolved workspace
   Add one `info` item, `other-workspaces` in the `herdr` area, when unregistered seats live elsewhere: `N seats in other workspaces (w3, w4) are not this fleet's`.
 - With none, list every seat with `fleet unresolved` instead of the fleet name, sorted by workspace, and add a `missing` item, `fleet-workspace` in the `herdr` area, whose step asks which workspace is this fleet's, with one option per workspace naming its seats and a last option for none of them.
   The answer is acted on by labelling that workspace with the fleet name, which the next run resolves.
-Decision 10 of [Fleet Roles](fleet-roles.md#decisions) is superseded by the owner's auto-add rule; absence from the map alone does not make an agent ephemeral.
+Absence from the map alone does not make an agent ephemeral.
 
 ### Policy Captains
 
@@ -305,11 +305,7 @@ The integration homes are:
 
 Traces To: R-SETUP-005, R-SETUP-006, R-SETUP-007
 
-1. How the check finds the envoy and the captain.
-   Answered by the owner: an optional `role` key on an `agents` map entry, such as `role: envoy` and `role: captain`; a map without `role` keys falls back to the default names `Envoy` and `captain`.
-2. Whether a declined envoy is remembered.
-   Answered by the owner: yes, as `setup.envoy: declined` in the fleet configuration, and later checks do not ask again until the user removes it.
-3. Whether the check may start the fleet monitor unit for the user.
-   Answered by the owner: no; the check only reports, and the agent shows the commands.
-4. Whether other roles get a `role` value.
-   Answered by the owner: yes; the roles are the shipped list of [Fleet Roles](fleet-roles.md#the-role-list), and a fleet may add its own.
+- The check finds the envoy and the captain by an optional `role` key on an `agents` map entry, such as `role: envoy` and `role: captain`; a map without `role` keys falls back to the default names `Envoy` and `captain`.
+- A declined envoy is remembered as `setup.envoy: declined` in the fleet configuration, and later checks do not ask again until the user removes it.
+- The check only reports and never starts the fleet monitor unit for the user; the agent shows the commands.
+- Other roles get a `role` value too; the roles are the shipped list of [Fleet Roles](fleet-roles.md#the-role-list), and a fleet may add its own.

@@ -68,7 +68,7 @@ def run_check(collector: Collector, name: str, function: Callable[..., list[str]
         return list(function(*args))
     # A check is user code and may raise anything; catching every Exception keeps the run going so every error
     # is reported. KeyboardInterrupt and SystemExit are not Exceptions and still stop the run.
-    except Exception as exc:  # pylint: disable=broad-exception-caught  # owner-approved 2026-12-17
+    except Exception as exc:  # pylint: disable=broad-exception-caught
         where = traceback.extract_tb(exc.__traceback__)[-1]
         collector.error(f"check raised {type(exc).__name__}: {exc} ({where.filename}:{where.lineno})", check=name)
         return []

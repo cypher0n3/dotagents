@@ -9,8 +9,7 @@ The role is one agent role beside the captain and the worker roles; it does not 
 
 ## Requirements
 
-Each requirement preserves its number from the approved envoy draft, with `DRAFT` removed.
-Nothing of this document is implemented yet; the envoy rules live in agent instructions and in the onboarding question of the setup flow, which is also not built.
+The requirements below define the envoy role.
 
 ### R-ENVOY-001: Owner-Facing Role
 

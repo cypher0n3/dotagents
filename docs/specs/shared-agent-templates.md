@@ -243,7 +243,6 @@ Each target's contract rests on these sources, which fix the design baseline rat
 
 - Claude Code: the [subagent documentation](https://code.claude.com/docs/en/sub-agents) and the repository's [agent authoring contract](../docs_standards/agent_authoring.md), checked with Claude Code 2.1.282.
 - Codex: the [subagent documentation](https://developers.openai.com/codex/subagents) and [configuration reference](https://developers.openai.com/codex/config-reference), checked against `codex-cli 0.155.1`, which loads a symlinked agent file.
-  Whether web search stays available to a read-only custom agent is not yet verified.
-- Cursor: the [subagent documentation](https://cursor.com/docs/subagents), as retrieved on 2026-09-25.
+- Cursor: the [subagent documentation](https://cursor.com/docs/subagents).
 - Hermes: the current Hermes Agent release (image tag `latest`, not pinned), run by the installer tests, and its [personality](https://hermes-agent.nousresearch.com/docs/user-guide/features/personality/) and [delegation](https://hermes-agent.nousresearch.com/docs/user-guide/features/delegation) documentation.
 - Xorc: the `main` branch of the Xorc repository at `c05631f4ce8dcdd534b221b7da82e75a402d732c`, in `docs/tech_specs/personas.md`, `docs/tech_specs/inference/model_selection.md`, and `internal/personas/` for personas and models, and `internal/config/agent_instructions.go`, `internal/config/config_paths.go`, and `internal/skills/discover.go` for what it reads from `~/.agents` and where its configuration lives.

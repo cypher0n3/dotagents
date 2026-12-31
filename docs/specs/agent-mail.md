@@ -168,11 +168,9 @@ Traces To: R-MAIL-009
 
 ## Decisions
 
-The owner settled these questions before the tool was built.
-
-- Missing agent folders: no tool creates an agent's home except the commands that create or move an agent and setup's repair; the shared reader finds the home by name and refuses a missing one.
-  This reversed the rule that the shared reader creates a missing folder for any tool, after a send created a stray folder for an agent whose real home was in a lane folder; agents name only the agent and the tools route.
-- Reading another agent's mail: anyone may, as anyone may list it, rather than only the owner unless `--agent` is given.
-- `.gitignore` in an existing inbox: added with a Note, so no inbox is ever committed by accident, rather than only in inboxes the tool creates.
-- Old `<date>-<sender>-<topic>.md` files: listed as messages, rather than left out, since nothing is lost.
+- No tool creates an agent's home except the commands that create or move an agent and setup's repair; the shared reader finds the home by name and refuses a missing one.
+  The shared reader does not create a missing folder for any tool, because a send once created a stray folder for an agent whose real home was in a lane folder; agents name only the agent and the tools route.
+- Anyone may read another agent's mail, as anyone may list it, unless `--agent` is given.
+- `.gitignore` in an existing inbox is added with a Note, so no inbox is ever committed by accident, and not only in inboxes the tool creates.
+- Old `<date>-<sender>-<topic>.md` files are listed as messages, since nothing is lost.
 - The daemon sends as `fleet-monitor`, the one exception to that reserved name.

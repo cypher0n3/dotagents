@@ -4,7 +4,6 @@
 
 These requirements define the fleet setup check and its one question-driven setup flow.
 [Fleet Setup Check](fleet-setup-check.md) specifies their mechanisms.
-The IDs retain the approved draft numbers with `DRAFT` removed.
 
 ## Requirements
 

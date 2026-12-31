@@ -100,13 +100,9 @@ The envoy question is the `envoy` step of the one setup flow in [Fleet Setup Che
 It has lettered options: A yes (recommended for most fleets), B no.
 Before the options it says why, from [Why an Envoy](#why-an-envoy): agents that message each other fill the threads the user is watching, and the envoy gives one clean thread for direction, todos, decisions, and owner reviews.
 A yes answer adds the envoy to the `agents` map without a `captain`, creates its home and inbox from the example, and adds the dispatch rule to the captain's `AGENTS.md`.
-A no answer changes nothing; whether the check asks again is Open Question 2 of [Fleet Setup Check](fleet-setup-check.md#decisions).
+A no answer changes nothing; the check does not ask again, as [Fleet Setup Check](fleet-setup-check.md#decisions) states.
 
 ## Decisions
 
-The owner answered both questions the draft left open.
-
-1. Whether an envoy may be a meta agent that commits to the meta repository.
-   Answered by the owner: yes, and that is the default; no meta work is dispatched to it unless the user approves by adjusting its shipped `AGENTS.md`.
-2. Whether the quartermaster or admiral may message an envoy directly.
-   Answered by the owner: other agents, the quartermaster and admiral included, message the envoy only for items needing the owner or to answer its request, never routine status, and the envoy pulls status when asked.
+- An envoy may be a meta agent that commits to the meta repository, and that is the default; no meta work is dispatched to it unless the user approves by adjusting its shipped `AGENTS.md`.
+- Other agents, the quartermaster and admiral included, message the envoy only for items needing the owner or to answer its request, never routine status, and the envoy pulls status when asked.
