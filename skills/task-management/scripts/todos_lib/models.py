@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import re
+import sys
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from typing import Any
@@ -97,10 +98,22 @@ def priority_sort_key(priority: str) -> int:
     return {"critical": 0, "high": 1, "medium": 2, "low": 3}.get(priority, 2)
 
 
+MAX_ID_WORDS = 5
+
+
+def cap_id_words(task_id: str) -> str:
+    """Return task_id cut after its fifth word, a word being a run of letters and digits, noting any cut on stderr."""
+    words = list(re.finditer(r"[A-Za-z0-9]+", task_id))
+    if len(words) <= MAX_ID_WORDS:
+        return task_id
+    capped = task_id[: words[MAX_ID_WORDS - 1].end()]
+    cli_tolerance.note_fix(sys.stderr, f"cut ID '{task_id}' to '{capped}'; an ID holds at most {MAX_ID_WORDS} words")
+    return capped
+
+
 def generate_id(title: str, existing_ids: set[str]) -> str:
-    """Slugify title (at most 30 characters), adding -1, -2, ... until it is not in existing_ids."""
-    base = re.sub(r"[^a-z0-9]+", "-", title.lower()).strip("-")
-    base = base[:30] if base else "task"
+    """Slugify title (at most MAX_ID_WORDS whole words), adding -1, -2, ... until it is not in existing_ids."""
+    base = "-".join(re.findall(r"[a-z0-9]+", title.lower())[:MAX_ID_WORDS]) or "task"
     candidate = base
     counter = 1
     while candidate in existing_ids:

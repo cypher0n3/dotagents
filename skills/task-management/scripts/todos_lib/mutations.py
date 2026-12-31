@@ -9,7 +9,15 @@ from datetime import date, datetime, timezone
 from typing import Any
 
 from . import ref_config, refs
-from .models import FILE_OPS, ancestors, check_dependency_graph, collect_all_ids, find_task_by_id, parse_datetime
+from .models import (
+    FILE_OPS,
+    ancestors,
+    cap_id_words,
+    check_dependency_graph,
+    collect_all_ids,
+    find_task_by_id,
+    parse_datetime,
+)
 
 _DATE_RE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
 LIST_FIELDS = ("depends_on", "tags", "repos", "acceptance_criteria")
@@ -323,6 +331,7 @@ def apply_field_updates(
     if new_id is not None:
         if not new_id:
             raise ValueError("--new-id must not be empty")
+        new_id = cap_id_words(new_id)
         if new_id != task_id and new_id in collect_all_ids(data["todos"]):
             raise ValueError(f"Task ID '{new_id}' already exists")
         task["id"] = new_id

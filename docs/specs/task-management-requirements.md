@@ -102,6 +102,10 @@ These requirements define how tasks are named, nested, moved, and removed.
 
 `add --id` SHALL give the task the ID it was given.
 
+### R-TODOS-114: IDs Hold at Most Five Words
+
+A generated ID SHALL hold at most the first five whole words of the title, and `add --id` and `update --new-id` SHALL cut a longer ID after its fifth word and report the cut.
+
 ### R-TODOS-017: Custom ID Must Be Free
 
 `add --id` SHALL exit with code 1 and change nothing when a task already has that ID.
