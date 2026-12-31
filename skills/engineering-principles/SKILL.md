@@ -52,6 +52,12 @@ Keep the design to the simplest form that meets the real need.
 Write no more code than the specification requires: no speculative options, extension points, or wrappers it does not call for.
 Derive or default a value before asking the user for it.
 
+### Give Agents Only What They Can Act On
+
+Put in a skill, reference, brief, or prompt only what the reading agent needs and can act on.
+Everything else belongs to the user: tool internals, design coverage, history, and rationale go in user-facing documentation, specifications, and code.
+Before adding agent-facing text, ask whether the agent would act differently with it; if not, leave it out.
+
 ### Recover Then Degrade Then Fail Loud
 
 Never fail silently, and never lose the user's work.
