@@ -592,7 +592,7 @@ The tests and the smoke test point `XDG_CONFIG_HOME` at a temporary directory, s
 
 Traces To: R-TODOS-002, R-TODOS-009
 
-These behaviors are current and not yet changed.
+These behaviors hold.
 
 - A task with no `id` is valid by the schema, but every command that names a task finds it by `id`, so no command can name it; only `list`, `clean`, and a command that reads the whole file reach it.
 - The default file is `todos.yaml` in the current directory, while [`SKILL.md`](../../skills/task-management/SKILL.md) suggests `.agents/todos.yaml` or `.claude/todos.yaml`, so a command run without `--file` or `$TODOS_FILE` in the repository root does not find a file kept where the skill suggests.

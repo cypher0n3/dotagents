@@ -4,8 +4,6 @@
 
 Traces To: R-ARMADA-001 through R-ARMADA-013 in [Armada Requirements](armada-requirements.md)
 
-This specification promotes the armada draft and its eight owner answers from revision `f6e44ee`.
-The captain brief authorizes the shipped renames now, superseding the draft's earlier instruction to wait for the pending batch change.
 The existing [fleet specification](agent-fleet.md) defines individual fleet tools and procedures.
 
 - Agent: an individual worker.

@@ -96,7 +96,7 @@ agents:
 - No tool derives the name from the role or the role from the name, except the defaults of Setup, which only suggest a name.
 - Several agents may hold one role, and one name belongs to one agent.
 - The peers of one lane, as [Lane Validation](fleet-config.md#lane-validation) defines, share one role, and the check reports peers whose roles differ.
-- A map with no `role` keys falls back to the default names `captain` and `Envoy` for those two roles (this fallback does not rename an agent), as [Fleet Setup Check](fleet-setup-check.md#decisions) answers, and every other agent has no role.
+- A map with no `role` keys falls back to the default names `captain` and `Envoy` for those two roles (this fallback does not rename an agent), as [Fleet Setup Check](fleet-setup-check.md#decisions) states, and every other agent has no role.
 
 ## Kind
 
@@ -377,42 +377,22 @@ The integration homes are:
 
 Traces To: R-ROLE-001, R-ROLE-007, R-ROLE-010, R-ROLE-011, R-ROLE-020
 
-1. The exact sender header.
-   Answered by the owner: A, with the fleet added by the fleet-name ruling, `[agent <name>@<fleet> (<role>)@<pane id>, not operator]`, with `, reply wanted` before the `]` as today, and `@ext` in place of `@<pane id>` for an external sender.
-   The options that were considered:
-   - A: `[agent <name> (<role>)@<pane id>, not operator]`, with `, reply wanted` before the `]` as today (recommended; the receiver sees both who and what job, and the name captains).
-   - B: `[agent <name>@<pane id>, not operator]`, with no role (the fewest tokens).
-   - C: `[agent <name>@<pane id>, role <role>, not operator]`.
-   An external sender shows `@ext` in place of `@<pane id>`; the options above are shown without the fleet, which the later ruling added to each.
-2. Whether `--from` has a derived default.
-   Answered by the owner: yes, from the herdr name of the caller's pane, matched without regard to case to an `agents` map key, and the key's spelling is used, plus the fleet from the pane's workspace (see [Sender Names](#sender-names)).
-3. What happens to messages saved before the cutover, which hold a role.
-   Answered by the owner: the first command after the cutover drops them and prints one Note with the count.
-   Dropped queued messages retain their content in `dead/`; dry runs do not migrate state.
-4. Which subagent definition a seat uses.
-   Answered by the owner: `roles.yaml` names one subagent definition per role, such as `reviewer` for the `reviewer` role, with no specialization mapping and no `reviewer-go` listed under the role.
-   A specialization such as Go is not a separate role; agents pick it up from the skill and agent files they read, and an `agents` map entry may carry an optional freeform `specializations` field (a string or a list of strings), informational only and reserved for later use.
-5. Whether `dispatched: false` should ever be enforced by a tool.
-   Answered by the owner: no; `dispatched: false` stays agent-instruction prose only, as the envoy rule is, and no tool enforces it.
-6. Whether the herdr skill's standing session roles (Architect, Implementer, Validator, Grill-me) are kept beside these roles or folded into them.
-   Answered by the owner: neither; the herdr skill keeps its own small example role set (Architect, Integrator, Reviewer, Coordinator) and recommends that each agent have a defined role, and it points to the fleet roles only when the agent-fleet skill is in use.
-   The earlier mapping of Implementer, Validator, and Architect to fleet roles is withdrawn, and the Logger and Griller roles are gone.
-   Grill-me is something agents do, through the `grill-me` skill, and is on no role list.
-   The herdr skill's Team Workflow section is already changed.
-7. How the one fleet kind that herdr refuses fits the one-vocabulary rule.
-   Answered by the owner: keep it as the single declared fleet-only kind, marked in `agent-kinds.yaml` as launched by `launch` and not by `herdr agent start`.
-8. How the owner captain of an ephemeral seat is derived from herdr.
-   Answered by the owner: by the workspace the seat lives in, matched to `captains[].worker_workspace_id`, as `seat-watch` does today; a fleet with one captain needs no derivation.
-9. The default name rule for ephemeral seats.
-   Answered by the owner: the captain chooses the name, and the tool checks only for collisions; when the captain gives none, the default is `<kind>-<unit>` lowercase, with a short suffix for a second seat on the unit.
-10. How the setup check treats a live herdr agent that is not in the map.
-    Superseded by the owner's auto-add decision: [Detected Agents](fleet-config.md#detected-agents) governs registration, workspace scope, and the ephemeral exclusion.
-11. Whether a read-only reviewer is a role property or a lifetime variant.
-    Answered by the owner: a role property, `read_only: true` on the `reviewer` role.
-12. Whether `@` is forbidden in agent and fleet names, since `<name>@<fleet>` would otherwise parse more than one way.
-    Answered by the owner: forbidden in both; setup and the configuration check replace each `@` with `_` and print a Note naming the old and new name, per the auto-fix rule.
-13. Whether a fleet with several herdr workspaces takes its default name from the captain's workspace.
-    Answered by the owner: A; yes, from the captain's own workspace, and `fleet` overrides it.
-    The default model is one fleet per workspace, as Fleet Identity says.
-
-Closed as moot by the owner's ruling that ephemeral agents are never recorded: the question of where an ephemeral runtime record lives, the question of promoting an ephemeral seat to a persistent entry (a persistent agent is added to the map by setup or by editing the configuration), and the question of what the record does when its captain is relaunched.
+- The sender header is `[agent <name>@<fleet> (<role>)@<pane id>, not operator]`, with `, reply wanted` before the `]` when a reply is wanted, and `@ext` in place of `@<pane id>` for an external sender.
+- `--from` has a derived default: the herdr name of the caller's pane, matched without regard to case to an `agents` map key, with the key's spelling used, plus the fleet from the pane's workspace (see [Sender Names](#sender-names)).
+- The first command after the cutover drops messages saved before it, which hold a role, and prints one Note with the count.
+  Dropped queued messages retain their content in `dead/`; dry runs do not migrate state.
+- `roles.yaml` names one subagent definition per role, such as `reviewer` for the `reviewer` role, with no specialization mapping and no `reviewer-go` listed under the role.
+  A specialization such as Go is not a separate role; agents pick it up from the skill and agent files they read, and an `agents` map entry may carry an optional freeform `specializations` field (a string or a list of strings), informational only and reserved for later use.
+- `dispatched: false` stays agent-instruction prose only, as the envoy rule is, and no tool enforces it.
+- The herdr skill keeps its own small example role set (Architect, Integrator, Reviewer, Coordinator) and recommends that each agent have a defined role, and it points to the fleet roles only when the agent-fleet skill is in use.
+  The Logger and Griller roles do not exist.
+  Grill-me is something agents do, through the `grill-me` skill, and is on no role list.
+- The single declared fleet-only kind is marked in `agent-kinds.yaml` as launched by `launch` and not by `herdr agent start`.
+- The owner captain of an ephemeral seat is derived from the workspace the seat lives in, matched to `captains[].worker_workspace_id`, as `seat-watch` does; a fleet with one captain needs no derivation.
+- The captain chooses an ephemeral seat's name, and the tool checks only for collisions; when the captain gives none, the default is `<kind>-<unit>` lowercase, with a short suffix for a second seat on the unit.
+- A live herdr agent that is not in the map is governed by [Detected Agents](fleet-config.md#detected-agents), which sets registration, workspace scope, and the ephemeral exclusion.
+- A read-only reviewer is a role property, `read_only: true` on the `reviewer` role.
+- `@` is forbidden in agent and fleet names, since `<name>@<fleet>` would otherwise parse more than one way; setup and the configuration check replace each `@` with `_` and print a Note naming the old and new name, per the auto-fix rule.
+- A fleet with several herdr workspaces takes its default name from the captain's own workspace, and `fleet` overrides it.
+  The default model is one fleet per workspace, as Fleet Identity says.
+- Ephemeral agents are never recorded, so no ephemeral runtime record exists, an ephemeral seat is not promoted to a persistent entry (a persistent agent is added to the map by setup or by editing the configuration), and a captain's relaunch has no record to handle.
