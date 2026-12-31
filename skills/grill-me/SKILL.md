@@ -14,6 +14,7 @@ Ask me questions one at a time, each with options and your recommendation, until
 - If executing on a goal or a plan, pause execution until you receive a response.
 - If updating documentation, update the doc(s) after each answer.
 - Include all relevant context in the question; a vague question that cannot elicit an informed decision is unacceptable.
+- Before asking, check recorded rulings and earlier answers, and never re-ask an item already ruled.
 - Run the questions one after another only while the user is answering in the thread, or has asked for them with "grill" or similar.
 - Otherwise, do not ask; end your turn with one line saying how many questions are open, and ask them when the user says "grill".
 - During a session, re-ask an unanswered question in full at the end of your next response.
