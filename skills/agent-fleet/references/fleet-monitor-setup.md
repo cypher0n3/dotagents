@@ -312,7 +312,7 @@ A rename that stops partway prints one command that finishes it and one that und
 ## Budget Watch and Check-In
 
 Install one budget watch for the quartermaster's fleet, whose policy declares the shared pools.
-The watch runs every five minutes; the budget check-in runs hourly and replaces the old pace result.
+The watch runs every five minutes; the budget check-in runs hourly.
 Both commands return 3 when a pool is stale or unknown, and keep that pool visible in their YAML output.
 The setup check reports declared pools without an active budget watch timer.
 On a host with no fleet, use the quartermaster's name as `<fleet>`; its policy holds only the `quartermaster` section and the budget, as [Budget-Only Policies](../../../docs/specs/fleet-budget.md#budget-only-policies) states.
