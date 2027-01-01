@@ -218,7 +218,7 @@ class SendAcrossWorkspacesTests(ReaderCase):
 
     @staticmethod
     def seat(workspace, name="Ada", cwd=None, pane="p1"):
-        return {"pane_id": f"{workspace}:{pane}", "name": name, "agent": "codex", "cwd": cwd or f"/tmp/{workspace}"}
+        return {"pane_id": f"{workspace}:{pane}", "name": name, "agent": "codex", "cwd": cwd or f"/work/{workspace}"}
 
     def resolve(self, herdr, target="Ada"):
         return checks.resolve_target(herdr, target, None, "w1:p9", dry_run=True)
