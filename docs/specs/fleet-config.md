@@ -6,7 +6,7 @@ This specification defines the fleet configuration file `fleet-config.yaml` and 
 It moved out of [Agent Fleet Coordination](agent-fleet.md#fleet-configuration-and-agent-file-layout) to keep that document within the line limit.
 The fleet requirements stay in [Agent Fleet Coordination Requirements](agent-fleet-requirements.md); lane outcomes are in [Peer Agents in Lanes Requirements](peer-agents-requirements.md).
 
-Traces To: R-FLEET-003, R-FLEET-004, R-FLEET-006, R-FLEET-013, R-FLEET-019, R-FLEET-020, R-FLEET-052, R-FLEET-067 through R-FLEET-076, R-FLEET-124, R-FLEET-126 through R-FLEET-139, R-FLEET-184 through R-FLEET-187, R-FLEET-221, R-FLEET-224, R-FLEET-226 through R-FLEET-229, R-FLEET-241 through R-FLEET-243, R-META-006, R-META-010, R-META-015
+Traces To: R-FLEET-003, R-FLEET-004, R-FLEET-006, R-FLEET-013, R-FLEET-019, R-FLEET-020, R-FLEET-052, R-FLEET-067 through R-FLEET-076, R-FLEET-124, R-FLEET-126 through R-FLEET-139, R-FLEET-184 through R-FLEET-187, R-FLEET-221, R-FLEET-224, R-FLEET-226 through R-FLEET-229, R-FLEET-241 through R-FLEET-243, R-FLEET-253 through R-FLEET-255, R-META-006, R-META-010, R-META-015
 
 ## Purpose
 
@@ -34,6 +34,7 @@ kinds: {}
 - `layout.inbox`: the path template of an agent's inbox directory, relative to the work root.
 - `kinds`: the agent-kinds map, in the form the former override's `agent_kinds` section had, merged key by key over the built-in kinds.
 - `roles`: project role definitions merged over the [shipped role catalog](fleet-roles.md#project-roles).
+- `workspaces`: the herdr workspaces of the fleet, by label, under [Fleet Workspaces](#fleet-workspaces).
 - `fleet`: an optional fleet identity override, separate from agent names, under [Fleet Identity](fleet-roles.md#fleet-identity).
 - `setup`: setup answers, including `envoy: declined` and `fleet_monitor: declined` under [Fleet Setup Check](fleet-setup-check.md), and `skills_sync` with `skills_sync_at` under [Skills Sync](fleet-setup-check.md#skills-sync).
 - `agents`: the optional map of intended agent setup, defined in [Agents Map](#agents-map).
@@ -279,20 +280,79 @@ Launch and relaunch create that directory, including missing parents, before ope
 The directory must be inside the configured agent root, and any other path is an error that names it.
 The agent root is resolved the same way as the home, so an existing directory whose name differs only in case is the one that is used.
 
+## Fleet Workspaces
+
+Traces To: R-FLEET-253, R-FLEET-254, R-FLEET-255
+
+A fleet's herdr workspaces are named by the optional top-level key `workspaces`: a non-empty string, or a list of non-empty strings, each a herdr workspace label.
+A string is a list of one, labels are compared case-insensitively, and a label repeated in a different case counts once.
+Without the key, the list is the fleet's name, as before, so an existing configuration loads unchanged.
+In a multi-fleet `fleets.yaml`, each fleet mapping holds its own `workspaces`.
+
+Setup, the agent check, and `herdr_send.py` resolve each label through `herdr workspace list`, then look a seat up by its herdr agent name across all the resolved workspaces:
+
+- Setup and the agent check register detected agents from every resolved workspace, as [Detected Agents](#detected-agents) says, and list unregistered seats of every one as the fleet's ([Seat Scope](fleet-setup-check.md#seat-scope)).
+- `herdr_send.py` finds a target name among the live agents of every server workspace, and `name@fleet` restricts it to the listed workspaces of that fleet.
+  Before any other step, including the shortcut for a seat in its configured home, it checks every seat with the name in the listed workspaces: a name on two seats in the listed workspaces, in two workspaces or twice in one, ephemeral names included, is refused with a usage error (exit 2) that names the workspaces, for the bare name and for `name@fleet` alike.
+  A bare name with exactly one match in the listed workspaces and namesakes in unlisted ones, whatever their letter case, goes to the listed seat, and the send prints `Note: sent to <name> in <workspace>; passed over <name> in <workspace>` naming each namesake passed over.
+  With no match in the listed workspaces the existing rule holds, including exit 13 for several unlisted matches.
+- The daemon's captain lookup keeps its own per-captain workspace settings, which [Captain Workspace Lists](#captain-workspace-lists) defines.
+
+### Captain Workspace Lists
+
+Traces To: R-FLEET-256
+
+In the fleet-monitor policy, one captain can watch workers across several herdr workspaces.
+These keys of a `captains[]` entry, and of the admiral's acting-captain settings, each hold a list of strings:
+
+- `workspace_label`: the labels of the workspaces where the captain runs, used instead of `workspace_id` when set.
+- `worker_workspace_id`: the IDs of the workspaces where its workers run, required as before.
+- `worker_workspace_label`: optional labels of more worker workspaces.
+
+The captain's own `workspace_id` stays one ID.
+A single string under any of the three keys is a list of one: the policy reader turns it into a one-item list in its in-memory view, with no error, the way it reads the armada key aliases, and a read never rewrites the file.
+`fleet-monitor-policy set` takes a comma-separated value for a list key, for example `set captains.0.worker_workspace_label alpha,beta`, and writes the list; a value repeated within one key is refused.
+
+The daemon resolves every label through `herdr workspace list`, ignoring case, with the shared `resolve_labels` helper of [Fleet Workspaces](#fleet-workspaces), so a label follows its workspace to a new ID after a herdr restart.
+The captain's worker workspaces are every `worker_workspace_id` plus every workspace a `worker_workspace_label` resolves to.
+A worker workspace belongs to one captain.
+An ID, or a label ignoring case, that two captains list is an error for the captains it names, not for the policy: each gets an `error` entry in `wake_log.yaml` naming them all and runs no no-idle or missing-captain check that tick, and neither watches the workspace; the other captains, the daemon, and `seat-watch` keep running, and `seat-watch` notes the workspace, skips it, and keeps its lease.
+A list that cannot be read, or a label that no herdr workspace carries, is skipped with a `degraded: workspace label <label> not in herdr workspace list` note, or `degraded: worker workspace label <label> not in herdr workspace list` for a worker label, and the other workspaces of the list keep working; no workspace is guessed from unrelated live agents.
+
+Each consumer reads the lists this way:
+
+- Captain lookup ([Captain Lookup Order](agent-fleet.md#captain-lookup-order)) searches every resolved captain workspace.
+  A captain name found in two of them is an `error` entry for that captain in `wake_log.yaml` naming both workspaces, and the other captains still run; the daemon never guesses, and this is the [duplicate rule](#fleet-workspaces) for names.
+  A captain found in none is missing, and `captain-missing` names every listed workspace.
+- The hang watch covers every non-captain seat in every worker workspace, and `seat-watch` maps a new seat to the captain whose worker workspaces hold its workspace; a worker label that resolves to nothing is noted once and skipped.
+  The notes reach the captain's wake warnings.
+  While the workspace list is unreadable, or a conflict holds, the captain's count of working workers is unknown, so its no-idle check is skipped with a note, and no hang is raised for the missing workers.
+  `seat-watch` rereads its map on every listing and, when it changes, watches every live seat that its new captain does not yet list.
+- Registration of detected agents takes every resolved captain and worker workspace of the captain, and a note never blocks the ones that resolve.
+- A pending-message sweep ends when the captain's name is listed in any resolved captain workspace; a label that does not resolve only adds its note.
+- The backend capacity and usage views, the seat-start chooser, the budget watch's recipients, the note sender's coder check, and the fleet rename's running-agent check count the workers the daemon watches, label-only worker workspaces included.
+  Each reads `herdr workspace list` once per call and resolves labels through the same resolver; a list that cannot be read or a label herdr does not list is noted, and a view never counts fewer workers silently.
+  With an unreadable list the seat-start chooser refuses a backend with an allocation for the fleet, and otherwise counts only the fleet's own seats and says so; a chooser with no warning channel refuses too, and the notional gate passes its standard error as that channel.
+  The rename check refuses on an unreadable list and on a workspace two captains list.
+  A label herdr does not list only adds a note, with or without a warning channel.
+
+`fleet-monitor-policy set captains.<next index>.work_area` seeds `worker_workspace_id` as a list of one unused `w<n>`.
+
 ## Detected Agents
 
-Traces To: R-FLEET-172, R-FLEET-173, R-FLEET-174, R-FLEET-175
+Traces To: R-FLEET-172, R-FLEET-173, R-FLEET-174, R-FLEET-175, R-FLEET-254, R-FLEET-255
 
 The list-reading entry points are `fleet_monitor.py` on each daemon tick, `fleet_setup_check.py`, and `fleet_agents.py agent check`, which audits live agents against the map.
 The raw-send file audit does not read Herdr and does not register agents.
-Register only agents in the resolved fleet workspace: the daemon uses each captain's resolved workspace and `worker_workspace_id`; setup and the agent check resolve the selected fleet's workspace label case-insensitively, ignoring a caller's unrelated `HERDR_WORKSPACE_ID`.
-Only when no fleet is selected may the caller's `HERDR_WORKSPACE_ID` supply the scope.
-An unresolved workspace causes no registration; do not infer a fleet from unrelated live agents.
+Register only agents in the resolved fleet workspaces: the daemon uses each captain's resolved workspaces and worker workspaces ([Captain Workspace Lists](#captain-workspace-lists)); setup and the agent check resolve each of the selected fleet's [workspace labels](#fleet-workspaces) case-insensitively, ignoring a caller's unrelated `HERDR_WORKSPACE_ID`.
+Only when no fleet is selected and no `workspaces` key is set may the caller's `HERDR_WORKSPACE_ID` supply the scope.
+A label that no herdr workspace carries causes no registration from it; a label listed in `workspaces` also prints `Note: herdr workspace <label> not found`, while the default label, the fleet's name, stays silent; do not infer a fleet from unrelated live agents.
+Setup and the agent check refuse a detected name found in two listed workspaces, ephemeral names included, with a usage error that exits 2 and names both, and write nothing; the daemon keeps its own per-captain workspace scope.
 
 The ephemeral pattern is a case-insensitive full match of the seat's actual Herdr kind, a hyphen, then `[a-z0-9][a-z0-9_-]*` for the unit and any short suffix.
 For example, a `codex` seat named `codex-u12` or `CODEX-U12-a` is skipped, but a `codex` seat named `coder-u12` is not.
 The unit token has no length limit in this exclusion; it is checked before validating persistent agent names.
-Ignore unnamed seats and seats in other workspaces.
+Ignore unnamed seats and seats in unlisted workspaces.
 Register the raw named Herdr rows before the agent check filters panes that have returned to a shell; keep that filtering for its live-difference report.
 Reject an unsafe persistent name, a missing Herdr kind, or detected names differing only in case before writing, including ephemeral names.
 A name matching an existing key case-insensitively keeps that entry and its spelling unchanged.
@@ -343,6 +403,7 @@ A kind's own trust flag may go there, such as grok's `--trust`, which skips its 
 Such a kind has trust step `none`, and its seats belong only in folders of a repository the operator has already trusted, as the herdr skill's rule that the user verifies a repository requires.
 `session_args` are the arguments that resume a session, and they are left out for a fresh start.
 `setting_args` maps each supported setting, `model`, then `effort`, then `backend`, to the arguments for that setting.
+`model_command` and `effort_command` are optional slash-command templates that change a running seat's model or effort, not the launch command, and the kinds schema requires each to contain `{model}` or `{effort}` ([R-FLEET-252](agent-kinds-requirements.md#r-fleet-252-seat-model-and-effort-commands)).
 `launch` is optional and is used only for a kind `herdr agent start` refuses.
 The tool then generates a `herdr pane run` of `launch.command` with `launch.env`, followed by the same session, setting, and extra arguments and by `launch.final_args`, and a `herdr agent rename` to name the agent.
 Before that rename, poll `herdr agent get <pane>` within the existing startup bound until an agent is registered in that same pane.

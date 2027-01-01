@@ -35,7 +35,7 @@ Its subcommands are:
 Vendor pools are accounts shared by the fleets one quartermaster manages, so the two state files are host-wide, in the quartermaster's own XDG state directory (`~/.local/state/quartermaster/` by default), and the lock beside them:
 
 - `budget-records.yaml`: the record store, written only by `add` and `end`.
-- `budget-watch.yaml`: the watch's state, keyed by pool, written only by `watch`.
+- `budget-watch.yaml`: the watch's state, keyed by pool, written only by `watch`; it also keeps the audience notes of the last tick, so a note prints when it first appears and not on every tick.
 - `budget-watch.lock`: held without waiting for the length of a tick.
 
 Both YAML files are tool-maintained files in the sense of [Tool-Maintained File Repair](file-repair.md), so each command that reads one repairs unambiguous drift as that specification states, and an ambiguity is an error that leaves the file unchanged.

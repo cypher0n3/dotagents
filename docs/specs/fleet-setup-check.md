@@ -133,7 +133,7 @@ These informational items write no seat record and are not errors.
 
 Traces To: R-SETUP-003, R-SETUP-010
 
-The fleet's workspaces are the workspace that registration resolves, plus the `worker_workspace_id` of each [policy](armada.md) captain whose `work_area` is the work root.
+The fleet's workspaces are the [workspaces](fleet-config.md#fleet-workspaces) that registration resolves, plus the worker workspaces, `worker_workspace_id` and resolved `worker_workspace_label`, of each [policy](armada.md) captain whose `work_area` is the work root ([Captain Workspace Lists](fleet-config.md#captain-workspace-lists)).
 With no configuration file there is no registration and so no resolved workspace; an unreadable or absent policy adds no captain workspace.
 
 - With at least one fleet workspace, list only the seats in those workspaces, each naming the fleet.
