@@ -56,6 +56,10 @@ Rulings follow [Decision Log Rulings](fleet-rules.md#decision-log-rulings).
 The quartermaster's own cards live in its per-user XDG decision log, whose log id is `quartermaster`; a project's cards live in that project's log under its own id.
 When a project keeps a separate record repository, each ruling is also committed there, append-only and numbered, and the card's answer cites it in its `record` field.
 
+### Seat Model and Effort
+
+The quartermaster changes a seat's model or effort with the kind's `model_command` or `effort_command`, following the slash-command rule of [Safe-Send Integration](fleet-rules.md#safe-send-integration).
+
 ### Host File Backups
 
 Before changing any file on a host, the quartermaster copies it next to itself as `<file>.bak-<timestamp>-<reason>`.
@@ -80,7 +84,7 @@ These tools are built in the agent-fleet skill.
 ### Seat Watcher
 
 `python3 ~/.agents/skills/agent-fleet/scripts/seat_watch.py --fleet <fleet> [--lease-minutes 30] [--poll-seconds 10] [--reconcile-seconds 60] [--retry-max-seconds 300]` runs for a bounded lease and exits, and a systemd user timer re-arms it.
-It adds persistent and running on-call seats in each captain's `worker_workspace_id` to the hang watch and removes closed ones; it never adds ephemeral seats or role-holder names.
+It adds persistent and running on-call seats in each captain's worker workspaces to the hang watch and removes closed ones; it never adds ephemeral seats or role-holder names.
 An unnamed seat outside the worker workspace needs `watch add <captain> pane:<id>`.
 It exits 0 after the lease, 3 when another watcher holds the lock, and 1 on a bad policy.
 

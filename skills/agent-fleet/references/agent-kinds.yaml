@@ -40,6 +40,8 @@ agent_kinds:
       redirect_running: "/goal-tweak {guidance}"
       resume_idle: "/goal-resume"
     session_naming: "/name {name}"
+    model_command: "/model {model}"
+    effort_command: "/thinking {effort}"
     title: "π - {name} - *"
     exit_command: "/quit"
     state_field: "agent_status"
@@ -353,6 +355,8 @@ agent_kinds:
       redirect_running: "TASK: {brief}"
       resume_idle: "TASK: continue"
     session_naming: "/rename {name}"
+    model_command: "/model {model}"
+    effort_command: "/effort {effort}"
     title: "{name} - grok"
     exit_command: "/quit"
     # grok usage --json takes 6 to 28 seconds and a reader may stop it at 60, so it reports its own error first.

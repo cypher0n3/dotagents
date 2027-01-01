@@ -131,6 +131,16 @@
             "type": "string",
             "description": "Command that names the session, with {name}."
           },
+          "model_command": {
+            "type": "string",
+            "pattern": "^/.*\\{model\\}",
+            "description": "Slash command that changes a running seat's model, with {model}."
+          },
+          "effort_command": {
+            "type": "string",
+            "pattern": "^/.*\\{effort\\}",
+            "description": "Slash command that changes a running seat's effort, with {effort}."
+          },
           "title": {
             "type": "string",
             "description": "Title rule after naming. {name} is the agent name. A * matches the rest of a codex title such as '{name} | *'."
