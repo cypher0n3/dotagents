@@ -12,7 +12,7 @@ from fleet_config import unique_named
 
 from .errors import FleetError
 from .herdr import Seat
-from . import admiral_role
+from . import admiral_role, captain_spaces
 from .notes import CAPTAIN_LABEL
 
 REFUSED = "only the fleet's captain or quartermaster may send a note"
@@ -29,10 +29,11 @@ class Sender:
 
 
 def identify(pane: str, seats: list[Seat], policy: dict, quartermaster: str | None,
-             open_keys: Callable[[dict], set[str]]) -> Sender:
+             open_keys: Callable[[dict], set[str]], *, rows: captain_spaces.Rows | None = None) -> Sender:
     """Return the sender seated in pane, or raise FleetError naming why it may not send.
 
-    open_keys returns the keys of the open cards in a captain's fleet log.
+    open_keys returns the keys of the open cards in a captain's fleet log; rows reads herdr's workspace list, so a
+    coder in a label-only worker workspace finds its captain.
     """
     if not pane:
         raise FleetError(f"{REFUSED}; the caller has no herdr pane (HERDR_PANE_ID is unset)")
@@ -51,15 +52,19 @@ def identify(pane: str, seats: list[Seat], policy: dict, quartermaster: str | No
         return Sender(admiral, "admiral", captains[0])
     if quartermaster and quartermaster.casefold() == folded:
         return Sender(quartermaster, "quartermaster", captains[0])
-    return _coder(seat, captains, open_keys)
+    return _coder(seat, captains, open_keys, rows)
 
 
-def _coder(seat: Seat, captains: list[dict], open_keys: Callable[[dict], set[str]]) -> Sender:
+def _coder(seat: Seat, captains: list[dict], open_keys: Callable[[dict], set[str]],
+           rows: captain_spaces.Rows | None) -> Sender:
     """Return a coder sender while the daemon reports its captain missing or hung."""
-    own = next((captain for captain in captains if captain.get("worker_workspace_id") == seat.workspace),
+    notes = captain_spaces.Notes()
+    workers = captain_spaces.watched(captains, rows, notes)
+    own = next((captain for captain in captains if seat.workspace in workers[captain["name"]]),
                captains[0] if len(captains) == 1 else None)
     if own is None:
-        raise FleetError(f"{REFUSED}; {seat.name} works for no captain of this fleet")
+        detail = f"; a worker workspace may be missing: {'; '.join(notes)}" if notes else ""
+        raise FleetError(f"{REFUSED}; {seat.name} works for no captain of this fleet{detail}")
     state = captain_state(own["name"], open_keys(own))
     if not state:
         raise FleetError(f"{REFUSED}; a coder may send one only while the daemon reports its captain {own['name']} "

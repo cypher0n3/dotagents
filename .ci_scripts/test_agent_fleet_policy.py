@@ -115,11 +115,11 @@ class PolicyCliTests(CliCase):
         self.assertEqual(self.cli("set", "captains.1.work_area", "/srv/two")[0], 0)
         second = self.cli("get", "captains.1")[1]
         for line in ("name: captain2", "inbox: /srv/two/agents/captain2/_inbox", "workspace_id: w3",
-                     "worker_workspace_id: w3"):
+                     "worker_workspace_id:\n  - w3"):
             self.assertIn(line, second)
         code, _, err = self.cli("set", "captains.1.worker_workspace_id", "w2")
         self.assertEqual(code, 1)
-        self.assertIn("worker_workspace_id values must be unique", err)
+        self.assertIn("worker_workspace_id 'w2' is listed under captains captain and captain2", err)
 
     def test_set_refuses_invalid_values(self) -> None:
         self.seed()

@@ -11,7 +11,8 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import TextIO
 
-from . import cli_tolerance, eventlog, note_send, note_sender, notes, notify, quartermaster_role, sender, yaml_lite
+from . import (captain_spaces, cli_tolerance, eventlog, note_send, note_sender, notes, notify, quartermaster_role,
+               sender, yaml_lite)
 from .degraded import DegradedStates
 from .errors import EXIT_ERROR, FleetError
 from .herdr import Herdr, HerdrUnavailable, Runner, caller_pane, seats
@@ -122,7 +123,8 @@ def _sender(io: Io, policy: dict, decisions: sender.DecisionLog) -> note_sender.
         return {str(card.get("key")) for card in cards if card.get("status") == "open"}
 
     quartermaster = quartermaster_role.resolve_role_holder(policy, io.env, io.home)
-    return note_sender.identify(caller_pane(io.env), found, policy, quartermaster, open_keys)
+    return note_sender.identify(caller_pane(io.env), found, policy, quartermaster, open_keys,
+                                rows=captain_spaces.Rows(Herdr(io.herdr_run).workspaces))
 
 
 def _write_card(decisions: sender.DecisionLog, who: note_sender.Sender, key: str, context: str, title: str) -> None:

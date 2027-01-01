@@ -6,7 +6,8 @@ from contextlib import nullcontext
 from dataclasses import replace
 from datetime import datetime, timezone
 
-from . import backend_allocation, backend_seats, backends, eventlog, kinds, paths, quartermaster_role, yamlio
+from . import (backend_allocation, backend_seats, backends, captain_spaces, eventlog, kinds, paths,
+               quartermaster_role, yamlio)
 from .errors import FleetError
 from .herdr import Herdr, HerdrUnavailable, inside, seats, subprocess_runner
 from .lockfile import locked
@@ -35,6 +36,7 @@ def run(io, args, fleet: str, api, start):
         records = backend_seats.read(backend_seats.record_path(io.env, io.home), live)
         choice = select(io.env, io.home, policy, fleet, entries, name=name, registry=registry,
                         live=live, records=records, override=override,
+                        rows=workspace_rows(io.herdr_run),
                         warn=lambda message: io.err.write(f"Warning: {message}\n"))
         result = start(replace(io, backend_choice=choice, allocation_override=override))
         if not preview and choice is not None:
@@ -45,6 +47,11 @@ def run(io, args, fleet: str, api, start):
 def _policy(io, fleet: str) -> dict:
     store = PolicyStore(paths.config_dir(io.env, io.home, fleet))
     return store.load_valid() if store.exists() else {}
+
+
+def workspace_rows(runner) -> captain_spaces.Rows:
+    """Return a reader of herdr's workspace list, which each call chain reads at most once."""
+    return captain_spaces.Rows(Herdr(runner or subprocess_runner).workspaces)
 
 
 def listing(runner, *, override: bool = False):
@@ -58,14 +65,21 @@ def listing(runner, *, override: bool = False):
 
 
 def select(env, home, policy: dict, fleet: str, entries: dict, *, name: str, registry: list[dict],
-           live, records: list[dict], override: bool = False, warn=None) -> str | None:
-    """Use the one chooser and live counter for starts and the notional gate's local check."""
+           live, records: list[dict], override: bool = False, warn=None,
+           rows: captain_spaces.Rows | None = None) -> str | None:
+    """Use the one chooser and live counter for starts and the notional gate's local check.
+
+    rows reads herdr's workspace list, so a captain's worker labels count; what does not resolve goes to warn.
+    Without warn, an unreadable list raises, since nothing could say the counts are short.
+    """
     holders = list((policy.get("backends") or {}).get("holders") or [fleet])
     try:
-        counts = backend_seats.counts(env, home, live, registry, records, warn=warn) if live is not None else {}
-    except FleetError:
-        if backend_allocation.checked(entries[name], registry, holders) and not override:
+        counts = (backend_seats.counts(env, home, live, registry, records, warn=warn, rows=rows)
+                  if live is not None else {})
+    except FleetError as error:
+        if warn is None or (backend_allocation.checked(entries[name], registry, holders) and not override):
             raise
+        warn(f"live counts unknown, the chooser counts only this fleet's own seats: {error}")
         counts = {}
     assigned = backend_allocation.assignments(entries, registry, records, fleet)
     own_seats = [seat for seat in live or [] if seat.name.casefold() in {key.casefold() for key in entries}]

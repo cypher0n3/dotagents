@@ -35,6 +35,17 @@ def fields(data: dict) -> dict:
     return data
 
 
+# The captain keys that hold a list of workspaces; a single string is a list of one (fleet-config.md).
+WORKSPACE_LIST_KEYS = ("workspace_label", "worker_workspace_id", "worker_workspace_label")
+
+
+def workspace_lists(entry: dict) -> None:
+    """Turn a single string under each workspace list key of a captain or admiral entry into a list of one."""
+    for field in WORKSPACE_LIST_KEYS:
+        if isinstance(entry.get(field), str):
+            entry[field] = [entry[field]]
+
+
 def policy(data: dict) -> dict:
     """Normalize structural policy fields, preserving agent names and user payloads."""
     fields(data)
@@ -42,6 +53,9 @@ def policy(data: dict) -> dict:
     for entry in entries if isinstance(entries, list) else []:
         if isinstance(entry, dict):
             fields(entry)
+            workspace_lists(entry)
+    if isinstance(data.get("admiral"), dict):
+        workspace_lists(data["admiral"])
     if isinstance(data.get("no_idle"), dict):
         fields(data["no_idle"])
     grants = (data.get("budget") or {}).get("grants") if isinstance(data.get("budget"), dict) else None

@@ -132,6 +132,7 @@ def gate_io(fleet: Fleet, io: Io) -> GateIo:
                   read_meter=lambda pool: read_pool(pool, io.now), append=appender(fleet, io.now),
                   tasks=lambda: board.load_board(board_path(fleet.policy, resolve_config(io.env, io.cwd))), env=io.env,
                   registry_path=fleet.registry_path, herdr_run=io.herdr_run,
+                  warn=lambda text: print(f"Warning: {text}", file=io.err),
                   resource=(lambda: gate_io(load_fleet(fleet.fleet, io), io))
                   if fleet.budget_policy is None else None)
 

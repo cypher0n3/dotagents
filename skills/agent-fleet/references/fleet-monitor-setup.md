@@ -24,7 +24,8 @@ No tool installs, starts, or enables a job.
 
 Start each captain with its work area, an absolute path.
 That fills in the captain's name, the first of `captain`, `captain2`, and so on that no captain uses; its inbox, the work area's `layout.inbox`, by default `<work_area>/agents/<name>/_inbox`; and its `workspace_id` and `worker_workspace_id`, each the first of `w1`, `w2`, and so on that no captain uses.
-No two captains may share a `worker_workspace_id`.
+No two captains may list the same worker workspace.
+To watch workers in several workspaces, give `worker_workspace_id` a comma-separated list, or list labels with `worker_workspace_label`; `workspace_label` takes a list too.
 Renaming the captain with `set captains.0.name <name>` moves an inbox still at the derived default to the inbox of the new name; an inbox set by hand is kept.
 Set a derived `captains.0.*` key afterward only to override it, then set the remaining keys:
 

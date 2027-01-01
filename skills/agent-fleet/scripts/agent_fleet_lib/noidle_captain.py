@@ -8,7 +8,8 @@ from __future__ import annotations
 import threading
 from pathlib import Path
 
-from . import admiral_role, board, content, excerpt, captain_capacity, captain_tick, noidle, noidle_log, notify, sender
+from . import (admiral_role, board, content, excerpt, captain_capacity, captain_find, captain_tick, noidle, noidle_log,
+               notify, sender)
 from .captain_cards import card_entry, ensure_fleet_log, notify_card
 from .errors import FleetError
 from .herdr import unique_named_seat
@@ -45,6 +46,10 @@ def check_captain(ctx: captain_tick.Context, captain: dict) -> list[Entry]:
     check = ctx.outcome_checks.get(name)
     if not check:
         return _check_hung_unwoken(ctx, captain)
+    if captain_find.workers_unknown(ctx, captain):
+        return [Entry(time=ctx.time, decision="skip", captain=name, skip_reason="no-idle check: worker count unknown",
+                      warnings=captain_find.worker_workspaces(ctx, captain)[1]
+                      or [captain_find.worker_conflict(ctx, captain)])]
     capacity = ctx.capacity if ctx.capacity is not None else captain_capacity.read(ctx, [])
     full = capacity.full or bool(captain_capacity.working_cap(
         ctx.policy, sum(1 for seat in captain_tick.scope(ctx, captain) if seat.state == WORKING)))

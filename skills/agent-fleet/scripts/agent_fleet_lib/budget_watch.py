@@ -53,6 +53,13 @@ def _tick(dry_run: bool, io: object, context: budget_context.Context, directory:
     budget_watch_state.prune(state, day)
     records = _records(directory / "budget-records.yaml", io.err, dry_run)
     audience = budget_watch_recipients.read(context.policy, io.env, io.home, Herdr(io.herdr_run))
+    for note in audience.notes:
+        if note not in state.get("notes", []):  # a note is printed when it first appears, not on every tick
+            io.err.write(f"Warning: {note}\n")
+    if audience.notes:
+        state["notes"] = list(audience.notes)
+    else:
+        state.pop("notes", None)
     root = paths.agents_root(io.env, io.home)
     gate = sender.Gate(paths.resolve_tool(root, *paths.HERDR_SEND), sender.proc_runner, context.fleet)
     role = context.policy.get("quartermaster") or context.policy.get("admiral") or {}

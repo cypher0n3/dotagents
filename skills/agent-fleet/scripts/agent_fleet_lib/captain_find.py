@@ -8,7 +8,8 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
-from . import captain_lookup, noidle
+from . import captain_lookup, captain_spaces, fleet_config, noidle
+from .errors import FleetError
 from .herdr import HerdrUnavailable, Seat, unique_named_seat
 from .server_instance import Instance
 from .wakefile import one_line
@@ -39,23 +40,62 @@ class CaptainLookup:
     anchor: dict | None = None
 
 
-def captain_workspace(ctx: Context, captain: dict) -> tuple[str, list[str]]:
-    """Return the captain's workspace ID, its workspace_label resolved by herdr, else its workspace_id.
-
-    A label herdr does not list, or a workspace list that cannot be read, gives no workspace and a degraded warning.
-    """
-    workspace_label = captain.get("workspace_label")
-    if not workspace_label:
-        return captain["workspace_id"], []
-    if ctx.workspaces is None:
+def workspace_rows(ctx: Context) -> tuple[list[dict], str]:
+    """Return this tick's `herdr workspace list` rows and the error when it could not be read, read at most once."""
+    if ctx.workspace_rows is None:
         try:
-            ctx.workspaces = ctx.herdr.workspace_ids()
+            ctx.workspace_rows = ctx.herdr.workspaces()
         except HerdrUnavailable as error:
-            ctx.workspaces, ctx.workspace_error = {}, str(error)
-    if ctx.workspace_error:
-        return "", [f"degraded: herdr workspace list unreadable: {one_line(ctx.workspace_error)}"]
-    workspace = ctx.workspaces.get(workspace_label.casefold(), "")
-    return workspace, [] if workspace else [f"degraded: workspace label {workspace_label} not in herdr workspace list"]
+            ctx.workspace_rows, ctx.workspace_error = [], str(error)
+    return ctx.workspace_rows, ctx.workspace_error
+
+
+def captain_workspaces(ctx: Context, captain: dict) -> tuple[captain_spaces.Spaces, list[str]]:
+    """Return the workspaces the captain runs in, each ID mapped to its label, and a degraded note per miss.
+
+    A label herdr does not list, or a workspace list that cannot be read, adds a note and no workspace.
+    """
+    rows, error = workspace_rows(ctx) if captain_spaces.listed(captain, "workspace_label") else ([], "")
+    return captain_spaces.own(captain, rows, error)
+
+
+def workspace_reader(ctx: Context) -> captain_spaces.Rows:
+    """Return a reader of this tick's workspace list for the views that scope every fleet's captains."""
+    def read() -> list[dict]:
+        rows, error = workspace_rows(ctx)
+        if error:
+            raise FleetError(error)
+        return rows
+    return captain_spaces.Rows(read)
+
+
+def _owners(ctx: Context) -> captain_spaces.Owners:
+    """Return the worker workspace owners of every captain, read once per tick."""
+    if ctx.worker_owners is None:
+        captains = ctx.policy["captains"]
+        rows, error = workspace_rows(ctx) if any(captain_spaces.listed(item, "worker_workspace_label")
+                                                 for item in captains) else ([], "")
+        ctx.worker_owners = captain_spaces.worker_owners(captains, rows, error)
+    return ctx.worker_owners
+
+
+def worker_workspaces(ctx: Context, captain: dict) -> tuple[captain_spaces.Spaces, list[str]]:
+    """Return the workspaces the captain's workers run in, each ID mapped to its label, and the degraded notes.
+
+    A workspace another captain lists too belongs to neither; worker_conflict names it.
+    """
+    found = _owners(ctx)
+    return captain_spaces.mine(found.owners, captain["name"]), found.notes.get(captain["name"], [])
+
+
+def worker_conflict(ctx: Context, captain: dict) -> str:
+    """Return the error naming the captains that list one of this captain's worker workspaces too, else ''."""
+    return _owners(ctx).conflicts.get(captain["name"], "")
+
+
+def workers_unknown(ctx: Context, captain: dict) -> bool:
+    """Return whether the captain's worker workspaces cannot be known this tick: an unreadable list or a conflict."""
+    return bool(worker_conflict(ctx, captain)) or captain["name"] in _owners(ctx).unreadable
 
 
 def current_instance(ctx: Context) -> Instance:
@@ -133,11 +173,21 @@ def _with_instance(ctx: Context, name: str, anchor: dict) -> dict:
     return {"server_instance": value, **anchor}
 
 
+def refuse_duplicate(seats: list[Seat], spaces: captain_spaces.Spaces, name: str) -> None:
+    """Raise a FleetError naming both workspaces when the captain's name sits in two of its workspaces."""
+    try:
+        fleet_config.refuse_duplicate([{"name": seat.name, "workspace_id": seat.workspace} for seat in seats],
+                                      spaces, name)
+    except fleet_config.DuplicateSeatError as error:
+        raise FleetError(str(error)) from error
+
+
 def find_captain(ctx: Context, captain: dict) -> CaptainLookup:
     """Find the captain by name, anchor, then fallback (spec: Captain Lookup Order)."""
     name = captain["name"]
-    workspace, notes = captain_workspace(ctx, captain)
-    seats = [seat for seat in ctx.seats if workspace and seat.workspace == workspace]
+    spaces, notes = captain_workspaces(ctx, captain)
+    seats = [seat for seat in ctx.seats if seat.workspace in spaces]
+    refuse_duplicate(seats, spaces, name)
     exact = unique_named_seat(seats, name)
     if exact is not None:
         return CaptainLookup(exact, notes, refreshed_anchor(ctx, name, exact))

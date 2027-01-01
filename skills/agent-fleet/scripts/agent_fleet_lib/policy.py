@@ -13,7 +13,7 @@ import os
 from collections.abc import Callable, Iterator, Mapping
 from pathlib import Path
 
-from . import armada_policy, budget, file_repair, fleet_config, schema_lite, yaml_lite
+from . import armada_policy, budget, captain_spaces, file_repair, fleet_config, schema_lite, yaml_lite
 from .errors import FleetError
 from .lockfile import locked
 from .names import NAME_PATTERN, is_safe_name
@@ -52,15 +52,28 @@ def _name_error(where: str, name: str) -> list[str]:
     return [] if is_safe_name(name.lower()) else [f"{where}: {name!r} must match {NAME_PATTERN.pattern}"]
 
 
+def _worker_errors(captains: list[dict]) -> list[str]:
+    """Return one error for each worker workspace ID, or label ignoring case, listed under two captains."""
+    errors = []
+    for key in ("worker_workspace_id", "worker_workspace_label"):
+        first: dict[str, tuple[str, str]] = {}
+        for captain in captains:
+            for value in captain_spaces.listed(captain, key):
+                earlier = first.setdefault(value if key.endswith("id") else value.casefold(),
+                                           (captain["name"], value))
+                if earlier[0] != captain["name"]:
+                    errors.append(f"$.captains: {key} {value!r} is listed under captains {earlier[0]} and "
+                                  f"{captain['name']}; a worker workspace has one captain")
+    return errors
+
+
 def _captain_errors(captains: list[dict]) -> list[str]:
     """Return the captain rules the schema cannot state: unique names and workspaces, safe names, absolute paths."""
     errors = [] if captains else ["$.captains: at least one captain is required"]
-    for key, label in (("name", "captain names"), ("worker_workspace_id", "worker_workspace_id values")):
-        values = [captain[key] for captain in captains]
-        compared = [value.casefold() for value in values] if key == "name" else values
-        if len(set(compared)) != len(values):
-            detail = f": {', '.join(values)}" if key == "name" else ""
-            errors.append(f"$.captains: {label} must be unique{detail}")
+    names = [captain["name"] for captain in captains]
+    if len({name.casefold() for name in names}) != len(names):
+        errors.append(f"$.captains: captain names must be unique: {', '.join(names)}")
+    errors.extend(_worker_errors(captains))
     for index, captain in enumerate(captains):
         errors.extend(_name_error(f"$.captains[{index}].name", captain["name"]))
         errors.extend(f"$.captains[{index}].{key}: {captain[key]!r} must be an absolute path"
@@ -319,10 +332,11 @@ def new_captain(field: str, value: object, env: Mapping[str, str], existing: lis
     captains = [captain for captain in existing or [] if isinstance(captain, dict)]
     name = _first_unused((f"captain{n}" if n > 1 else "captain" for n in itertools.count(1)),
                          {str(captain.get("name")) for captain in captains})
-    used = {str(captain.get(key)) for captain in captains for key in ("workspace_id", "worker_workspace_id")}
+    used = {str(captain.get("workspace_id")) for captain in captains}
+    used.update(space for captain in captains for space in captain_spaces.listed(captain, "worker_workspace_id"))
     workspace = _first_unused((f"w{n}" for n in itertools.count(1)), used)
     return {"name": name, "work_area": value, "inbox": default_inbox(value, name, env),
-            "workspace_id": workspace, "worker_workspace_id": workspace}
+            "workspace_id": workspace, "worker_workspace_id": [workspace]}
 
 
 def _rename_captain(captain: dict, name: object, env: Mapping[str, str]) -> None:

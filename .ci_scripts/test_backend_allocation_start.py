@@ -17,6 +17,8 @@ from test_backend_allocation import backend
 
 allocation = lib("backend_allocation")
 backend_seats = lib("backend_seats")
+errors = lib("errors")
+UNREADABLE = "herdr workspace list unreadable"
 backend_start = lib("backend_start")
 fleet_agents = lib("fleet_agents")
 yamlio = lib("yamlio")
@@ -337,6 +339,48 @@ class StartTests(BackendsCase):
         decision = notional_gate.decide(gate, notional_gate.Facts("One", "pi", "example", "low"))
         self.assertFalse(decision.allowed)
         self.assertIn("live herdr listing", decision.reason)
+
+    def gate_with_unreadable_counts(self, warned):
+        """Return the gate and facts for an unchecked local backend whose live counts cannot be read."""
+        self.registry[0]["lane_limits"] = []
+        self.write_registry()
+        policy = lib("policy").PolicyStore(self.cfg / "agent-fleet" / "fleets" / "alpha").load_valid()
+        gate = notional_gate.GateIo(policy, datetime(2027, 1, 15, tzinfo=timezone.utc), time(8), lambda: [],
+                                    lambda: None, lambda _pool: self.fail("local meter"),
+                                    lambda _line: None, lambda: [],
+                                    env={**self.env, "FLEET_MONITOR_FLEET": "alpha"}, registry_path=self.default_reg,
+                                    herdr_run=self.herdr_run, warn=warned.append if warned is not None else None)
+        return gate, notional_gate.Facts("One", "pi", "example", "low")
+
+    def test_notional_gate_says_so_when_unchecked_counts_are_unknown(self):
+        warned: list[str] = []
+        gate, facts = self.gate_with_unreadable_counts(warned)
+        with mock.patch.object(backend_seats, "counts", side_effect=errors.FleetError(UNREADABLE)):
+            decision = notional_gate.decide(gate, facts)
+        self.assertTrue(decision.allowed)
+        self.assertEqual(len(warned), 1)
+        self.assertIn("live counts unknown", warned[0])
+        self.assertIn("herdr workspace list unreadable", warned[0])
+
+    def test_notional_gate_without_a_warning_channel_does_not_count_silently(self):
+        gate, facts = self.gate_with_unreadable_counts(None)
+        with mock.patch.object(backend_seats, "counts", side_effect=errors.FleetError(UNREADABLE)):
+            decision = notional_gate.decide(gate, facts)
+        self.assertFalse(decision.allowed)
+        self.assertIn("herdr workspace list unreadable", decision.reason)
+
+    def test_the_gate_built_for_a_command_warns_on_standard_error(self):
+        meter_cli = lib("meter_cli")
+        err = io.StringIO()
+        policy = lib("policy").PolicyStore(self.cfg / "agent-fleet" / "fleets" / "alpha").load_valid()
+        fleet = SimpleNamespace(fleet="alpha", policy=policy, budget_policy=policy, registry_path=None, log=None)
+
+        def later() -> datetime:
+            return datetime(2027, 1, 15, tzinfo=timezone.utc)
+
+        gate = meter_cli.gate_io(fleet, replace(self.io, err=err, now=later))
+        gate.warn("live counts unknown")
+        self.assertEqual(err.getvalue(), "Warning: live counts unknown\n")
 
     def test_unreadable_seat_record_reports_unknown_usage(self):
         self.run_start()

@@ -17,7 +17,7 @@ def captains(policy: dict) -> list[dict]:
     admiral = policy.get("admiral") or {}
     if configured or not all(field in admiral for field in CAPTAIN_FIELDS):
         return configured
-    fields = (*CAPTAIN_FIELDS, "workspace_label")
+    fields = (*CAPTAIN_FIELDS, "workspace_label", "worker_workspace_label")
     return [{field: admiral[field] for field in fields if field in admiral}]
 
 

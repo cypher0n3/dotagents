@@ -77,7 +77,7 @@ Name its kind, model, role, worktree, brief path, and result path in that brief.
 Choose its name, or default to lowercase `<kind>-<unit>` with a short suffix for a second seat on the unit.
 Before launch, check case-insensitive collisions against the configured names, live herdr names, and reserved names.
 Detected-agent registration skips a seat named like an ephemeral one: its kind, a hyphen, then the unit and any short suffix, compared without regard to case, such as `codex-u12` for a `codex` seat.
-Derive its owner from the workspace matched to `captains[].worker_workspace_id`; a fleet with one captain needs no derivation.
+Derive its owner from the workspace listed under a captain's worker workspaces; a fleet with one captain needs no derivation.
 Use live herdr state for its name, kind, pane, tab, and workspace, without recording a second copy.
 Count every ephemeral seat in the captain's budget lines.
 Start a fresh seat on the same brief when its context fills instead of compacting it.

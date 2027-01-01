@@ -1,8 +1,13 @@
 """Fleet Budget: The Watch acceptance tests with fake process boundaries and a fixed clock."""
 
 import unittest
+from dataclasses import replace
+from unittest import mock
 
+from agent_fleet_test_support import lib
 from fleet_budget_test_support import WatchCase, yamlio
+
+recipients = lib("budget_watch_recipients")
 
 
 class WatchTests(WatchCase):
@@ -13,6 +18,19 @@ class WatchTests(WatchCase):
         document = yamlio.yaml_lite.loads(example)
         self.assertEqual(document["watch"], {"fleet": "example", "dry-run": True})
         self.assertIn('fleet: "example"', example)
+
+    def test_an_audience_note_prints_when_it_first_appears_and_not_on_every_tick(self):
+        read = recipients.read
+
+        def noted(*args, **kwargs):
+            return replace(read(*args, **kwargs), notes=["captain captain: a worker workspace label is not listed"])
+
+        with mock.patch.object(recipients, "read", noted):
+            first = self.tick()[2]
+            self.advance(5)
+            second = self.tick()[2]
+        self.assertEqual(first.count("Warning: captain captain: a worker workspace label is not listed"), 1)
+        self.assertNotIn("a worker workspace label is not listed", second)
 
     def test_stop_once_per_day_target_and_retry_blocked(self):
         self.assertEqual(self.tick()[0], 0)

@@ -1,7 +1,9 @@
 """Fleet Budget: member matching, cross-fleet leads, scoped rules, and hang watch attribution."""
 
+import json
 import unittest
 
+from agent_fleet_test_support import lib
 from fleet_budget_test_support import WatchCase, base_policy, yamlio
 
 
@@ -24,6 +26,36 @@ class RecipientTests(WatchCase):
         self.advance(50)
         self.tick()
         self.assertCountEqual(self.names(), ["worker", "other-worker", "captain", "other-lead", "coord", "boss"])
+
+    def label_only_audience(self, workspaces):
+        """Read the audience with the captain's workers in w5, which it lists only by label."""
+        self.change_policy(lambda data: data["captains"][0].update(
+            worker_workspace_id=["w9"], worker_workspace_label=["Crew"]))
+        self.rows[0]["workspace_id"] = "w5"
+        self.rows[0]["pane_id"] = "w5:p1"
+
+        def run(argv):
+            if argv[:2] == ["workspace", "list"]:
+                return workspaces()
+            return json.dumps({"result": {"agents": self.rows}})
+
+        policy = lib("policy").PolicyStore(self.policy_path.parent).load_valid()
+        return lib("budget_watch_recipients").read(policy, self.env, self.home, lib("herdr").Herdr(run))
+
+    def test_a_label_only_worker_workspace_attributes_its_members_to_the_captain(self):
+        audience = self.label_only_audience(lambda: json.dumps({"result": {"workspaces": [
+            {"workspace_id": "w5", "label": "crew"}]}}))
+        self.assertEqual(audience.captains["worker"], ["captain"])
+        self.assertEqual(audience.notes, [])
+
+    def test_an_unreadable_workspace_list_is_noted_and_attributes_no_label_only_member(self):
+        def down():
+            raise lib("herdr").HerdrUnavailable("no workspace list")
+
+        audience = self.label_only_audience(down)
+        self.assertNotIn("worker", audience.captains)
+        self.assertEqual(len(audience.notes), 1)
+        self.assertIn("herdr workspace list unreadable", audience.notes[0])
 
     def test_name_and_kind_in_one_rule_both_must_match(self):
         self.change_policy(lambda data: data["budget"]["pools"][0].update(

@@ -102,6 +102,7 @@ class BackendUsageTests(unittest.TestCase):
              "agent": "claude", "agent_status": "working"},
         ]
         self.herdr_down = False
+        self.workspaces: list[dict] | None = None
 
     def _write_fleet(self, fleet: str, work_area: Path, ws: str) -> None:
         data = copy.deepcopy(policy.DEFAULT_POLICY)
@@ -128,6 +129,8 @@ class BackendUsageTests(unittest.TestCase):
             raise herdr.HerdrUnavailable("herdr unreachable")
         if argv[:2] == ["agent", "list"]:
             return json.dumps({"result": {"agents": self.live_agents}})
+        if argv[:2] == ["workspace", "list"] and self.workspaces is not None:
+            return json.dumps({"result": {"workspaces": self.workspaces}})
         raise herdr.HerdrUnavailable("unexpected")
 
     def _fetch(self, url: str, _timeout: float) -> bytes:
@@ -181,6 +184,36 @@ class BackendUsageTests(unittest.TestCase):
         self.assertEqual(code, 0, err)
         filtered = yamlio.plain(yamlio.load_yaml(self._tmp_yaml(out)))
         self.assertEqual([f["fleet"] for f in filtered["backends"][0]["fleets"]], ["alpha"])
+
+    def label_only_alpha(self) -> None:
+        """Move alpha's workers to workspace ws-c, which alpha's captain lists only by label."""
+        path = self.cfg / "agent-fleet" / "fleets" / "alpha" / "policy.yaml"
+        data = yamlio.plain(yamlio.load_yaml(path))
+        data["captains"][0].update(worker_workspace_id=["ws-none"], worker_workspace_label=["Crew"])
+        path.write_text(yamlio.dump_yaml(data), encoding="utf-8")
+        for seat in self.live_agents[:3]:
+            seat.update(workspace_id="ws-c", pane_id=seat["pane_id"].replace("ws-a", "ws-c"))
+
+    def alpha_cloud(self, out: str) -> tuple[dict, dict]:
+        data = yamlio.plain(yamlio.load_yaml(self._tmp_yaml(out)))
+        cloud = next(item for item in data["backends"] if item["name"] == "example-cloud")
+        return data, next(f for f in cloud["fleets"] if f["fleet"] == "alpha")
+
+    def test_a_label_only_worker_workspace_counts_like_an_id_listed_one(self) -> None:
+        self.label_only_alpha()
+        self.workspaces = [{"workspace_id": "ws-c", "label": "crew"}]
+        code, out, err = self.run_usage()
+        self.assertEqual(code, 0, err)
+        data, alpha = self.alpha_cloud(out)
+        self.assertEqual((alpha["live"], alpha["working"]), (2, 1))
+        self.assertNotIn("warnings", data)
+
+    def test_an_unreadable_workspace_list_is_a_warning_and_never_a_silent_undercount(self) -> None:
+        self.label_only_alpha()
+        code, out, err = self.run_usage()
+        self.assertEqual(code, 0, err)
+        data, _alpha = self.alpha_cloud(out)
+        self.assertTrue(any("herdr workspace list unreadable" in line for line in data["warnings"]), data)
 
     def test_unreadable_board_herdr_and_registry_report_unknown_never_zero(self) -> None:
         # Remove beta's board.

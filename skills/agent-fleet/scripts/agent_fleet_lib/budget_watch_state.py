@@ -34,7 +34,8 @@ POOL = {"type": "object", "additionalProperties": False,
                        "book": {"type": "object", "additionalProperties": ALERT},
                        "amount_markers": {"type": "object", "additionalProperties": MARKER}}}
 SCHEMA = {"type": "object", "required": ["pools"], "additionalProperties": False,
-          "properties": {"pools": {"type": "object", "additionalProperties": POOL}}}
+          "properties": {"pools": {"type": "object", "additionalProperties": POOL},
+                         "notes": {"type": "array", "items": TEXT}}}
 
 
 def _check(data: object) -> str | None:
