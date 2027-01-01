@@ -10,11 +10,11 @@ from collections.abc import Iterator
 from dataclasses import dataclass
 from pathlib import Path
 
-from . import (armada_policy, config_paths, fleet_monitor, fleet_scope, fleet_units, kinds, lane_entry, locked_file,
-               seat_watch, units)
+from . import (armada_policy, captain_spaces, config_paths, fleet_monitor, fleet_scope, fleet_units, kinds, lane_entry,
+               locked_file, seat_watch, units)
 from .errors import FleetError
 from .fleet_rename_places import Member, World
-from .herdr import Seat
+from .herdr import Herdr, Seat, subprocess_runner
 from .lockfile import single_instance
 from .policy import PolicyStore
 from .unit_move import LAUNCHD_FOLDER
@@ -62,7 +62,11 @@ class _Reach:
 
 def check_seats(world: World) -> None:
     """Refuse while herdr lists a live agent of the fleet, or cannot be read."""
-    ours, others = _reaches(world)
+    spaces = captain_spaces.Rows(Herdr(world.io.herdr_run or subprocess_runner).workspaces)
+    notes = captain_spaces.Notes()
+    ours, others = _reaches(world, spaces, notes)
+    if notes.unreadable or notes.conflicts:
+        raise FleetError(f"cannot confirm fleet {world.old} is stopped: {'; '.join(dict.fromkeys(notes))}")
     live = lane_entry.live_seats(world.io, _kinds(world), f"fleet {world.old}")
     running = [seat for seat in live if _belongs(seat, ours, others)]
     if running:
@@ -81,7 +85,7 @@ def _belongs(seat: Seat, ours: _Reach, others: _Reach) -> bool:
     return (here or fleet_scope.pane_entry(seat) in ours.panes) and name not in others.names
 
 
-def _reaches(world: World) -> tuple[_Reach, _Reach]:
+def _reaches(world: World, spaces: captain_spaces.Rows, notes: captain_spaces.Notes) -> tuple[_Reach, _Reach]:
     """Return what belongs to the renamed fleet and to the others.
 
     A configuration file that names no fleet is the fleet's unless it is another fleet's tracked file; the per-user
@@ -92,8 +96,8 @@ def _reaches(world: World) -> tuple[_Reach, _Reach]:
     shared = {config_paths.folder(world.io.env, world.io.home).resolve()}
     ours = _own_files(world)
     theirs = shared | {root.resolve() / "agents" for fleet in rest for root in fleet.work_roots()}
-    return (_reach(world, own, {world.old, world.new}, ours),
-            _reach(world, rest, {fleet.name for fleet in rest}, theirs))
+    return (_reach(world, own, {world.old, world.new}, ours, spaces=spaces, notes=notes),
+            _reach(world, rest, {fleet.name for fleet in rest}, theirs, spaces=spaces, notes=notes))
 
 
 def _own_files(world: World) -> set[Path]:
@@ -103,15 +107,18 @@ def _own_files(world: World) -> set[Path]:
     return ({path.parent for path in world.files} - {folder for folders in roots.values() for folder in folders}) | own
 
 
-def _reach(world: World, fleets: list[Member], owned: set[str], folders: set[Path]) -> _Reach:
+def _reach(world: World, fleets: list[Member], owned: set[str], folders: set[Path], *,
+           spaces: captain_spaces.Rows, notes: captain_spaces.Notes) -> _Reach:
     names, workspaces, panes = set(), set(), set()
     for fleet in fleets:
         names.update(name.casefold() for name in fleet_scope.reserved_names(fleet.policy))
         for watched in load_watch(PolicyStore(fleet.directory).hang_watch_path(fleet.policy)).values():
             panes.update(entry for entry in watched if entry.startswith("pane:"))
             names.update(entry_key(entry) for entry in watched if not entry.startswith("pane:"))
-        for captain in armada_policy.captains(fleet.policy):
-            workspaces.update((captain["workspace_id"], captain["worker_workspace_id"]))
+        captains = armada_policy.captains(fleet.policy)
+        workers = captain_spaces.watched(captains, spaces, notes)
+        for captain in captains:
+            workspaces.update((captain["workspace_id"], *workers[captain["name"]]))
     for path, document in world.files.items():
         for section in _sections(path, document, owned, folders):
             names.update(str(name).casefold() for name in section.get("agents") or {})
@@ -173,10 +180,14 @@ def _workspace_lines(world: World) -> list[str]:
     policy = world.own.policy if world.own else {}
     holders = [*((f"captains.{index}", captain) for index, captain in enumerate(policy.get("captains") or [])),
                ("admiral", policy.get("admiral") or {})]
-    keys = [f"{key}.workspace_label" for key, holder in holders
-            if str(holder.get("workspace_label") or "").casefold() == world.old]
     lines = [f"rename the herdr workspace labeled {world.old} to {world.new}, if there is one"]
-    lines.extend(f"after that, fleet_monitor_policy.py --fleet {world.new} set {key} {world.new}" for key in keys)
+    for holder_key, holder in holders:
+        for key in ("workspace_label", "worker_workspace_label"):
+            labels = captain_spaces.listed(holder, key)
+            if world.old in (label.casefold() for label in labels):
+                renamed = ",".join(world.new if label.casefold() == world.old else label for label in labels)
+                lines.append(f"after that, fleet_monitor_policy.py --fleet {world.new} set {holder_key}.{key} "
+                             f"{renamed}")
     return lines
 
 

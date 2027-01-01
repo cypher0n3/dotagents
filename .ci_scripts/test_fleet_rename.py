@@ -3,6 +3,7 @@
 
 from __future__ import annotations
 
+import json
 import plistlib
 import shutil
 import unittest
@@ -188,6 +189,38 @@ class RefusalTests(FleetRenameCase):
         self.assert_refused("unnamed agent in pane w1:p2")
         self.run_agent(pane="w9:p1")
         self.assert_refused("captain in pane w9:p1")
+
+    def label_only_workers(self) -> None:
+        self.edit(self.folder("alpha") / "policy.yaml", lambda data: data["captains"][0].update(
+            worker_workspace_id=["w8"], worker_workspace_label=["Crew"]))
+        self.run_agent(pane="w5:p1", name="helper")
+
+    def test_a_running_agent_in_a_label_only_worker_workspace_blocks(self) -> None:
+        self.label_only_workers()
+        self.herdr.answers[("workspace", "list")] = json.dumps({"result": {"workspaces": [
+            {"workspace_id": "w5", "label": "crew"}]}})
+        self.assert_refused("still has running agents: helper in pane w5:p1")
+
+    def test_an_unreadable_workspace_list_refuses_rather_than_miss_a_worker(self) -> None:
+        self.label_only_workers()
+        self.herdr.answers[("workspace", "list")] = herdr.HerdrUnavailable("no workspace list")
+        self.assert_refused("cannot confirm fleet alpha is stopped: captain captain: degraded: "
+                            "herdr workspace list unreadable")
+
+    def test_a_workspace_two_captains_list_refuses_rather_than_guess_its_owner(self) -> None:
+        def add_second(data: dict) -> None:
+            first = data["captains"][0]
+            first.update(worker_workspace_id=["w5"])
+            second = {**first, "name": "captain2", "work_area": first["work_area"] + "2",
+                      "inbox": first["inbox"] + "2", "workspace_id": "w3", "worker_workspace_id": ["w6"],
+                      "worker_workspace_label": ["Crew"]}
+            data["captains"].append(second)
+
+        self.edit(self.folder("alpha") / "policy.yaml", add_second)
+        self.herdr.answers[("workspace", "list")] = json.dumps({"result": {"workspaces": [
+            {"workspace_id": "w5", "label": "crew"}]}})
+        self.assert_refused("cannot confirm fleet alpha is stopped: captain captain: worker workspace w5 is listed "
+                            "under captains captain and captain2")
 
     def test_a_watched_agent_in_another_workspace(self) -> None:
         (self.folder("alpha") / "hang_watch.yaml").write_text("captain:\n  - helper\n  - pane:w8:p1\n",

@@ -43,6 +43,7 @@ class GateIo:
     records: list[dict] = field(default_factory=list)
     fleet: str = ""
     resource: Callable[[], GateIo] | None = None
+    warn: Callable[[str], None] | None = None
 
 
 @dataclass(frozen=True)
@@ -90,7 +91,8 @@ def _is_local(io: GateIo, name: str) -> bool:
     home = paths.user_home(io.env)
     records = backend_seats.reading(io.env, home, live)
     selected = backend_start.select(io.env, home, io.policy, fleet, {name: entry}, name=name,
-                                    registry=registry, live=live, records=records)
+                                    registry=registry, live=live, records=records,
+                                    warn=io.warn, rows=backend_start.workspace_rows(io.herdr_run))
     return backends.local_backend({"backend": selected}, registry) is not None
 
 

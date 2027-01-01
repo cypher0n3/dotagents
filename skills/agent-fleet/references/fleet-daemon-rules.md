@@ -11,7 +11,7 @@ Detection is deterministic, and every prompt tells the captain to verify before 
   `set` takes one or more KEY VALUE pairs and applies them all or none.
 - Both take `--fleet <name>` or `FLEET_MONITOR_FLEET`, and everything the daemon owns is per fleet, so several fleets share a host.
 - Policy validation runs on `set`, at daemon start (an invalid policy fails fast), and on hot reload (an invalid edit is rejected, the daemon keeps the last good policy, and `wake_log.yaml` records the error).
-- The policy `captains` list holds one entry per captain (`name`, `work_area`, `inbox`, `workspace_id`, `worker_workspace_id`), addressed by index such as `captains.0.name`.
+- The policy `captains` list holds one entry per captain (`name`, `work_area`, `inbox`, `workspace_id`, `worker_workspace_id`, and optional `workspace_label` and `worker_workspace_label`), addressed by index such as `captains.0.name`.
   Each captain gets its own wake evaluation, state, cooldown, and rate limit.
   A reload that changes a captain's `work_area` or `name` resets that captain's state.
 - Files: policy at `~/.config/agent-fleet/fleets/<fleet>/policy.yaml`; `state.yaml` and `wake_log.yaml` under `~/.local/state/fleet-monitor/<fleet>/`.
@@ -95,7 +95,7 @@ A failed delivery never consumes the cooldown; the codes' meanings are in the he
 ## Hang Watch and Seat Watch
 
 - The hang watch list is `~/.config/agent-fleet/fleets/<fleet>/hang_watch.yaml`, keyed by captain, holding herdr names or `pane:<id>`.
-  The daemon automatically watches every live non-captain seat in the captain's `worker_workspace_id`; no hand-kept entry is needed for one.
+  The daemon automatically watches every live non-captain seat in each of the captain's worker workspaces; no hand-kept entry is needed for one.
   Use `fleet_monitor_policy.py watch add <captain> <name>` only for seats outside that workspace, and rename an existing manual entry when relaunching its agent.
   A watcher's designed idleness is not a hang, though a missing pane or stopping mid-task is; watch an on-call agent only while running.
 - `seat_watch.py` subscribes to herdr seat events, reconciles with a full `herdr agent list` diff every 60 seconds, and polls every 10 seconds when the stream drops.

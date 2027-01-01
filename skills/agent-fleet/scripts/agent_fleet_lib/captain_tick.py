@@ -13,14 +13,14 @@ from pathlib import Path
 
 from fleet_config import unique_named
 
-from . import (backends, board, quartermaster_role, captain_capacity, captain_cards, captain_lookup, fleet_config,
-               fleet_scope, lifetimes, noidle, notify, paths, seat_names, sender, wake_delivery)
+from . import (backends, board, quartermaster_role, captain_capacity, captain_cards, captain_lookup, captain_spaces,
+               fleet_config, fleet_scope, lifetimes, noidle, notify, paths, seat_names, sender, wake_delivery)
 from .degraded import DegradedStates
 from .errors import ConfigFatal, FleetError
 from .herdr import Herdr, HerdrUnavailable, Seat
 from .kinds import ignore_patterns
 from .captain_cards import read_board, stuck_input
-from .captain_find import find_captain, tab_labels
+from .captain_find import find_captain, tab_labels, worker_conflict, worker_workspaces
 from .reasons import HANG_REASONS, READY, WORKING, Found, Snapshot, evaluate, hang_window_open, stamp_cadence
 from .screen import InputBox, is_compacting, read_input_box
 from .server_instance import Instance
@@ -75,8 +75,9 @@ class Context:
     anchors: dict[str, dict] = field(default_factory=dict)
     rename_ok: bool = True
     instance: Instance | None = None
-    workspaces: dict[str, str] | None = None
+    workspace_rows: list[dict] | None = None
     workspace_error: str = ""
+    worker_owners: captain_spaces.Owners | None = None
     instance_tried: dict[str, float] = field(default_factory=dict)
     renamed: dict[str, str] = field(default_factory=dict)
     registry_path: Path | None = None
@@ -107,12 +108,21 @@ def scope(ctx: Context, captain: dict) -> list[Seat]:
 
     A seat found as a captain by the fallback lookup is a captain too, so it is never tracked as a worker.
     """
-    return fleet_scope.captain_scope(ctx.seats, captain, ctx.watch, ctx.reserved, captain_panes(ctx))
+    return fleet_scope.captain_scope(ctx.seats, captain, ctx.watch, ctx.reserved, captain_panes(ctx),
+                                     workers=set(worker_workspaces(ctx, captain)[0]))
 
 
 def captain_panes(ctx: Context) -> set[str]:
     """Return the panes the captain lookup finds for every captain in the policy."""
-    return {found.seat.pane for found in (find_captain(ctx, item) for item in ctx.policy["captains"]) if found.seat}
+    panes = set()
+    for item in ctx.policy["captains"]:
+        try:
+            found = find_captain(ctx, item)
+        except FleetError:
+            continue  # run_captain reports that captain's error; the others go on
+        if found.seat:
+            panes.add(found.seat.pane)
+    return panes
 
 
 def watch_misses(ctx: Context, captain: dict, record: dict) -> list[str]:
@@ -299,7 +309,7 @@ def under_dispatch(record: dict, found: Found, running: int) -> str:
 def missing_reason(ctx: Context, captain: dict) -> str:
     """Return the captain-missing skip reason, naming the cause and the remedy."""
     name = captain["name"]
-    workspace = captain.get("workspace_label") or captain["workspace_id"]
+    workspace = ", ".join(captain_spaces.listed(captain, "workspace_label")) or captain["workspace_id"]
     remedy = (f"run herdr agent rename <pane> {name} on the captain's pane" if ctx.rename_ok
               else f"restart the captain's agent under the name {name}")
     return (f"captain-missing: herdr agent name {name} not found in workspace {workspace}; "
@@ -322,9 +332,17 @@ def tab_warnings(ctx: Context) -> list[str]:
 
 def run_captain(ctx: Context, captain: dict, record: dict) -> list[Entry]:
     """Run one captain's tick and return its log entries; the lookup runs every tick, backoff spaces only wakes."""
+    conflict = worker_conflict(ctx, captain)
+    if conflict:
+        return [Entry(time=ctx.time, decision="error", captain=captain["name"], skip_reason=conflict)]
     restored = seat_names.restore(ctx, captain)
-    lookup = find_captain(ctx, captain)
-    lookup = replace(lookup, warnings=restored + lookup.warnings)
+    try:
+        lookup = find_captain(ctx, captain)
+    except FleetError as error:
+        if isinstance(error, ConfigFatal):
+            raise
+        return [Entry(time=ctx.time, decision="error", captain=captain["name"], skip_reason=str(error))]
+    lookup = replace(lookup, warnings=restored + lookup.warnings + worker_workspaces(ctx, captain)[1])
     seat = lookup.seat
     noidle.note_pane(ctx, captain["name"], seat is not None and seat.state not in noidle.HUNG_STATES)
     if seat is None:

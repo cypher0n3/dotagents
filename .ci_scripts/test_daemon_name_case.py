@@ -16,8 +16,9 @@ class DaemonNameCaseTests(unittest.TestCase):
                 ("", "w1:P9", "other"), ("", "w1:p9", "other"))
         seats = [SimpleNamespace(name=name, pane=pane, workspace=workspace) for name, pane, workspace in rows]
         ctx = SimpleNamespace(seats=seats, policy={"captains": []}, reserved={"CAPTAIN"},
-                              watch={"cApTaIn": ["JUNIPER", "pane:w1:P9"]})
-        found = lib("captain_tick").scope(ctx, {"name": "Captain", "worker_workspace_id": "workers"})
+                              watch={"cApTaIn": ["JUNIPER", "pane:w1:P9"]},
+                              worker_owners=lib("captain_spaces").Owners({"workers": ("Captain", "workers")}, {}, {}))
+        found = lib("captain_tick").scope(ctx, {"name": "Captain"})
         self.assertEqual([seat.pane for seat in found], ["w1:p1", "w1:P9"])
 
     def test_a_watched_live_name_clears_misses_without_case(self):

@@ -7,6 +7,7 @@ import unittest
 
 from agent_fleet_test_support import lib
 
+captain_spaces = lib("captain_spaces")
 note_sender = lib("note_sender")
 herdr = lib("herdr")
 errors = lib("errors")
@@ -77,6 +78,26 @@ class IdentifyTests(unittest.TestCase):
         sender, _ = self.identify("w9:p1", {"no-idle:Captain"}, policy)
         self.assertEqual((sender.name, sender.role, sender.captain_line), ("stray", "coder",
                                                                            "Captain: Captain is hung"))
+
+    def test_a_coder_in_a_label_only_worker_workspace_finds_its_captain(self) -> None:
+        policy = {"captains": [{"name": "Captain", "worker_workspace_id": "w2"},
+                               {"name": "other", "worker_workspace_id": "w3", "worker_workspace_label": "Crew"}]}
+        rows = captain_spaces.Rows(lambda: [{"workspace_id": "w7", "label": "crew"}])
+        sender = note_sender.identify("w7:p1", [seat("w7:p1", "helper", "w7")], policy, None,
+                                      lambda _captain: {"no-idle:other"}, rows=rows)
+        self.assertEqual((sender.role, sender.captain["name"]), ("coder", "other"))
+
+    def test_an_unreadable_workspace_list_refuses_and_says_so(self) -> None:
+        def down() -> list[dict]:
+            raise herdr.HerdrUnavailable("no workspace list")
+
+        policy = {"captains": [{"name": "Captain", "worker_workspace_id": "w2"},
+                               {"name": "other", "worker_workspace_id": "w3", "worker_workspace_label": "Crew"}]}
+        with self.assertRaises(errors.FleetError) as caught:
+            note_sender.identify("w7:p1", [seat("w7:p1", "helper", "w7")], policy, None, lambda _captain: set(),
+                                 rows=captain_spaces.Rows(down))
+        self.assertIn("works for no captain", str(caught.exception))
+        self.assertIn("herdr workspace list unreadable", str(caught.exception))
 
 
 if __name__ == "__main__":

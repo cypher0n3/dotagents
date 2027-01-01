@@ -124,7 +124,7 @@ class FleetRenameCase(unittest.TestCase):
         data = copy.deepcopy(policy.DEFAULT_POLICY)
         work = self.works[name]
         data["captains"] = [{"name": "captain", "work_area": str(work), "inbox": str(work / "inbox"),
-                             "workspace_id": space, "worker_workspace_id": space}]
+                             "workspace_id": space, "worker_workspace_id": [space]}]
         data["backends"] = {"holders": [name, "alpha"]} if name != "alpha" else {}
         data["schedule"] = {"duties": [{"name": "hygiene", "every_minutes": 60, "max_age_minutes": 90,
                                         "result_file": "fleet-monitor/alpha/hygiene.yaml"}]}

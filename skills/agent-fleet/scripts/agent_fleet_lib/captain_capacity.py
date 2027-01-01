@@ -6,7 +6,7 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
-from . import backend_seats, backends, captain_tick, fleet_scope, paths, seat_owner
+from . import backend_seats, backends, captain_find, captain_spaces, captain_tick, fleet_scope, paths, seat_owner
 from .degraded import record_change
 from .errors import FleetError
 from .herdr import Seat
@@ -29,7 +29,8 @@ class Capacity:
 def _scoped(ctx: Context) -> list[tuple[dict, list[Seat]]]:
     """Pair each captain with its agents, running the captain lookup once for the whole fleet."""
     panes = captain_tick.captain_panes(ctx)
-    return [(captain, fleet_scope.captain_scope(ctx.seats, captain, ctx.watch, ctx.reserved, panes))
+    return [(captain, fleet_scope.captain_scope(ctx.seats, captain, ctx.watch, ctx.reserved, panes,
+                                                workers=set(captain_find.worker_workspaces(ctx, captain)[0])))
             for captain in ctx.policy["captains"]]
 
 
@@ -69,6 +70,8 @@ def read(ctx: Context, warnings: list[str]) -> Capacity:
     scoped = _scoped(ctx)
     found = fleet_scope.assignments(lambda work_area: _entries(ctx, work_area), scoped, ctx.reserved)
     warnings.extend(error for error in found.errors if error not in warnings)
+    warnings.extend(note for captain in ctx.policy["captains"]
+                    for note in captain_find.worker_workspaces(ctx, captain)[1] if note not in warnings)
     try:
         if ctx.registry_path is None:
             raise FleetError("no backend registry path")
@@ -100,9 +103,13 @@ def read(ctx: Context, warnings: list[str]) -> Capacity:
 
 def _placement(ctx: Context, records: list[dict], warnings: list[str]) -> seat_owner.Placement:
     """Place seats with no entry; when a fleet cannot be read, place none and say why."""
+    notes = captain_spaces.Notes()
     try:
-        return backend_seats.placement(ctx.env, paths.user_home(ctx.env), ctx.seats, records,
-                                       entries_of=lambda work_area: _entries(ctx, work_area))
+        found = backend_seats.placement(ctx.env, paths.user_home(ctx.env), ctx.seats, records,
+                                        entries_of=lambda work_area: _entries(ctx, work_area),
+                                        rows=captain_find.workspace_reader(ctx), notes=notes)
+        warnings.extend(note for note in dict.fromkeys(notes) if note not in warnings)
+        return found
     except FleetError as error:
         if str(error) not in warnings:
             warnings.append(str(error))

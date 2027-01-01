@@ -7,7 +7,7 @@ from collections.abc import Mapping
 from dataclasses import dataclass, field, replace
 from pathlib import Path
 
-from . import fleet_scope, kinds, paths, quartermaster_role, watchlist
+from . import captain_spaces, fleet_scope, kinds, paths, quartermaster_role, watchlist
 from .herdr import DEFAULT_STATE_FIELD, Herdr, Seat, seats
 from .policy import PolicyStore
 from .workroot import config_for
@@ -33,6 +33,7 @@ class Audience:
     profiles: dict
     holder: str
     models: dict[str, str] = field(default_factory=dict)
+    notes: list[str] = field(default_factory=list)
 
     def members(self, pool: dict, scope: str = "", excluded: set[str] | None = None) -> list[Seat]:
         """Match the whole name and kind together in each member rule, excluding every lead."""
@@ -103,8 +104,11 @@ def read(policy: dict, env: Mapping[str, str], home: Path, herdr: Herdr) -> Audi
     captains: dict[str, list[str]] = {}
     fleets: dict[str, set[str]] = {}
     models: dict[str, str] = {}
+    notes = captain_spaces.Notes()
+    spaces = captain_spaces.Rows(herdr.workspaces)
     for fleet, directory, item in configured:
         watch = watchlist.load_watch(directory / "hang_watch.yaml")
+        workers = captain_spaces.watched(item["captains"], spaces, notes)
         for captain in item["captains"]:
             work = Path(captain["work_area"])
             config = config_for({**env, "FLEET_MONITOR_FLEET": fleet}, work, work_root=work)
@@ -114,11 +118,12 @@ def read(policy: dict, env: Mapping[str, str], home: Path, herdr: Herdr) -> Audi
             for seat in live:
                 if seat.workspace == captain["workspace_id"]:
                     profiles.setdefault(seat.pane, agent_kinds.get(seat.kind, {}))
-            for member in fleet_scope.captain_scope(live, captain, watch, reserved):
+            for member in fleet_scope.captain_scope(
+                    live, captain, watch, reserved, workers=workers[captain["name"]]):
                 profiles[member.pane] = agent_kinds.get(member.kind, {})
                 captains.setdefault(member.name.casefold(), []).append(captain["name"])
                 fleets.setdefault(member.name.casefold(), set()).add(fleet)
     rows = {str(row["pane_id"]): row for row in raw}
     live = [replace(seat, state=str(rows[seat.pane].get(profiles.get(seat.pane, {}).get(
         "state_field", DEFAULT_STATE_FIELD)) or "unknown")) for seat in live]
-    return Audience(live, captains, fleets, reserved, profiles, own or "", models)
+    return Audience(live, captains, fleets, reserved, profiles, own or "", models, list(dict.fromkeys(notes)))

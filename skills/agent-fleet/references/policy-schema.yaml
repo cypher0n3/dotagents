@@ -52,11 +52,23 @@ properties:
           type: string
           description: Herdr workspace ID where the captain runs; used only when workspace_label is not set, because an ID lasts one herdr server lifetime.
         workspace_label:
-          type: string
-          description: Optional label of the captain's herdr workspace, resolved to its ID with herdr workspace list and compared case-insensitively.
+          type: array
+          uniqueItems: true
+          items:
+            type: string
+          description: Optional labels of the captain's herdr workspaces (a single string is a list of one), each resolved to its ID with herdr workspace list and compared case-insensitively; the captain lookup searches every one, and a label herdr does not list is skipped with a note.
         worker_workspace_id:
-          type: string
-          description: Herdr workspace ID where this captain's worker agents run; seat-watch maps a new seat in this workspace to this captain.
+          type: array
+          uniqueItems: true
+          items:
+            type: string
+          description: Herdr workspace IDs where this captain's worker agents run (a single string is a list of one); a workspace belongs to one captain, and seat-watch maps a new seat in any of them to this captain.
+        worker_workspace_label:
+          type: array
+          uniqueItems: true
+          items:
+            type: string
+          description: Optional labels of more herdr workspaces where this captain's worker agents run (a single string is a list of one), resolved like workspace_label; a label listed under two captains, or resolving to a worker workspace another captain lists, is an error.
         quartermaster:
           type: string
           description: Optional quartermaster agent name, matching [a-z][a-z0-9_-]{0,31}; requires quartermaster_inbox, and the second no-idle miss also sends a REPORT ping to this seat.
@@ -238,10 +250,21 @@ properties:
         type: string
         description: Needed, with the other two acting-captain settings, for the admiral to act as captain when captains is empty; herdr workspace of the acting captain.
       worker_workspace_id:
-        type: string
-        description: Needed, with the other two acting-captain settings, for the admiral to act as captain when captains is empty; workspace of the acting captain's workers.
+        type: array
+        uniqueItems: true
+        items:
+          type: string
+        description: Needed, with the other two acting-captain settings, for the admiral to act as captain when captains is empty; workspaces of the acting captain's workers (a single string is a list of one).
       workspace_label:
-        type: string
+        type: array
+        uniqueItems: true
+        items:
+          type: string
+      worker_workspace_label:
+        type: array
+        uniqueItems: true
+        items:
+          type: string
       hygiene:
         type: object
         required:
@@ -773,7 +796,8 @@ properties:
 #     work_area: /home/user/projects/example
 #     inbox: /home/user/projects/example/agent_files/_inbox/captain
 #     workspace_id: w1
-#     worker_workspace_id: w1
+#     worker_workspace_id:
+#       - w1
 # work:
 #   todos: agent_files/_todos/todos.yaml  # unset defaults to {root}/_todos/todos.yaml from fleet-config.yaml
 #   statuses:

@@ -8,7 +8,7 @@ from __future__ import annotations
 from collections.abc import Callable, Collection, Sequence
 from dataclasses import dataclass, field
 
-from . import backend_allocation, backends
+from . import backend_allocation, backends, captain_spaces
 from .herdr import Seat
 from .watchlist import entries_for, entry_key
 
@@ -28,15 +28,17 @@ def pane_entry(seat: Seat) -> str:
 
 
 def captain_scope(seats: list[Seat], captain: dict, watch: dict[str, list[str]], reserved: Collection[str],
-                  captain_panes: Collection[str] = ()) -> list[Seat]:
-    """Return the captain's agents: seats in its worker workspace plus its watched names and panes.
+                  captain_panes: Collection[str] = (), *, workers: Collection[str] | None = None) -> list[Seat]:
+    """Return the captain's agents: seats in its worker workspaces plus its watched names and panes.
 
+    workers holds the resolved worker workspace IDs; without it, the IDs the captain lists stand for them.
     A reserved name or a pane known to hold a captain is never an agent.
     """
+    spaces = set(captain_spaces.listed(captain, "worker_workspace_id") if workers is None else workers)
     watched = {entry_key(name) for name in entries_for(watch, captain["name"])}
     folded = {name.casefold() for name in reserved}
     return [seat for seat in seats if seat.name.casefold() not in folded and seat.pane not in captain_panes
-            and (seat.workspace == captain["worker_workspace_id"] or entry_key(seat.name) in watched
+            and (seat.workspace in spaces or entry_key(seat.name) in watched
                  or pane_entry(seat) in watched)]
 
 

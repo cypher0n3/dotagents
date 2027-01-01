@@ -17,7 +17,7 @@ from datetime import datetime
 from pathlib import Path
 from typing import TextIO
 
-from . import cli_tolerance, eventlog, herdr_events, lifetimes
+from . import captain_spaces, cli_tolerance, eventlog, herdr_events, lifetimes
 from .degraded import DegradedStates
 from .errors import EXIT_ERROR, FleetError, InstanceHeld
 from .herdr import Herdr, HerdrUnavailable, Runner, Seat, seats
@@ -71,7 +71,9 @@ class Watcher:
         self.policy = self.store.load_valid()
         self.log_path = state_dir(io.env, io.home, fleet) / eventlog.EVENT_LOG
         self.herdr = Herdr(io.herdr_run)
-        self.by_workspace = {captain["worker_workspace_id"]: captain["name"] for captain in self.policy["captains"]}
+        self.by_workspace: dict[str, str] = {}
+        self.noted: set[str] = set()
+        self.remapped = False
         reserved = [captain["name"] for captain in self.policy["captains"]]
         for role in ("quartermaster", "admiral"):
             if role in self.policy:
@@ -104,6 +106,28 @@ class Watcher:
             if seat.name.casefold() not in reserved:
                 current[seat.name] = seat
         return current
+
+    def _map_workspaces(self) -> None:
+        """Map each worker workspace to its captain, resolving worker labels now, and note each missing label once.
+
+        A workspace two captains list is owned by neither and noted, and the lease goes on.
+        """
+        captains = self.policy["captains"]
+        labelled = any(captain_spaces.listed(captain, "worker_workspace_label") for captain in captains)
+        try:
+            rows, error = (self.herdr.workspaces() if labelled else []), ""
+        except HerdrUnavailable as failure:
+            rows, error = [], str(failure)
+        found_owners = captain_spaces.worker_owners(captains, rows, error)
+        mapped = {space: name for space, (name, _label) in found_owners.owners.items()}
+        self.remapped = mapped != self.by_workspace
+        self.by_workspace = mapped
+        found = {captain_spaces.captain_note(name, note.removeprefix("degraded: "))
+                 for name, items in found_owners.notes.items() for note in items}
+        found.update(captain_spaces.captain_note(name, text) for name, text in found_owners.conflicts.items())
+        for note in sorted(found - self.noted):
+            self._note(f"{note}; skipped")
+        self.noted = found
 
     def _event(self, text: str) -> None:
         line = eventlog.append(self.log_path, text, self.io.now(), eventlog.limits(self.policy))
@@ -155,6 +179,7 @@ class Watcher:
             self._note("herdr listing is back")
             self.down = False
         self.degraded.leave(COMPONENT, LISTING_DOWN)
+        self._map_workspaces()
         self.released &= {seat.pane for seat in current.values()}
         return {name: seat for name, seat in current.items() if seat.pane not in self.released}
 
@@ -170,6 +195,8 @@ class Watcher:
         known = {name.casefold() for name in self.known}
         for name in sorted(name for name in current if name.casefold() not in known):
             self.seat_new(current[name])
+        if self.remapped:
+            self.reconcile(current)
         missing = self._count_misses(current)
         gone = sorted(name for name in missing if self.misses[name] >= self.policy["hang_watch"]["miss_ticks"])
         self.known = {**{name: self.known[name] for name in missing if name not in gone}, **current}

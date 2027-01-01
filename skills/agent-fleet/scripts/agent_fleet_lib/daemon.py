@@ -314,16 +314,19 @@ class Daemon:
             ctx = replace(self._context(agents, load_kinds(config.kinds)),
                           board=board_path(self.policy, config), agent_entries=config.entries, configs=self.configs)
             if config.project_path is not None:
-                workspace, warnings = captain_find.captain_workspace(ctx, captain)
-                scope = {workspace, str(captain.get("worker_workspace_id") or "")} - {""}
-                if not warnings:
+                scope = {*captain_find.captain_workspaces(ctx, captain)[0],
+                         *captain_find.worker_workspaces(ctx, captain)[0]}
+                if scope and not captain_find.worker_conflict(ctx, captain):
                     register(config, agents, scope)
         except cli_tolerance.ToolError as error:
             if isinstance(error, ConfigFatal):
                 raise
             return [self._entry("error", str(error), captain["name"])]
         self._retry_pending_sweeps(ctx, captain)
-        return [*captain_tick.run_captain(ctx, captain, record), *noidle_captain.check_captain(ctx, captain),
+        woken = captain_tick.run_captain(ctx, captain, record)
+        if captain_find.worker_conflict(ctx, captain):
+            return woken  # its tick ended in the conflict error: no no-idle or missing-captain check runs
+        return [*woken, *noidle_captain.check_captain(ctx, captain),
                 *noidle_captain.check_missing_captain(ctx, captain)]
 
     def _quartermaster_entries(self, agents: list, captain_entries: list[Entry]) -> list[Entry]:
@@ -384,15 +387,13 @@ class Daemon:
 
 
 def _captain_returned(ctx: captain_tick.Context, captain: dict) -> bool:
-    """Return whether herdr lists the captain in the workspace captain lookup resolves.
+    """Return whether herdr lists the captain in a workspace captain lookup resolves.
 
-    A label herdr does not list, or a workspace list that cannot be read, is not a return.
+    A label herdr does not list, or a workspace list that cannot be read, resolves to no workspace.
     """
-    workspace, notes = captain_find.captain_workspace(ctx, captain)
-    if notes or not workspace:
-        return False
+    spaces = captain_find.captain_workspaces(ctx, captain)[0]
     name = captain["name"]
-    return any(seat.name.casefold() == name.casefold() and seat.workspace == workspace for seat in ctx.seats)
+    return any(seat.name.casefold() == name.casefold() and seat.workspace in spaces for seat in ctx.seats)
 
 
 def load_profiles(herdr_send: Path) -> dict:
