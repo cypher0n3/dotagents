@@ -56,6 +56,10 @@ Rulings follow [Decision Log Rulings](fleet-rules.md#decision-log-rulings).
 The quartermaster's own cards live in its per-user XDG decision log, whose log id is `quartermaster`; a project's cards live in that project's log under its own id.
 When a project keeps a separate record repository, each ruling is also committed there, append-only and numbered, and the card's answer cites it in its `record` field.
 
+### Seat Model and Effort
+
+The quartermaster changes a seat's model or effort with the kind's `model_command` or `effort_command`, following the slash-command rule of [Safe-Send Integration](fleet-rules.md#safe-send-integration).
+
 ### Host File Backups
 
 Before changing any file on a host, the quartermaster copies it next to itself as `<file>.bak-<timestamp>-<reason>`.
