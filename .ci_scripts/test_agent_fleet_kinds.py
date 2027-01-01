@@ -190,6 +190,25 @@ class ValidationTests(unittest.TestCase):
             with self.subTest(exit_command=value):
                 self.assert_invalid(valid_kind(exit_command=value), "exit_command")
 
+    def test_setting_commands_are_optional_and_must_hold_their_placeholder(self) -> None:
+        kinds.validate_kinds({"agent_kinds": {"k": valid_kind(model_command="/model {model}",
+                                                              effort_command="/effort {effort}")}})
+        for key, value in (("model_command", "/model"), ("model_command", "/model {effort}"), ("model_command", 7),
+                           ("effort_command", "/effort"), ("effort_command", "/effort {model}"),
+                           ("model_command", "model {model}"), ("effort_command", "effort {effort}")):
+            with self.subTest(key=key, value=value):
+                self.assert_invalid(valid_kind(**{key: value}), key)
+
+    def test_pi_and_grok_define_setting_commands_and_other_kinds_none(self) -> None:
+        loaded = kinds.load_kinds(None)
+        self.assertEqual((loaded["pi"]["model_command"], loaded["pi"]["effort_command"]),
+                         ("/model {model}", "/thinking {effort}"))
+        self.assertEqual((loaded["grok"]["model_command"], loaded["grok"]["effort_command"]),
+                         ("/model {model}", "/effort {effort}"))
+        for name in ("claude", "codex", "cursor", "agy", "xorc"):
+            self.assertNotIn("model_command", loaded[name])
+            self.assertNotIn("effort_command", loaded[name])
+
     def test_verified_without_patterns_or_reason_fails(self) -> None:
         self.assert_invalid(valid_kind(verified=True), "verified needs")
 
