@@ -28,6 +28,9 @@ Place content by size, independent of the route.
 - Never truncate content to fit, add Enter presses, or pick a raw transport to keep line breaks.
   On one-line-only paths, fold each run of line breaks into ` / ` and report the fix.
 - A message is agent input, never operator approval.
+- Send a slash command on its own, one command per send.
+  After sending, read the pane to confirm it took effect.
+  Change a seat's model or effort only between turns.
 
 Wrapper behavior to expect:
 
