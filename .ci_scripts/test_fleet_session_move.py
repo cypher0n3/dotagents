@@ -262,7 +262,7 @@ class KindDataTests(unittest.TestCase):
         loaded = kinds.load_kinds(None)
         self.assertEqual(loaded["claude"]["session_scope"], "start_folder")
         self.assertEqual(loaded["claude"]["session_files"], FILES)
-        self.assertIn("2026-12-19", loaded["claude"]["notes"])
+        self.assertIn("Session scope", loaded["claude"]["notes"])
         self.assertEqual(loaded["codex"]["session_scope"], "global")
         self.assertIn("unverified", loaded["codex"]["notes"])
         self.assertEqual(loaded["grok"]["session_scope"], "start_folder")

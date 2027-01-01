@@ -118,8 +118,7 @@ Everything else is content in a wake, not a reason.
   Shares may move back when it has ready work again; operator priorities decide ties.
 - Raising totals, money, hard caps, allowances, and reserves stay the operator's.
   A small change to a pool's own target is limited by `budget.small_adjustment_max_percent`.
-- Built in this skill: `seat_watch.py`, `repo_hygiene.py`, `event_log.py`, and the daemon's hang watch; [Quartermaster Interfaces](quartermaster-interfaces.md) gives the formats.
-  The heavy-run lock, the budget ledger and pace check (`fleet-budget check-in`), and the host change helper are not built.
+- This skill ships `seat_watch.py`, `repo_hygiene.py`, `event_log.py`, and the daemon's hang watch; [Quartermaster Interfaces](quartermaster-interfaces.md) gives the formats.
   The quartermaster manages budget, and the operator relays pacing and cost rules to it and never edits budget files.
   Read model-host status endpoints, never their journals, which can hold secrets.
 

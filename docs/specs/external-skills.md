@@ -2,8 +2,8 @@
 
 ## Status and Scope
 
-Implemented for `path:` and `url:` sources.
-[Open Questions](#open-questions) lists the security-relevant choices of `url:` sources that the owner has not yet confirmed.
+Covers `path:` and `url:` sources.
+[Fetch Rules](#fetch-rules) lists the security-relevant choices of `url:` sources.
 The requirements are in [External Skills Requirements](external-skills-requirements.md).
 
 Traces To: R-EXTSKILL-001
@@ -141,27 +141,26 @@ The helper prints it as a `note` line of the plan, and both installers show it a
 A first clone is not a move and has no report.
 The report never shows the user name of a URL.
 
-## Open Questions
+## Fetch Rules
 
 These choices are security-relevant.
-The owner has answered question 4, and the others are not yet confirmed.
-The installer implements the narrowest reading of each, so confirming it changes nothing, and widening it is a later change.
+The installer implements the narrowest reading of each, and widening one is a change to this specification.
 
 1. Allowed URL forms.
-   Built: `https://`, `ssh://`, `file://`, and `user@host:path`.
+   Allowed: `https://`, `ssh://`, `file://`, and `user@host:path`.
    Refused: `http://`, `git://`, `ftp://`, transport helpers such as `ext::`, plain local paths (use `path:`), and a password in any URL or a user name in an `https://` or `file://` URL.
 2. Allowed refs.
-   Built: a plain branch, tag, or commit name; a branch ranks above a tag of the same name; branches only fast-forward; tags and commits may move or pin freely.
+   Only a plain branch, tag, or commit name; a branch ranks above a tag of the same name; branches only fast-forward; tags and commits may move or pin freely.
 3. Running code from a clone.
-   Built: never.
+   Code from a clone is never run.
    A source that needs a build step, a hook, or submodules is not supported.
 4. Trust in a moving branch.
-   Answered by the owner: a source without a `ref` follows the default branch, and that is the intended default; pinning stays an option and nothing recommends it.
-   Built: no signature or hash check, and each move of a checkout is reported under [Update Reports](#update-reports).
+   A source without a `ref` follows the default branch, and that is the intended default; pinning stays an option and nothing recommends it.
+   No signature or hash check, and each move of a checkout is reported under [Update Reports](#update-reports).
 5. Credentials.
-   Built: git's own credential helpers and ssh keys, with no prompts; ssh runs with `BatchMode=yes` unless `GIT_SSH_COMMAND` is set.
+   Only git's own credential helpers and ssh keys, with no prompts; ssh runs with `BatchMode=yes` unless `GIT_SSH_COMMAND` is set.
 6. Clone cleanup.
-   Built: clones are never deleted, so a removed source leaves its clone behind.
+   Clones are never deleted, so a removed source leaves its clone behind.
 
 ## Name Clashes
 

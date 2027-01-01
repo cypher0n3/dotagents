@@ -27,7 +27,7 @@ After a resume that moved a session, the relaunch SHALL confirm that the started
 
 ### R-FLEET-187: Session Scope per Kind
 
-Each agent kind's data SHALL say whether the kind files sessions by start folder or in one store for every folder, and SHALL give the date and source of that finding, marking a finding not checked live as unverified.
+Each agent kind's data SHALL say whether the kind files sessions by start folder or in one store for every folder, and SHALL mark a finding not checked live as unverified.
 
 ### R-FLEET-214: Transcript and Move Checked Before the Exit
 

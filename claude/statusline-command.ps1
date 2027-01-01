@@ -93,7 +93,7 @@ if ($branch) {
 }
 
 # Model and context would require integration with Claude Code
-# For now, show a basic status line
+# Show a basic status line
 $statusLine += " $RESET"
 
 Write-Host $statusLine -NoNewline

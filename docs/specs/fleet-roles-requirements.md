@@ -4,7 +4,6 @@
 
 These requirements define fleet roles, names, lifetimes, and message identities.
 [Fleet Roles](fleet-roles.md) specifies their mechanisms.
-The IDs retain the approved draft numbers with `DRAFT` removed.
 
 ## Requirements
 

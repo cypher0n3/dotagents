@@ -857,7 +857,7 @@ Traces To: R-FLEET-030, R-FLEET-031, R-FLEET-035, R-FLEET-044, R-FLEET-045, R-FL
 This section specifies how a captain or the quartermaster never ends a wake idle, how the daemon checks the outcome of each review wake, and how notional work is bounded by backends and budgets.
 Wake triggers follow [Backend Capacity](backend-capacity.md#wake-triggers), and the outcome protocol checks delivered wakes only while the fleet is below its minimum and not full.
 A captain could acknowledge a wake and return to idle, the daemon would wake it again on the next cycle with no escalation, and nothing handled a captain that stopped responding to wakes at all.
-The decisions behind the protocol are recorded in Resolved Design Decisions at the end of this section.
+The decisions behind the protocol are recorded in Design Decisions at the end of this section.
 
 ### Rule and Single Home
 
@@ -1292,11 +1292,11 @@ Traces To: R-FLEET-101 through R-FLEET-117
 The budget record store, the pool window and day lines, the step-aware projections, the five-minute watch, the cost hints, and the changes they make to the Notional Work Gate are specified in [Fleet Budget](fleet-budget.md).
 Where that document and the Budget Allowance Policy, Meter Reader, or Notional Work Gate sections above disagree, it is the newer design.
 
-### Resolved Design Decisions
+### Design Decisions
 
 Traces To: R-FLEET-019, R-FLEET-030, R-FLEET-044, R-FLEET-045, R-FLEET-046, R-FLEET-047, R-FLEET-048, R-FLEET-049, R-FLEET-050, R-FLEET-051, R-FLEET-052, R-FLEET-053, R-FLEET-054, R-FLEET-055, R-FLEET-056, R-FLEET-057, R-FLEET-058, R-FLEET-059
 
-Each decision below records the operator's answer from the review that settled it, and names where the sections above carry it.
+Each decision below names where the sections above carry it.
 
 - An empty board obliges action: idleness is not allowed, so a wake ends with a refill, labeled notional work, or a `blocked: need direction` card (Rule and Single Home).
   Notional work is allowed only when it is cheap to review and discard and does not tax budget, so cloud-backed seats run directed work only unless an allowance or grant opens them (Notional Work Gate).
@@ -1315,7 +1315,7 @@ Each decision below records the operator's answer from the review that settled i
 - The optional hierarchy follows [Armada](armada.md): the admiral holds the quartermaster duties unless a separate quartermaster is configured and acts as captain for a fleet with none, and resources stay configured when there is neither admiral nor quartermaster.
   The resource-duty holder's own missed duties still end with the operator (Escalation Ladder).
 
-The operator settled these conflicts with the earlier requirements and specification before the promotion:
+These rules also hold:
 
 - Fleet state needs no widening of R-FLEET-019: the backend registry is configuration like the policy, a seat's backend is derived live by matching its kind and model against the policy, and the ladder's miss count is read back from the fleet event log, where the daemon records each review wake and its outcome.
 - Reaching the minimum or becoming full prevents a captain outcome miss.
@@ -1324,7 +1324,7 @@ The operator settled these conflicts with the earlier requirements and specifica
   The hourly check keeps flagging pools, and the gate, read at each wake, stops notional work at the day mark minus the reserve and as soon as the pool is flagged over pace.
 - The 2 percent small-adjustment rule covers a pool's own target, not inter-fleet shares (R-FLEET-125).
   Allowances, reserves, and reset-eve windows are operator settings that neither the admiral nor a configured quartermaster changes, and a fleet override may only lower them; a grant is made only by the admiral (or a configured quartermaster) or the operator.
-- A grant lives in the policy and not in the decision log, because the operator ruled the decision log is not the place for budget tracking; it records who made it instead of citing a ruling.
+- A grant lives in the policy and not in the decision log, because the decision log is not the place for budget tracking; it records who made it instead of citing a ruling.
 - The earlier single-fleet captain-as-quartermaster fallback is superseded by the admiral's resource duties in R-FLEET-146 and [Armada](armada.md).
 - `fleet-monitor-policy` is the short name for `fleet_monitor_policy.py`, so the tool name is not a conflict.
 - One small meter reader lives inside the skill: each budget pool in the policy names the command that prints its usage, the reader runs it within a timeout and records the reading with a timestamp, and the gate, the pace check, and the admiral (or a configured quartermaster) share it.
@@ -1373,7 +1373,7 @@ The watchdog is `skills/agent-fleet/scripts/fleet_monitor_watchdog.py` (called `
 - Linux: a systemd user template service and timer, `fleet-monitor-watchdog@<fleet>.service` and `.timer`, running every 5 minutes.
 - macOS: operator-installed launchd user agents for the daemon, watchdog (300 seconds), quartermaster hygiene (hourly), and seat watch (every 30 minutes), as required by R-FLEET-122.
 - Windows: a Task Scheduler task repeating every 5 minutes.
-  Not built: no Task Scheduler template ships, and on Windows the watchdog is heartbeat-only and says so.
+  No Task Scheduler template ships, and on Windows the watchdog is heartbeat-only and says so.
 
 The fleet setup installs the job beside the daemon's unit and, like that unit, does not start or enable it without the operator's choice.
 
