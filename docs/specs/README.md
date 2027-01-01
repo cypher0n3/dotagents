@@ -30,11 +30,13 @@ A proposal starts in [Draft Specifications](../draft_specs/README.md) and moves 
 - [Meta Repositories](meta-repos.md) - fleets over a meta repository whose child repositories are submodules: the `meta` configuration key, inventory from `.gitmodules`, worktree layout and hygiene, gate evidence, landing order, pin commits, the `fleet_meta.py` tool, the tracked fleet file, and error-collecting checks, against the [Meta Repositories Requirements](meta-repos-requirements.md).
 - [Envoy Agents](envoy-agents.md) - an owner-facing agent that gives the user one clean thread to direct the fleet, post todos and decisions, and review issues, and that other agents message only for owner items, against the [Envoy Agents Requirements](envoy-agents-requirements.md).
 
+- [Agent Kinds](agent-fleet.md#task-delivery) - the optional `model_command` and `effort_command` slash commands that change a running seat's model and effort, against the [Agent Kinds Requirements](agent-kinds-requirements.md).
 - [Fleet Roles](fleet-roles.md) - the shipped and project role catalog, name@fleet identities, sender-name cutover, lifetimes, and runtime watch rules, against [Fleet Roles Requirements](fleet-roles-requirements.md).
 - [Relaunch Into the Configured Home](fleet-config.md#relaunch-into-the-configured-home) - moving a session filed by start folder to the agent's home on a resume relaunch, and confirming the resume, against [Relaunch Into the Configured Home Requirements](relaunch-home-requirements.md).
 - [Renaming an Agent](fleet-config.md#renaming-an-agent) - `entry rename`, which renames an agent across the map, policy, home, inbox, board, and hang watch list, and the `unmapped` agent check difference, against [Agent Rename Requirements](agent-rename-requirements.md).
 - [Fleet Rename](fleet-rename.md) - `fleet_agents.py fleet rename`, which renames a stopped fleet across its folders, configuration, every policy, and the shared records, with a dry-run plan, a finish or undo after an interruption, and the steps left to the operator, against [Fleet Rename Requirements](fleet-rename-requirements.md).
 - [Fleet Setup Check](fleet-setup-check.md) - check output, safe repairs, and the one setup question flow before kickoff, against [Fleet Setup Check Requirements](fleet-setup-check-requirements.md).
+- [Fleet Workspaces](fleet-config.md#fleet-workspaces) - a fleet that lists several herdr workspaces by label, and the lookup of a seat by name across them in setup, the agent check, and sends, against the [Fleet Workspaces Requirements](fleet-workspaces-requirements.md).
 
 ## Lane Contracts
 

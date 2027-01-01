@@ -163,7 +163,7 @@ Traces To: R-ROLE-014
 The owner captain is derived from herdr, from the workspace or tab the seat lives in; how is Decision 8.
 
 Hang watch: the daemon watches every live herdr agent in the fleet's workspaces, and an unlisted live seat is watched by default, with registration and ephemeral exclusion governed by Detected Agents.
-This is the daemon's existing watch of every non-captain seat in a captain's `worker_workspace_id`, kept as it is, and it replaces the hand-kept list of extra agents, which drifts from the live panes.
+This is the daemon's existing watch of every non-captain seat in each of a captain's worker workspaces, kept as it is, and it replaces the hand-kept list of extra agents, which drifts from the live panes.
 The `hang_watch.yaml` list stays for a seat outside those workspaces, and nothing about an ephemeral seat is added to it by tooling.
 A seat that is gone from herdr is simply no longer watched.
 
@@ -332,7 +332,7 @@ Use inbox files only for content too long to send inline, on either route, follo
 Traces To: R-ROLE-019, R-ROLE-020
 
 - The default model is one fleet per herdr workspace: a fleet is usually a project or a set of related projects, worked in a single workspace, and it is named for that workspace.
-  Several workspaces for one fleet is the exception, and so is the existing `captains[].worker_workspace_id` split of a captain's workers into another workspace.
+  Several workspaces for one fleet is the exception, listed by the `workspaces` key of [Fleet Workspaces](fleet-config.md#fleet-workspaces), and so is the existing `captains[].worker_workspace_id` split of a captain's workers into another workspace.
   In a meta repository fleet this reads as one meta repository, one fleet, one workspace by default, with the meta repository's children as the related projects, as [Meta Repositories](meta-repos.md) describes.
 - A fleet's name defaults to its herdr workspace name, lowercased; a fleet that spans several workspaces takes the name of its captain's workspace.
   The override is the top-level `fleet` key of the fleet configuration, which [Tracked Fleet File](fleet-config.md#discovery-and-precedence) already adds, so there is no second key.
@@ -388,7 +388,7 @@ Traces To: R-ROLE-001, R-ROLE-007, R-ROLE-010, R-ROLE-011, R-ROLE-020
   The Logger and Griller roles do not exist.
   Grill-me is something agents do, through the `grill-me` skill, and is on no role list.
 - The single declared fleet-only kind is marked in `agent-kinds.yaml` as launched by `launch` and not by `herdr agent start`.
-- The owner captain of an ephemeral seat is derived from the workspace the seat lives in, matched to `captains[].worker_workspace_id`, as `seat-watch` does; a fleet with one captain needs no derivation.
+- The owner captain of an ephemeral seat is derived from the workspace the seat lives in, matched to the captain whose worker workspaces hold it, as `seat-watch` does; a fleet with one captain needs no derivation.
 - The captain chooses an ephemeral seat's name, and the tool checks only for collisions; when the captain gives none, the default is `<kind>-<unit>` lowercase, with a short suffix for a second seat on the unit.
 - A live herdr agent that is not in the map is governed by [Detected Agents](fleet-config.md#detected-agents), which sets registration, workspace scope, and the ephemeral exclusion.
 - A read-only reviewer is a role property, `read_only: true` on the `reviewer` role.
