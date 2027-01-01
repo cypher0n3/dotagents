@@ -312,6 +312,9 @@ Each agent kind defines:
   Both the captain and the daemon apply it on every send to that kind (see R-FLEET-016); it replaces any per-kind send flags.
 - Goal loop: whether the kind has goal-loop commands.
 - `compacting`: a regex matched against the pane tail that identifies a compacting agent, used by the wake precondition (see Fleet Monitor Daemon).
+- `model_command` and `effort_command`: optional slash-command templates, with `{model}` and `{effort}`, that change a running seat's model and effort; the schema requires each to contain its placeholder ([R-FLEET-252](agent-kinds-requirements.md#r-fleet-252-seat-model-and-effort-commands)).
+  pi and grok define them.
+  The quartermaster sends them under the slash-command rule of [Safe-Send Integration](#safe-send-integration).
 - State field: which herdr field holds the agent state.
 - `stall_ignore`: regexes for self-updating text (elapsed-time counters, spinners, token counts) removed from a pane's output tail before the stall hash.
 - `meter_timeout_seconds`: optional integer, minimum 1; the default meter timeout of a budget pool whose members all name this kind ([The Watch](fleet-budget.md#the-watch)); grok sets 70, since `grok usage --json` takes up to about 30 seconds and its own reader may stop it at 60.

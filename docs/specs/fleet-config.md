@@ -343,6 +343,7 @@ A kind's own trust flag may go there, such as grok's `--trust`, which skips its 
 Such a kind has trust step `none`, and its seats belong only in folders of a repository the operator has already trusted, as the herdr skill's rule that the user verifies a repository requires.
 `session_args` are the arguments that resume a session, and they are left out for a fresh start.
 `setting_args` maps each supported setting, `model`, then `effort`, then `backend`, to the arguments for that setting.
+`model_command` and `effort_command` are optional slash-command templates that change a running seat's model or effort, not the launch command, and the kinds schema requires each to contain `{model}` or `{effort}` ([R-FLEET-252](agent-kinds-requirements.md#r-fleet-252-seat-model-and-effort-commands)).
 `launch` is optional and is used only for a kind `herdr agent start` refuses.
 The tool then generates a `herdr pane run` of `launch.command` with `launch.env`, followed by the same session, setting, and extra arguments and by `launch.final_args`, and a `herdr agent rename` to name the agent.
 Before that rename, poll `herdr agent get <pane>` within the existing startup bound until an agent is registered in that same pane.
