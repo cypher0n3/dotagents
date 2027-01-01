@@ -132,6 +132,17 @@ def _check_roles(path: Path | None, data: dict, entries: dict, project: Path | N
             raise FleetConfigError(f"{path}: agents.{name}.role: unknown role {entry['role']!r}")
 
 
+def workspace_labels(path: Path, value: object) -> tuple[str, ...]:
+    """Return the listed workspace labels, a string as one label and a repeat in any case once; none when unset."""
+    labels = [value] if isinstance(value, str) else value or []
+    if value is not None and not labels:
+        raise FleetConfigError(f"{path}: workspaces must list at least one label")
+    unique: dict[str, str] = {}
+    for label in labels:
+        unique.setdefault(label.casefold(), label)
+    return tuple(unique.values())
+
+
 def _work_log(path: Path, value: object) -> dict:
     """Return the work_log block with a `~/` root expanded, refusing any other non-absolute root."""
     section = _mapping(path, "work_log", value)
@@ -179,6 +190,7 @@ def _layer(path: Path, project: bool = False, fleet: str | None = None, notes: T
             "roles": _mapping(path, "roles", data.get("roles")),
             "meta": meta.parse(path, data.get("meta")), "mail": _mapping(path, "mail", data.get("mail")),
             "work_log": _work_log(path, data.get("work_log")),
+            "workspaces": workspace_labels(path, data.get("workspaces")),
             "relays": captain.relays(path, data.get("relays")),
             "routine_work": captain.routine_work(data.get("routine_work")),
             "setup": _mapping(path, "setup", data.get("setup")), "kinds": _mapping(path, "kinds", data.get("kinds")),
@@ -350,7 +362,8 @@ def load(env: Mapping[str, str], cwd: Path, flag: str | None = None,
                          settings.get("roles", {}), settings.get("setup", {}),
                          meta=settings.get("meta"), mail=settings.get("mail") or {},
                          work_log=settings.get("work_log") or {}, relays=settings.get("relays") or [],
-                         routine_work=settings.get("routine_work", captain.ROUTINE_WORK))
+                         routine_work=settings.get("routine_work", captain.ROUTINE_WORK),
+                         workspaces=settings.get("workspaces", ()))
     _check_roles(project_path, {"roles": config.roles}, entries, work_root)
     return replace(config, entries=lanes.derived_entries(config)) if work_root is not None and entries else config
 

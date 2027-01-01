@@ -36,6 +36,7 @@ class FleetConfig:
     work_log: dict = field(default_factory=dict)
     relays: list = field(default_factory=list)
     routine_work: tuple = ROUTINE_WORK
+    workspaces: tuple = ()
 
     def validate_layout(self, source: Path) -> None:
         """Apply the shared loader's root and template checks before using these paths."""

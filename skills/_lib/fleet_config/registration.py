@@ -13,6 +13,7 @@ from typing import TextIO
 
 from . import lanes, names
 from .layout import FleetConfigError
+from .workspaces import workspace_of
 from .loader import FleetConfig, check_document, fleet_terms, load
 
 locked_file = importlib.import_module("locked_file")
@@ -29,8 +30,7 @@ def candidates(rows: Iterable[Mapping], workspaces: set[str]) -> dict[str, dict]
     found = {}
     folded = {}
     for row in rows:
-        workspace = str(row.get("workspace_id") or row.get("workspace") or
-                        str(row.get("pane_id", "")).split(":", 1)[0])
+        workspace = workspace_of(row)
         name = str(row.get("name") or "")
         if not name or not workspace or workspace not in workspaces:
             continue

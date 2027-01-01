@@ -114,6 +114,10 @@ class Herdr:
         return {str(tab["tab_id"]): str(tab.get("label") or "") for tab in self._json(["tab", "list"]).get("tabs") or []
                 if tab.get("tab_id")}
 
+    def workspaces(self) -> list[dict]:
+        """Return the rows of `herdr workspace list`."""
+        return list(self._json(["workspace", "list"]).get("workspaces") or [])
+
     def workspace_ids(self) -> dict[str, str]:
         """Return each workspace's ID from `herdr workspace list`, keyed by its label folded to lower case."""
         return {str(space.get("label") or "").casefold(): str(space["workspace_id"])
