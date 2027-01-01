@@ -10,9 +10,8 @@ from collections.abc import Callable, Collection, Mapping
 from pathlib import Path
 
 from fleet_config import unique_named
-from fleet_config.registration import register
 
-from . import detected_agents, fleet_config, lifetimes, units
+from . import captain_spaces, detected_agents, fleet_config, lifetimes, units
 from .errors import FleetError
 from .herdr import Herdr, Runner, workspace_of
 from .kinds import load_kinds
@@ -25,10 +24,12 @@ Which = Callable[[str], "str | None"]
 
 
 def check_herdr(run: Runner, which: Which, settings: Settings, report: Report,
-                *, env: Mapping[str, str] | None = None, dry_run: bool = False, workers: Collection[str] = ()) -> None:
+                *, env: Mapping[str, str] | None = None, dry_run: bool = False, workers: Collection[str] = (),
+                worker_labels: Collection[str] = ()) -> None:
     """Report herdr on the path, `herdr agent list` answering, and each live seat not in the agents map.
 
-    workers holds the captains' worker workspaces, which join the resolved fleet workspace in the seat scope.
+    workers and worker_labels hold the captains' worker workspace IDs and labels, which join the resolved fleet
+    workspaces in the seat scope; a label herdr does not list adds no workspace.
     """
     if which("herdr") is None:
         report.add("herdr", "herdr-installed", MISSING, "herdr is not on the path",
@@ -44,27 +45,40 @@ def check_herdr(run: Runner, which: Which, settings: Settings, report: Report,
         return
     report.add("herdr", "herdr-running", PRESENT, "herdr agent list answered")
     scope = set(workers) - {""}
+    if worker_labels:
+        try:
+            found, missing = fleet_config.resolve_labels(sorted(worker_labels), Herdr(run).workspaces())
+        except FleetError as error:
+            found, missing = {}, []
+            report.notes.append(f"Note: herdr workspace list unreadable: {error}")
+        report.notes.extend(f"Note: herdr workspace {label} not found" for label in missing)
+        scope |= set(found)
     if settings.paths is not None:
         herdr = Herdr(run)
-        workspace = detected_agents.fleet_workspace(settings.paths, env=env or {}, fleet=settings.fleet, herdr=herdr)
         notes = io.StringIO()
-        settings.paths = register(settings.paths, seats, {workspace} - {""}, notes, dry_run=dry_run)
+        workspaces = detected_agents.fleet_workspaces(settings.paths, env=env or {}, fleet=settings.fleet,
+                                                      herdr=herdr, notes=notes)
+        settings.paths = detected_agents.register_in(settings.paths, seats, workspaces, notes, dry_run=dry_run)
         settings.agents = dict(settings.paths.entries)
         report.notes.extend(notes.getvalue().splitlines())
-        scope |= {workspace} - {""}
+        scope |= set(workspaces)
     _report_seats(seats, settings, scope, report)
 
 
-def captain_workers(env: Mapping[str, str], fleet: str | None, work_root: Path) -> set[str]:
-    """Return the worker_workspace_id of each policy captain whose work_area is the work root; none when unreadable."""
+def captain_workers(env: Mapping[str, str], fleet: str | None, work_root: Path) -> tuple[set[str], set[str]]:
+    """Return the worker workspace IDs and labels of each policy captain whose work_area is the work root.
+
+    Both are empty when the policy is unreadable.
+    """
     if not fleet:
-        return set()
+        return set(), set()
     try:
         captains = PolicyStore(find_config_dir(env, user_home(env), fleet)).load_valid()["captains"]
     except FleetError:
-        return set()
-    return {str(captain.get("worker_workspace_id") or "") for captain in captains
-            if Path(captain["work_area"]).resolve() == work_root.resolve()} - {""}
+        return set(), set()
+    own = [captain for captain in captains if Path(captain["work_area"]).resolve() == work_root.resolve()]
+    return ({space for captain in own for space in captain_spaces.listed(captain, "worker_workspace_id")},
+            {label for captain in own for label in captain_spaces.listed(captain, "worker_workspace_label")})
 
 
 def _report_seats(seats: list[dict], settings: Settings, scope: set[str], report: Report) -> None:

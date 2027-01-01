@@ -75,8 +75,9 @@ def run(args: object, io: Io) -> int:
     report = Report()
     settings = check_config(io.env, work_root, named=_named_config(args.config, io), fleet=args.fleet,
                             report=report, err=io.err, dry_run=args.dry_run)
+    workers, worker_labels = captain_workers(io.env, settings.fleet, work_root)
     check_herdr(io.herdr_run, io.which, settings, report, env=io.env, dry_run=args.dry_run,
-                workers=captain_workers(io.env, settings.fleet, work_root))
+                workers=workers, worker_labels=worker_labels)
     check_agent_clis(io.which, settings, report)
     check_names(settings, report)
     captain_names.check_setup(io.env, settings.fleet, work_root, settings.agents, report)

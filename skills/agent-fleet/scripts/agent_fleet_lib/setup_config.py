@@ -184,12 +184,19 @@ def check_config(env: Mapping[str, str], work_root: Path, *, named: Path | None,
                        step("Tools refuse a meta block they cannot read.", "Fix the meta block now?",
                             "Yes, show the change first", "No, not now"))
             meta = None
+        try:
+            workspaces = fleet_config.workspace_labels(path, data.get("workspaces"))
+        except fleet_config.FleetConfigError as error:
+            report.add(AREA, "workspaces", WRONG, str(error),
+                       step("Tools refuse a workspaces list they cannot read.", "Fix the workspaces list now?",
+                            "Yes, show the change first", "No, not now"))
+            workspaces = ()
         settings.paths = replace(defaults, root=data.get("root", defaults.root),
                                  agents_file=data.get("layout", {}).get("agents_file", defaults.agents_file),
                                  inbox=data.get("layout", {}).get("inbox", defaults.inbox), entries=settings.agents,
                                  project_path=path, fleet_name=fleet if path.name == FLEETS_NAME else None,
                                  fleet=data.get("fleet"), roles=settings.roles, setup=settings.setup,
-                                 meta=meta, mail=data.get("mail") or {})
+                                 meta=meta, mail=data.get("mail") or {}, workspaces=workspaces)
         settings.paths.validate_layout(path)
         fleet_config.check_legacy(work_root, settings.paths.root)
     return settings

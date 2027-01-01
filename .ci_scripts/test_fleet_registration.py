@@ -172,7 +172,7 @@ class RegistrationTests(ReaderCase):
 
     def test_workspace_label_resolution_is_case_insensitive(self):
         client = mock.Mock()
-        client.workspace_ids.return_value = {"demo": "w1"}
+        client.workspaces.return_value = [{"workspace_id": "w1", "label": "demo"}]
         module = lib("detected_agents")
         config = module.sync(self.load(), [detected()], env=self.env, fleet="DEMO", herdr=client,
                              notes=self.notes)
@@ -184,7 +184,8 @@ class RegistrationTests(ReaderCase):
                           "fleets:\n  one:\n    agents: {}\n  two:\n    agents: {}\n")
         config = self.load(FLEET_MONITOR_FLEET="two")
         client = mock.Mock()
-        client.workspace_ids.return_value = {"one": "w1", "two": "w2"}
+        client.workspaces.return_value = [{"workspace_id": "w1", "label": "one"},
+                                          {"workspace_id": "w2", "label": "two"}]
         rows = [detected("WrongFleet", workspace="w1"), detected("RightFleet", workspace="w2")]
         lib("detected_agents").sync(config, rows, env={**self.env, "HERDR_WORKSPACE_ID": "w1"},
                                     fleet="two", herdr=client, notes=self.notes)

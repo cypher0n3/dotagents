@@ -61,10 +61,14 @@ def qualify(runner, target: str, agents: list[dict], fleet: FleetSelection) -> t
         raise SendError(EXIT_USAGE_ERROR, str(error)) from error
     if configured is not None:
         return name, configured
-    ids = {str(row.get("id") or row.get("workspace_id")) for row in list_workspaces(runner)
-           if str(row.get("label", "")).casefold() == label.casefold()}
-    return name, [row for row in agents if str(row.get("workspace_id") or row.get("workspace") or
-                                               str(row.get("pane_id", "")).split(":", 1)[0]) in ids]
+    ids, _ = fleet_config.resolve_labels(listed_labels(fleet.config, label), list_workspaces(runner))
+    return name, [row for row in agents if fleet_config.workspace_of(row) in ids]
+
+
+def listed_labels(config: fleet_config.FleetConfig, label: str) -> list[str]:
+    """Return the workspace labels a fleet address covers: the configured fleet's listed ones, else the label itself."""
+    fleet = config.fleet or config.fleet_name
+    return list(config.workspaces) if config.workspaces and fleet and fleet.casefold() == label.casefold() else [label]
 
 
 def local_fleet(runner, config, own_pane: str | None) -> str | None:

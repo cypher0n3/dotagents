@@ -145,6 +145,12 @@
       "type": "string",
       "minLength": 1
     },
+    "workspaces": {
+      "oneOf": [
+        {"type": "string", "minLength": 1},
+        {"type": "array", "items": {"type": "string", "minLength": 1}}
+      ]
+    },
     "mail": {
       "type": "object",
       "additionalProperties": false,
