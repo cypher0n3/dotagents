@@ -72,6 +72,30 @@ class TableTests(unittest.TestCase):
                 self.assertEqual(getattr(repo_hygiene.parse_args(argv), dest), value)
 
 
+class EventTextRepairTests(unittest.TestCase):
+    """The event text reads odd spaces, invisible characters, and line separators; a control character is refused."""
+
+    def append(self, text: str) -> tuple[int, str]:
+        home = make_temp_dir(self)
+        code, _, err = call_main(event_log_cli.main, ["--fleet", "alpha", "append", text],
+                                 lambda out, err: event_log_cli.Io(env=dict(NO_XDG_ENV), home=home,
+                                                                   now=lambda: 0.0, out=out, err=err))
+        return code, err
+
+    def test_odd_characters_are_repaired_with_notes(self) -> None:
+        code, err = self.append("a\u00a0b\u200bc\u2028d")
+        self.assertEqual(code, 0, err)
+        self.assertIn("Note: read non-breaking and other space characters in TEXT as spaces", err)
+        self.assertIn("Note: dropped invisible characters from TEXT", err)
+        self.assertIn('Note: folded line breaks in TEXT into " / "', err)
+
+    def test_escape_is_refused_naming_the_character(self) -> None:
+        code, err = self.append("a\x1b[0mb")
+        self.assertEqual(code, 1)
+        self.assertIn("U+001B", err)
+        self.assertIn("offset 1", err)
+
+
 class FleetDefaultTests(unittest.TestCase):
     """--fleet-name resolves, --fleet moves, and $FLEET_MONITOR_FLEET is reported; a bad name proves which was used."""
 

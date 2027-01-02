@@ -25,7 +25,7 @@ An unknown line directly below an empty prompt row, before any blank line or kno
 Try each tier in order, and move on only when the one before refused for a profile or detection reason.
 Every report's `tier` field says which tier passed, and `raw_fallback_reason` names the refusal that allowed tier 3.
 
-1. `prompt TARGET`: the detected kind's profile, sent through `herdr agent prompt`, which delivers short multi-line text as one bracketed paste for claude, pi, and codex; other kinds and the raw tiers fold line breaks into ` / `, and a later line starting `[agent` or `[operator` is refused.
+1. `prompt TARGET`: the detected kind's profile, sent through `herdr agent prompt`, which delivers short multi-line text as one bracketed paste for claude, pi, and codex; other kinds and the raw tiers fold line breaks into ` / `, and a later line in the exact form of a header is prefixed with a pipe and a space (`|` then space).
    In an agent fleet, content placement follows the agent-fleet skill's Safe-Send Integration.
 2. `prompt TARGET --tui KIND`: that kind's profile, sent through `herdr pane run`, which types the text and presses Enter; Xorc always uses this tier.
 3. `prompt TARGET --tui KIND --raw-fallback`: the caller opts in, and the wrapper sends through `herdr pane run` without proving the input box empty.

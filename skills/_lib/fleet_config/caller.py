@@ -44,6 +44,11 @@ def herdr_pane_name(pane: str) -> str | None:
     return str(name) if name else None
 
 
+def inside_herdr(env: Mapping[str, str]) -> bool:
+    """Return whether the caller runs inside a herdr pane: a pane ID is set or HERDR_ENV is 1."""
+    return bool(env.get("HERDR_PANE_ID", "").strip()) or env.get("HERDR_ENV") == "1"
+
+
 def _key(config, given: str, source: str, notes: list[str]) -> str | None:
     """Map a name to its agents map key, noting a name the map does not hold."""
     key = config.entry_key(given)

@@ -41,10 +41,10 @@ It provides these parts, and a tool uses nothing else for tolerance.
 - `parse(parser, argv)`, which rewrites `argv` as [Argument Rewrite](#argument-rewrite) orders, keeps the rewritten vector on the root parser, points every parser in the tree at that root, and calls the parser's own `parse_args` on the vector.
 - `fold_choice(choices)` and `fold_letter`, the `type` callables of [Case Folding](#case-folding).
 - `parse_timestamp(text)`, of [Timestamps](#timestamps).
-- `normalise_timestamp(parser, args, switch)`, which replaces a timestamp switch's value with its `YYYY-MM-DDTHH:MM:SSZ` form and reports it with `note_default`, or reports `argument SWITCH: invalid timestamp ...` as a usage error with exit code 1.
+- `normalise_timestamp(parser, args, switch)`, which replaces a timestamp switch's value, or a date alone read as the start of that UTC day, with its `YYYY-MM-DDTHH:MM:SSZ` form and reports it with `note_default`, or reports `argument SWITCH: invalid timestamp ...` as a usage error with exit code 1.
 - `normalise_past_timestamp(parser, args, switch, now)`, of [Past Times](#past-times).
 - `note_default(stream, switch, value)`, which writes the line of [Derived Defaults](#derived-defaults).
-- `read_escaped_breaks(switch, value, stream)` and `fold_breaks(value)`, of [Escaped Line Breaks](#escaped-line-breaks) and [Single-Line Text](#single-line-text).
+- `read_escaped_breaks(switch, value, stream)`, `fold_breaks(value)`, and `clean_text(value, stream, what)`, of [Escaped Line Breaks](#escaped-line-breaks), [Single-Line Text](#single-line-text), and [Free-Text Characters](#free-text-characters).
 - `note_fix(stream, text)`, which writes `Note: <text>` for any other fix, as [Golden Rule](#golden-rule) requires.
 - `correct_choice(value, choices, stream, what)` and `takes_mapping(parse)`, of [Choice Slips](#choice-slips) and [Document Shape](#document-shape).
 - `run_with_input(run, argv)`, which reads a document of operations and runs them, as [Command Input](#command-input) describes.
@@ -114,6 +114,8 @@ A value from an open-ended list that a tool checks itself, such as a configurabl
 4. Otherwise it returns `None`, and the tool reports the unknown value.
 
 A fix in step 2 or 3 is reported with `note_fix` as `read VALUE as CHOICE`.
+A tool that refuses an unknown name names at most the three nearest choices, not the whole list, and says how to list them when none is near.
+An agent name is never corrected, since a near name is another agent: the fleet tools match it ignoring case only, strip surrounding whitespace with `tidy_name`, reported as `Note: read name 'X' as 'Y'`, and refuse any other unknown name through `refuse_unknown_agent`, which suggests the nearest names as `did you mean A or B?` and acts on none.
 A fixed `choices` list uses `fold_choice` and the parser instead, as [Case Folding](#case-folding) describes.
 
 ## Escaped Line Breaks
@@ -127,14 +129,27 @@ A value read from a file or standard input is never converted, and history keeps
 
 Free text that must stay on one line, the event log's `TEXT` and the `--text` that `herdr_send.py` sends by a raw path, is folded and not refused, so a line break is one clear intent.
 `fold_breaks(value)` replaces each maximal run of line feeds and carriage returns, with the spaces and tabs beside it, by ` / `, and drops a run at the start or end of the value.
-A value that is empty after folding, or that holds a non-printable character other than the line breaks it folded, is refused as before.
+A value that is empty after folding is refused.
+A non-printable character is refused or repaired as [Free-Text Characters](#free-text-characters) orders, before the fold.
 Each fold is reported with `note_fix` as `Note: folded line breaks in <switch> into " / "`.
 The text is one line afterwards, so the event log's own timestamp prefix and the herdr header, which sit on the first line, cannot be imitated by a later line.
+
+## Free-Text Characters
+
+`clean_text(value, stream, what)` repairs the characters that only look odd, and refuses the ones that can drive a terminal.
+It applies to the text a tool sends or logs: the event log's `TEXT`, the budget `--source`, and the `--text` of `herdr_send.py`.
+
+- A space separator other than the ASCII space, such as U+00A0 or U+3000, is read as a space.
+- U+200B to U+200F, U+2060, U+00AD, U+034F, U+115F, U+3164, and U+FEFF are dropped, since they have no visible effect or render blank.
+- U+2028 and U+2029 are read as line feeds, which the tool's own line-break rule then handles.
+- Each kind of fix is reported once with `note_fix`, as `Note: read non-breaking and other space characters in <what> as spaces`, `Note: dropped invisible characters from <what>`, or `Note: read line and paragraph separators in <what> as line breaks`.
+- A C0 or C1 control character, ESC, a bidi override (U+202A to U+202E, U+2066 to U+2069), or any other character that is not printable is refused with a `ValueError`, whose message names the character and its offset and says to remove it and send again.
+  Tab, line feed, and carriage return are not refused.
 
 ## Retried Commands
 
 An agent that cannot tell whether a command landed repeats it, so a repeat that is exactly the first command changes nothing.
-Each rule applies only when the caller gave no key or id, since a key or id is already the caller's own way to say it, and each is decided under the lock the write takes.
+Each rule applies only when the caller gave no key or id, since a key or id is already the caller's own way to say it, except the `todos.py add --id` rule below, which compares what the id names; each is decided under the lock the write takes.
 A repeat is reported with `note_fix` as `Note: returned the existing <item>, which already holds this request`.
 
 - `decision_log.py add` without `--key`, after the option cleaning of [Option References](decision-log.md#option-references), returns an open card of the same `type`, `question`, and option texts in the same order.
@@ -144,6 +159,8 @@ A repeat is reported with `note_fix` as `Note: returned the existing <item>, whi
 - `todos.py add` without `--id` returns a task at the same parent, or at the root when there is no `--parent`, whose title equals the given one after trimming surrounding whitespace and whose status is neither `done` nor `cancelled`.
   It writes nothing, exits `0`, and prints the task's `id` with `created: false`.
   With `--at`, only a historical task with the same `created` matches.
+- `todos.py add --id ID` returns the task `ID` names when its title equals the given one after trimming and its parent is the given one, or the root, in any status, with the same output.
+  A task `ID` with another title or parent is an error that names the difference.
 - `herdr_send.py prompt`, except from the external `fleet-monitor` sender, looks in the target's store for a record with the same `from_name` and `text` that is waiting and was created, or was delivered, within the last 60 seconds.
   A dead record never matches, and neither does a message shorter than 20 characters after the header, so a second short reply such as `OK` or `done` is sent.
   A waiting match saves no new copy, and the command waits for delivery of that message as if it were its own; a delivered match sends nothing, reports the result `sent`, and exits `0`.
@@ -157,14 +174,15 @@ A repeat is reported with `note_fix` as `Note: returned the existing <item>, whi
 A missing `SS` is `00`, a fraction is dropped, and a missing zone is UTC.
 It also accepts any text that Python's `datetime.fromisoformat` accepts and that has a time part after `T`, `t`, or a space, such as `2026-10-01T09+02:00` or `20261001T090000Z`, so no timestamp a tool accepted before is refused.
 It returns the moment converted to UTC, which the caller writes as `YYYY-MM-DDTHH:MM:SSZ`.
-A date alone, a text outside these forms, an impossible date, and a moment outside the years 1 to 9999 once converted to UTC are not accepted, and the caller reports them as a usage error that names the accepted form.
+A date alone is not accepted by `parse_timestamp`, which callers with a date form handle first; `normalise_timestamp` reads it as `YYYY-MM-DDT00:00:00Z`.
+A text outside these forms, an impossible date, and a moment outside the years 1 to 9999 once converted to UTC are not accepted, and the caller reports them as a usage error that names the accepted form.
 When the text was not already in the canonical form, the caller also calls `note_default` with the switch and the normalised value, so the value used is echoed on standard error.
 Any later rule the tool applies to the value, such as the decision log's refusal of evidence more than 5 minutes in the future, applies to the normalised moment.
 
 ## Past Times
 
 The `--at` switch of `decision_log.py add` and of `todos.py` `add`, `update`, `done`, and `start` backdates what the command records, and declares the metavar `TIMESTAMP`.
-Its value goes through `normalise_timestamp`, after a plain date `YYYY-MM-DD` is read as the start of that UTC day.
+Its value goes through `normalise_timestamp`, which reads a plain date `YYYY-MM-DD` as the start of that UTC day.
 A moment after the tool's current time is a usage error with exit code 1; unlike evidence, a backfill gets no allowance for clock skew.
 
 ## Derived Defaults
@@ -488,6 +506,7 @@ Argument errors are usage errors that keep exit code `1`:
 - a timestamp outside the accepted forms or more than 5 minutes in the future.
 - the option rules of a card: at least two `--option` for a decision, between 2 and 26 options, `--recommend` with `--reason`, a recommendation naming one of the options, `--deadline` with `--default`, and no silent default on a question.
 - an answer without `--option` or `--note`, an answer that would add an option to a card holding 26, and an `--option` or `--recommend` that is a letter, or a letter prefix with no text, that the card lacks, which lists the card's options.
+- `answer --append` with `--evidence`, `--note`, `--option-text`, or `--operator`, even when empty, and `answer --append` with an empty TEXT; an `answer` without `--evidence` or `--append` is a missing-argument error with exit code `2`.
 - an invalid citation, a citation of another log, a ruling where a letter is needed, a letter where a ruling is needed, and an invalid `--log-id`.
 
 An error about the log's state, such as an unknown letter or a card that is not open, is not a usage error.
@@ -528,7 +547,8 @@ Command synonyms:
 
 Letter arguments: none.
 Free-text switches: `--text`.
-A line break in the text follows the delivery path, as [Safe-Send Integration](agent-fleet.md#safe-send-integration) defines: tier 1 accepts it for claude, pi, and codex, every other kind and every raw path folds it as [Single-Line Text](#single-line-text) orders, a carriage return becomes a line feed, and a later line that imitates a header is a usage error with exit code `2`.
+A line break in the text follows the delivery path, as [Safe-Send Integration](agent-fleet.md#safe-send-integration) defines: tier 1 accepts it for claude, pi, and codex, every other kind and every raw path folds it as [Single-Line Text](#single-line-text) orders, a carriage return becomes a line feed, and a later line that imitates a header in its exact form is prefixed with a pipe and a space (`|` then space) and reported with a `Note:` line.
+Odd spaces, invisible characters, and line separators in the text are repaired as [Free-Text Characters](#free-text-characters) orders; a control character is an invalid-input error that names it.
 Derived default: `--from` uses the caller pane's unique configured agent name and workspace fleet identity; an external caller still supplies it.
 The removed `--from-role` and `--role` flags are usage errors.
 The `-` token that reads standard input is a positional and is never treated as a switch.
@@ -550,8 +570,8 @@ Output and errors: each error is written to standard error as one line starting 
 Derived defaults: none beyond the existing `$TODOS_FILE` default.
 Timestamps: the `--created` of `update` and `meta` goes through `parse_timestamp` and is stored in the canonical UTC form; an empty value still clears the field.
 The `--at` of `add`, `update`, `done`, and `start` follows [Past Times](#past-times).
-`--due` stays a calendar date, `YYYY-MM-DD`, since a due date has no time of day.
-Argument errors, each a usage error that keeps exit code `1`: `move` without exactly one of `--parent` and `--root`, a `--created` outside the accepted forms, a `--due` that is not a calendar date, `--blocked-reason` with a `--status` other than `blocked`, and on `update`, `--at` with no status change or with `--created`.
+`--due` stays a calendar date, `YYYY-MM-DD`, since a due date has no time of day; an unpadded or `/` or `.` separated date, or one followed by a time, is rewritten to it with a `Note:` line.
+Argument errors, each a usage error that keeps exit code `1`: `move` without exactly one of `--parent` and `--root`, a `--created` outside the accepted forms, a `--due` that is no calendar date even after that repair, `--blocked-reason` with a `--status` other than `blocked`, and on `update`, `--at` with no `--status` or `--blocked-reason`, or with `--created`.
 The existing singular list-field aliases, such as `--add-tag` for `--add-tags`, stay as `argparse` aliases and are not repeated in a table.
 The ref switches of `add` and `update` take a mapping through `takes_mapping`, and ref kinds and tracker names go through `correct_choice`, as [Task Management](task-management.md#refs) describes.
 `refs` adopts [Agent-Friendly Output](#agent-friendly-output) as that specification's [Refs Command](task-management.md#refs-command) describes.
@@ -585,7 +605,8 @@ Command synonyms:
 Letter arguments: none.
 Derived defaults: `--fleet` from `FLEET_MONITOR_FLEET`, else the work root's `fleet` key ([Fleet Name](fleet-config.md#fleet-name)), reported with `note_default` when used.
 Argument errors, each a usage error that keeps exit code `1`: a `notional-gate` seat name, `--kind`, `--model`, or `--effort` that is not one word of printable characters.
-A `set` with an odd number of KEY VALUE arguments, or with `--file` and anything but one key, is a usage error that keeps exit code `1`.
+A `set` word `KEY=VALUE` in a key position reads as `KEY VALUE`, split at the first `=`, and `KEY=` as `KEY` with an empty value, each with a Note.
+A `set` that leaves a key with no value, or with `--file` and anything but one key, is a usage error that keeps exit code `1`.
 The tool declares `--fleet` on the root parser only, so `show --fleet NAME` is made valid by relocation.
 Argument errors, each a usage error that keeps exit code `1`: a `grant add` amount outside 1 to 100, an unknown pool, and an `--until` that is not in the future; the guard's refusal is a refused state change and not a usage error.
 

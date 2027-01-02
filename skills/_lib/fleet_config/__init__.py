@@ -5,7 +5,7 @@ docs/specs/fleet-config.md is the contract; the agent-fleet and decision-log ski
 
 from __future__ import annotations
 
-from .caller import Caller, resolve as resolve_caller
+from .caller import Caller, inside_herdr, resolve as resolve_caller
 from .discovery import ConfigPlaces, config_places
 from .identity import Identity, fleet_name, resolve as resolve_identity, role_of
 from .layout import FleetConfigError, FleetSelectionError
@@ -28,4 +28,5 @@ __all__ = ["BOARD_TOOL", "CONFIG_TOOL", "FleetSelectionError",
            "MetaSettings", "load_roles", "fleet_name", "Identity", "resolve_identity", "role_of", "rename_key",
            "repair_names",
            "ToolContext",
-           "unique_named", "ROUTINE_WORK", "captain_name", "standalone_captain", "Caller", "resolve_caller"]
+           "unique_named", "ROUTINE_WORK", "captain_name", "standalone_captain", "Caller", "resolve_caller",
+           "inside_herdr"]

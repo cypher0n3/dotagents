@@ -1,8 +1,12 @@
 """Agent and lane names shared by configuration and fleet tools."""
 
+import difflib
 import re
-from collections.abc import Callable, Iterable
-from typing import TypeVar
+import sys
+from collections.abc import Callable, Iterable, Sequence
+from typing import NoReturn, TextIO, TypeVar
+
+from cli_tolerance import note_fix
 
 from .layout import FleetConfigError
 
@@ -21,6 +25,27 @@ def unique_named(items: Iterable[T], name: str, name_of: Callable[[T], str] = st
     if len(matches) > 1:
         raise error(f"ambiguous agent names: {', '.join(name_of(item) for item in matches)}")
     return matches[0] if matches else None
+
+
+def tidy_name(name: str, stream: TextIO | None = None) -> str:
+    """Return name without surrounding whitespace, reporting the fix with `note_fix` (spec: cli-tolerance.md, Names)."""
+    stripped = name.strip()
+    if stripped != name:
+        note_fix(stream or sys.stderr, f"read name {name!r} as {stripped!r}")
+    return stripped
+
+
+def refuse_unknown_agent(name: str, candidates: Sequence[str], error: type[Exception] = FleetConfigError) -> NoReturn:
+    """Raise error for an agent name no candidate equals ignoring case, naming the nearest candidates as a suggestion.
+
+    An agent name is never corrected, since a near name is another agent; the refusal never lists the whole roster
+    (spec: cli-tolerance.md, Choice Slips).
+    """
+    near = difflib.get_close_matches(name.casefold(), [c.casefold() for c in candidates], n=3, cutoff=0.5)
+    shown = [c for c in candidates if c.casefold() in near]
+    hint = (f"did you mean {' or '.join(shown)}?" if shown
+            else "no agent is close; list agents with fleet_agents.py entry list")
+    raise error(f"unknown agent {name!r}; {hint}")
 
 
 def require_name(name: str) -> None:

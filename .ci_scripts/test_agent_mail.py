@@ -125,6 +125,13 @@ class SendTests(MailCase):
         self.assertEqual(code, 2)
         self.assertIn("pass --from", err)
 
+    def test_a_near_name_is_refused_and_no_inbox_is_written(self) -> None:
+        before = sorted(str(path) for path in self.work.rglob("*"))
+        code, _, err = self.mail("send", "builder-11", "--from", "fleetlead", "--text", "x")
+        self.assertEqual(code, 1)
+        self.assertIn("unknown agent 'builder-11'; did you mean builder-1", err)
+        self.assertEqual(sorted(str(path) for path in self.work.rglob("*")), before)
+
     def test_refused_names_create_nothing(self) -> None:
         cases = {("ghost",): "unknown agent 'ghost'", ("builders",): "lane 'builders' is not a message address",
                  ("fleetlead", "--from", "operator-x"): "reserved",
