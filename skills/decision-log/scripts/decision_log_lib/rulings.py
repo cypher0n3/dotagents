@@ -37,7 +37,7 @@ def add_ruling(data: dict[str, Any], new: NewRuling, now: datetime) -> dict[str,
     supersede_cards(data, new.supersedes, letter, now)
     data["meta"]["last_ruling"] += 1
     card: dict[str, Any] = {"letter": letter, "type": "ruling", "statement": new.statement,
-                            "evidence": dict(new.evidence), "ruling": data["meta"]["last_ruling"],
+                            "evidence": [dict(new.evidence)], "ruling": data["meta"]["last_ruling"],
                             "status": "answered", "created": new.at or timestamp(now)}
     optional = {"key": new.key, "scope": new.scope, "tags": list(dict.fromkeys(new.tags)) or None}
     card.update({name: value for name, value in optional.items() if value is not None})
@@ -106,8 +106,8 @@ def _ruling_lines(card: dict[str, Any], log_id: str) -> list[str]:
         lines += item("Scope", card["scope"])
     if "tags" in card:
         lines.append(f"- Tags: {', '.join(card['tags'])}")
-    evidence = card["evidence"]
-    quote = sentences(f'"{evidence["quote"]}"')
-    lines.append(f"- Evidence, given in {evidence['where']} at {evidence['when']}:")
-    lines += [f"  - {quote[0]}", *(f"    {sentence}" for sentence in quote[1:])]
+    for evidence in card["evidence"]:
+        quote = sentences(f'"{evidence["quote"]}"')
+        lines.append(f"- Evidence, given in {evidence['where']} at {evidence['when']}:")
+        lines += [f"  - {quote[0]}", *(f"    {sentence}" for sentence in quote[1:])]
     return lines

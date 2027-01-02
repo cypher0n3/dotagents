@@ -104,7 +104,7 @@ class AnswerTests(LogTestCase):
         self.assertEqual(data["meta"]["last_ruling"], 2)
         self.assertEqual(data["open"][1]["answer"], {
             "option": "B", "by": "op", "ruling": 1, "record": "rec#7",
-            "evidence": {"quote": "Go with it.", "where": "operator session", "when": "2026-12-11T09:59:00Z"},
+            "evidence": [{"quote": "Go with it.", "where": "operator session", "when": "2026-12-11T09:59:00Z"}],
             "recorded_by": {"pane": "outside herdr"}, "at": "2026-12-11T11:00:00Z"})
 
     def test_ruling_stable_through_archive_and_never_reused(self) -> None:
