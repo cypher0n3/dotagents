@@ -9,11 +9,11 @@ import re
 from pathlib import Path
 from typing import Any
 
-from . import eventlog, file_repair
+from . import eventlog, file_repair, yaml_lite
 from .lockfile import locked
 from .policy import fleet_terms, policy_errors, policy_schema
 from .watchlist import watch_errors
-from .tools import FLEET_MONITOR_POLICY
+from .tools import EVENT_LOG, FLEET_MONITOR_POLICY
 from .yamlio import atomic_write, dump_file, plain
 
 _DOUBLE_QUOTED_ITEM = re.compile(r'- "')
@@ -65,7 +65,7 @@ def _event_extra(data: Any, text: str) -> list[str]:
 
 def _write_events(data: Any, path: Any) -> None:
     """Write the event log back as one double-quoted line per event."""
-    atomic_write(path, "".join(eventlog.quoted_line(item) for item in data))
+    atomic_write(path, yaml_lite.stamp("".join(eventlog.quoted_line(item) for item in data), EVENT_LOG))
 
 
 def _write_policy_file(data: Any, path: Path) -> None:

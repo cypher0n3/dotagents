@@ -127,7 +127,7 @@ class RoundTripTest(unittest.TestCase):
     def test_load_and_dump_files(self) -> None:
         with tempfile.TemporaryDirectory() as temp:
             path = Path(temp) / "x.yaml"
-            yaml_lite.dump({"k": "v"}, path)
+            yaml_lite.dump({"k": "v"}, path, yaml_lite.Tool("edge-skill", "edge.py"))
             self.assertEqual(yaml_lite.load(path), {"k": "v"})
 
     def test_loading_a_file_that_is_not_utf8_raises_yaml_lite_error(self) -> None:

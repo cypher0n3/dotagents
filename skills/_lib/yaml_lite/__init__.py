@@ -50,6 +50,6 @@ def load(path: Path | str) -> object:
     return loads(text)
 
 
-def dump(data: object, path: Path | str) -> None:
-    """Write data to path as YAML, exactly as dumps returns it and without a byte order mark."""
-    Path(path).write_text(dumps(data), encoding="utf-8", newline="")
+def dump(data: object, path: Path | str, tool: Tool) -> None:
+    """Write data to path as dumps_stamped returns it, without a byte order mark."""
+    Path(path).write_text(dumps_stamped(data, tool), encoding="utf-8", newline="")
