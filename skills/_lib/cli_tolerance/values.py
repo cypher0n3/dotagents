@@ -84,10 +84,13 @@ def _offset(match: re.Match[str]) -> timedelta:
 
 
 def normalise_timestamp(parser: Any, args: argparse.Namespace, switch: str) -> None:
-    """Replace a timestamp switch's value with its UTC form, noting the change, or report a usage error (exit 1)."""
+    """Replace a timestamp switch's value with its UTC form, noting the change, or report a usage error (exit 1).
+
+    A date alone is the start of that UTC day.
+    """
     dest = switch[2:].replace("-", "_")
     text = getattr(args, dest)
-    moment = parse_timestamp(text)
+    moment = parse_timestamp(f"{text.strip()}T00:00:00Z" if _DATE.fullmatch(text.strip()) else text)
     if moment is None:
         parser.error(f"argument {switch}: invalid timestamp {text!r}: use a timestamp such as YYYY-MM-DDTHH:MM:SSZ", 1)
     value = moment.strftime("%Y-%m-%dT%H:%M:%SZ")
@@ -103,8 +106,6 @@ def normalise_past_timestamp(parser: Any, args: argparse.Namespace, switch: str,
     """
     dest = switch[2:].replace("-", "_")
     text = getattr(args, dest)
-    if _DATE.fullmatch(text.strip()):
-        setattr(args, dest, f"{text.strip()} 00:00")
     normalise_timestamp(parser, args, switch)
     if parse_timestamp(getattr(args, dest)) > now:
         parser.error(f"argument {switch}: invalid timestamp {text!r}: it is in the future", 1)
