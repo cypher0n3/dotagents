@@ -465,13 +465,13 @@ def _entries(document: dict) -> dict:
 
 
 def _find(entries: dict, name: str) -> str:
+    name = fleet_config.names.tidy_name(name)
     key = unique_named(entries, name, error=FleetError)
     if key is None:
         peers = [key for key, entry in entries.items() if str(entry.get("lane", "")).casefold() == name.casefold()]
         if peers:
             raise FleetError(f"lane {name!r} is not an agent address; agents: {', '.join(peers)}")
-        known = ", ".join(entries) if entries else "(none)"
-        raise FleetError(f"unknown agent {name!r}; known: {known}")
+        return fleet_config.names.resolve_agent(name, list(entries), FleetError)
     return key
 
 

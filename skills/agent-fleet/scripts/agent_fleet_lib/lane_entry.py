@@ -108,6 +108,7 @@ def _plan(io, args, fleet: str, api: Api, loaded: tuple) -> Plan:
 
 
 def _require_name(label: str, name: str) -> str:
+    name = fleet_config.names.tidy_name(name)
     try:
         fleet_config.names.require_name(name)
     except fleet_config.FleetConfigError as error:

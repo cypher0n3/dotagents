@@ -41,10 +41,10 @@ It provides these parts, and a tool uses nothing else for tolerance.
 - `parse(parser, argv)`, which rewrites `argv` as [Argument Rewrite](#argument-rewrite) orders, keeps the rewritten vector on the root parser, points every parser in the tree at that root, and calls the parser's own `parse_args` on the vector.
 - `fold_choice(choices)` and `fold_letter`, the `type` callables of [Case Folding](#case-folding).
 - `parse_timestamp(text)`, of [Timestamps](#timestamps).
-- `normalise_timestamp(parser, args, switch)`, which replaces a timestamp switch's value with its `YYYY-MM-DDTHH:MM:SSZ` form and reports it with `note_default`, or reports `argument SWITCH: invalid timestamp ...` as a usage error with exit code 1.
+- `normalise_timestamp(parser, args, switch)`, which replaces a timestamp switch's value, or a date alone read as the start of that UTC day, with its `YYYY-MM-DDTHH:MM:SSZ` form and reports it with `note_default`, or reports `argument SWITCH: invalid timestamp ...` as a usage error with exit code 1.
 - `normalise_past_timestamp(parser, args, switch, now)`, of [Past Times](#past-times).
 - `note_default(stream, switch, value)`, which writes the line of [Derived Defaults](#derived-defaults).
-- `read_escaped_breaks(switch, value, stream)` and `fold_breaks(value)`, of [Escaped Line Breaks](#escaped-line-breaks) and [Single-Line Text](#single-line-text).
+- `read_escaped_breaks(switch, value, stream)`, `fold_breaks(value)`, and `clean_text(value, stream, what)`, of [Escaped Line Breaks](#escaped-line-breaks), [Single-Line Text](#single-line-text), and [Free-Text Characters](#free-text-characters).
 - `note_fix(stream, text)`, which writes `Note: <text>` for any other fix, as [Golden Rule](#golden-rule) requires.
 - `correct_choice(value, choices, stream, what)` and `takes_mapping(parse)`, of [Choice Slips](#choice-slips) and [Document Shape](#document-shape).
 - `run_with_input(run, argv)`, which reads a document of operations and runs them, as [Command Input](#command-input) describes.
@@ -114,6 +114,8 @@ A value from an open-ended list that a tool checks itself, such as a configurabl
 4. Otherwise it returns `None`, and the tool reports the unknown value.
 
 A fix in step 2 or 3 is reported with `note_fix` as `read VALUE as CHOICE`.
+A tool that refuses an unknown name names at most the three nearest choices, not the whole list, and says how to list them when none is near.
+The fleet tools read an agent name this way through `resolve_agent`, and strip surrounding whitespace from a name with `tidy_name`, reported as `Note: read name 'X' as 'Y'`.
 A fixed `choices` list uses `fold_choice` and the parser instead, as [Case Folding](#case-folding) describes.
 
 ## Escaped Line Breaks
@@ -127,9 +129,22 @@ A value read from a file or standard input is never converted, and history keeps
 
 Free text that must stay on one line, the event log's `TEXT` and the `--text` that `herdr_send.py` sends by a raw path, is folded and not refused, so a line break is one clear intent.
 `fold_breaks(value)` replaces each maximal run of line feeds and carriage returns, with the spaces and tabs beside it, by ` / `, and drops a run at the start or end of the value.
-A value that is empty after folding, or that holds a non-printable character other than the line breaks it folded, is refused as before.
+A value that is empty after folding is refused.
+A non-printable character is refused or repaired as [Free-Text Characters](#free-text-characters) orders, before the fold.
 Each fold is reported with `note_fix` as `Note: folded line breaks in <switch> into " / "`.
 The text is one line afterwards, so the event log's own timestamp prefix and the herdr header, which sit on the first line, cannot be imitated by a later line.
+
+## Free-Text Characters
+
+`clean_text(value, stream, what)` repairs the characters that only look odd, and refuses the ones that can drive a terminal.
+It applies to the text a tool sends or logs: the event log's `TEXT`, the budget `--source`, and the `--text` of `herdr_send.py`.
+
+- A space separator other than the ASCII space, such as U+00A0 or U+3000, is read as a space.
+- U+200B to U+200D and U+FEFF are dropped.
+- U+2028 and U+2029 are read as line feeds, which the tool's own line-break rule then handles.
+- Each kind of fix is reported once with `note_fix`, as `Note: read non-breaking and other space characters in <what> as spaces`, `Note: dropped zero-width characters from <what>`, or `Note: read line and paragraph separators in <what> as line breaks`.
+- A C0 or C1 control character, ESC, or any other character that is not printable is refused with a `ValueError`, whose message names the character and its offset and says to remove it and send again.
+  Tab, line feed, and carriage return are not refused.
 
 ## Retried Commands
 
@@ -157,14 +172,15 @@ A repeat is reported with `note_fix` as `Note: returned the existing <item>, whi
 A missing `SS` is `00`, a fraction is dropped, and a missing zone is UTC.
 It also accepts any text that Python's `datetime.fromisoformat` accepts and that has a time part after `T`, `t`, or a space, such as `2026-10-01T09+02:00` or `20261001T090000Z`, so no timestamp a tool accepted before is refused.
 It returns the moment converted to UTC, which the caller writes as `YYYY-MM-DDTHH:MM:SSZ`.
-A date alone, a text outside these forms, an impossible date, and a moment outside the years 1 to 9999 once converted to UTC are not accepted, and the caller reports them as a usage error that names the accepted form.
+A date alone is not accepted by `parse_timestamp`, which callers with a date form handle first; `normalise_timestamp` reads it as `YYYY-MM-DDT00:00:00Z`.
+A text outside these forms, an impossible date, and a moment outside the years 1 to 9999 once converted to UTC are not accepted, and the caller reports them as a usage error that names the accepted form.
 When the text was not already in the canonical form, the caller also calls `note_default` with the switch and the normalised value, so the value used is echoed on standard error.
 Any later rule the tool applies to the value, such as the decision log's refusal of evidence more than 5 minutes in the future, applies to the normalised moment.
 
 ## Past Times
 
 The `--at` switch of `decision_log.py add` and of `todos.py` `add`, `update`, `done`, and `start` backdates what the command records, and declares the metavar `TIMESTAMP`.
-Its value goes through `normalise_timestamp`, after a plain date `YYYY-MM-DD` is read as the start of that UTC day.
+Its value goes through `normalise_timestamp`, which reads a plain date `YYYY-MM-DD` as the start of that UTC day.
 A moment after the tool's current time is a usage error with exit code 1; unlike evidence, a backfill gets no allowance for clock skew.
 
 ## Derived Defaults
@@ -528,7 +544,8 @@ Command synonyms:
 
 Letter arguments: none.
 Free-text switches: `--text`.
-A line break in the text follows the delivery path, as [Safe-Send Integration](agent-fleet.md#safe-send-integration) defines: tier 1 accepts it for claude, pi, and codex, every other kind and every raw path folds it as [Single-Line Text](#single-line-text) orders, a carriage return becomes a line feed, and a later line that imitates a header is a usage error with exit code `2`.
+A line break in the text follows the delivery path, as [Safe-Send Integration](agent-fleet.md#safe-send-integration) defines: tier 1 accepts it for claude, pi, and codex, every other kind and every raw path folds it as [Single-Line Text](#single-line-text) orders, a carriage return becomes a line feed, and a later line that imitates a header in its exact form is prefixed with a pipe and a space (`|` then space) and reported with a `Note:` line.
+Odd spaces, zero-width characters, and line separators in the text are repaired as [Free-Text Characters](#free-text-characters) orders; a control character is an invalid-input error that names it.
 Derived default: `--from` uses the caller pane's unique configured agent name and workspace fleet identity; an external caller still supplies it.
 The removed `--from-role` and `--role` flags are usage errors.
 The `-` token that reads standard input is a positional and is never treated as a switch.
