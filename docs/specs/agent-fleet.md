@@ -191,7 +191,8 @@ The herdr skill implements:
   `herdr pane run` and `pane send-text` type raw characters, so a line break submits the message early; tier 2, tier 3, `--tui`, `--raw-fallback`, xorc, and the `run` command use `pane run`, and for them `herdr_send.py` folds each run of line breaks into ` / ` with a `Note:` line, as [Single-Line Text](cli-tolerance.md#single-line-text) defines.
   The path is known before the message is saved, so the saved text is the text that path will send.
   A carriage return or `\r\n` in the text becomes a line feed with a `Note:` line first, on every path.
-  On tier 1, a line after the first that starts with `[agent` or `[operator`, ignoring leading spaces and case, is refused with a usage error that names its line number, because the first line of a delivered message holds the sender's header and a later line must not imitate one.
+  On tier 1, a line after the first that has the exact form of a header, `[agent NAME@FLEET@ORIGIN, not operator...]` or `[operator]` with optional text after a space or colon, ignoring leading spaces and case, and so not `[agent x] hi`, is prefixed with a pipe and a space (`|` then space) and reported with a `Note:` line that names its line number, because the first line of a delivered message holds the sender's header and a later line must not imitate one.
+  Non-breaking and other space separators become spaces, zero-width characters are dropped, and line and paragraph separators become line breaks, each with a `Note:` line; a control character or ESC is refused with the character and its offset named.
   The empty-input-box check is unchanged: a multi-line draft, or the placeholder a TUI shows for a pasted block, is a line the profile does not know as chrome, so it is refused as `typed_text`.
   Content placement follows the size rule above, including for wakes.
 - Wait and retry: `--wait SECONDS` retries while busy up to a timeout, 10 seconds by default for `prompt`; a message still refused then is queued for the pane's background deliverer (R-FLEET-043).
@@ -482,7 +483,7 @@ The fixed instructions live in the captain's `AGENTS.md` under "Handling a WAKE"
 Every wake body retains at least one pointer there, even when prompt overrides replace its section pointers.
 The policy's optional `prompt` overrides still replace their pointer lines and a set `header` adds a line above `WAKE: <reasons>`; overrides count toward message length.
 Render board and pane evidence as inert text, normalize control characters through `one_line`, and never interpolate it into a shell command.
-Prefix evidence, board blockers, and warnings with ` | ` before delivery normalization so a line beginning with `[agent` or `[operator` cannot imitate a header or trigger the wrapper's header-lookalike refusal, on multi-line and folded paths alike.
+Prefix evidence, board blockers, and warnings with ` | ` before delivery normalization so a line beginning with `[agent` or `[operator` cannot imitate a header, on multi-line and folded paths alike.
 For an inline wake, send the complete body, folded only when the delivery path requires one line.
 For a long wake, write `<wake id>-wake.md` in the captain's inbox and send `WAKE <path>: <reasons>; wake=<wake id>`.
 Reason tokens use the enumerated reasons, `duty:<name>`, or `<reason>:<agent>`; names outside `[a-z][a-z0-9_-]{0,31}` use the pane ID instead.

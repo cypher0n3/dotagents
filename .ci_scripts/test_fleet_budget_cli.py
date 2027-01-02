@@ -257,6 +257,15 @@ class BudgetCliTests(GrantCase):
         self.assertEqual(self.saved()[0]["day"], "2026-12-12")
         self.assertIn("defaulted --day", err)
 
+    def test_source_reads_odd_spaces_and_refuses_control_characters(self):
+        code, _, err = self.command("add", "day-target", "pro", "60", "--source", "one\u00a0two\u200b")
+        self.assertEqual(code, 0, err)
+        self.assertEqual(self.saved()[0]["source"]["text"], "one two")
+        self.assertIn("Note: read non-breaking and other space characters in --source as spaces", err)
+        code, _, err = self.command("add", "day-target", "pro", "61", "--source", "one\x1btwo")
+        self.assertEqual(code, 1)
+        self.assertIn("U+001B", err)
+
     def test_time_normalization_notes_and_argument_examples(self):
         code, _, err = self.command("add", "target", "pro", "101", "--due", "2026-12-13 12:00-05:00")
         self.assertEqual(code, 0, err)

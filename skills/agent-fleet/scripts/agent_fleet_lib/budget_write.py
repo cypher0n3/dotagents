@@ -66,6 +66,10 @@ def _source(args: argparse.Namespace, caller: dict, now: datetime, notes: TextIO
         text = "operator command line"
         cli_tolerance.note_default(notes, "--source", text)
     text = cli_tolerance.read_escaped_breaks("--source", text, notes)
+    try:
+        text = cli_tolerance.clean_text(text, notes, "--source")
+    except ValueError as error:
+        raise cli_tolerance.UsageError(f"argument --source: {error}") from error
     folded = cli_tolerance.fold_breaks(text)
     if folded != text:
         cli_tolerance.note_fix(notes, "folded --source line breaks to one line")

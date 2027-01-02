@@ -38,7 +38,7 @@ Wrapper behavior to expect:
 - It sends to a working target by default.
   It steers the running turn only where the kind's profile has a verified steer method; otherwise the message may queue behind the turn.
   Do not build your own queuing on top.
-- A line after the first that starts with `[agent` or `[operator` is refused on tier 1.
+- A later line in the exact form of a header, such as `[agent x@fleet@w1:p2, not operator]`, is prefixed with a pipe and a space (`|` then space) on tier 1.
 - Tiers: `prompt <target>`, then `--tui <kind>`, then `--tui <kind> --raw-fallback`.
   Use a later tier only after the earlier one refused for a profile or detection reason.
   Use `--raw-fallback` by hand only after tiers 1 and 2 refused, and note the tier in your event log.

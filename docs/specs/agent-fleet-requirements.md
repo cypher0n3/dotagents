@@ -996,7 +996,7 @@ The [Safe-Send Integration](agent-fleet.md#safe-send-integration) specification 
 ### R-FLEET-097: Typed Multi-Line Text Follows the Delivery Path
 
 `herdr_send.py` SHALL deliver text that holds line breaks only through a path that delivers it as one message, and SHALL fold the line breaks of text bound for any other path into one line.
-It SHALL read a carriage return as a line feed, SHALL report each fix on standard error, and SHALL refuse with a usage error a later line that imitates a message header.
+It SHALL read a carriage return as a line feed, SHALL report each fix on standard error, and SHALL repair with a pipe-and-space prefix, not refuse, a later line that imitates a message header in its exact form, SHALL read odd space, zero-width, and line-separator characters as their plain meaning, and SHALL refuse only a control character, naming it.
 
 Rationale: One path pastes the text as a block, while another types it key by key, where a line break submits the message early, and a later line that looks like a header could pose as another sender.
 
