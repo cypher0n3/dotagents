@@ -32,11 +32,14 @@ def _extra(data: Any, _text: str) -> list[str]:
         if isinstance(card.get("evidence"), dict):
             card["evidence"] = [card["evidence"]]
             repairs.append(f"read the evidence of ruling card {card.get('letter')} as a one-entry list")
-        kind = "a revision in ruling card" if card.get("type") == "ruling" else "an answer in card"
-        for answer in [*(card.get("revisions") or []), card.get("answer")]:
-            if isinstance(answer, dict) and isinstance(answer.get("evidence"), dict):
-                answer["evidence"] = [answer["evidence"]]
-                repairs.append(f"read the evidence of {kind} {card.get('letter')} as a one-entry list")
+        letter = card.get("letter")
+        revisions = card.get("revisions") or []
+        what = "ruling card" if card.get("type") == "ruling" else "card"
+        for name, entry in [*((f"a revision in {what}", revision) for revision in revisions),
+                            ("the current answer in card", card.get("answer"))]:
+            if isinstance(entry, dict) and isinstance(entry.get("evidence"), dict):
+                entry["evidence"] = [entry["evidence"]]
+                repairs.append(f"read the evidence of {name} {letter} as a one-entry list")
     meta = data.get("meta")
     if isinstance(meta, dict) and (not isinstance(meta.get("last_ruling"), int) or meta["last_ruling"] < highest):
         meta["last_ruling"] = highest

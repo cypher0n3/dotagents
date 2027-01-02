@@ -125,14 +125,13 @@ def _check_card(card: dict[str, Any], section: str) -> None:
 
 
 def _check_repeated_rulings(card: dict[str, Any]) -> None:
-    """A ruling number may repeat within a card only across the consecutive answers of an append chain that ends
-    at the current answer."""
+    """A ruling number may repeat within a card only as one run of consecutive answers, the appended ones."""
     numbers = [answer.get("ruling") for answer in card_answers(card)]
     for number in {number for number in numbers if number is not None and numbers.count(number) > 1}:
         positions = [index for index, value in enumerate(numbers) if value == number]
-        if positions != list(range(positions[0], len(numbers))):
-            raise DecisionLogError(f"Card {card['letter']} repeats ruling {number} outside a run of appended "
-                                   "answers ending at the current answer")
+        if positions != list(range(positions[0], positions[-1] + 1)):
+            raise DecisionLogError(f"Card {card['letter']} repeats ruling {number} outside one run of "
+                                   "consecutive appended answers")
 
 
 def _check_type(card: dict[str, Any]) -> None:

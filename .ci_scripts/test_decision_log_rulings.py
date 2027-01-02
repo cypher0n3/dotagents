@@ -228,6 +228,12 @@ class RepeatedRulingTests(LogTestCase):
         with self.assertRaisesRegex(Exception, "repeats ruling 1"):
             store.validate(data)
 
+    def test_a_run_of_equal_numbers_may_sit_anywhere_in_the_card(self) -> None:
+        follow = ("--evidence-where", "w", "--evidence-when", "2026-12-11T09:59:30Z")
+        self.ok("answer", "A", "--append", "One.", *follow)
+        self.ok("answer", "A", "--option", "B", "--evidence", "B.", "--revise", *follow)
+        store.validate(self.data())
+
 
 class RulingAppendTests(LogTestCase):
     def setUp(self) -> None:

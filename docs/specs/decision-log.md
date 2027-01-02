@@ -185,7 +185,7 @@ An operator ruling is an answer given by the operator, and its `answer` mapping 
 - A ruling card takes the next number when it is added, and keeps it when a later card supersedes it.
 - Only operator rulings hold a ruling number; withdrawn and superseded cards and answers that are not the operator's do not consume one.
 - A revised answer keeps its ruling number in the card's `revisions`, and the revision that replaces it takes a new number when it is an operator ruling, except an [appended](#answer-revisions) revision, which keeps the number of the answer it extends.
-- Ruling numbers are unique across the file, except that one card's consecutive appended answers, ending at its current answer, hold the same number, and none exceeds `meta.last_ruling`.
+- Ruling numbers are unique across the file, except that the consecutive appended answers of one card, anywhere in its history, hold the same number, and none exceeds `meta.last_ruling`.
 
 When a project keeps a separate record repository, the ruling is also committed there, and the answer's optional `record` field cites that record, such as a commit or a file path and entry number.
 
@@ -506,7 +506,7 @@ The tool checks what the schema subset cannot express:
 
 - Letters are unique across both sections.
 - A card holds both `historical` and `recorded_at`, or neither.
-- Ruling numbers are unique, except that one card's consecutive appended answers, ending at its current answer, repeat a number, and none exceeds `meta.last_ruling`.
+- Ruling numbers are unique, except that the consecutive appended answers of one card, anywhere in its history, repeat a number, and none exceeds `meta.last_ruling`.
 - An answer's evidence list is non-empty, since the schema subset has no `minItems`.
 - At most one open or interim card, or answered ruling card, holds each key.
 - A card's `answer` appears only when it is answered and not a ruling card, `revisions` only beside an `answer` or on a ruling card, and `closed` only when it is withdrawn or superseded.

@@ -86,6 +86,24 @@ class AppendTests(LogTestCase):
         first = self.path.read_text(encoding="utf-8").splitlines()[0]
         self.assertEqual(first, yaml_lite.Tool("decision-log", "decision_log.py").comment())
 
+    def test_revise_after_an_append_is_accepted_and_append_can_follow_it(self) -> None:
+        self.ok("answer", "A", "--append", "More.", *FOLLOW_ON)
+        self.assertEqual(self.ok("answer", "A", "--option", "B", "--evidence", "Make it B.", "--revise",
+                                 *FOLLOW_ON)["ruling"], 2)
+        self.assertEqual(self.ok("answer", "A", "--append", "Because.", *FOLLOW_ON)["ruling"], 2)
+        numbers = [entry["ruling"] for entry in (*self.card()["revisions"], self.card()["answer"])]
+        self.assertEqual(numbers, [1, 1, 2, 2])
+        self.assertEqual(self.data()["meta"]["last_ruling"], 2)
+
+    def test_append_then_revise_operator_on_a_question(self) -> None:
+        self.ok("add", "Why?", "--type", "question", "--owner", "operator", "--context", "c")
+        self.ok("answer", "B", "--note", "n", "--evidence", "q", "--operator", *FOLLOW_ON)
+        self.ok("answer", "B", "--append", "More.", *FOLLOW_ON)
+        result = self.ok("answer", "B", "--note", "n2", "--evidence", "q2", "--operator", "--revise", *FOLLOW_ON)
+        self.assertEqual(result["ruling"], 3)
+        card = self.ok("show", "B")["card"]
+        self.assertEqual([entry["ruling"] for entry in (*card["revisions"], card["answer"])], [2, 2, 3])
+
     def test_append_needs_an_answered_card_and_text(self) -> None:
         self.add()
         self.fails("answer", "B", "--append", "More.", *FOLLOW_ON, message="--revise needs an answered card")
@@ -137,10 +155,23 @@ class OldShapeTests(LogTestCase):
         self.assertEqual(self.data()["open"][0]["answer"]["evidence"], OLD_EVIDENCE)
         code, _, err = self.run_cli("answer", "A", "--append", "More.", *FOLLOW_ON)
         self.assertEqual(code, 0, err)
-        self.assertIn("read the evidence of an answer in card A as a one-entry list", err)
+        self.assertIn("read the evidence of the current answer in card A as a one-entry list", err)
         written = self.data()["open"][0]
         self.assertEqual(written["answer"]["evidence"][0], OLD_EVIDENCE)
         self.assertEqual(written["revisions"][0]["evidence"], [OLD_EVIDENCE])
+
+    def test_old_evidence_in_a_revision_is_named_as_a_revision(self) -> None:
+        self.ok("init", "--log-id", "ops")
+        self.add()
+        self.ok("answer", "A", "--option", "A")
+        self.ok("answer", "A", "--append", "More.", *FOLLOW_ON)
+        data = yaml_lite.load(self.path)
+        data["open"][0]["revisions"][0]["evidence"] = dict(OLD_EVIDENCE)
+        self.path.write_text(yaml_lite.dumps(data), encoding="utf-8")
+        code, _, err = self.run_cli("show", "A")
+        self.assertEqual(code, 0, err)
+        self.assertIn("read the evidence of a revision in card A as a one-entry list", err)
+        self.assertNotIn("current answer", err)
 
 
 if __name__ == "__main__":
