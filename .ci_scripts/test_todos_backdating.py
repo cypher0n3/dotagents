@@ -135,8 +135,9 @@ class BackdatedStatusTests(BackdatingCase):
         self.assertIn(f"completed={LATER}", self.ok("done", "old-work", "--at", LATER, "--dry-run"))
         self.assertEqual(self.path.read_bytes(), before)
 
-    def test_at_without_a_change_to_date_is_refused(self) -> None:
-        self.refused("update", "old-work", "--status", "pending", "--at", LATER, message="already pending")
+    def test_at_without_a_change_to_date_is_skipped_or_refused(self) -> None:
+        self.assertEqual(self.cli("update", "old-work", "--status", "pending", "--at", LATER)[0], 0)
+        self.assertNotIn("status_history", self.task("old-work"))
         self.refused("update", "old-work", "--title", "T", "--at", LATER, message="--at dates a status change")
         self.refused("update", "old-work", "--status", "done", "--created", PAST, "--at", LATER,
                      message="cannot be combined with --created")

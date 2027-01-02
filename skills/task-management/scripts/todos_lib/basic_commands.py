@@ -11,7 +11,8 @@ from . import cli_tolerance, yaml_lite
 from .errors import TodosError
 from .io_ops import commit, lock, write_data
 from .loading import editing
-from .models import cap_id_words, collect_all_ids, find_task_by_id, generate_id, prune_dependencies, require_task
+from .models import (ancestors, cap_id_words, collect_all_ids, find_task_by_id, generate_id, prune_dependencies,
+                     require_task)
 from .mutations import apply_field_updates, now_iso, touch_meta
 
 
@@ -40,7 +41,8 @@ def add_todo(file_path: Path, args: argparse.Namespace, dry_run: bool = False) -
         existing_ids = collect_all_ids(data["todos"])
         task_id = cap_id_words(args.id) if args.id else generate_id(args.title, existing_ids)
         if task_id in existing_ids:
-            raise TodosError(f"Task ID '{task_id}' already exists")
+            _return_repeat(data, task_id, args)
+            return 0
 
         new_task: dict[str, Any] = {"id": task_id, "title": args.title, "created": at or now_iso()}
         if at:
@@ -64,6 +66,25 @@ def add_todo(file_path: Path, args: argparse.Namespace, dry_run: bool = False) -
         if commit(data, file_path, dry_run, f"Dry run: would add task '{task_id}' {location}"):
             print(yaml_lite.dumps({"id": task_id, "created": True}), end="")
     return 0
+
+
+def _return_repeat(data: dict[str, Any], task_id: str, args: argparse.Namespace) -> None:
+    """Print the task that --id names as not created when it has the title and parent asked for; else raise."""
+    task, _ = require_task(data, task_id)
+    chain = ancestors(data["todos"], task) or []
+    parent = chain[-1]["id"] if chain else None
+    title = str(task.get("title", ""))
+    if title.strip() != args.title.strip():
+        raise TodosError(f"Task ID '{task_id}' already exists with the title '{title}'; use another --id, "
+                         "or update that task")
+    wanted = getattr(args, "parent", None) or None
+    if parent != wanted:
+        where = f"under '{parent}'" if parent else "at the top level"
+        asked = f"under '{wanted}'" if wanted else "at the top level"
+        raise TodosError(f"Task ID '{task_id}' already exists {where}, not {asked}; use another --id, "
+                         "or move that task")
+    cli_tolerance.note_fix(sys.stderr, "returned the existing task, which already holds this request")
+    print(yaml_lite.dumps({"id": task_id, "created": False}), end="")
 
 
 def _open_task_with_title(data: dict[str, Any], parent: str | None, title: str, at: str | None) -> str | None:

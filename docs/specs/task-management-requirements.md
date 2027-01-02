@@ -233,10 +233,11 @@ A command that moves a blocked task to another status SHALL remove its `blocked_
 
 `update`, `done`, and `start` SHALL let a user date a status change at a past time, and SHALL add each change dated this way to an append-only list on the task, shown by `show`, with the same mark.
 
-### R-TODOS-112: Backdated Times Refused
+### R-TODOS-112: Backdated Times Checked
 
 A command given a future time, or a time for a status change earlier than one the task already holds, SHALL exit with code 1 and change nothing.
 A day given without a time SHALL mean the start of that day in UTC.
+A time given with the status the task already has dates no change, so the command SHALL skip the time, report it, and make its other changes.
 
 ### R-TODOS-038: Done Shortcut
 
@@ -256,7 +257,7 @@ A day given without a time SHALL mean the start of that day in UTC.
 
 ### R-TODOS-042: Due Date Form
 
-`add` and `update` SHALL exit with code 1 and change nothing when `--due` is not a real calendar date in `YYYY-MM-DD` form.
+`add` and `update` SHALL read a `--due` written as a near form of a real calendar date, such as `2027-1-5`, `2027/01/05`, or a date with a time of day, as `YYYY-MM-DD` and report the fix, and SHALL exit with code 1 and change nothing when `--due` is no real calendar date.
 
 ### R-TODOS-043: Agent Assignee Needs an Agent Type
 
@@ -264,11 +265,13 @@ A day given without a time SHALL mean the start of that day in UTC.
 
 ### R-TODOS-044: Assignee Fields Match the Kind
 
-`add` and `update` SHALL exit with code 1 and change nothing when `--assignee-name` is given for an agent assignee, or `--agent-type` or `--requires-human-review` for a human assignee.
+`add` and `update` SHALL exit with code 1 and change nothing when the flags name both kinds of assignee: `--assignee-name` with an agent type, review flag, or agent kind, or `--agent-type` or `--requires-human-review` with a human kind.
 
 ### R-TODOS-045: Editing the Current Assignee
 
-`update` with an assignee field but no `--assignee-kind` SHALL edit the task's current assignee, and with no current assignee SHALL exit with code 1 and change nothing.
+`add` and `update` with an assignee field but no `--assignee-kind` SHALL read the kind from the fields given and report it, and a field that names no kind SHALL edit the task's current assignee.
+
+`add` and `update` SHALL read `--assignee NAME` given with assignee fields as the name or agent type those fields leave out, and report it.
 
 ### R-TODOS-046: Clearing the Assignee
 

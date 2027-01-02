@@ -42,7 +42,7 @@ def check_arguments(parser: argparse.ArgumentParser, args: argparse.Namespace) -
             parser.error("--append-description and --prepend-description cannot be combined with --description", 1)
         try:
             if args.due:
-                check_date(args.due, "--due")
+                args.due = check_date(args.due, "--due")
         except ValueError as e:
             parser.error(str(e), 1)
     if getattr(args, "at", None) is not None:
