@@ -233,7 +233,7 @@ A command that moves a blocked task to another status SHALL remove its `blocked_
 
 `update`, `done`, and `start` SHALL let a user date a status change at a past time, and SHALL add each change dated this way to an append-only list on the task, shown by `show`, with the same mark.
 
-### R-TODOS-112: Backdated Times Refused
+### R-TODOS-112: Backdated Times Checked
 
 A command given a future time, or a time for a status change earlier than one the task already holds, SHALL exit with code 1 and change nothing.
 A day given without a time SHALL mean the start of that day in UTC.

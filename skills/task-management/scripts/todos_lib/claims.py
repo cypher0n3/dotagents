@@ -68,6 +68,7 @@ def _claim_as_caller(task: dict, status: str, assigned: str | None, config) -> l
     if claimant and claimant.casefold() != actor.casefold():
         raise ValueError(f"task is claimed by {claimant!r}; the captain must release it")
     task["claimed_by"] = actor
+    task.pop("released_by", None)
     return [f"claimed_by={actor}"]
 
 
@@ -85,17 +86,30 @@ def _check_lanes(config, mine: set[str]) -> None:
 
 
 def _operator(task: dict, status: str, env, config) -> list[str]:
-    """Let a caller with no agent identity and no herdr pane act as the operator: start without a claim, or release."""
-    if env.get("HERDR_PANE_ID", "").strip():
-        raise ValueError("cannot tell which agent you are, since herdr could not name your pane; set "
-                         "AGENT_FLEET_AGENT, run in your herdr pane, or run from your agent folder")
+    """Let a caller that no source identifies act as the operator, but only from outside herdr and the agents.
+
+    The operator starts without a claim and releases any claim, recording `released_by: operator` on the task.
+    """
+    named = env.get("AGENT_FLEET_AGENT", "").strip()
+    if named:
+        raise ValueError(f"AGENT_FLEET_AGENT names {named!r}, which is not in the agents map; fix it or unset it "
+                         "to act as the operator")
+    if env.get("HERDR_PANE_ID", "").strip() or env.get("HERDR_ENV") == "1" or _under_agents(config):
+        raise ValueError("cannot tell which agent you are; set AGENT_FLEET_AGENT, run in your herdr pane, "
+                         "or run from your agent folder")
     cli_tolerance.note_fix(sys.stderr, "no agent identity found; acting as the operator")
     for problem in config.lane_problems():
         cli_tolerance.note_fix(sys.stderr, f"fleet configuration problem: {problem}")
     if status == "in_progress" or "claimed_by" not in task:
         return []
     del task["claimed_by"]
-    return ["claimed_by removed"]
+    task["released_by"] = "operator"
+    return ["claimed_by removed", "released_by=operator"]
+
+
+def _under_agents(config) -> bool:
+    """Return whether the working directory is inside the fleet's agents directory."""
+    return Path.cwd().resolve().is_relative_to(config.root_dir().resolve())
 
 
 def _release(task: dict, config, actor: str) -> list[str]:

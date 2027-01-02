@@ -56,7 +56,7 @@ Traces To: R-TODOS-009
 
 The file is a YAML mapping read and written through `yaml_lite`.
 [`todos-schema.json`](../../skills/task-management/assets/todos-schema.json) is the one definition of the fields, their types, and their allowed values, and it is checked with `schema_lite`; this specification does not list them again.
-`claimed_by` is an optional string naming the agent holding a fleet task claim.
+`claimed_by` is an optional string naming the agent holding a fleet task claim, and `released_by` is `operator` on a task whose claim the operator released, until an agent claims it again.
 `refs` and the top-level `config` section are described in [Refs](#refs).
 The example [`todos-example.yaml`](../../skills/task-management/assets/todos-example.yaml) shows a valid file, and a unit test keeps it valid.
 
@@ -497,13 +497,13 @@ Standalone task listing and human assignment keep their existing behavior.
 A fleet `start` uses the shared reader's cwd identity and the existing file lock:
 
 1. Load the current task while holding the task lock.
-2. Confirm the caller is the named agent or a peer of the assigned lane.
-3. Refuse an `in_progress` task whose `claimed_by` names another peer, naming that claimant and writing nothing.
-4. Set `status: in_progress` and `claimed_by` to the caller's own agent name in the same locked write.
-5. Permit the same claimant to start again, including after compaction.
+2. Decide who the caller is.
+   A caller that no source identifies is the operator (see [Operator](#operator)).
+3. Confirm the caller is the named agent or a peer of the assigned lane.
+4. Refuse an `in_progress` task whose `claimed_by` names another peer, naming that claimant and writing nothing.
+5. Set `status: in_progress` and `claimed_by` to the caller's own agent name in the same locked write, and remove `released_by`.
+6. Permit the same claimant to start again, including after compaction.
 
-A caller that no source identifies, with no `HERDR_PANE_ID` set, is the operator and writes `Note: no agent identity found; acting as the operator`: the operator's `start` sets the status with no `claimed_by`, and its release clears any claim.
-A caller whose pane herdr cannot name is refused with `cannot tell which agent you are, since herdr could not name your pane; set AGENT_FLEET_AGENT, run in your herdr pane, or run from your agent folder`.
 A fleet configuration problem that names the caller, its lane, or the assigned name refuses the claim; any other is written as `Note: fleet configuration problem outside your lane: PROBLEM`.
 A claimed task with no assignee is refused with `task has no assignee; set one with update --assignee NAME`, naming the claimant.
 An individually assigned task is claimed the same way; only its assigned agent can start it, so the competing-peer case cannot occur.
@@ -512,6 +512,14 @@ The captain dispatching the lane releases a claim by setting the task to `pendin
 Use that rule after a peer dies or is replaced; peers do not steal claims based on pane state.
 Dry runs perform the same checks without writing, as [Dry Run](#dry-run) defines.
 The task schema and functional tests cover scalar assignees, `claimed_by`, concurrent starts, same-peer retries, and captain release.
+
+### Operator
+
+A caller is the operator only when every one of these holds: `AGENT_FLEET_AGENT` is empty, `HERDR_PANE_ID` is empty, `HERDR_ENV` is not `1`, no caller source names an agent, and the working directory is not under the fleet's agents directory.
+The operator writes `Note: no agent identity found; acting as the operator`.
+The operator's `start` sets the status with no `claimed_by`; its release clears any claim and sets `released_by: operator` on the task, which a later claim removes.
+Any other unidentified caller is refused with `cannot tell which agent you are; set AGENT_FLEET_AGENT, run in your herdr pane, or run from your agent folder`, and nothing is written.
+A set `AGENT_FLEET_AGENT` that the agents map lacks is refused with `AGENT_FLEET_AGENT names 'NAME', which is not in the agents map; fix it or unset it to act as the operator`.
 
 ## Listing and Showing
 

@@ -15,7 +15,7 @@ TODOS = Path(__file__).resolve().parents[1] / "skills" / "task-management" / "sc
 class LaneClaimTests(ReaderCase):
     def setUp(self):
         super().setUp()
-        self.env.update(AGENT_FLEET_AGENT="", HERDR_PANE_ID="")
+        self.env.update(AGENT_FLEET_AGENT="", HERDR_PANE_ID="", HERDR_ENV="")
         self.homes = {name: self.work / "agents" / "+builders" / name for name in ("juniper", "oak")}
         self.homes["captain"] = self.work / "agents" / "captain"
         for home in self.homes.values():
@@ -225,15 +225,48 @@ class LaneClaimTests(ReaderCase):
         self.assertIn("acting as the operator", output)
         self.assertNotIn("claimed_by", self.task())
 
-    def test_a_pane_caller_herdr_cannot_name_is_still_refused(self):
+    def assert_refused_unidentified(self, *fragments, cwd="outside", **env):
         self.homes["outside"] = self.work
-        self.env["HERDR_PANE_ID"] = "no-such-pane"
+        self.homes.setdefault(cwd, self.work)
+        self.env.update(env)
         before = self.path.read_bytes()
-        code, output = self.command("outside", "start", "task")
+        code, output = self.command(cwd, "start", "task")
         self.assertEqual(code, 1, output)
-        self.assertIn("herdr pane", output)
-        self.assertIn("set AGENT_FLEET_AGENT", output)
+        for fragment in fragments:
+            self.assertIn(fragment, output)
+        self.assertNotIn("acting as the operator", output)
         self.assertEqual(self.path.read_bytes(), before)
+
+    def test_a_pane_caller_herdr_cannot_name_is_still_refused(self):
+        self.assert_refused_unidentified("herdr pane", "set AGENT_FLEET_AGENT", HERDR_PANE_ID="no-such-pane")
+
+    def test_a_caller_inside_herdr_without_a_pane_id_is_refused(self):
+        self.assert_refused_unidentified("cannot tell which agent you are", HERDR_ENV="1")
+
+    def test_a_named_agent_the_map_lacks_is_refused(self):
+        self.assert_refused_unidentified(
+            "AGENT_FLEET_AGENT names 'ghost', which is not in the agents map; fix it or unset it to act as the "
+            "operator", AGENT_FLEET_AGENT="ghost")
+
+    def test_a_caller_under_the_agents_directory_outside_every_home_is_refused(self):
+        stray = self.work / "agents" / "stray"
+        stray.mkdir()
+        self.homes["stray"] = stray
+        self.assert_refused_unidentified("cannot tell which agent you are", cwd="stray")
+
+    def test_an_operator_release_is_recorded_on_the_task_and_a_claim_clears_it(self):
+        self.assertEqual(self.command("juniper", "start", "task")[0], 0)
+        self.homes["outside"] = self.work
+        self.assertEqual(self.command("outside", "update", "task", "--status", "pending")[0], 0)
+        self.assertEqual(self.task()["released_by"], "operator")
+        self.assertNotIn("claimed_by", self.task())
+        self.assertEqual(self.command("oak", "start", "task")[0], 0)
+        self.assertNotIn("released_by", self.task())
+
+    def test_an_operator_start_without_a_claim_leaves_no_release_record(self):
+        self.homes["outside"] = self.work
+        self.assertEqual(self.command("outside", "start", "task")[0], 0)
+        self.assertNotIn("released_by", self.task())
 
     def test_a_lane_problem_elsewhere_is_a_note_and_one_in_the_callers_lane_is_refused(self):
         (self.work / "agents" / "+reviewers" / "pine").mkdir(parents=True)
