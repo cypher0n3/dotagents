@@ -18,10 +18,11 @@ from xml.parsers.expat import ExpatError
 from fleet_config import config_places, rename_key
 
 from . import (armada_policy, backend_ops, backend_seats, backends, budget_records, config_paths, paths, temp_agents,
-               unit_move)
+               unit_move, yaml_lite)
 from .errors import FleetError
 from .lockfile import locked
 from .policy import PolicyStore
+from .tools import FLEET_AGENTS, FLEET_BACKENDS
 from .yamlio import load_mapping, write_checked
 
 
@@ -302,14 +303,15 @@ def _config_steps(world: World) -> Iterator[Step]:
         changed = _rewrite_config(load_mapping(path), world)
         if changed:
             yield Step(f"configuration {path}", f"change {', '.join(changed)}",
-                       lambda path=path: _rewrite_file(path, lambda document: _rewrite_config(document, world)))
+                       lambda path=path: _rewrite_file(path, lambda document: _rewrite_config(document, world),
+                                                       FLEET_AGENTS))
 
 
-def _rewrite_file(path: Path, change: Callable[[dict], object]) -> None:
+def _rewrite_file(path: Path, change: Callable[[dict], object], tool: yaml_lite.Tool) -> None:
     with locked(path):
         document = load_mapping(path)
         change(document)
-        write_checked(path, document)
+        write_checked(path, document, tool)
 
 
 def _rename_rows(document: dict, world: World) -> int:
@@ -320,12 +322,13 @@ def _rename_rows(document: dict, world: World) -> int:
 
 
 def _row_steps(world: World) -> Iterator[Step]:
-    for record in (backend_seats, temp_agents):
+    for record, tool in ((backend_seats, FLEET_BACKENDS), (temp_agents, FLEET_AGENTS)):
         path = record.record_path(world.io.env, world.io.home)
         count = _rename_rows(load_mapping(path), world) if path.is_file() else 0
         if count:
             yield Step(f"seat record {path}", f"change fleet in {count} rows",
-                       lambda path=path: _rewrite_file(path, lambda document: _rename_rows(document, world)))
+                       lambda path=path, tool=tool: _rewrite_file(
+                           path, lambda document: _rename_rows(document, world), tool))
 
 
 def _budget_steps(world: World) -> Iterator[Step]:

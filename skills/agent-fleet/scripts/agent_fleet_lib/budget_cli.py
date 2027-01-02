@@ -15,7 +15,8 @@ from . import cli_tolerance, eventlog, grant_cli
 from .errors import FleetError
 from .herdr import Herdr, Runner, subprocess_runner
 from .names import default_fleet, require_fleet
-from .yamlio import atomic_write, dump_yaml
+from .tools import FLEET_BUDGET
+from .yamlio import atomic_write, dump_file, dump_yaml
 
 
 @dataclass
@@ -112,9 +113,8 @@ def _check_in(_args: argparse.Namespace, io: Io, context: budget_context.Context
     watch = budget_checkin.load_watch(directory / "budget-watch.yaml", io.err)
     result = budget_checkin.check_in(
         context.policy, records, budget_context.entries(context.log), now, fleet=context.fleet, watch=watch)
-    text = dump_yaml(result)
-    atomic_write(budget_records.state_directory(io.env, io.home) / "pace.yaml", text)
-    io.out.write(text)
+    atomic_write(budget_records.state_directory(io.env, io.home) / "pace.yaml", dump_file(result, FLEET_BUDGET))
+    io.out.write(dump_yaml(result))
     return 3 if any(pool["status"] != "ok" for pool in result["pools"]) else 0
 
 

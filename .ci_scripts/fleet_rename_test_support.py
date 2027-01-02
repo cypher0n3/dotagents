@@ -18,6 +18,7 @@ eventlog = lib("eventlog")
 policy = lib("policy")
 places = lib("fleet_rename_places")
 yamlio = lib("yamlio")
+TOOL = yamlio.yaml_lite.Tool("agent-fleet", "fleet_agents.py")
 yaml_lite = importlib.import_module("yaml_lite")
 
 NOW = 1_800_000_000.0
@@ -98,12 +99,12 @@ class FleetRenameCase(unittest.TestCase):
         shared = self.state / "quartermaster"
         yamlio.write_checked(shared / "backend-seats.yaml", {"seats": [
             {"fleet": name, "agent": "captain", "backend": "cloud", "started_at": "2026-12-01T00:00:00Z"}
-            for name in ("alpha", "beta")]})
+            for name in ("alpha", "beta")]}, TOOL)
         self.records = shared / "budget-records.yaml"
         stamp = "20261201T000000Z"
         yamlio.write_checked(self.records, {"records": [
             {"id": f"pro-target-{stamp}", **RECORD, "scope": {"fleet": "alpha"}},
-            {"id": f"pro-target-{stamp}-2", **RECORD, "scope": {}}]})
+            {"id": f"pro-target-{stamp}-2", **RECORD, "scope": {}}]}, TOOL)
 
     @property
     def log(self) -> Path:
@@ -118,7 +119,7 @@ class FleetRenameCase(unittest.TestCase):
     def edit(self, path: Path, change) -> None:
         data = yamlio.load_mapping(path)
         change(data)
-        yamlio.write_checked(path, data)
+        yamlio.write_checked(path, data, TOOL)
 
     def write_policy(self, name: str, space: str) -> None:
         data = copy.deepcopy(policy.DEFAULT_POLICY)
@@ -129,7 +130,7 @@ class FleetRenameCase(unittest.TestCase):
         data["schedule"] = {"duties": [{"name": "hygiene", "every_minutes": 60, "max_age_minutes": 90,
                                         "result_file": "fleet-monitor/alpha/hygiene.yaml"}]}
         self.folder(name).mkdir(parents=True)
-        yamlio.write_checked(self.folder(name) / "policy.yaml", data)
+        yamlio.write_checked(self.folder(name) / "policy.yaml", data, TOOL)
 
     def saved_policy(self, name: str) -> dict:
         return policy.PolicyStore(self.folder(name)).load_valid()

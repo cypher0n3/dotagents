@@ -7,10 +7,14 @@ from pathlib import Path
 from . import checked
 from .checked import dump_checked
 from .emitter import emit_document
+from .header import Tool, emit_stamped, stamp
 from .nodes import CommentedMap, CommentedSeq, YamlLiteError
 from .parser import Parser
 
-__all__ = ["CommentedMap", "CommentedSeq", "YamlLiteError", "checked", "dump", "dump_checked", "dumps", "load", "loads"]
+__all__ = [
+    "CommentedMap", "CommentedSeq", "Tool", "YamlLiteError", "checked", "dump", "dump_checked", "dumps",
+    "dumps_stamped", "load", "loads", "stamp",
+]
 
 
 def loads(text: str) -> object:
@@ -30,6 +34,11 @@ def loads(text: str) -> object:
 def dumps(data: object) -> str:
     """Return data as YAML text, keeping any comments, style, and line ends it was loaded with."""
     return emit_document(data)
+
+
+def dumps_stamped(data: object, tool: Tool) -> str:
+    """Return data as YAML for a file a tool writes: dumps with the tool's do-not-edit comment as the first line."""
+    return emit_stamped(data, tool)
 
 
 def load(path: Path | str) -> object:

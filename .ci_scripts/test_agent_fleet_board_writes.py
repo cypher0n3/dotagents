@@ -12,6 +12,7 @@ from test_agent_fleet_notify import enable, notify_lines
 
 yamlio = lib("yamlio")
 board = lib("board")
+TOOL = yamlio.yaml_lite.Tool("task-management", "todos.py")
 
 DEGRADED = "degraded: board unparsable, using last good copy"
 KEY = "board-unparsable:captain"
@@ -25,8 +26,8 @@ class BoardEpisodeCase(DaemonCase):
         self.board_path().write_text("todos: [unclosed\n", encoding="utf-8")
 
     def keep_good(self) -> None:
-        yamlio.yaml_lite.dump_checked({"todos": [PENDING_TASK]}, self.board_path())
-        yamlio.yaml_lite.dump_checked({"todos": [PENDING_TASK]}, self.board_path())
+        yamlio.yaml_lite.dump_checked({"todos": [PENDING_TASK]}, self.board_path(), TOOL)
+        yamlio.yaml_lite.dump_checked({"todos": [PENDING_TASK]}, self.board_path(), TOOL)
 
     def card_calls(self, command: str) -> list[list[str]]:
         return [call for call in self.world.calls if call[2:3] == [command] and KEY in call]
@@ -84,8 +85,8 @@ class UnparsableBoardTests(BoardEpisodeCase):
 class NewestGoodCopyTests(BoardEpisodeCase):
     def test_degraded_mode_uses_the_newest_write(self) -> None:
         done = {**PENDING_TASK, "status": "done"}
-        yamlio.yaml_lite.dump_checked({"todos": [PENDING_TASK]}, self.board_path())
-        yamlio.yaml_lite.dump_checked({"todos": [done]}, self.board_path())
+        yamlio.yaml_lite.dump_checked({"todos": [PENDING_TASK]}, self.board_path(), TOOL)
+        yamlio.yaml_lite.dump_checked({"todos": [done]}, self.board_path(), TOOL)
         self.corrupt()
         self.assertEqual(board.load_board_or_good(self.board_path())[0], [done])
 
@@ -97,7 +98,7 @@ class LoadTests(BoardEpisodeCase):
         legacy.write_text(yamlio.yaml_lite.dumps({"todos": [PENDING_TASK]}), encoding="utf-8")
         self.corrupt()
         self.assertEqual(board.load_board_or_good(self.board_path())[0], [PENDING_TASK])
-        yamlio.yaml_lite.dump_checked({"todos": []}, self.board_path())
+        yamlio.yaml_lite.dump_checked({"todos": []}, self.board_path(), TOOL)
         self.assertFalse(legacy.exists())
         self.assertEqual(yamlio.yaml_lite.load(board.good_path(self.board_path())), {"todos": []})
 

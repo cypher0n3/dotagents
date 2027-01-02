@@ -22,6 +22,7 @@ from .herdr import Seat
 from .paths import config_dir
 from .policy import PolicyStore, board_path, set_key
 from .watchlist import WatchEdit, edit_watch, entry_key, load_watch
+from .tools import BOARD
 from .yamlio import load_mapping, write_checked
 
 _TRAILING_DIGITS = re.compile(r"\d+$")
@@ -308,7 +309,7 @@ def _rewrite_board(io, fleet: str, api: Api, plan: Plan) -> None:
         data = load_mapping(path)
         for task in _open_tasks(data.get("todos")):
             _rename_in_task(task, plan)
-        write_checked(path, data)
+        write_checked(path, data, BOARD)
     api.append(io, fleet, f"agents lane {plan.source} board {plan.old} to {plan.peer}")
 
 

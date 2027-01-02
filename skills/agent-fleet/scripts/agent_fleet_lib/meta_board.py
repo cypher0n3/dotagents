@@ -11,6 +11,7 @@ from pathlib import Path
 from . import fleet_config, locked_file
 from .errors import FleetError
 from .meta_repo import Child, Git, MetaRefusal, reachable
+from .tools import BOARD
 from .yamlio import load_mapping, plain, write_checked
 
 EVIDENCE_KEY = "gate_evidence"
@@ -62,7 +63,7 @@ def record_evidence(path: Path, unit: str, entry: dict) -> None:
             if not isinstance(evidence, list):
                 task[EVIDENCE_KEY] = evidence = []
             evidence.append(entry)
-            write_checked(path, data)
+            write_checked(path, data, BOARD)
     except locked_file.LockTimeout as error:
         raise FleetError(f"the board {path} stayed locked: {error}") from error
 

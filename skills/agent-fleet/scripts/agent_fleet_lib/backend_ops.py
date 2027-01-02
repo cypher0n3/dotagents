@@ -12,7 +12,8 @@ from .errors import FleetError
 from .lockfile import locked
 from .paths import configured_fleets
 from .policy import PolicyStore
-from .yamlio import atomic_write, dump_yaml, load_mapping, plain_mapping
+from .tools import FLEET_BACKENDS
+from .yamlio import atomic_write, dump_file, load_mapping, plain_mapping
 
 RULING_PATTERN = re.compile(r"^[^:\s]+:[0-9]+$")
 SCALAR_KEYS = ("lanes", "status", "notes", "endpoint", "type")
@@ -57,7 +58,7 @@ def validate_and_write(path: Path, doc: dict) -> None:
     errs = backends.registry_errors(plain_mapping(doc))
     if errs:
         raise FleetError(f"invalid backend registry {path}: " + "; ".join(errs))
-    atomic_write(path, dump_yaml(doc))
+    atomic_write(path, dump_file(doc, FLEET_BACKENDS))
 
 
 def sanitize_for_log(entry: dict) -> dict:

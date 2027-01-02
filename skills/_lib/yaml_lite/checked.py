@@ -7,7 +7,7 @@ import importlib
 import os
 from pathlib import Path
 
-from .emitter import emit_document
+from .header import Tool, emit_stamped
 from .nodes import YamlLiteError
 from .parser import Parser
 
@@ -48,16 +48,17 @@ def readable_good_path(path: Path | str) -> Path:
     return legacy if not good.exists() and legacy.exists() else good
 
 
-def dump_checked(data: object, path: Path | str) -> None:
+def dump_checked(data: object, path: Path | str, tool: Tool) -> None:
     """Write data to path through a temporary file that must parse back equal to data before it is renamed.
 
     Once the temporary file parses back, the same text is written to the last good copy of good_path, the newest
     copy known to parse, and only then is the temporary file renamed over path; a crash at any step leaves path or
     the good copy parsable. A legacy <name>.good beside path is deleted once the new copy is written.
+    The text starts with tool's do-not-edit comment, added when the file lacks it.
     The caller holds locked_file.locked(path) for concurrent writers.
     """
     target = Path(path)
-    text = emit_document(data)
+    text = emit_stamped(data, tool)
 
     def check(tmp: Path) -> None:
         if loads(tmp.read_text(encoding="utf-8")) != data:

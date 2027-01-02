@@ -6,13 +6,15 @@ Only these tools repair; the daemon and every other reader only read, and refuse
 from __future__ import annotations
 
 import re
+from pathlib import Path
 from typing import Any
 
 from . import eventlog, file_repair
 from .lockfile import locked
 from .policy import fleet_terms, policy_errors, policy_schema
 from .watchlist import watch_errors
-from .yamlio import atomic_write, dump_yaml, plain
+from .tools import FLEET_MONITOR_POLICY
+from .yamlio import atomic_write, dump_file, plain
 
 _DOUBLE_QUOTED_ITEM = re.compile(r'- "')
 
@@ -66,8 +68,12 @@ def _write_events(data: Any, path: Any) -> None:
     atomic_write(path, "".join(eventlog.quoted_line(item) for item in data))
 
 
-POLICY = file_repair.Kind(lock=locked, write=lambda data, path: atomic_write(path, dump_yaml(data)),
+def _write_policy_file(data: Any, path: Path) -> None:
+    atomic_write(path, dump_file(data, FLEET_MONITOR_POLICY))
+
+
+POLICY = file_repair.Kind(lock=locked, write=_write_policy_file,
                           schema=policy_schema(), check=_policy_check, normalise=_policy_aliases)
-WATCH = file_repair.Kind(lock=locked, write=lambda data, path: atomic_write(path, dump_yaml(data)),
+WATCH = file_repair.Kind(lock=locked, write=_write_policy_file,
                          check=_watch_check, normalise=_watch_extra)
 EVENTS = file_repair.Kind(lock=locked, write=_write_events, check=_event_check, normalise=_event_extra)

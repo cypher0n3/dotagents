@@ -13,7 +13,7 @@ from pathlib import Path
 from typing import Any, TextIO
 
 from . import cli_tolerance, config_paths, locked_file, schema_lite, yaml_lite
-from .io_ops import SCHEMA
+from .io_ops import SCHEMA, TOOL
 
 # The form of a kind or tracker name.
 NAME = re.compile(r"^[a-z][a-z0-9_-]{0,31}$")
@@ -165,5 +165,5 @@ def write_user(path: Path, args: argparse.Namespace) -> list[str]:
         changes = apply_changes(section, args, f"user config ({path})")
         if changes:
             schema_lite.validate(section, config_schema())
-            yaml_lite.dump_checked(section, path)
+            yaml_lite.dump_checked(section, path, TOOL)
     return changes

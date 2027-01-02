@@ -5,7 +5,8 @@ from __future__ import annotations
 from collections.abc import Callable, Mapping
 from pathlib import Path
 
-from . import backend_allocation, backends, captain_spaces, fleet_scope, paths, seat_owner, seat_records, temp_agents
+from . import (backend_allocation, backends, captain_spaces, fleet_scope, paths, seat_owner, seat_records, temp_agents,
+               tools)
 from .errors import FleetError
 from .lockfile import locked
 from .policy import PolicyStore
@@ -22,7 +23,8 @@ def record_path(env: Mapping[str, str], home: Path) -> Path:
 def read(path: Path, live, *, write: bool = False) -> list[dict]:
     """Read and prune against live herdr names; the caller holds the lock when writing."""
     return seat_records.live_rows(path, live, ("fleet", "agent", "backend", "started_at"), "backend seat",
-                                  write=write, key=lambda row: (row["fleet"], row["agent"].casefold()))
+                                  write=write, key=lambda row: (row["fleet"], row["agent"].casefold()),
+                                  tool=tools.FLEET_BACKENDS)
 
 
 def reading(env: Mapping[str, str], home: Path, live) -> list[dict]:

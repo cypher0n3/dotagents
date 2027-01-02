@@ -16,7 +16,8 @@ from .names import FLEET_SYNONYMS, require_name
 from .paths import config_dir, state_home, user_home
 from .policy import PolicyStore
 from .workroot import resolve_work_root
-from .yamlio import atomic_write, dump_yaml
+from .tools import REPO_HYGIENE
+from .yamlio import atomic_write, dump_file, dump_yaml
 
 DEFAULT_BRANCH_CAP = 20
 DEFAULT_WORKTREE_CAP = 20
@@ -100,13 +101,13 @@ def build_report(args: argparse.Namespace, env: Mapping[str, str], cwd: Path, gi
     return work_root_report(resolve_work_root(env, cwd), env, None, git, caps=(branch_cap, worktree_cap))
 
 
-def write_result(text: str, result: str, env: Mapping[str, str]) -> None:
+def write_result(report: dict, result: str, env: Mapping[str, str]) -> None:
     """Write the result file the quartermaster wake instance reads, under the lock."""
     path = Path(result)
     if not path.is_absolute():
         path = state_home(env, user_home(env)) / path
     with locked(path):
-        atomic_write(path, text)
+        atomic_write(path, dump_file(report, REPO_HYGIENE))
 
 
 def main(argv: list[str], *, env: Mapping[str, str], cwd: Path, git: GitRunner, out: TextIO, err: TextIO) -> int:
@@ -116,7 +117,7 @@ def main(argv: list[str], *, env: Mapping[str, str], cwd: Path, git: GitRunner, 
         report = build_report(args, env, cwd, git)
         text = dump_yaml(report)
         if args.result:
-            write_result(text, args.result, env)
+            write_result(report, args.result, env)
     except FleetError as error:
         print(f"Error: {error}", file=err)
         return error.exit_code

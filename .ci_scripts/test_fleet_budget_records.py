@@ -15,6 +15,7 @@ from scratch_env import make_temp_dir
 records = lib("budget_records")
 errors = lib("errors")
 yamlio = lib("yamlio")
+tools = lib("tools")
 
 
 def writer(path):
@@ -113,7 +114,8 @@ class RecordsTests(RecordsCase):
         self.path.write_text(drift, encoding="utf-8")
         with patch.dict(os.environ, {"TMPDIR": str(self.base)}):
             self.assertEqual(self.store.load(), [saved])
-        self.assertEqual(self.path.read_text(encoding="utf-8"), yamlio.dump_yaml({"records": [saved]}))
+        self.assertEqual(self.path.read_text(encoding="utf-8"),
+                         yamlio.dump_file({"records": [saved]}, tools.FLEET_BUDGET))
         copies = list((self.base / "agent-tool-repair" / "fleet-budget").iterdir())
         self.assertEqual(len(copies), 1)
         self.assertEqual(copies[0].read_bytes(), drift.encode("utf-8"))

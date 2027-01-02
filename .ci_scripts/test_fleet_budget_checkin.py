@@ -8,13 +8,15 @@ from agent_fleet_test_support import lib
 from fleet_budget_test_support import CheckinCase, NOW, record_entry, yamlio
 
 records = lib("budget_records")
+tools = lib("tools")
 
 
 class CheckinTests(CheckinCase):
     def report(self):
         code, out, err = self.command("check-in")
         self.assertIn(code, (0, 3), err)
-        self.assertEqual((self.state / "pace.yaml").read_text(encoding="utf-8"), out)
+        self.assertEqual((self.state / "pace.yaml").read_text(encoding="utf-8"),
+                         yamlio.yaml_lite.stamp(out, tools.FLEET_BUDGET))
         return code, yamlio.yaml_lite.loads(out)
 
     def test_active_records_and_full_percent_result(self):

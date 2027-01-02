@@ -23,6 +23,7 @@ WorkLogError = importlib.import_module("work_log_lib.errors").WorkLogError
 cli_tolerance = library.cli_tolerance
 yaml_lite = library.yaml_lite
 
+TOOL = yaml_lite.Tool("work-log", "refresh_timezone_codes.py")
 INPUT_EXAMPLE = """path: "cldr-49/common/bcp47/timezone.xml"
 """
 _TYPE = re.compile(r"<type\b([^>]*)/?>")
@@ -83,7 +84,8 @@ def main(argv: list[str] | None = None, table: Path = zones.TABLE_PATH) -> int:
     args = cli_tolerance.parse(build_parser(), argv)
     try:
         version, found = read_cldr(args.path)
-        library.locked_file.write_text_atomic(table, yaml_lite.dumps({"cldr_version": version, "zones": found}))
+        library.locked_file.write_text_atomic(
+            table, yaml_lite.dumps_stamped({"cldr_version": version, "zones": found}, TOOL))
     except (WorkLogError, OSError) as error:
         print(f"Error: {error}", file=sys.stderr)
         return 1

@@ -14,6 +14,7 @@ from .errors import DecisionLogError
 
 SCHEMA_PATH = Path(__file__).resolve().parents[2] / "assets" / "decision-log-schema.json"
 SCHEMA = json.loads(SCHEMA_PATH.read_text(encoding="utf-8"))
+TOOL = yaml_lite.Tool("decision-log", "decision_log.py")
 SECTIONS = ("open", "answered")
 # The fields only a ruling card holds, and the ones it must not.
 RULING_FIELDS = ("statement", "evidence", "scope", "tags", "ruling")
@@ -217,6 +218,6 @@ def write(data: dict[str, Any], path: Path) -> None:
     validate(data)
     file_repair.schema_order(data, SCHEMA)
     try:
-        locked_file.write_text_atomic(path, yaml_lite.dumps(data))
+        locked_file.write_text_atomic(path, yaml_lite.dumps_stamped(data, TOOL))
     except OSError as e:
         raise DecisionLogError(f"Cannot write {path}: {e}") from e
