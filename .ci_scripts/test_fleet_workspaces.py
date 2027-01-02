@@ -238,6 +238,14 @@ class SendAcrossWorkspacesTests(ReaderCase):
         self.assertEqual(caught.exception.exit_code, 13)
         self.assertIn("be more specific", caught.exception.message)
 
+    def test_namesakes_in_two_listed_workspaces_are_the_same_ambiguity(self):
+        herdr = self.herdr(self.seat("w1"), self.seat("w2"))
+        for target in ("Ada", "Ada@home"):
+            with self.subTest(target=target), self.assertRaises(SendError) as caught:
+                self.resolve(herdr, target)
+            self.assertEqual(caught.exception.exit_code, 13)
+            self.assertIn("be more specific", caught.exception.message)
+
 
 class BareLaneTests(ReaderCase):
     def test_a_bare_lane_name_is_refused_before_any_herdr_call(self):
