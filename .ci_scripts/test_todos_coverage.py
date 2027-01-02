@@ -344,7 +344,7 @@ class UpdateTest(CliTestCase):
         agent_with_name = ["--assignee-kind", "agent", "--agent-type", "x", "--assignee-name", "Bob"]
         for argv in (["--assignee-kind", "agent"], agent_with_name):
             self.assert_unchanged(self.cli("update", "keep", *argv)[0])
-        self.assert_unchanged(self.cli("update", "parent", "--assignee-name", "Bob")[0])
+        self.assert_unchanged(self.cli("update", "keep", "--assignee-name", "Bob", "--agent-type", "x")[0])
 
     def test_assignee_edits(self) -> None:
         self.assertEqual(self.cli("update", "keep", "--assignee-kind", "human", "--assignee-name", "Ann")[0], 0)

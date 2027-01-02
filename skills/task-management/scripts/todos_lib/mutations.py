@@ -8,7 +8,7 @@ import sys
 from datetime import date, datetime, timezone
 from typing import Any
 
-from . import ref_config, refs
+from . import cli_tolerance, ref_config, refs
 from .models import (
     FILE_OPS,
     ancestors,
@@ -20,6 +20,8 @@ from .models import (
 )
 
 _DATE_RE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
+# A date written with other separators or unpadded numbers, alone or before a time of day.
+_NEAR_DATE = re.compile(r"(\d{4})[-/.](\d{1,2})[-/.](\d{1,2})(?:[Tt ]\d{1,2}:\d{2}.*)?")
 LIST_FIELDS = ("depends_on", "tags", "repos", "acceptance_criteria")
 # Optional scalar fields: an empty string clears them.
 CLEARABLE_FIELDS = ("description", "blocked_reason", "due", "created")
@@ -41,15 +43,29 @@ def touch_meta(data: dict[str, Any]) -> None:
     data["meta"]["updated"] = now_iso()
 
 
-def check_date(value: str, flag: str) -> None:
-    """Raise ValueError unless value is a YYYY-MM-DD calendar date."""
-    try:
-        if _DATE_RE.match(value):
-            date.fromisoformat(value)
-            return
-    except ValueError:
-        pass
+def check_date(value: str, flag: str) -> str:
+    """Return value as a YYYY-MM-DD calendar date, noting a repair of a near form; ValueError when it is no date.
+
+    An empty value passes through, since it clears the field.
+    """
+    if not value or _is_date(value):
+        return value
+    match = _NEAR_DATE.fullmatch(value.strip())
+    if match:
+        year, month, day = match.groups()
+        repaired = f"{year}-{int(month):02d}-{int(day):02d}"
+        if _is_date(repaired):
+            cli_tolerance.note_fix(sys.stderr, f"read {flag} {value} as {repaired}")
+            return repaired
     raise ValueError(f"{flag} must be a date in YYYY-MM-DD form, got '{value}'")
+
+
+def _is_date(value: str) -> bool:
+    """Return whether value is a real YYYY-MM-DD calendar date."""
+    try:
+        return bool(_DATE_RE.match(value)) and bool(date.fromisoformat(value))
+    except ValueError:
+        return False
 
 
 def check_dependencies(deps: list[str], existing_ids: set[str], task_id: str) -> None:
@@ -69,39 +85,70 @@ def _arg(args: argparse.Namespace, name: str, default: Any = None) -> Any:
 def build_assignee(args: argparse.Namespace, current: dict[str, Any] | str | None) -> dict[str, Any] | str | None:
     """Return the assignee the args describe, or None if they change nothing.
 
-    Without --assignee-kind, the name, agent type, and review flags edit the current assignee.
+    Without --assignee-kind, the kind is read from the flags given: a name means human, an agent type or a review
+    flag means agent, and a flag set that names no kind edits the current assignee. With mapping flags,
+    --assignee NAME fills the name or agent type they leave out.
     """
     scalar = _arg(args, "assignee")
+    fields = {key: _arg(args, key) for key in ("assignee_kind", "assignee_name", "agent_type", "requires_human_review")}
     if scalar is not None:
-        if any(_arg(args, key) is not None for key in
-               ("assignee_kind", "assignee_name", "agent_type", "requires_human_review")):
-            raise ValueError("--assignee cannot be combined with assignee mapping flags")
-        return scalar
+        if all(value is None for value in fields.values()):
+            return scalar
+        fields = _fold_scalar(scalar, fields)
     if isinstance(current, str):
         current = {"kind": "agent", "agent_type": current}
-    return _mapping_assignee(args, current)
+    return _mapping_assignee(fields, current)
 
 
-def _mapping_assignee(args: argparse.Namespace, current: dict[str, Any] | None) -> dict[str, Any] | None:
+def _fold_scalar(scalar: str, fields: dict[str, Any]) -> dict[str, Any]:
+    """Return the mapping flags with --assignee read as the human name or the agent type they leave out."""
+    human = fields["assignee_kind"] == "human" or (not fields["assignee_kind"] and fields["assignee_name"] is not None)
+    key, flag = ("assignee_name", "--assignee-name") if human else ("agent_type", "--agent-type")
+    kind = "human" if human else "agent"
+    if fields[key] is not None and fields[key] != scalar:
+        raise ValueError(f"--assignee {scalar} disagrees with {flag} {fields[key]}; give one of them")
+    cli_tolerance.note_fix(sys.stderr, f"read --assignee {scalar} as {flag} {scalar}")
+    return {**fields, "assignee_kind": kind, key: scalar}
+
+
+def _derived_kind(fields: dict[str, Any], current: dict[str, Any] | None) -> str:
+    """Return the kind the flags name: human for a name, agent for an agent type or review flag, else the current."""
+    human = fields["assignee_name"] is not None
+    agent = bool(fields["agent_type"]) or bool(fields["requires_human_review"])
+    if human and fields["agent_type"] is not None:
+        raise ValueError("--assignee-name is for a human assignee and --agent-type is for an agent assignee; "
+                         "give one of them, or set --assignee-kind")
+    if human:
+        return "human"
+    if agent or not current:
+        return "agent"
+    return current["kind"]
+
+
+def _mapping_assignee(fields: dict[str, Any], current: dict[str, Any] | None) -> dict[str, Any] | None:
     """Build a human or agent assignee mapping from the field flags."""
-    kind = _arg(args, "assignee_kind")
-    name = _arg(args, "assignee_name")
-    agent_type = _arg(args, "agent_type")
-    review = _arg(args, "requires_human_review")
+    kind, name, agent_type, review = (fields[key] for key in
+                                      ("assignee_kind", "assignee_name", "agent_type", "requires_human_review"))
     if not kind and name is None and agent_type is None and review is None:
         return None
     if not kind:
-        if not current:
-            raise ValueError("Task has no assignee; pass --assignee-kind")
-        kind = current["kind"]
-
+        kind = _derived_kind(fields, current)
+        if not current or current["kind"] != kind:
+            flag = ("--assignee-name" if name is not None else "--agent-type" if agent_type is not None
+                    else "--requires-human-review")
+            cli_tolerance.note_fix(sys.stderr, f"read {flag} as --assignee-kind {kind}")
     assignee = dict(current) if current and current.get("kind") == kind else {"kind": kind}
     if kind == "human":
         if agent_type or review:
             raise ValueError("--agent-type and --requires-human-review apply only to agent assignees")
         set_or_clear(assignee, "name", name)
         return assignee
+    return _agent_assignee(assignee, name, agent_type, review)
 
+
+def _agent_assignee(assignee: dict[str, Any], name: str | None, agent_type: str | None,
+                    review: bool | None) -> dict[str, Any]:
+    """Set the agent type and review flag on an agent assignee, which needs a type and has no name."""
     if name:
         raise ValueError("--assignee-name applies only to human assignees")
     if agent_type:
@@ -136,13 +183,17 @@ def wanted_status(args: argparse.Namespace) -> str | None:
 def record_past_status(task: dict[str, Any], args: argparse.Namespace) -> None:
     """With --at, append the status change the args make to the task's status_history, marked historical.
 
-    Call it before the change. Raises ValueError when the status stays the same or --at is before a time the task holds.
+    Call it before the change. When the status stays the same there is nothing to date, so it drops --at from args
+    with a note and the other edits go on. Raises ValueError when --at is before a time the task holds.
     """
     at, status = _arg(args, "at"), wanted_status(args)
     if at is None or status is None:
         return
     if status == task.get("status", "pending"):
-        raise ValueError(f"Task '{task['id']}' is already {status}, so --at has no status change to date")
+        cli_tolerance.note_fix(sys.stderr, f"skipped --at, since task '{task['id']}' is already {status} and has "
+                                           "no status change to date")
+        args.at = None
+        return
     history = task.get("status_history", [])
     held = [task.get("created"), task.get("completed"), *(change["at"] for change in history)]
     last = max((moment for moment in map(parse_datetime, held) if moment), default=None)

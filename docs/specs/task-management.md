@@ -37,7 +37,7 @@ Every run goes through the same steps in this order.
 
 1. `cli_tolerance.parse` rewrites and parses the arguments, as [Tolerant CLI](cli-tolerance.md#todospy) describes for this tool.
    A parser rejection exits with code 2.
-2. `check_arguments` reports the errors the parser cannot express, each through the parser's `error` with exit code 1: `move` without exactly one of `--parent` and `--root`, `--blocked-reason` with a `--status` other than `blocked` on `add` or `update`, a `--due` that is not a calendar date on `add` or `update`, a `--created` outside the accepted timestamp forms on `update` or `meta`, and the `--at` errors of [Past Times](#past-times).
+2. `check_arguments` reports the errors the parser cannot express, each through the parser's `error` with exit code 1: `move` without exactly one of `--parent` and `--root`, `--blocked-reason` with a `--status` other than `blocked` on `add` or `update`, a `--due` that is not a calendar date, or a near form of one, on `add` or `update`, a `--created` outside the accepted timestamp forms on `update` or `meta`, and the `--at` errors of [Past Times](#past-times).
    A `--created` that parses is rewritten to `YYYY-MM-DDTHH:MM:SSZ`, with a `Note:` line when the text changed; an empty string passes through to clear the field.
 3. The path is `--file`, else `$TODOS_FILE`, else `todos.yaml` in the current directory.
 4. For every command but `init`, when the file exists, `file_repair.load_repaired` repairs it as [Repair](#repair) describes.
@@ -139,7 +139,9 @@ A generated ID is built from the title in this order.
 
 An ID holds at most five words, a word being a run of letters and digits.
 `add --id` and `update --new-id` cut a longer ID after its fifth word and write `Note: cut ID 'OLD' to 'NEW'; an ID holds at most 5 words`, then check the cut ID as below.
-`add --id` skips generation and skips the retried-add match, and an ID already in the file is `Error: Task ID 'ID' already exists`.
+`add --id` skips generation and skips the title match.
+An ID already in the file whose task has the given title after trimming, at the given parent or at the top level, is a retried add: it returns `id` and `created: false` with the `Note:` line and writes nothing.
+Any other task with that ID is `Error: Task ID 'ID' already exists with the title 'TITLE'; use another --id, or update that task` for a different title, or `Error: Task ID 'ID' already exists under 'PARENT', not at the top level; use another --id, or move that task` for a different parent, with `at the top level` and `under 'PARENT'` each standing for the place named.
 `add` without `--id` first looks for a task at the same parent, or at the top level without `--parent`, whose title equals the given one after trimming and whose status is not `done` or `cancelled`.
 A match returns `id` and `created: false` with a `Note:` line, and writes nothing, as [Retried Commands](cli-tolerance.md#retried-commands) and R-FLEET-091 describe.
 Otherwise `add` writes and prints the YAML mapping `id` and `created: true`.
@@ -255,7 +257,7 @@ The value, and the refusal of a future time, are those of [Past Times](cli-toler
   Nothing edits or removes an item of `status_history`, so a backdated completion stays there when a reopen deletes `completed`.
 - `status_history` holds only backdated changes; a change without `--at` is recorded as before, by `status` and `completed` alone.
 - A time earlier than the latest of `created`, `completed`, and the last `at` in `status_history` is an error, so recorded times never run backwards.
-- A `--at` with the status the task already has is an error, since there is no change to date.
+- A `--at` with the status the task already has dates no change, so it is skipped with `Note: skipped --at, since task 'ID' is already STATUS and has no status change to date`, and the other changes apply.
 - `update --at` needs `--status` or `--blocked-reason`, and is refused with `--created`; both are argument errors.
 - A task that holds only one of `historical` and `recorded_at` fails the structure check.
 
@@ -272,6 +274,7 @@ Either switch with `--description` is the argument error `--append-description a
 `add` has no `--created`, and sets `created` itself, from the clock or from `--at`.
 `--title` replaces the title and has no clearing form.
 `--due` is checked as a real `YYYY-MM-DD` date before any change.
+A near form, a date with year, month, and day separated by `-`, `/`, or `.` with an unpadded month or day, alone or followed by a time of day, is rewritten to `YYYY-MM-DD` with `Note: read --due GIVEN as DATE`, keeping the date as written; anything else is `--due must be a date in YYYY-MM-DD form, got 'VALUE'`.
 A literal `\n` in a free-text value becomes a line break, as [Tolerant CLI](cli-tolerance.md#escaped-line-breaks) describes.
 `--priority` takes `low`, `medium`, `high`, or `critical`, and `--clear-priority` deletes it; `--priority` wins when both are given.
 
@@ -280,10 +283,14 @@ A literal `\n` in a free-text value becomes a line break, as [Tolerant CLI](cli-
 Traces To: R-TODOS-043, R-TODOS-044, R-TODOS-045, R-TODOS-046, R-PEER-005
 
 Fleet scalar assignees follow [Lane Assignment and Claims](#lane-assignment-and-claims).
+`--assignee NAME` given with any of the mapping flags folds into the mapping form: it is the human name when the kind is human or `--assignee-name` is given, else the agent type, with `Note: read --assignee NAME as FLAG NAME`.
+A mapping flag that already holds a different value is `--assignee NAME disagrees with FLAG VALUE; give one of them`.
 For the existing mapping form, `build_assignee` decides the assignee from the flags in this order.
 
 1. With none of `--assignee-kind`, `--assignee-name`, `--agent-type`, and `--requires-human-review`, nothing changes.
-2. Without `--assignee-kind`, the current assignee supplies the kind; a task with none is `Task has no assignee; pass --assignee-kind`.
+2. Without `--assignee-kind`, the flags supply the kind: `--assignee-name` means human, and `--agent-type` or `--requires-human-review` means agent, with `Note: read FLAG as --assignee-kind KIND` when the task had no assignee or one of the other kind.
+   `--assignee-name` with `--agent-type` is `--assignee-name is for a human assignee and --agent-type is for an agent assignee; give one of them, or set --assignee-kind`.
+   With only `--no-requires-human-review`, the current kind stands, and a task with no assignee takes agent.
 3. A kind equal to the current one edits a copy of the current assignee; a different kind starts a new one.
 4. A human assignee takes `--assignee-name`, with an empty string deleting it; `--agent-type` or `--requires-human-review` given as true is `--agent-type and --requires-human-review apply only to agent assignees`.
 5. An agent assignee refuses `--assignee-name`, takes `--agent-type`, and needs one, from the flag or the current assignee, else `--agent-type required for agent assignee`.

@@ -945,7 +945,7 @@ Rationale: The log holds one line per event, and an event with a line break has 
 
 ### R-FLEET-091: Retried Adds Return the Existing Item
 
-A retried `decision_log add` that has no key SHALL return the open card that has the same type, question, and options, and a retried `todos add` that has no id SHALL return the not-done task at the same parent with the same title.
+A retried `decision_log add` that has no key SHALL return the open card that has the same type, question, and options, and a retried `todos add` that has no id SHALL return the not-done task at the same parent with the same title, and one with an id SHALL return the task that id names when its title and parent are the same.
 Each SHALL report that it returned the existing item and SHALL succeed without writing a duplicate.
 
 Rationale: An agent that cannot tell whether its first call landed repeats it, and the repeat should change nothing.

@@ -18,7 +18,8 @@ class AddOutputTest(CliTestCase):
     def test_errors_go_to_stderr_as_one_line(self) -> None:
         code, out, err = self.cli("add", "Dup", "--id", "keep")
         self.assertEqual((code, out), (1, ""))
-        self.assertEqual(err, "Error: Task ID 'keep' already exists\n")
+        self.assertEqual(err, "Error: Task ID 'keep' already exists with the title 'Keep'; use another --id, "
+                              "or update that task\n")
 
 
 class RetriedAddTest(CliTestCase):

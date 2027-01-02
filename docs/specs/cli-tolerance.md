@@ -134,7 +134,7 @@ The text is one line afterwards, so the event log's own timestamp prefix and the
 ## Retried Commands
 
 An agent that cannot tell whether a command landed repeats it, so a repeat that is exactly the first command changes nothing.
-Each rule applies only when the caller gave no key or id, since a key or id is already the caller's own way to say it, and each is decided under the lock the write takes.
+Each rule applies only when the caller gave no key or id, since a key or id is already the caller's own way to say it, except the `todos.py add --id` rule below, which compares what the id names; each is decided under the lock the write takes.
 A repeat is reported with `note_fix` as `Note: returned the existing <item>, which already holds this request`.
 
 - `decision_log.py add` without `--key`, after the option cleaning of [Option References](decision-log.md#option-references), returns an open card of the same `type`, `question`, and option texts in the same order.
@@ -144,6 +144,8 @@ A repeat is reported with `note_fix` as `Note: returned the existing <item>, whi
 - `todos.py add` without `--id` returns a task at the same parent, or at the root when there is no `--parent`, whose title equals the given one after trimming surrounding whitespace and whose status is neither `done` nor `cancelled`.
   It writes nothing, exits `0`, and prints the task's `id` with `created: false`.
   With `--at`, only a historical task with the same `created` matches.
+- `todos.py add --id ID` returns the task `ID` names when its title equals the given one after trimming and its parent is the given one, or the root, in any status, with the same output.
+  A task `ID` with another title or parent is an error that names the difference.
 - `herdr_send.py prompt`, except from the external `fleet-monitor` sender, looks in the target's store for a record with the same `from_name` and `text` that is waiting and was created, or was delivered, within the last 60 seconds.
   A dead record never matches, and neither does a message shorter than 20 characters after the header, so a second short reply such as `OK` or `done` is sent.
   A waiting match saves no new copy, and the command waits for delivery of that message as if it were its own; a delivered match sends nothing, reports the result `sent`, and exits `0`.
@@ -550,8 +552,8 @@ Output and errors: each error is written to standard error as one line starting 
 Derived defaults: none beyond the existing `$TODOS_FILE` default.
 Timestamps: the `--created` of `update` and `meta` goes through `parse_timestamp` and is stored in the canonical UTC form; an empty value still clears the field.
 The `--at` of `add`, `update`, `done`, and `start` follows [Past Times](#past-times).
-`--due` stays a calendar date, `YYYY-MM-DD`, since a due date has no time of day.
-Argument errors, each a usage error that keeps exit code `1`: `move` without exactly one of `--parent` and `--root`, a `--created` outside the accepted forms, a `--due` that is not a calendar date, `--blocked-reason` with a `--status` other than `blocked`, and on `update`, `--at` with no status change or with `--created`.
+`--due` stays a calendar date, `YYYY-MM-DD`, since a due date has no time of day; an unpadded or `/` or `.` separated date, or one followed by a time, is rewritten to it with a `Note:` line.
+Argument errors, each a usage error that keeps exit code `1`: `move` without exactly one of `--parent` and `--root`, a `--created` outside the accepted forms, a `--due` that is no calendar date even after that repair, `--blocked-reason` with a `--status` other than `blocked`, and on `update`, `--at` with no `--status` or `--blocked-reason`, or with `--created`.
 The existing singular list-field aliases, such as `--add-tag` for `--add-tags`, stay as `argparse` aliases and are not repeated in a table.
 The ref switches of `add` and `update` take a mapping through `takes_mapping`, and ref kinds and tracker names go through `correct_choice`, as [Task Management](task-management.md#refs) describes.
 `refs` adopts [Agent-Friendly Output](#agent-friendly-output) as that specification's [Refs Command](task-management.md#refs-command) describes.
