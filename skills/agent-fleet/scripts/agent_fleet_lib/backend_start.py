@@ -7,7 +7,7 @@ from dataclasses import replace
 from datetime import datetime, timezone
 
 from . import (backend_allocation, backend_seats, backends, captain_spaces, eventlog, kinds, paths,
-               quartermaster_role, yamlio)
+               quartermaster_role, tools, yamlio)
 from .errors import FleetError
 from .herdr import Herdr, HerdrUnavailable, inside, seats, subprocess_runner
 from .lockfile import locked
@@ -114,7 +114,7 @@ def _record(io, policy: dict, fleet: str, name: str, choice: str, *, records: li
     rows = [row for row in records if (row["fleet"], row["agent"].casefold()) != (fleet, name.casefold())]
     rows.append({"fleet": fleet, "agent": name, "backend": choice,
                  "started_at": datetime.fromtimestamp(io.now(), timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")})
-    yamlio.write_checked(backend_seats.record_path(io.env, io.home), {"seats": rows})
+    yamlio.write_checked(backend_seats.record_path(io.env, io.home), {"seats": rows}, tools.FLEET_BACKENDS)
     if override:
         eventlog.append(_event_path(io, policy, fleet), f"OVER-ALLOCATION {fleet} {name} {choice}",
                         io.now(), eventlog.limits(policy or None))

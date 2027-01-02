@@ -12,6 +12,7 @@ from pathlib import Path
 from typing import TextIO
 
 from . import lanes, names
+from .tool import CONFIG_TOOL
 from .layout import FleetConfigError
 from .workspaces import workspace_of
 from .loader import FleetConfig, check_document, fleet_terms, load
@@ -95,7 +96,7 @@ def _write_additions(config: FleetConfig, found: dict[str, dict]) -> list[str]:
         return []
     entries.update({name: found[name] for name in added})
     _validate_additions(config, dict(entries), added)
-    yaml_lite.dump_checked(container, Path(path))
+    yaml_lite.dump_checked(container, Path(path), CONFIG_TOOL)
     return added
 
 

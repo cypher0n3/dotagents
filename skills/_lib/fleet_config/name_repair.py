@@ -7,6 +7,7 @@ from pathlib import Path
 from typing import TextIO
 
 from . import names
+from .tool import CONFIG_TOOL
 from .layout import FleetConfigError
 
 locked_file = importlib.import_module("locked_file")
@@ -94,7 +95,7 @@ def _apply(path: Path, notes: TextIO, *, dry_run: bool = False) -> None:
         with locked_file.locked(path) as locked_path:
             data, changes = _repair(locked_path)
             if changes:
-                yaml_lite.dump_checked(data, locked_path)
+                yaml_lite.dump_checked(data, locked_path, CONFIG_TOOL)
     for change in changes:
         wording = "would rename " + change.removeprefix("renamed ") if dry_run else change
         print(f"Note: {wording}", file=notes)

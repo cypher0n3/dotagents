@@ -8,7 +8,8 @@ from pathlib import Path
 from .errors import FleetError
 from .policy import fleet_terms
 from .lockfile import locked
-from .yamlio import atomic_write, dump_yaml, load_yaml, plain
+from .tools import FLEET_MONITOR
+from .yamlio import atomic_write, dump_file, load_yaml, plain
 
 LOG_FILE = "wake_log.yaml"
 ROTATED_FILE = "wake_log.1.yaml"
@@ -74,7 +75,7 @@ class WakeLog:
             if len(entries) >= self.max_entries:
                 self.path.replace(self.path.with_name(ROTATED_FILE))
                 entries = []
-            atomic_write(self.path, dump_yaml([*entries, entry.as_dict()]))
+            atomic_write(self.path, dump_file([*entries, entry.as_dict()], FLEET_MONITOR))
 
     def _set_aside(self, time: str, error: FleetError) -> Entry:
         """Move the unreadable log aside and return the error entry that starts the new one."""

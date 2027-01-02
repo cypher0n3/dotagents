@@ -12,10 +12,12 @@ from typing import cast
 
 from fleet_config import unique_named
 
+from . import yaml_lite
 from .errors import FleetError
 from .lockfile import locked, prune_backups
 from .names import NAME_PATTERN, is_safe_name
-from .yamlio import atomic_write, dump_yaml, load_mapping, load_yaml, plain
+from .tools import FLEET_MONITOR_POLICY
+from .yamlio import atomic_write, dump_file, load_mapping, load_yaml, plain
 
 
 @dataclass(frozen=True)
@@ -132,6 +134,7 @@ def edit_watch(path: Path, edit: WatchEdit) -> dict[str, list[str]]:
         if errors:
             raise FleetError("refusing hang watch edit: " + "; ".join(errors))
         backup(path, edit.now, f"{edit.action}-{edit.captain}-{edit.name}")
-        atomic_write(path, dump_yaml(updated) if updated else "")
+        text = dump_file(updated, FLEET_MONITOR_POLICY) if updated else yaml_lite.stamp("", FLEET_MONITOR_POLICY)
+        atomic_write(path, text)
         prune_backups(path, edit.keep)
         return updated

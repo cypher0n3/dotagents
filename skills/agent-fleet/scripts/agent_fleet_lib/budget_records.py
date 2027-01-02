@@ -14,7 +14,8 @@ from .errors import FleetError
 from .lockfile import locked
 from .meter import fmt, parse_stamp
 from .paths import state_home
-from .yamlio import atomic_write, dump_yaml, plain
+from .tools import FLEET_BUDGET
+from .yamlio import atomic_write, dump_file, plain
 
 __all__ = ["KINDS", "validate_record"]
 
@@ -121,7 +122,7 @@ def _repair_check(data: object) -> str | None:
         return str(error)
 
 
-REPAIR = file_repair.Kind(lock=locked, write=lambda data, path: atomic_write(path, dump_yaml(data)),
+REPAIR = file_repair.Kind(lock=locked, write=lambda data, path: atomic_write(path, dump_file(data, FLEET_BUDGET)),
                           schema=SCHEMA, check=_repair_check, timestamp_keys=frozenset(("until", "set_at", "due")),
                           timestamp_written=lambda value: value.startswith("start+") or (
                               cli_tolerance.parse_timestamp(value) is not None
@@ -178,7 +179,7 @@ class Store:
             data = {"records": [*records, *added]}
             _check(data)
             file_repair.schema_order(data, SCHEMA)
-            atomic_write(self.path, dump_yaml(data))
+            atomic_write(self.path, dump_file(data, FLEET_BUDGET))
             return added
 
     def rename_fleet(self, old: str, new: str, now: datetime) -> list[dict]:

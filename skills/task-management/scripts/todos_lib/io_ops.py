@@ -15,6 +15,7 @@ from .models import check_dependency_graph
 
 SCHEMA_PATH = Path(__file__).resolve().parent.parent.parent / "assets" / "todos-schema.json"
 SCHEMA = json.loads(SCHEMA_PATH.read_text(encoding="utf-8"))
+TOOL = fleet_config.BOARD_TOOL
 
 
 def load_yaml(path: Path) -> dict[str, Any]:
@@ -28,7 +29,7 @@ def load_yaml(path: Path) -> dict[str, Any]:
 def dump_yaml(data: dict[str, Any], path: Path) -> None:
     """Write data to path as YAML through the checked writer in the schema's key order, keeping any loaded comments."""
     file_repair.schema_order(data, SCHEMA)
-    yaml_lite.dump_checked(data, path)
+    yaml_lite.dump_checked(data, path, TOOL)
 
 
 @contextlib.contextmanager

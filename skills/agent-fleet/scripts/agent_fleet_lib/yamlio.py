@@ -52,15 +52,16 @@ def atomic_write(path: Path, text: str) -> None:
         raise FleetError(f"cannot write {path}: {error.strerror or error}") from error
 
 
-def write_checked(path: Path, data: object) -> None:
+def write_checked(path: Path, data: object, tool: yaml_lite.Tool) -> None:
     """Write data as YAML through the checked writer: temporary file, parse back, keep the last good copy, rename.
 
     The board and state.yaml are written only this way (spec: Board and State Writes, R-FLEET-066); the caller
     holds the file's lock.
+    The file starts with the do-not-edit comment naming tool.
     """
     try:
         path.parent.mkdir(parents=True, exist_ok=True)
-        yaml_lite.dump_checked(data, path)
+        yaml_lite.dump_checked(data, path, tool)
     except OSError as error:
         raise FleetError(f"cannot write {path}: {error.strerror or error}") from error
     except yaml_lite.YamlLiteError as error:
@@ -68,8 +69,13 @@ def write_checked(path: Path, data: object) -> None:
 
 
 def dump_yaml(data: object) -> str:
-    """Return data as YAML text from the in-repository library."""
+    """Return data as YAML text from the in-repository library, for output that is not a file."""
     return yaml_lite.dumps(data)
+
+
+def dump_file(data: object, tool: yaml_lite.Tool) -> str:
+    """Return data as the text of a YAML file a tool writes: dump_yaml with the tool's do-not-edit comment first."""
+    return yaml_lite.dumps_stamped(data, tool)
 
 
 def plain(data: object) -> object:

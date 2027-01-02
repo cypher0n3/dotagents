@@ -15,7 +15,7 @@ from typing import TextIO
 from fleet_config import unique_named
 
 from . import (agent_run, agent_temp, backend_allocation, backends, cli_tolerance, eventlog, fleet_config,
-               fleet_rename, kinds, lane_entry, yaml_lite)
+               fleet_rename, kinds, lane_entry, tools, yaml_lite)
 from .errors import EXIT_ERROR, EXIT_USAGE, FleetError
 from .names import FLEET_SYNONYMS, require_fleet
 from .paths import config_dir, state_dir
@@ -441,7 +441,7 @@ def _write(io: Io, fleet: str, change: Callable[[dict], tuple[object, object]], 
         else:
             container = document
         fleet_terms.config(container)
-        yaml_lite.dump_checked(container, path)
+        yaml_lite.dump_checked(container, path, tools.FLEET_AGENTS)
         if written is not None:
             written(old, new)
     return old, new

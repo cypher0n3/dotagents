@@ -11,7 +11,7 @@ from typing import Any, TextIO
 
 from . import cli_tolerance, file_repair, locked_file, yaml_lite
 from .errors import WorkLogError
-from .store import all_day_files
+from .store import TOOL, all_day_files
 from .zones import Codes, known
 
 ROOT_FILE = "work-log.yaml"
@@ -144,6 +144,7 @@ class Root:
 
     def _write(self, zone: str, created: str) -> None:
         try:
-            locked_file.write_text_atomic(self.file, yaml_lite.dumps({"timezone": zone, "created": created}))
+            text = yaml_lite.dumps_stamped({"timezone": zone, "created": created}, TOOL)
+            locked_file.write_text_atomic(self.file, text)
         except OSError as error:
             raise WorkLogError(f"Cannot write {self.file}: {error}") from error

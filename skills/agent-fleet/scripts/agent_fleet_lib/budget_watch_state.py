@@ -10,7 +10,8 @@ from . import file_repair, schema_lite
 from .errors import FleetError
 from .lockfile import locked
 from .meter import parse_stamp
-from .yamlio import atomic_write, dump_yaml, plain
+from .tools import FLEET_BUDGET
+from .yamlio import atomic_write, dump_file, plain
 
 NUMBER = {"type": "number"}
 TEXT = {"type": "string"}
@@ -55,7 +56,7 @@ def _check(data: object) -> str | None:
     return None
 
 
-REPAIR = file_repair.Kind(lock=locked, write=lambda data, path: atomic_write(path, dump_yaml(data)),
+REPAIR = file_repair.Kind(lock=locked, write=lambda data, path: atomic_write(path, dump_file(data, FLEET_BUDGET)),
                           schema=SCHEMA, check=_check, timestamp_keys=frozenset(("read_at",)))
 
 
@@ -92,4 +93,4 @@ def save(path: Path, state: dict) -> None:
     error = _check(state)
     if error:
         raise FleetError(error)
-    atomic_write(path, dump_yaml(state))
+    atomic_write(path, dump_file(state, FLEET_BUDGET))

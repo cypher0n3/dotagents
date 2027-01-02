@@ -14,6 +14,7 @@ from .errors import FleetError
 from .heartbeat import ISO_FORMAT
 from .lockfile import locked, prune_backups
 from .policy_defaults import default
+from .tools import EVENT_LOG as EVENT_LOG_TOOL
 from .yamlio import atomic_write
 
 EVENT_LOG = "event_log.yaml"
@@ -48,6 +49,7 @@ def entries(text: str) -> list[str]:
     """Parse the log text; the log must be a YAML list of strings."""
     try:
         data = yaml_lite.loads(text) if text.strip() else []
+        data = [] if data is None else data
     except yaml_lite.YamlLiteError as error:
         raise FleetError(f"the event log is not valid YAML: {error}") from error
     if not isinstance(data, list) or not all(isinstance(item, str) for item in data):
@@ -76,7 +78,8 @@ def _rotate(path: Path, current: list[str], now: float, keep: int, line: str) ->
     # Policy loading also uses this log writer; defer its rotation-only consumer until the write.
     budget_carry = importlib.import_module(f"{__package__}.budget_carry")
     extra = budget_carry.indices(current, path, datetime.fromtimestamp(now, timezone.utc), sys.stderr)
-    carried = "".join(quoted_line(item) for item in noidle_log.carry(current, backup.name, extra))
+    carried = yaml_lite.stamp("".join(quoted_line(item) for item in noidle_log.carry(current, backup.name, extra)),
+                              EVENT_LOG_TOOL)
     original = path.read_text(encoding="utf-8")
     atomic_write(backup, original)
     try:
@@ -148,7 +151,8 @@ def decide_append(path: Path, decide: Callable[[list[str]], str | None], now: fl
         if len(current) >= bounds.max_entries:
             _rotate(path, current, now, bounds.keep, line)
         else:
-            atomic_write(path, before + ("" if before.endswith("\n") or not before else "\n") + line)
+            head = yaml_lite.stamp(before, EVENT_LOG_TOOL)
+            atomic_write(path, head + ("" if head.endswith("\n") else "\n") + line)
         try:
             entries(path.read_text(encoding="utf-8"))
         except FleetError as error:

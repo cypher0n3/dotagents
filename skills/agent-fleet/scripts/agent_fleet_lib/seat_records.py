@@ -4,11 +4,12 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from . import yamlio
+from . import yaml_lite, yamlio
 from .errors import FleetError
 
 
-def live_rows(path: Path, live, required: tuple[str, ...], label: str, *, write: bool, key) -> list[dict]:
+def live_rows(path: Path, live, required: tuple[str, ...], label: str, *, write: bool, key,
+              tool: yaml_lite.Tool) -> list[dict]:
     """Read a `seats:` record of live agents, refuse bad or duplicate rows, and prune rows whose seat is gone."""
     if not path.exists():
         return []
@@ -27,5 +28,5 @@ def live_rows(path: Path, live, required: tuple[str, ...], label: str, *, write:
     names = {seat.name.casefold() for seat in live}
     pruned = [row for row in rows if row["agent"].casefold() in names]
     if write and pruned != rows:
-        yamlio.write_checked(path, {"seats": pruned})
+        yamlio.write_checked(path, {"seats": pruned}, tool)
     return pruned

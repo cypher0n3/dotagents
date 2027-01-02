@@ -19,6 +19,7 @@ from .zones import Codes
 
 SCHEMA_PATH = Path(__file__).resolve().parents[2] / "assets" / "work-log-schema.json"
 SCHEMA = json.loads(SCHEMA_PATH.read_text(encoding="utf-8"))
+TOOL = yaml_lite.Tool("work-log", "work_log.py")
 DATE = re.compile(r"\d{4}-\d{2}-\d{2}")
 _DAY_FILE = re.compile(r"(\d{4}-\d{2}-\d{2})\.yaml")
 _MONTH = re.compile(r"\d{4}-\d{2}-[a-z0-9]+")
@@ -137,7 +138,7 @@ def write(data: dict[str, Any], path: Path, codes: Codes) -> None:
     validate(data, path, codes)
     file_repair.schema_order(data, SCHEMA)
     try:
-        locked_file.write_text_atomic(path, yaml_lite.dumps(data))
+        locked_file.write_text_atomic(path, yaml_lite.dumps_stamped(data, TOOL))
     except OSError as error:
         raise WorkLogError(f"Cannot write {path}: {error}") from error
 

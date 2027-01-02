@@ -24,6 +24,7 @@ from .policy import PolicyStore, board_path, ignored_settings, require_valid
 from .wakefile import tidy_inbox, utc_iso
 from .wakelog import Entry, WakeLog
 from .watchlist import load_watch
+from .tools import FLEET_MONITOR
 from .yamlio import load_mapping, plain_mapping, write_checked
 
 fleet_terms = importlib.import_module("fleet_terms")
@@ -285,7 +286,7 @@ class Daemon:
         """Write state.yaml, so the wake stamps already recorded this tick survive even a fatal exit."""
         with locked(self.state_path):
             configured = {captain["name"]: self._loaded(captain)[0].entries for captain in self.policy["captains"]}
-            write_checked(self.state_path, lifetimes.durable_state(self.state, configured))
+            write_checked(self.state_path, lifetimes.durable_state(self.state, configured), FLEET_MONITOR)
 
     def _load_config(self, work_area: str) -> tuple[fleet_config.FleetConfig, str | None]:
         """Read a work area's fleet configuration once for the tick. An unreadable file still lets the tick run.

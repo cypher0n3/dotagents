@@ -9,7 +9,7 @@ from collections.abc import Mapping
 from datetime import datetime, timezone
 from pathlib import Path
 
-from . import paths, seat_records, yamlio
+from . import paths, seat_records, tools, yamlio
 from .errors import FleetError
 from .lockfile import locked
 
@@ -27,13 +27,13 @@ def read(path: Path, live, *, write: bool = False) -> list[dict]:
     The caller holds the lock when writing. With live None, return every row unchanged.
     """
     rows = seat_records.live_rows(path, None, ("fleet", "agent", "pane", "started_at"), "temporary agent",
-                                  write=False, key=lambda row: row["agent"].casefold())
+                                  write=False, key=lambda row: row["agent"].casefold(), tool=tools.FLEET_AGENTS)
     if live is None:
         return rows
     seats = {(seat.name.casefold(), seat.pane) for seat in live}
     kept = [row for row in rows if (row["agent"].casefold(), row["pane"]) in seats]
     if write and kept != rows:
-        yamlio.write_checked(path, {"seats": kept})
+        yamlio.write_checked(path, {"seats": kept}, tools.FLEET_AGENTS)
     return kept
 
 
@@ -65,5 +65,5 @@ def record(env: Mapping[str, str], home: Path, fleet: str, agent: str, *, pane: 
             raise FleetError(f"{agent} is recorded for fleet {other}; only the quartermaster or the operator may "
                              "move it")
         rows = [item for item in rows if item["agent"].casefold() != agent.casefold()]
-        yamlio.write_checked(path, {"seats": [*rows, row]})
+        yamlio.write_checked(path, {"seats": [*rows, row]}, tools.FLEET_AGENTS)
     return row

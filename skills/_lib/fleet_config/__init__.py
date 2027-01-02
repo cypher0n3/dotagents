@@ -14,12 +14,14 @@ from .roles import load_roles
 from .workspaces import DuplicateSeatError, refuse_duplicate, resolve_labels, workspace_id, workspace_of
 from .name_repair import rename_key, repair_names
 from .names import unique_named
+from .tool import BOARD_TOOL, CONFIG_TOOL
 from .context import ToolContext
 from .captain import ROUTINE_WORK, captain_name, standalone_captain
 from .loader import (CONFIG_NAME, FleetConfig, check_config_path, check_document, check_legacy, load,
                      prepare_inbox, workspace_labels, writable_path)
 
-__all__ = ["FleetSelectionError", "check_legacy", "CONFIG_NAME", "FleetConfig", "FleetConfigError", "check_config_path",
+__all__ = ["BOARD_TOOL", "CONFIG_TOOL", "FleetSelectionError",
+           "check_legacy", "CONFIG_NAME", "FleetConfig", "FleetConfigError", "check_config_path",
            "check_document", "load",
            "writable_path", "prepare_inbox", "workspace_labels", "DuplicateSeatError", "refuse_duplicate",
            "resolve_labels", "workspace_id", "workspace_of", "ConfigPlaces", "config_places",

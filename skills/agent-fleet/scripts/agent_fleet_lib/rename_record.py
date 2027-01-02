@@ -7,7 +7,8 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from .errors import ConfigFatal, FleetError
-from .yamlio import atomic_write, dump_yaml, load_mapping
+from .tools import FLEET_AGENTS
+from .yamlio import atomic_write, dump_file, load_mapping
 
 RECORD = ".fleet-rename.yaml"
 # The records this process has already written a note about.
@@ -54,7 +55,7 @@ def load(fleets: Path) -> Pending | None:
 
 def write(fleets: Path, old: str, new: str, started: str) -> None:
     """Record the rename before its first change."""
-    atomic_write(fleets / RECORD, dump_yaml({"old": old, "new": new, "started": started}))
+    atomic_write(fleets / RECORD, dump_file({"old": old, "new": new, "started": started}, FLEET_AGENTS))
 
 
 def clear(fleets: Path) -> None:

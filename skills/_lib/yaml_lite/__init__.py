@@ -7,10 +7,14 @@ from pathlib import Path
 from . import checked
 from .checked import dump_checked
 from .emitter import emit_document
+from .header import Tool, emit_stamped, stamp
 from .nodes import CommentedMap, CommentedSeq, YamlLiteError
 from .parser import Parser
 
-__all__ = ["CommentedMap", "CommentedSeq", "YamlLiteError", "checked", "dump", "dump_checked", "dumps", "load", "loads"]
+__all__ = [
+    "CommentedMap", "CommentedSeq", "Tool", "YamlLiteError", "checked", "dump", "dump_checked", "dumps",
+    "dumps_stamped", "load", "loads", "stamp",
+]
 
 
 def loads(text: str) -> object:
@@ -32,6 +36,11 @@ def dumps(data: object) -> str:
     return emit_document(data)
 
 
+def dumps_stamped(data: object, tool: Tool) -> str:
+    """Return data as YAML for a file a tool writes: dumps with the tool's do-not-edit comment as the first line."""
+    return emit_stamped(data, tool)
+
+
 def load(path: Path | str) -> object:
     """Parse the YAML file at path; a file that is not UTF-8 raises YamlLiteError, like any other unreadable YAML."""
     try:
@@ -41,6 +50,6 @@ def load(path: Path | str) -> object:
     return loads(text)
 
 
-def dump(data: object, path: Path | str) -> None:
-    """Write data to path as YAML, exactly as dumps returns it and without a byte order mark."""
-    Path(path).write_text(dumps(data), encoding="utf-8", newline="")
+def dump(data: object, path: Path | str, tool: Tool) -> None:
+    """Write data to path as dumps_stamped returns it, without a byte order mark."""
+    Path(path).write_text(dumps_stamped(data, tool), encoding="utf-8", newline="")

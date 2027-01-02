@@ -20,7 +20,8 @@ from .names import NAME_PATTERN, is_safe_name
 from .paths import configured_fleets
 from .policy_defaults import policy_schema, with_defaults
 from .wakefile import WakeBody, render
-from .yamlio import atomic_write, dump_yaml, load_mapping, load_yaml, plain_mapping
+from .tools import FLEET_MONITOR_POLICY
+from .yamlio import atomic_write, dump_file, load_mapping, load_yaml, plain_mapping
 
 fleet_terms = importlib.import_module("fleet_terms")
 
@@ -233,7 +234,8 @@ class PolicyStore:
             change(policy)
             require_valid(policy, "(not written)")
             self.seed_schema()
-            atomic_write(self.policy_path, dump_yaml(file_repair.schema_order(policy, policy_schema())))
+            atomic_write(self.policy_path,
+                         dump_file(file_repair.schema_order(policy, policy_schema()), FLEET_MONITOR_POLICY))
 
     def hang_watch_path(self, policy: dict | None = None) -> Path:
         """Return the hang watch list path named by policy, else by policy.yaml as it stands, else the default.

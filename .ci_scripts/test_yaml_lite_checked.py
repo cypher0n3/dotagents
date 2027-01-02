@@ -17,6 +17,7 @@ from yaml_lite_test_support import LIB, import_lib, yaml_lite
 from scratch_env import make_temp_dir
 
 locked_file = import_lib("locked_file")
+TOOL = yaml_lite.Tool("checked-skill", "checked.py")
 
 # Many processes rewrite one file under the lock through dump_checked, each adding its own key.
 WRITER = textwrap.dedent("""
@@ -29,7 +30,7 @@ WRITER = textwrap.dedent("""
         with locked_file.locked(path):
             data = yaml_lite.load(path)
             data[f"{sys.argv[4]}{index}"] = index
-            yaml_lite.dump_checked(data, path)
+            yaml_lite.dump_checked(data, path, yaml_lite.Tool("writer", "writer.py"))
 """)
 
 
@@ -45,7 +46,7 @@ class DumpCheckedTest(unittest.TestCase):
         digest = hashlib.sha256(str(self.path.resolve()).encode()).hexdigest()[:12]
         with mock.patch.dict(os.environ, {"XDG_STATE_HOME": str(self.root / "state")}):
             self.assertEqual(self.good(), self.root / "state" / "agent-tool-good" / f"{digest}-todos.yaml")
-            yaml_lite.dump_checked({"n": 1}, self.path)
+            yaml_lite.dump_checked({"n": 1}, self.path, TOOL)
             self.assertEqual(yaml_lite.load(self.good()), {"n": 1})
         for blank in ("", "  "):
             with mock.patch.dict(os.environ, {"XDG_STATE_HOME": blank, "HOME": str(self.root)}):
@@ -53,7 +54,7 @@ class DumpCheckedTest(unittest.TestCase):
         self.assertEqual(sorted(p.name for p in self.root.iterdir()), ["state", "todos.yaml"])
 
     def test_first_write_creates_the_file_and_its_good_copy(self) -> None:
-        yaml_lite.dump_checked({"todos": [{"id": "a"}]}, self.path)
+        yaml_lite.dump_checked({"todos": [{"id": "a"}]}, self.path, TOOL)
         self.assertEqual(yaml_lite.load(self.path), {"todos": [{"id": "a"}]})
         self.assertEqual(self.good().read_text(encoding="utf-8"), self.path.read_text(encoding="utf-8"))
 
@@ -61,24 +62,24 @@ class DumpCheckedTest(unittest.TestCase):
         legacy = self.root / "todos.yaml.good"
         legacy.write_text("n: 0\n", encoding="utf-8")
         self.assertEqual(yaml_lite.checked.readable_good_path(self.path), legacy)
-        yaml_lite.dump_checked({"n": 1}, self.path)
+        yaml_lite.dump_checked({"n": 1}, self.path, TOOL)
         self.assertFalse(legacy.exists())
         self.assertEqual(yaml_lite.checked.readable_good_path(self.path), self.good())
 
     def test_the_good_copy_is_the_newest_write(self) -> None:
-        yaml_lite.dump_checked({"n": 1}, self.path)
-        yaml_lite.dump_checked({"n": 2}, self.path)
+        yaml_lite.dump_checked({"n": 1}, self.path, TOOL)
+        yaml_lite.dump_checked({"n": 2}, self.path, TOOL)
         self.path.write_text("n: [unclosed\n", encoding="utf-8")
         self.assertEqual(yaml_lite.load(self.good()), {"n": 2})
-        yaml_lite.dump_checked({"n": 3}, self.path)
+        yaml_lite.dump_checked({"n": 3}, self.path, TOOL)
         self.assertEqual(yaml_lite.load(self.good()), {"n": 3})
         self.assertEqual(yaml_lite.load(self.path), {"n": 3})
 
     def test_a_parse_back_mismatch_leaves_the_target_and_the_good_copy_unchanged(self) -> None:
-        yaml_lite.dump_checked({"n": 1}, self.path)
+        yaml_lite.dump_checked({"n": 1}, self.path, TOOL)
         with mock.patch.object(yaml_lite.checked, "loads", return_value={"n": "other"}):
             with self.assertRaises(yaml_lite.YamlLiteError):
-                yaml_lite.dump_checked({"n": 2}, self.path)
+                yaml_lite.dump_checked({"n": 2}, self.path, TOOL)
         self.assertEqual(yaml_lite.load(self.path), {"n": 1})
         self.assertEqual(yaml_lite.load(self.good()), {"n": 1})
         self.assertEqual(sorted(p.name for p in self.root.iterdir()), ["todos.yaml"])
@@ -86,11 +87,11 @@ class DumpCheckedTest(unittest.TestCase):
     def test_a_temporary_file_that_does_not_parse_is_refused(self) -> None:
         with mock.patch.object(yaml_lite.checked, "loads", side_effect=yaml_lite.YamlLiteError("bad")):
             with self.assertRaises(yaml_lite.YamlLiteError):
-                yaml_lite.dump_checked({"n": 2}, self.path)
+                yaml_lite.dump_checked({"n": 2}, self.path, TOOL)
         self.assertFalse(self.path.exists())
 
     def test_concurrent_writers_lose_no_update_and_leave_a_good_copy(self) -> None:
-        yaml_lite.dump_checked({"start": 0}, self.path)
+        yaml_lite.dump_checked({"start": 0}, self.path, TOOL)
         procs = [subprocess.Popen([sys.executable, "-c", WRITER, str(LIB), str(self.path), "15", name])
                  for name in ("a", "b", "c")]
         for proc in procs:
