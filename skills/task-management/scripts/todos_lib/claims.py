@@ -94,7 +94,7 @@ def _operator(task: dict, status: str, env, config) -> list[str]:
     if named:
         raise ValueError(f"AGENT_FLEET_AGENT names {named!r}, which is not in the agents map; fix it or unset it "
                          "to act as the operator")
-    if env.get("HERDR_PANE_ID", "").strip() or env.get("HERDR_ENV") == "1" or _under_agents(config):
+    if fleet_config.inside_herdr(env) or _under_agents(config):
         raise ValueError("cannot tell which agent you are; set AGENT_FLEET_AGENT, run in your herdr pane, "
                          "or run from your agent folder")
     cli_tolerance.note_fix(sys.stderr, "no agent identity found; acting as the operator")

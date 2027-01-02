@@ -95,5 +95,15 @@ class HerdrPaneNameTest(unittest.TestCase):
             self.assertIsNone(caller.herdr_pane_name("p"))
 
 
+class InsideHerdrTests(unittest.TestCase):
+    def test_a_pane_id_or_herdr_env_one_is_inside(self) -> None:
+        self.assertTrue(fleet_config.inside_herdr({"HERDR_PANE_ID": "w:1"}))
+        self.assertTrue(fleet_config.inside_herdr({"HERDR_ENV": "1"}))
+
+    def test_nothing_set_or_blank_values_are_outside(self) -> None:
+        for env in ({}, {"HERDR_PANE_ID": " ", "HERDR_ENV": "0"}):
+            self.assertFalse(fleet_config.inside_herdr(env))
+
+
 if __name__ == "__main__":
     unittest.main()
