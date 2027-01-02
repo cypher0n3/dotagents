@@ -381,7 +381,8 @@ Two executables, `fleet_monitor.py` (the daemon, called `fleet-monitor` below) a
 - `fleet-monitor-policy`: CRUD for the policy file (show, get, set, unset, prompt, check); every knob documented in the policy schema; the daemon hot-reloads the policy at the next tick.
   `set` takes one or more KEY VALUE pairs in one call, applies them to one copy, validates once, and writes once, all or nothing.
   A single `set <key> <value>` and `set <key> --file <path>` stay as they are; `--file` still takes one key and multi-line values such as prompt templates.
-  An odd number of KEY VALUE arguments is a usage error.
+  A `KEY=VALUE` word in a key position reads as the pair `KEY VALUE`, split at the first `=`, with a Note.
+  A key left with no value is a usage error.
   Keys required together, such as `quartermaster` and `quartermaster_inbox`, are set in that one call, as Optional Hierarchy and Role Resolution states.
   `unset` takes one or more dotted keys, each a single setting, a whole section, or a list item addressed by index, such as `captains.1`, removes them in the order given from one copy, then validates once and writes once the way `set` does, all or nothing.
   It refuses with an `Error:` line, writing nothing, a key the schema marks required, a key under `budget.grants`, an operator-only budget key from inside a herdr pane, and any removal whose result fails validation, such as one half of a quartermaster pair; a pair is removed by naming both keys in one call.

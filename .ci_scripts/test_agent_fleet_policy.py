@@ -182,6 +182,25 @@ class PolicyCliTests(CliCase):
         self.assertEqual(path.read_text(encoding="utf-8"), before)
         self.assertEqual(self.cli("get", "tick_seconds")[1], "600\n")
 
+    def test_key_equals_value_reads_as_a_pair_with_a_note(self) -> None:
+        self.seed()
+        code, _, err = self.cli("set", "tick_seconds=120")
+        self.assertEqual(code, 0, err)
+        self.assertIn("Note: read tick_seconds=120 as tick_seconds 120", err)
+        self.assertEqual(self.cli("get", "tick_seconds")[1], "120\n")
+
+    def test_key_equals_value_splits_at_the_first_equals_and_mixes_with_pairs(self) -> None:
+        self.seed()
+        code, _, err = self.cli("set", "tick_seconds=a=b", "captains.0.name", "x=y")
+        self.assertNotIn("set takes KEY VALUE pairs", err)
+        self.assertIn("Note: read tick_seconds=a=b as tick_seconds a=b", err)
+
+    def test_a_trailing_key_with_no_value_is_still_a_usage_error(self) -> None:
+        self.seed()
+        code, _, err = self.cli("set", "tick_seconds=120", "captains.0.name")
+        self.assertEqual(code, 1)
+        self.assertIn("error: set takes KEY VALUE pairs", err)
+
     def test_a_failing_later_pair_leaves_the_file_untouched(self) -> None:
         self.seed()
         path = self.dir / "policy.yaml"

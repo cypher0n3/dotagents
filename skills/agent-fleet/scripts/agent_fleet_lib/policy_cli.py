@@ -302,10 +302,29 @@ def _preflight_set(store: PolicyStore, args: argparse.Namespace, edges: Io) -> N
     _meter_changes(policy, old, edges, tuple(key for key, _ in pairs))
 
 
-def _set_usage(parser: cli_tolerance.TolerantParser, args: argparse.Namespace) -> None:
+def _split_assignments(args: argparse.Namespace, err: TextIO) -> None:
+    """Read each KEY=VALUE in a key position as the pair KEY VALUE, splitting at the first =, with a Note."""
+    tokens = list(args.assignments)
+    split: list[str] = []
+    index = 0
+    while index < len(tokens):
+        key, equals, value = tokens[index].partition("=")
+        if equals and key:
+            cli_tolerance.note_fix(err, f"read {tokens[index]} as {key} {value}")
+            split.extend((key, value))
+            index += 1
+        else:
+            split.extend(tokens[index:index + 2])
+            index += 2
+    args.assignments = split
+
+
+def _set_usage(parser: cli_tolerance.TolerantParser, args: argparse.Namespace, err: TextIO) -> None:
     """Reject an odd assignment list, and --file combined with anything but one key."""
     if args.command != "set":
         return
+    if args.file is None:
+        _split_assignments(args, err)
     count = len(args.assignments)
     if args.file is not None and count != 1:
         parser.error("--file sets one key", EXIT_ERROR)
@@ -313,9 +332,9 @@ def _set_usage(parser: cli_tolerance.TolerantParser, args: argparse.Namespace) -
         parser.error("set takes KEY VALUE pairs", EXIT_ERROR)
 
 
-def _check_arguments(parser: cli_tolerance.TolerantParser, args: argparse.Namespace) -> None:
+def _check_arguments(parser: cli_tolerance.TolerantParser, args: argparse.Namespace, err: TextIO) -> None:
     """Report set usage errors and a notional-gate word error as usage errors, keeping exit code 1."""
-    _set_usage(parser, args)
+    _set_usage(parser, args, err)
     word_error = meter_cli.gate_word_error(args) if args.command == "notional-gate" else None
     if word_error:
         parser.error(word_error, EXIT_ERROR)
@@ -373,7 +392,7 @@ def main(argv: list[str], io: Io) -> int:
     parser = build_parser()
     args = cli_tolerance.parse(parser, argv)
     default_fleet(parser, args, io.env, io.err, EXIT_ERROR, cwd=io.cwd)
-    _check_arguments(parser, args)
+    _check_arguments(parser, args, io.err)
     cli_tolerance.arguments_checked()
     try:
         fleet = require_fleet(args.fleet, io.env, io.cwd)
