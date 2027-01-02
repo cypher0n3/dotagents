@@ -9,7 +9,6 @@ import functools
 import json
 import os
 import re
-import sys
 import unicodedata
 from pathlib import Path
 from typing import Any
@@ -23,10 +22,9 @@ from .exit_codes import (
     EXIT_INVALID_INPUT,
     EXIT_NOT_IN_HERDR,
     EXIT_TARGET_ERROR,
-    EXIT_USAGE_ERROR,
     EXIT_WORKING_REFUSED,
 )
-from .runner import HerdrError, HerdrRunner, list_agents, list_workspaces
+from .runner import HerdrError, HerdrRunner, list_agents
 from .address import FleetSelection, local_fleet, qualify
 
 _PROFILES_PATH = Path(__file__).parent.parent.parent / "assets" / "tui-profiles.json"
@@ -116,14 +114,10 @@ def resolve_target(
     if "@" not in target:
         _fleet_address(runner, target, own_pane, selection, dry_run)  # rejects a bare lane name before Herdr I/O
     everyone = list_agents(runner)
-    listed, labels = _listed_workspaces(runner, target, selection)
-    _refuse_duplicate(everyone, listed, target)
     bare, agents = target, everyone
     if "@" in target:
         bare, agents = qualify(runner, target, everyone, selection)
         _fleet_address(runner, target, own_pane, selection, dry_run)
-    if "@" not in target:
-        agents = _prefer_listed(agents, listed, labels, bare)
     if not agents:
         if "@" in target:
             raise SendError(EXIT_TARGET_ERROR, f"Target '{target}' not found", "target_missing")
@@ -145,57 +139,6 @@ def resolve_target(
     _validate_resolved_target(pane_id, agent_kind, expect_kind, own_pane)
 
     return pane_id, name, agent_kind
-
-
-def _listed_workspaces(runner, target: str, fleet: FleetSelection) -> tuple[dict[str, str], dict[str, str]]:
-    """Return the fleet's listed workspaces by ID and every workspace's label by ID; none without a `workspaces` list.
-
-    A pane ID, or an address to another fleet, is not looked up by the fleet's list.
-    """
-    if ":" in target:
-        return {}, {}
-    try:
-        config = fleet.config
-    except fleet_config.FleetConfigError as error:
-        raise SendError(EXIT_INVALID_INPUT, str(error)) from error
-    label = target.partition("@")[2]
-    if not config.workspaces or (label and label.casefold() != str(config.fleet or config.fleet_name).casefold()):
-        return {}, {}
-    rows = list_workspaces(runner)
-    listed, _ = fleet_config.resolve_labels(config.workspaces, rows)
-    return listed, {fleet_config.workspace_id(row): str(row.get("label") or "") for row in rows}
-
-
-def _refuse_duplicate(agents: list[dict], listed: dict[str, str], target: str) -> None:
-    """Refuse with a usage error naming the workspaces when the target name has two seats in the listed ones."""
-    name = target.partition("@")[0]
-    try:
-        fleet_config.refuse_duplicate(agents, listed, name)
-    except fleet_config.DuplicateSeatError as error:
-        raise SendError(EXIT_USAGE_ERROR, str(error)) from error
-    inside = [seat for seat in agents if _named_in(seat, name, listed)]
-    if len(inside) > 1:
-        raise SendError(EXIT_USAGE_ERROR, f"agent {name} has {len(inside)} seats in workspace "
-                                          f"{listed[fleet_config.workspace_of(inside[0])]}; rename one")
-
-
-def _named_in(seat: dict, name: str, listed: dict[str, str]) -> bool:
-    """Return whether the seat carries the name, ignoring case, in one of the listed workspaces."""
-    return str(seat.get("name") or "").casefold() == name.casefold() and fleet_config.workspace_of(seat) in listed
-
-
-def _prefer_listed(agents: list[dict], listed: dict[str, str], labels: dict[str, str], name: str) -> list[dict]:
-    """Keep the one seat named in a listed workspace over namesakes elsewhere, noting each one passed over."""
-    inside = [seat for seat in agents if _named_in(seat, name, listed)]
-    passed = [seat for seat in agents if str(seat.get("name") or "").casefold() == name.casefold()
-              and seat not in inside]
-    if not inside or not passed:
-        return agents
-    places = [f"{seat['name']} in {labels.get(fleet_config.workspace_of(seat)) or fleet_config.workspace_of(seat)}"
-              for seat in passed]
-    print(f"Note: sent to {inside[0]['name']} in {listed[fleet_config.workspace_of(inside[0])]}; "
-          f"passed over {', '.join(places)}", file=sys.stderr)
-    return [seat for seat in agents if seat not in passed]
 
 
 def get_agent_snapshot(runner: HerdrRunner, pane_id: str) -> dict[str, Any]:

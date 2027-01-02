@@ -231,52 +231,12 @@ class SendAcrossWorkspacesTests(ReaderCase):
             self.resolve(self.herdr(self.seat("w3")), "Ada@home")
         self.assertEqual(caught.exception.reason, "target_missing")
 
-    def test_a_name_in_two_listed_workspaces_is_a_usage_error_naming_both(self):
-        home = str(self.load().home("Ada"))
-        for cwd in (None, home):
-            herdr = self.herdr(self.seat("w1", cwd=cwd), self.seat("w2"))
-            for target in ("Ada", "Ada@home"):
-                with self.subTest(target=target, in_home=cwd is not None):
-                    with self.assertRaises(SendError) as caught:
-                        self.resolve(herdr, target)
-                    self.assertEqual(caught.exception.exit_code, 2)
-                    self.assertRegex(caught.exception.message, "home.*home-workers")
-
-    def test_a_duplicate_in_the_listed_workspaces_is_not_hidden_by_another_fleet_address(self):
-        herdr = self.herdr(self.seat("w1"), self.seat("w2"), self.seat("w3"))
-        self.assertEqual(self.resolve(herdr, "Ada@elsewhere"), ("w3:p1", "Ada", "codex"))
-
-    def test_one_listed_match_wins_over_namesakes_elsewhere_with_a_note(self):
-        herdr = self.herdr(self.seat("w2"), self.seat("w3"))
-        with mock.patch("sys.stderr", new_callable=io.StringIO) as err:
-            self.assertEqual(self.resolve(herdr), ("w2:p1", "Ada", "codex"))
-        self.assertIn("Note: sent to Ada in home-workers; passed over Ada in elsewhere\n", err.getvalue())
-
     def test_namesakes_among_unlisted_workspaces_stay_the_existing_ambiguity(self):
         herdr = self.herdr(self.seat("w3"), self.seat("w4"))
         with self.assertRaises(SendError) as caught:
             self.resolve(herdr)
         self.assertEqual(caught.exception.exit_code, 13)
         self.assertIn("be more specific", caught.exception.message)
-
-    def test_two_seats_with_the_name_in_one_listed_workspace_are_a_usage_error(self):
-        herdr = self.herdr(self.seat("w1"), self.seat("w1", pane="p2"))
-        for target in ("Ada", "Ada@home"):
-            with self.subTest(target=target), self.assertRaises(SendError) as caught:
-                self.resolve(herdr, target)
-            self.assertEqual(caught.exception.exit_code, 2)
-            self.assertIn("workspace home", caught.exception.message)
-
-    def test_a_case_variant_namesake_elsewhere_is_passed_over_not_an_error(self):
-        herdr = self.herdr(self.seat("w1"), self.seat("w3", "ADA"))
-        with mock.patch("sys.stderr", new_callable=io.StringIO) as err:
-            self.assertEqual(self.resolve(herdr), ("w1:p1", "Ada", "codex"))
-        self.assertIn("Note: sent to Ada in home; passed over ADA in elsewhere\n", err.getvalue())
-
-    def test_a_single_match_prints_no_note(self):
-        with mock.patch("sys.stderr", new_callable=io.StringIO) as err:
-            self.assertEqual(self.resolve(self.herdr(self.seat("w1"))), ("w1:p1", "Ada", "codex"))
-        self.assertNotIn("passed over", err.getvalue())
 
 
 class BareLaneTests(ReaderCase):

@@ -293,9 +293,7 @@ Setup, the agent check, and `herdr_send.py` resolve each label through `herdr wo
 
 - Setup and the agent check register detected agents from every resolved workspace, as [Detected Agents](#detected-agents) says, and list unregistered seats of every one as the fleet's ([Seat Scope](fleet-setup-check.md#seat-scope)).
 - `herdr_send.py` finds a target name among the live agents of every server workspace, and `name@fleet` restricts it to the listed workspaces of that fleet.
-  Before any other step, including the shortcut for a seat in its configured home, it checks every seat with the name in the listed workspaces: a name on two seats in the listed workspaces, in two workspaces or twice in one, ephemeral names included, is refused with a usage error (exit 2) that names the workspaces, for the bare name and for `name@fleet` alike.
-  A bare name with exactly one match in the listed workspaces and namesakes in unlisted ones, whatever their letter case, goes to the listed seat, and the send prints `Note: sent to <name> in <workspace>; passed over <name> in <workspace>` naming each namesake passed over.
-  With no match in the listed workspaces the existing rule holds, including exit 13 for several unlisted matches.
+  It relies on herdr keeping live agent names unique and does not check for duplicates; several matches for a name end in exit 13.
 - The daemon's captain lookup keeps its own per-captain workspace settings, which [Captain Workspace Lists](#captain-workspace-lists) defines.
 
 ### Captain Workspace Lists
