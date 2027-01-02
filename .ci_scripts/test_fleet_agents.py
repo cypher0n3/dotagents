@@ -160,7 +160,7 @@ class WriteTests(EntryCase):
         self.assertIn('agents unset Implementer role old="captain" new=absent', self.log_lines()[-1])
         before = self.path.read_bytes()
         code, _out, err = self.command("entry", "unset", "Implementer", "role")
-        self.assertEqual(code, 1)
+        self.assertEqual(code, 0, err)
         self.assertIn("has no role", err)
         self.assertEqual(self.path.read_bytes(), before)
 
@@ -331,8 +331,6 @@ class WriteTests(EntryCase):
         before = self.path.read_bytes()
         cases = (
             (("entry", "set", "Implementer", "args"), ("--arg", "entry unset Implementer args")),
-            (("entry", "set", "Implementer", "args", "--foo bar"), ("--arg", "entry set Implementer args --arg")),
-            (("entry", "set", "Implementer", "args", "example-flag"), ("--arg",)),
             (("entry", "set", "Implementer", "purpose", "Writes more.", "--arg", "--model"), ("--arg",)),
         )
         for argv, fragments in cases:

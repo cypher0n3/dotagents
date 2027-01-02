@@ -261,7 +261,7 @@ The fields are:
   The word after `--arg` is that flag's value, including a word that starts with a dash, and `--arg=VALUE` is the same value.
   `entry set NAME args` with no `--arg` is a usage error that names `--arg` and `entry unset NAME args`.
   `--arg` on any other key is a usage error.
-  A positional value for `args` is refused, and the error shows the `--arg` form.
+  A positional value after `entry set NAME args` reads as `--arg VALUE`, with a Note.
   `entry unset NAME args` removes the list.
 - `lane`: an optional string naming the lane, validated by [Lane Validation](#lane-validation).
 - `lifetime`: `persistent` by default or `on-call`, under [Lifetime](fleet-roles.md#lifetime).
@@ -474,7 +474,9 @@ Any other placeholder in a template is a configuration error that names the temp
 - `entry validate` runs the checks in [Schema File](#schema-file) and changes nothing.
 - `entry rename OLD NEW [--dry-run]` renames an agent everywhere it is named, as [Renaming an Agent](#renaming-an-agent) describes.
 
-`entry add` refuses a name that exists and names `entry set`.
+`entry add` of a name that exists with the same values changes nothing, prints a Note, and exits 0; with other values it is an error that names the differing keys and `entry set`.
+`entry unset` of a key the entry does not have changes nothing, prints a Note, and exits 0; a required key is still refused.
+An unknown key on `entry set` or `entry unset` is corrected when one key is close, with a Note; otherwise the error lists the valid keys.
 The other entry commands that name one agent refuse an unknown name and list the known ones.
 Each change is validated before an atomic write, so an invalid change leaves the file as it was, and comments and keys the change does not touch are kept (R-FLEET-136).
 `entry set` of `args` replaces that list and does not append to it.

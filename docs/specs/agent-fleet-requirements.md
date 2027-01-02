@@ -1193,7 +1193,9 @@ Rules that need another file, or a comparison between keys, SHALL be checked in 
 `skills/agent-fleet/scripts/fleet_agents.py` SHALL create, read, update, and delete `agents` entries, SHALL print YAML, and SHALL accept agent names in any case.
 `entry list` SHALL accept `--captain NAME`, and `entry list` and `entry show` SHALL include each entry's resolved home and inbox paths.
 `entry add` SHALL take the name, `--purpose`, and `--kind`, and MAY take `--model`, `--effort`, `--backend`, `--captain`, `--seat-dir`, `--lane`, and repeatable `--arg VALUE`.
-`entry add` SHALL refuse a name that already exists and SHALL name `entry set`.
+`entry add` of a name that already exists with the same values SHALL change nothing, print a Note, and exit 0; with other values it SHALL be an error that names the differing keys and `entry set`.
+`entry unset` of a key the entry does not have SHALL change nothing, print a Note, and exit 0.
+An unknown key on `entry set` or `entry unset` SHALL be corrected when one key is close, with a Note, and otherwise SHALL be an error that lists the valid keys.
 `entry set`, `entry unset`, `entry remove`, and `entry show` SHALL refuse an unknown name and SHALL list the known names.
 `entry remove` SHALL delete the entry only, and SHALL leave the agent, its home, and its inbox in place.
 `entry set NAME KEY VALUE` SHALL set one string-valued key.
@@ -1201,7 +1203,7 @@ Rules that need another file, or a comparison between keys, SHALL be checked in 
 The word after `--arg` SHALL be that flag's value, including a word that starts with a dash, and `--arg=VALUE` SHALL mean the same value.
 `entry set NAME args` with no `--arg` SHALL be a usage error that names `--arg` and `entry unset NAME args`.
 `--arg` on any other key SHALL be a usage error.
-A positional value for `args` SHALL be refused, and the error SHALL show the `--arg` form.
+A positional value after `entry set NAME args` SHALL read as `--arg VALUE`, with a Note.
 `entry unset NAME args` SHALL remove the list.
 
 ### R-FLEET-129: Purpose Stays Short

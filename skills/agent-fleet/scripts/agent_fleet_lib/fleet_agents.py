@@ -31,6 +31,10 @@ LIST_KEY = "args"
 _OPTIONS_WITH_VALUE = {"--fleet", "--fleet-name"}
 
 
+class _Unchanged(Exception):
+    """A change that leaves the file as it is; raised inside the write lock, before anything is written."""
+
+
 @dataclass
 class Io:
     """Process edges, injected for tests."""
@@ -63,16 +67,18 @@ def main(argv: list[str], io: Io) -> int:
     """Run one entry or agent command."""
     prepared, rejected = _prepare_argv(list(argv))
     args = cli_tolerance.parse(_parser(), prepared)
-    if args.group == "entry":
-        if hasattr(args, "key"):
-            args.key = fleet_terms.key(args.key)
-        if hasattr(args, "role"):
-            args.role = fleet_terms.role(args.role)
-        if args.entry_command == "set" and args.key == "role":
-            args.value = fleet_terms.role(args.value)
-    _check_arguments(io, args, rejected)
-    cli_tolerance.arguments_checked()
     try:
+        if args.group == "entry":
+            if hasattr(args, "key"):
+                args.key = _known_key(io, fleet_terms.key(args.key))
+            if hasattr(args, "role"):
+                args.role = fleet_terms.role(args.role)
+            if args.entry_command == "set" and args.key == "role":
+                args.value = fleet_terms.role(args.value)
+            if args.entry_command == "set":
+                _positional_args_as_flags(io, args, rejected)
+        _check_arguments(io, args)
+        cli_tolerance.arguments_checked()
         if args.group == "fleet":
             fleet_rename.run(io, args, _entry_api())
             return 0
@@ -87,14 +93,34 @@ def main(argv: list[str], io: Io) -> int:
     return 0
 
 
-def _check_arguments(io: Io, args, rejected: list[str]) -> None:
+def _known_key(io: Io, key: str) -> str:
+    """Return the entry key that key names, noting a slip; an unknown key lists the valid keys."""
+    keys = (*VALUE_KEYS, LIST_KEY)
+    try:
+        found = cli_tolerance.correct_choice(key, keys, io.err, "key")
+    except ValueError as error:
+        raise FleetError(str(error)) from error
+    if found is None:
+        raise FleetError(f"unknown key {key!r}; valid keys: {', '.join(keys)}")
+    return found
+
+
+def _positional_args_as_flags(io: Io, args, rejected: list[str]) -> None:
+    """Read the values given after `set NAME args` as --arg values, noting the change."""
+    values = [*rejected, *([args.value] if args.key == LIST_KEY and args.value is not None else [])]
+    if not values:
+        return
+    args.arg = [*(args.arg or []), *values]
+    args.value = None
+    cli_tolerance.note_fix(io.err, f"read the values after args as --arg {' --arg '.join(map(repr, values))}")
+
+
+def _check_arguments(io: Io, args) -> None:
     """Report the usage errors that need no file, before a batch runs any operation."""
     if args.group == "agent":
         agent_run.check_arguments(io, args, _usage)
     if args.group != "entry":
         return
-    if rejected:
-        _usage(io, f"a positional value for args is ambiguous; use entry set {args.name} args --arg VALUE")
     if args.entry_command == "set":
         _check_set(io, args)
 
@@ -103,8 +129,6 @@ def _check_set(io: Io, args) -> None:
     if args.arg and args.key != LIST_KEY:
         _usage(io, f"--arg applies only to args; entry set {args.name} {args.key} takes one VALUE")
     if args.key == LIST_KEY:
-        if args.value is not None:
-            _usage(io, f"a positional value for args is ambiguous; use entry set {args.name} args --arg VALUE")
         if not args.arg:
             _usage(io, f"entry set {args.name} args needs --arg VALUE; entry unset {args.name} args removes the list")
     elif args.key in VALUE_KEYS and args.value is None:
@@ -306,8 +330,13 @@ def _add(io: Io, args, fleet: str) -> None:
         fields[LIST_KEY] = list(args.arg)
 
     def change(entries: dict) -> tuple[object, object]:
-        if unique_named(entries, args.name, error=FleetError) is not None:
-            raise FleetError(f"agent {args.name!r} already exists; use entry set")
+        existing = unique_named(entries, args.name, error=FleetError)
+        if existing is not None:
+            differing = [key for key in (*fields, *entries[existing]) if entries[existing].get(key) != fields.get(key)]
+            if not differing:
+                raise _Unchanged(f"agent {existing} already exists with these values; nothing to add")
+            raise FleetError(f"agent {args.name!r} already exists with other values for "
+                             f"{', '.join(dict.fromkeys(differing))}; use entry set")
         entries[args.name] = fields
         return None, dict(fields)
 
@@ -319,8 +348,6 @@ def _set(io: Io, args, fleet: str) -> None:
     if args.key == LIST_KEY:
         _assign(io, fleet, args, list(args.arg))
         return
-    if args.key not in VALUE_KEYS:
-        raise FleetError(f"unknown key {args.key!r}")
     _assign(io, fleet, args, _metadata_value(args.key, args.value))
 
 
@@ -347,13 +374,10 @@ def _assign(io: Io, fleet: str, args, value: object) -> None:
 
 
 def _unset(io: Io, args, fleet: str) -> None:
-    if args.key not in (*VALUE_KEYS, LIST_KEY):
-        raise FleetError(f"unknown key {args.key!r}")
-
     def change(entries: dict) -> tuple[object, object]:
         key = _find(entries, args.name)
         if args.key not in entries[key]:
-            raise FleetError(f"{key} has no {args.key}")
+            raise _Unchanged(f"{key} has no {args.key}; nothing to remove")
         old = entries[key].pop(args.key)
         return old, None
 
@@ -413,7 +437,11 @@ def _commit(io: Io, fleet: str, action: str, name: str, change: Callable[[dict],
         _append(io, fleet, f"agents {subject} old={_span(old)} new={_span(new)}")
         _emit(io, {"action": action, "name": name})
 
-    _write(io, fleet, change, written=written)
+    try:
+        _write(io, fleet, change, written=written)
+    except _Unchanged as unchanged:
+        cli_tolerance.note_fix(io.err, str(unchanged))
+        _emit(io, {"action": action, "name": name, "result": "unchanged"})
 
 
 def _write(io: Io, fleet: str, change: Callable[[dict], tuple[object, object]], *, dry_run: bool = False,
