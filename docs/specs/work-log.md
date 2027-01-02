@@ -178,6 +178,7 @@ Traces To: R-WORKLOG-001, R-WORKLOG-003, R-WORKLOG-005, R-WORKLOG-006, R-WORKLOG
 Every command accepts `--root PATH`, `--config PATH`, and `--fleet`, before or after the command name.
 The switch synonyms, case-insensitive enumerated values, and derived defaults are those of [Tolerant CLI](cli-tolerance.md).
 A command that changes a file validates the result and writes nothing when validation fails.
+A `Note:` line for a repaired input is printed only once the command has succeeded, so a failed command prints none.
 There is no `init`: `add` creates today's folder and file.
 
 - `add TITLE --kind KIND [--body TEXT] [--task ID] [--repo NAME ...] [--ref TEXT ...] [--key KEY] [--agent NAME]` adds an entry to today's file and prints its citation, and `created: true` or, for a repeated key or request, `created: false` with the existing citation.

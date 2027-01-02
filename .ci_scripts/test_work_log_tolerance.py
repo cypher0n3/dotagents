@@ -50,6 +50,27 @@ class DaySwitchTests(WorkLogTestCase):
         self.assertIn(f"Note: swapped --from and --to: read {YESTERDAY} to {DAY}", err)
 
 
+class ExportDaySwitchTests(WorkLogTestCase):
+    def setUp(self) -> None:
+        super().setUp()
+        self.add("Yesterday's", now=NOW - timedelta(days=1))
+        self.add("Today's")
+
+    def test_export_to_alone_reads_that_one_day_with_a_note(self) -> None:
+        code, out, err = self.run_cli("export", "--to", YESTERDAY)
+        self.assertEqual(code, 0, err)
+        self.assertIn("Yesterday's", out)
+        self.assertNotIn("Today's", out)
+        self.assertIn(f"Note: defaulted --from to {YESTERDAY}", err)
+
+    def test_export_reversed_range_is_swapped_with_a_note(self) -> None:
+        code, out, err = self.run_cli("export", "--from", DAY, "--to", YESTERDAY)
+        self.assertEqual(code, 0, err)
+        self.assertIn("Yesterday's", out)
+        self.assertIn("Today's", out)
+        self.assertIn("Note: swapped --from and --to", err)
+
+
 class HistoryInputTests(WorkLogTestCase):
     def history(self, date: str, *extra: str) -> tuple[int, str]:
         code, _, err = self.run_cli("add-history", date, "Old", "--kind", "done", "--agent", "coder", *extra)
@@ -70,6 +91,12 @@ class HistoryInputTests(WorkLogTestCase):
         self.assertEqual(code, 0, err)
         self.assertIn("Note: ignored @usnyc", err)
         self.assertEqual(self.created(), "2026-11-03T00:00:00-05:00")
+
+    def test_no_note_is_printed_when_the_command_fails(self) -> None:
+        code, _, err = self.run_cli("add-history", "2026-12-18@usnyc", "Old", "--kind", "done", "--agent", "coder",
+                                    "--time", "905")
+        self.assertEqual(code, 1)
+        self.assertNotIn("Note:", err)
 
     def test_a_future_day_is_still_refused_with_a_remedy(self) -> None:
         self.fails("add-history", "2026-12-18", "Old", "--kind", "done", "--agent", "coder",
@@ -112,6 +139,12 @@ class AppendTests(WorkLogTestCase):
         code, _, err = self.run_cli("append", "1", "--text", "x", "--agent", "a", now=NOW - timedelta(minutes=1))
         self.assertEqual(code, 0, err)
         self.assertIn("Note: the clock is behind the entry's last time", err)
+        self.assertEqual(self.day_file()["entries"][0]["appends"][0]["at"], "2026-12-17T09:30:00-05:00")
+
+    def test_a_clock_exactly_24_hours_behind_is_clamped(self) -> None:
+        self.add()
+        code, _, err = self.run_cli("append", f"{DAY}:1", "--text", "x", "--agent", "a", now=NOW - timedelta(hours=24))
+        self.assertEqual(code, 0, err)
         self.assertEqual(self.day_file()["entries"][0]["appends"][0]["at"], "2026-12-17T09:30:00-05:00")
 
     def test_a_clock_far_behind_is_refused_with_a_remedy(self) -> None:
