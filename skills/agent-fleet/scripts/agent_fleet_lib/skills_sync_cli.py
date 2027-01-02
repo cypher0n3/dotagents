@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from pathlib import Path
@@ -11,6 +12,8 @@ from . import cli_tolerance, skills_sync_run
 from .errors import EXIT_ERROR, FleetError
 from .hygiene import GitRunner
 from .skills_sync import Job, Scheduler, SchedulerRunner, behind, is_clone, pull, standalone_at, target
+
+_CLOCK = re.compile(r"(\d{1,2}):?(\d{2})")
 
 
 @dataclass
@@ -54,6 +57,17 @@ def _sync(io: Io) -> None:
                         "scheduled", install_unmoved=True)
 
 
+def _repaired_time(text: str, err: TextIO) -> str:
+    """Return text with a missing leading zero or colon restored, noting the change; any other text passes on."""
+    found = _CLOCK.fullmatch(text.strip())
+    if found is None:
+        return text
+    value = f"{int(found[1]):02d}:{found[2]}"
+    if value != text:
+        cli_tolerance.note_fix(err, f"read {text} as {value}")
+    return value
+
+
 def _run(args, io: Io) -> None:
     """Run one command; a failure raises FleetError."""
     if args.command == "pull" and args.install:
@@ -72,7 +86,10 @@ def _run(args, io: Io) -> None:
             print(goal.warning, file=io.err)
         print(f"{behind(io.git, io.checkout, goal)} commit(s) behind {goal.ref} as last fetched", file=io.out)
         return
-    at = args.at or (standalone_at(io.checkout, io.system, io.env) if args.command == "install" else "")
+    if args.at:
+        at = _repaired_time(args.at, io.err)
+    else:
+        at = standalone_at(io.checkout, io.system, io.env) if args.command == "install" else ""
     job = Job(Scheduler(io.system, io.env, io.checkout), at, io.python, io.scheduler_run, io.uid)
     if args.command == "install":
         job.install(io.out, args.dry_run)

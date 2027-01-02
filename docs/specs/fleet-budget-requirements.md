@@ -20,6 +20,7 @@ Rationale: Pacing rules kept as comments in a hand-edited file, in notes, and in
 ### R-FLEET-102: A Record Carries the Operator's Words
 
 A record SHALL carry, as its source, the operator's words and the date they were given, verbatim, or SHALL be marked as the quartermaster's own call.
+The source date SHALL accept `today`, `yesterday`, and a timestamp cut to its date, each with a Note.
 The quartermaster's own call SHALL be allowed only for a hold, a cost hint, a grant on a pool that is not a money pool, and a target, ceiling, or today's target that moves the line by no more than the small-adjustment limit of R-FLEET-031.
 
 Rationale: The operator relays rules and does not edit budget configuration, so the quoted words are the evidence, and a small call needs no quotation.

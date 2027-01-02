@@ -44,6 +44,11 @@ def main(argv: list[str], io: Io) -> int:
     default_fleet(parser, args, io.env, io.err, EXIT_ERROR)
     cli_tolerance.arguments_checked()
     given = cli_tolerance.read_escaped_breaks("TEXT", args.text, io.err)
+    try:
+        given = cli_tolerance.clean_text(given, io.err, "TEXT")
+    except ValueError as error:
+        print(f"Error: {error}", file=io.err)
+        return EXIT_ERROR
     text = cli_tolerance.fold_breaks(given)
     if text != given:
         cli_tolerance.note_fix(io.err, 'folded line breaks in TEXT into " / "')

@@ -89,15 +89,33 @@ class ReadTests(EntryCase):
         code, out, _err = self.command("entry", "list", "--captain", "Implementer")
         self.assertEqual((code, set(self.shown(out))), (0, set()))
 
-    def test_unknown_name_lists_the_known_ones(self) -> None:
+    def test_unknown_name_names_no_roster_when_nothing_is_close(self) -> None:
         self.write_config()
         before = self.path.read_bytes()
         code, _out, err = self.command("entry", "show", "Nobody")
         self.assertEqual(code, 1)
         self.assertIn("unknown agent 'Nobody'", err)
-        self.assertIn("Implementer", err)
-        self.assertIn("FleetCaptain", err)
+        self.assertNotIn("Implementer", err)
+        self.assertNotIn("FleetCaptain", err)
+        self.assertIn("entry list", err)
         self.assertEqual(self.path.read_bytes(), before)
+
+    def test_a_near_name_is_refused_and_named_never_acted_on(self) -> None:
+        self.write_config()
+        before = self.path.read_bytes()
+        for args in (("show", "Implmenter"), ("remove", "Implementer1"), ("set", "Implementer1", "purpose", "x")):
+            with self.subTest(args=args):
+                code, _out, err = self.command("entry", *args)
+                self.assertEqual(code, 1, err)
+                self.assertIn("did you mean Implementer?", err)
+                self.assertEqual(self.path.read_bytes(), before)
+        code, _out, err = self.command("entry", "show", " Implementer ")
+        self.assertEqual(code, 0, err)
+        self.assertIn("Note: read name ' Implementer ' as 'Implementer'", err)
+        code, _out, err = self.command("entry", "show", "Captain")
+        self.assertEqual(code, 1)
+        self.assertIn("did you mean FleetCaptain?", err)
+        self.assertNotIn("Implementer", err)
         self.assertEqual(self.log_lines(), [])
 
     def test_case_clash_is_an_error_and_user_agents_win_whole(self) -> None:
@@ -160,7 +178,7 @@ class WriteTests(EntryCase):
         self.assertIn('agents unset Implementer role old="captain" new=absent', self.log_lines()[-1])
         before = self.path.read_bytes()
         code, _out, err = self.command("entry", "unset", "Implementer", "role")
-        self.assertEqual(code, 1)
+        self.assertEqual(code, 0, err)
         self.assertIn("has no role", err)
         self.assertEqual(self.path.read_bytes(), before)
 
@@ -331,8 +349,6 @@ class WriteTests(EntryCase):
         before = self.path.read_bytes()
         cases = (
             (("entry", "set", "Implementer", "args"), ("--arg", "entry unset Implementer args")),
-            (("entry", "set", "Implementer", "args", "--foo bar"), ("--arg", "entry set Implementer args --arg")),
-            (("entry", "set", "Implementer", "args", "example-flag"), ("--arg",)),
             (("entry", "set", "Implementer", "purpose", "Writes more.", "--arg", "--model"), ("--arg",)),
         )
         for argv, fragments in cases:

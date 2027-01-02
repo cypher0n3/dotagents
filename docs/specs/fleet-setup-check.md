@@ -239,7 +239,7 @@ skills_sync.py uninstall [--dry-run]
   macOS gets `~/Library/LaunchAgents/com.dotagents.skills-sync.<id>.plist`, loaded with `launchctl bootstrap gui/<uid>`, logging to `~/Library/Logs/dotagents-skills-sync.<id>.log`.
   Linux gets `dotagents-skills-sync-<id>.service` and `.timer` under `${XDG_CONFIG_HOME:-~/.config}/systemd/user/`, with `Persistent=true`, enabled with `systemctl --user enable --now`.
   `<id>` is the first 12 hex digits of the SHA-1 of the checkout's absolute path.
-  The job runs `skills_sync.py pull --install` with the Python interpreter and the `PATH` of the shell that installed it, daily at `--at`; a time that is not a 24-hour `HH:MM` fails before anything is written.
+  The job runs `skills_sync.py pull --install` with the Python interpreter and the `PATH` of the shell that installed it, daily at `--at`; `--at` reads `9:30` and `0930` as `09:30` with a Note; a time that is not a 24-hour `HH:MM` after that fails before anything is written.
   Without `--at`, the time is the standalone captain's default from [Fleet Roles](fleet-roles.md): 30 minutes after the daily private fork sync, else `05:00`.
   `install` replaces its own files, and any other system fails with a message to schedule `skills_sync.py pull` by hand.
 - `uninstall` stops the job and removes only the files `install` writes.

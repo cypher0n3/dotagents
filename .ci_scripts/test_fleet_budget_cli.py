@@ -233,7 +233,7 @@ class BudgetCliTests(GrantCase):
 
     def test_bad_sources_dates_times_scopes_and_no_readable_reset(self):
         cases = (("target", "pro", "1", "--source-date", "2026-12-12"),
-                 ("target", "pro", "1", "--source", "words", "--source-date", "yesterday"),
+                 ("target", "pro", "1", "--source", "words", "--source-date", "tomorrow"),
                  ("target", "pro", "1", "--source", ""),
                  ("target", "pro", "1", "--due", "start+95m"),
                  ("target", "pro", "1", "--due", "tomorrow"),
@@ -250,12 +250,46 @@ class BudgetCliTests(GrantCase):
             self.assertEqual(code, 1, (args, err))
         self.assertEqual(self.saved(), [])
 
+    def add_dated(self, source_date):
+        return self.command("add", "target", "pro", "1", "--source", "words", "--source-date", source_date)
+
+    def test_source_date_today_and_yesterday_read_as_dates_with_a_note(self):
+        for word, day in (("today", "2026-12-12"), ("Yesterday", "2026-12-11")):
+            with self.subTest(word=word):
+                code, _, err = self.add_dated(word)
+                self.assertEqual(code, 0, err)
+                self.assertIn(f"Note: read --source-date {word} as {day}", err)
+                self.assertEqual(self.saved()[-1]["source"]["date"], day)
+
+    def test_source_date_timestamp_is_cut_to_its_date_with_a_note(self):
+        code, _, err = self.add_dated("2026-12-10T08:30:00Z")
+        self.assertEqual(code, 0, err)
+        self.assertIn("Note: read --source-date 2026-12-10T08:30:00Z as 2026-12-10", err)
+        self.assertEqual(self.saved()[-1]["source"]["date"], "2026-12-10")
+
+    def test_source_date_other_words_are_refused_with_the_form(self):
+        for bad in ("tomorrow", "2026-12-99", "last week"):
+            with self.subTest(bad=bad):
+                code, _, err = self.add_dated(bad)
+                self.assertEqual(code, 1)
+                self.assertIn("YYYY-MM-DD", err)
+        self.assertEqual(self.saved(), [])
+
     def test_escaped_source_breaks_and_default_day(self):
         code, _, err = self.command("add", "day-target", "pro", "60", "--source", r"one\ntwo")
         self.assertEqual(code, 0, err)
         self.assertEqual(self.saved()[0]["source"]["text"], "one / two")
         self.assertEqual(self.saved()[0]["day"], "2026-12-12")
         self.assertIn("defaulted --day", err)
+
+    def test_source_reads_odd_spaces_and_refuses_control_characters(self):
+        code, _, err = self.command("add", "day-target", "pro", "60", "--source", "one\u00a0two\u200b")
+        self.assertEqual(code, 0, err)
+        self.assertEqual(self.saved()[0]["source"]["text"], "one two")
+        self.assertIn("Note: read non-breaking and other space characters in --source as spaces", err)
+        code, _, err = self.command("add", "day-target", "pro", "61", "--source", "one\x1btwo")
+        self.assertEqual(code, 1)
+        self.assertIn("U+001B", err)
 
     def test_time_normalization_notes_and_argument_examples(self):
         code, _, err = self.command("add", "target", "pro", "101", "--due", "2026-12-13 12:00-05:00")

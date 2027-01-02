@@ -9,7 +9,7 @@ import subprocess
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 
-from fleet_config import unique_named
+from fleet_config import inside_herdr, unique_named
 
 from . import server_instance as instances
 from .bounded import run_bounded
@@ -71,7 +71,7 @@ def caller_pane(env: Mapping[str, str]) -> str:
 
 def inside(env: Mapping[str, str]) -> bool:
     """Return whether the caller runs inside a herdr pane: a pane ID is set or HERDR_ENV is 1 (Agent Mail)."""
-    return bool(caller_pane(env)) or env.get("HERDR_ENV") == "1"
+    return inside_herdr(env)
 
 
 def seat_on(found: list[Seat], pane: str) -> Seat | None:
