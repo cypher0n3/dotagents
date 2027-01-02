@@ -17,8 +17,7 @@ APPEND_KINDS = ("result", "landed", "note")
 _CITATION = re.compile(r"(?:(?P<date>\d{4}-\d{2}-\d{2})(?:@(?P<code>[a-z0-9]+))?:)?(?P<number>\d+)")
 _DAY = re.compile(r"(?P<date>\d{4}-\d{2}-\d{2}|today|yesterday)(?:@(?P<code>[a-z0-9]+))?")
 _CONTENT = ("kind", "title", "body", "agent", "task", "repos", "refs", "historical")
-_HISTORY_DATE = re.compile(r"\d{4}-\d{2}-\d{2}")
-_HISTORY_TIME = re.compile(r"([01]\d|2[0-3]):[0-5]\d")
+_HISTORY_TIME = re.compile(r"(?P<hour>\d{1,2}):?(?P<minute>[0-5]\d)")
 
 
 @dataclass(frozen=True)
@@ -77,27 +76,15 @@ def _real_date(value: str, text: str) -> None:
     try:
         Date.fromisoformat(value)
     except ValueError as error:
-        raise ArgumentError(f"invalid date {text!r}: {error}") from error
-
-
-def parse_history_date(text: str) -> str:
-    """Return the YYYY-MM-DD date add-history names; raise ArgumentError for any other text."""
-    value = text.strip()
-    try:
-        if _HISTORY_DATE.fullmatch(value) is None:
-            raise ValueError("not in the form YYYY-MM-DD")
-        Date.fromisoformat(value)
-    except ValueError as error:
         raise ArgumentError(f"invalid date {text!r}: {error}; use YYYY-MM-DD") from error
-    return value
 
 
 def parse_history_time(text: str) -> str:
-    """Return the HH:MM time add-history --time names; raise ArgumentError for any other text."""
-    value = text.strip()
-    if _HISTORY_TIME.fullmatch(value) is None:
+    """Return the HH:MM time add-history --time names, reading H:MM, HMM, and HHMM too; else raise ArgumentError."""
+    match = _HISTORY_TIME.fullmatch(text.strip())
+    if match is None or int(match["hour"]) > 23:
         raise ArgumentError(f"argument --time: invalid time {text!r}; use HH:MM, 24-hour")
-    return value
+    return f"{int(match['hour']):02d}:{match['minute']}"
 
 
 def parse_citation(text: str, default: Day) -> Citation:
@@ -110,12 +97,6 @@ def parse_citation(text: str, default: Day) -> Citation:
         return Citation(default, int(match["number"]))
     _real_date(match["date"], text)
     return Citation(Day(match["date"], match["code"]), int(match["number"]))
-
-
-def check_range(first: str, last: str) -> None:
-    """Raise ArgumentError when the range ends before it starts."""
-    if last < first:
-        raise ArgumentError(f"--from {first} is after --to {last}")
 
 
 def find(files: list[DayFile], citation: Citation, text: str) -> DayFile:
@@ -169,12 +150,22 @@ def add(day: DayFile, new: NewEntry, created: str) -> tuple[dict[str, Any], bool
     return entry, True
 
 
-def append(entry: dict[str, Any], by: str, text: str, kind: str | None, at: str) -> dict[str, Any]:
-    """Add one item to the entry's appends; raise WorkLogError when the clock is behind the entry's last time."""
+MAX_CLAMP = timedelta(hours=24)
+
+
+def append(entry: dict[str, Any], by: str | None, text: str, kind: str | None, at: str) -> dict[str, Any]:
+    """Add one item to the entry's appends and return it.
+
+    A clock behind the entry's last time by up to 24 hours is clamped to that time, so the item's at differs from the
+    given one; a clock further behind raises WorkLogError. An absent by is left out.
+    """
     last = entry["appends"][-1]["at"] if entry.get("appends") else entry["created"]
-    if instant(at) < instant(last):
-        raise WorkLogError(f"the clock, {at}, is behind the entry's last time, {last}; nothing was appended")
-    item = {"at": at, "by": by, **({"kind": kind} if kind else {}), "text": text}
+    behind = instant(last) - instant(at)
+    if behind > MAX_CLAMP:
+        raise WorkLogError(f"the clock, {at}, is more than 24 hours behind the entry's last time, {last}; set the "
+                           "clock right, then append again; nothing was appended")
+    item = {"at": last if behind > timedelta(0) else at, **({"by": by} if by else {}),
+            **({"kind": kind} if kind else {}), "text": text}
     entry.setdefault("appends", []).append(item)
     return item
 

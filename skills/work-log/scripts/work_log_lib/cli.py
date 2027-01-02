@@ -127,13 +127,27 @@ def _add_filters(parser: TolerantParser) -> None:
     parser.add_argument("--limit", type=_positive, metavar="N", help="Only the newest N")
 
 
+def _fold_day_switches(args: argparse.Namespace) -> None:
+    """Read --date, --from, and --to as one day or one range, noting each fix."""
+    if args.date is not None and args.first is not None and args.last is not None:
+        cli_tolerance.note_fix(sys.stderr, f"ignored --date {args.date}, since --from and --to give the range")
+    elif args.date is not None and args.first is not None:
+        args.last = args.date
+        cli_tolerance.note_default(sys.stderr, "--to", args.date)
+    elif args.date is not None and args.last is not None:
+        args.first = args.date
+        cli_tolerance.note_default(sys.stderr, "--from", args.date)
+    elif args.last is not None and args.first is None:
+        args.first = args.last
+        cli_tolerance.note_default(sys.stderr, "--from", args.last)
+    if args.first is not None:
+        args.date = None
+
+
 def _check_arguments(parser: TolerantParser, args: argparse.Namespace) -> None:
     """Report the argument errors the parser cannot express, keeping their exit code 1."""
     if args.command in ("list", "export"):
-        if args.date is not None and (args.first is not None or args.last is not None):
-            parser.error("--date cannot be combined with --from or --to", 1)
-        if args.last is not None and args.first is None:
-            parser.error("the following arguments are required: --from", 1)
+        _fold_day_switches(args)
     if args.command == "delete":
         if args.log and args.citations:
             parser.error("give entries to delete, or --log for the whole file, not both", 1)

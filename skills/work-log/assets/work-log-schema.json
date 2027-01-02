@@ -45,7 +45,7 @@
     },
     "append": {
       "type": "object",
-      "required": ["at", "by", "text"],
+      "required": ["at", "text"],
       "additionalProperties": false,
       "properties": {
         "at": {"$ref": "#/$defs/timestamp"},
