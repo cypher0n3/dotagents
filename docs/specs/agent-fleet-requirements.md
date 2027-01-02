@@ -945,7 +945,7 @@ Rationale: The log holds one line per event, and an event with a line break has 
 
 ### R-FLEET-091: Retried Adds Return the Existing Item
 
-A retried `decision_log add` that has no key SHALL return the open card that has the same type, question, and options, and a retried `todos add` that has no id SHALL return the not-done task at the same parent with the same title.
+A retried `decision_log add` that has no key SHALL return the open card that has the same type, question, and options, and a retried `todos add` that has no id SHALL return the not-done task at the same parent with the same title, and one with an id SHALL return the task that id names when its title and parent are the same.
 Each SHALL report that it returned the existing item and SHALL succeed without writing a duplicate.
 
 Rationale: An agent that cannot tell whether its first call landed repeats it, and the repeat should change nothing.
@@ -996,7 +996,7 @@ The [Safe-Send Integration](agent-fleet.md#safe-send-integration) specification 
 ### R-FLEET-097: Typed Multi-Line Text Follows the Delivery Path
 
 `herdr_send.py` SHALL deliver text that holds line breaks only through a path that delivers it as one message, and SHALL fold the line breaks of text bound for any other path into one line.
-It SHALL read a carriage return as a line feed, SHALL report each fix on standard error, and SHALL refuse with a usage error a later line that imitates a message header.
+It SHALL read a carriage return as a line feed, SHALL report each fix on standard error, and SHALL repair with a pipe-and-space prefix, not refuse, a later line that imitates a message header in its exact form, SHALL read odd space, invisible, and line-separator characters as their plain meaning, and SHALL refuse only a control character, naming it.
 
 Rationale: One path pastes the text as a block, while another types it key by key, where a line break submits the message early, and a later line that looks like a header could pose as another sender.
 
@@ -1193,15 +1193,15 @@ Rules that need another file, or a comparison between keys, SHALL be checked in 
 `skills/agent-fleet/scripts/fleet_agents.py` SHALL create, read, update, and delete `agents` entries, SHALL print YAML, and SHALL accept agent names in any case.
 `entry list` SHALL accept `--captain NAME`, and `entry list` and `entry show` SHALL include each entry's resolved home and inbox paths.
 `entry add` SHALL take the name, `--purpose`, and `--kind`, and MAY take `--model`, `--effort`, `--backend`, `--captain`, `--seat-dir`, `--lane`, and repeatable `--arg VALUE`.
-`entry add` SHALL refuse a name that already exists and SHALL name `entry set`.
+`entry add` of a name that exists with the same values and `entry unset` of an absent key SHALL change nothing, print a Note, and exit 0; an `entry add` with other values SHALL be an error that names the differing keys and `entry set`.
 `entry set`, `entry unset`, `entry remove`, and `entry show` SHALL refuse an unknown name and SHALL list the known names.
 `entry remove` SHALL delete the entry only, and SHALL leave the agent, its home, and its inbox in place.
-`entry set NAME KEY VALUE` SHALL set one string-valued key.
+`entry set NAME KEY VALUE` SHALL set one string-valued key; an unknown key on `entry set` or `entry unset` SHALL be refused without writing, naming the nearest valid key and listing the valid keys.
 `entry add` and `entry set NAME args` SHALL accept repeatable `--arg VALUE`, and `entry set` SHALL replace the whole `args` list in the order given.
 The word after `--arg` SHALL be that flag's value, including a word that starts with a dash, and `--arg=VALUE` SHALL mean the same value.
 `entry set NAME args` with no `--arg` SHALL be a usage error that names `--arg` and `entry unset NAME args`.
 `--arg` on any other key SHALL be a usage error.
-A positional value for `args` SHALL be refused, and the error SHALL show the `--arg` form.
+A positional value after `entry set NAME args` SHALL read as `--arg VALUE`, with a Note.
 `entry unset NAME args` SHALL remove the list.
 
 ### R-FLEET-129: Purpose Stays Short
@@ -1241,7 +1241,7 @@ The check SHALL exit 3 when it finds `unlisted`, `wrong_kind`, `wrong_home`, or 
 ### R-FLEET-133: Launch, Relaunch, Stop, and Dry Run
 
 The tool SHALL launch a listed agent that is not running, SHALL relaunch a listed agent in the same pane, and SHALL stop a listed agent while leaving its tab open.
-`agent launch` SHALL refuse an agent that is already running.
+`agent launch` SHALL refuse an agent that is already running, and the error SHALL name its pane, `agent relaunch NAME`, and `agent stop NAME`.
 The pane SHALL be the PANE argument when it is given, and that pane SHALL be at a shell prompt; otherwise the agent's existing tab; otherwise a new tab named after the agent.
 The tool SHALL start the agent in its home, SHALL wait a bounded time until herdr reports it ready, and SHALL set its thread name.
 A `trusted_workspaces` kind SHALL be refused before start when its home is not listed in the kind's record, and the tool SHALL NOT write that record, except as R-FLEET-241 and R-FLEET-242 allow.

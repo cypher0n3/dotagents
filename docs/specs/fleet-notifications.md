@@ -158,7 +158,7 @@ A note carries real detail, so the operator can act on it without opening the ca
   A local path is turned into an absolute `file://` URL, so the operator can click it.
   Anything else must be an `https://` URL.
 
-An empty or over-long title or body, or a link that is neither an existing local path nor an `https://` URL, is refused with a usage error and the limit that was broken.
+An empty or over-long title or body, or a link that is neither an existing local path nor an `https://` URL, is refused with a usage error and the limit that was broken; an `http://` link adds that `https://` is the accepted form.
 The tool never truncates a note.
 The title has each control character replaced by a space before the card is written, so the card and the notification show the same one line; the link passes through the notifier's existing `one_line` sanitizer, and the body keeps its line breaks but has every other control character removed.
 Each limit applies to the text as it is shown, after sanitizing and with surrounding whitespace trimmed.

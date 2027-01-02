@@ -190,8 +190,8 @@ The herdr skill implements:
   `herdr agent prompt`, which tier 1 uses, delivers the text as one bracketed paste followed by Enter for claude, pi, and codex, the only kinds verified, so a multi-line message stays one message and tier 1 accepts it for those kinds; every other kind, cursor and agy included, folds line breaks as the raw paths do until it is verified.
   `herdr pane run` and `pane send-text` type raw characters, so a line break submits the message early; tier 2, tier 3, `--tui`, `--raw-fallback`, xorc, and the `run` command use `pane run`, and for them `herdr_send.py` folds each run of line breaks into ` / ` with a `Note:` line, as [Single-Line Text](cli-tolerance.md#single-line-text) defines.
   The path is known before the message is saved, so the saved text is the text that path will send.
-  A carriage return or `\r\n` in the text becomes a line feed with a `Note:` line first, on every path.
-  On tier 1, a line after the first that starts with `[agent` or `[operator`, ignoring leading spaces and case, is refused with a usage error that names its line number, because the first line of a delivered message holds the sender's header and a later line must not imitate one.
+  A carriage return or `\r\n` in the text becomes a line feed with a `Note:` line first, on every path, and other odd characters follow [Free-Text Characters](cli-tolerance.md#free-text-characters).
+  On tier 1, a line after the first that has the exact form of a header, `[agent NAME@FLEET@ORIGIN, not operator...]`, with any spaces around the comma, or `[operator]` with optional text after a space or colon, ignoring leading spaces and case, and so not `[agent x] hi`, is prefixed with a pipe and a space (`|` then space) and reported with a `Note:` line that names its line number, because the first line of a delivered message holds the sender's header and a later line must not imitate one.
   The empty-input-box check is unchanged: a multi-line draft, or the placeholder a TUI shows for a pasted block, is a line the profile does not know as chrome, so it is refused as `typed_text`.
   Content placement follows the size rule above, including for wakes.
 - Wait and retry: `--wait SECONDS` retries while busy up to a timeout, 10 seconds by default for `prompt`; a message still refused then is queued for the pane's background deliverer (R-FLEET-043).
@@ -381,7 +381,8 @@ Two executables, `fleet_monitor.py` (the daemon, called `fleet-monitor` below) a
 - `fleet-monitor-policy`: CRUD for the policy file (show, get, set, unset, prompt, check); every knob documented in the policy schema; the daemon hot-reloads the policy at the next tick.
   `set` takes one or more KEY VALUE pairs in one call, applies them to one copy, validates once, and writes once, all or nothing.
   A single `set <key> <value>` and `set <key> --file <path>` stay as they are; `--file` still takes one key and multi-line values such as prompt templates.
-  An odd number of KEY VALUE arguments is a usage error.
+  A `KEY=VALUE` word in a key position reads as the pair `KEY VALUE`, split at the first `=`, and `KEY=` as `KEY` with an empty value, each with a Note.
+  A key left with no value is a usage error.
   Keys required together, such as `quartermaster` and `quartermaster_inbox`, are set in that one call, as Optional Hierarchy and Role Resolution states.
   `unset` takes one or more dotted keys, each a single setting, a whole section, or a list item addressed by index, such as `captains.1`, removes them in the order given from one copy, then validates once and writes once the way `set` does, all or nothing.
   It refuses with an `Error:` line, writing nothing, a key the schema marks required, a key under `budget.grants`, an operator-only budget key from inside a herdr pane, and any removal whose result fails validation, such as one half of a quartermaster pair; a pair is removed by naming both keys in one call.
@@ -482,7 +483,7 @@ The fixed instructions live in the captain's `AGENTS.md` under "Handling a WAKE"
 Every wake body retains at least one pointer there, even when prompt overrides replace its section pointers.
 The policy's optional `prompt` overrides still replace their pointer lines and a set `header` adds a line above `WAKE: <reasons>`; overrides count toward message length.
 Render board and pane evidence as inert text, normalize control characters through `one_line`, and never interpolate it into a shell command.
-Prefix evidence, board blockers, and warnings with ` | ` before delivery normalization so a line beginning with `[agent` or `[operator` cannot imitate a header or trigger the wrapper's header-lookalike refusal, on multi-line and folded paths alike.
+Prefix evidence, board blockers, and warnings with ` | ` before delivery normalization so a line beginning with `[agent` or `[operator` cannot imitate a header, on multi-line and folded paths alike.
 For an inline wake, send the complete body, folded only when the delivery path requires one line.
 For a long wake, write `<wake id>-wake.md` in the captain's inbox and send `WAKE <path>: <reasons>; wake=<wake id>`.
 Reason tokens use the enumerated reasons, `duty:<name>`, or `<reason>:<agent>`; names outside `[a-z][a-z0-9_-]{0,31}` use the pane ID instead.

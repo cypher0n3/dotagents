@@ -53,7 +53,7 @@ The next note that is shown SHALL add a line that says how many notes were held 
 
 A note's title SHALL say what happened, at most 60 characters by default, and its body SHALL say what is wrong and what the sender needs from the operator, at most 300 characters by default.
 An optional link of at most 1000 characters SHALL be an existing local path, turned into an absolute `file://` URL, or an `https://` URL, and SHALL be shown on the last line of the notification's body.
-An empty or over-long title or body, or any other link, SHALL be refused with a usage error that names the limit that was broken.
+An empty or over-long title or body, or any other link, SHALL be refused with a usage error that names the limit that was broken; an `http://` link SHALL add that `https://` is accepted, and the scheme SHALL be read in any case.
 The tool SHALL NOT truncate a note, and the notifier SHALL NOT cut the longest note the limits allow.
 The title and link SHALL be sanitized to one line, and the body SHALL keep its line breaks and lose every other control character.
 

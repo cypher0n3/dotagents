@@ -300,9 +300,10 @@ Both layouts share these rules:
 - The captain's task brief names the child, the branch, and the worktree path.
 
 The recipe calls `fleet_meta.py wt-add CHILD NAME BRANCH`.
-`NAME` is `<agent>-<unit>`, a lowercase safe name with a hyphen.
+`NAME` is `<agent>-<unit>`, a lowercase safe name with a hyphen; the tool lowers upper case and prints a Note.
 The path is `<meta>/<child>_worktrees/<name>` under `child-worktrees-in-meta` and `../<child>_wt-<name>` under `siblings`.
-The tool refuses, with exit 3, an existing path, an uninitialized child, and, under `child-worktrees-in-meta`, a `<child>_worktrees/` folder that git does not ignore.
+A path that already is a worktree of the child on the given branch is not an error: the tool makes no change, prints a Note, and exits 0 with `result: exists`.
+The tool refuses, with exit 3, an existing path that is not that worktree (naming its branch when it is a worktree of another branch), an uninitialized child, and, under `child-worktrees-in-meta`, a `<child>_worktrees/` folder that git does not ignore.
 It creates the branch from the child checkout's `HEAD` when the branch does not exist.
 
 ## Meta Writes
