@@ -2,7 +2,7 @@
 
 ## Overview
 
-These requirements cover ruling cards and interim rulings of the `decision-log` skill.
+These requirements cover ruling cards, interim rulings, and follow-on answer context of the `decision-log` skill.
 [Decision Log](decision-log.md) specifies how they are met.
 
 ## Requirements
@@ -24,3 +24,10 @@ An interim card SHALL stay listed as open and SHALL still block the work that ci
 Answering an interim card SHALL record whether the answer confirmed or overturned the interim option, and the interim record SHALL stay on the card after it is answered, withdrawn, or superseded.
 
 Rationale: The operator reads what an agent did in the meantime, and whether the answer agreed with it, from the card.
+
+### R-FLEET-258: Decision Log Answers Take Follow-On Context
+
+The decision log SHALL let a user add an operator's follow-on message to a recorded answer with one command that takes only the message, without replacing the answer's ruling number, and SHALL keep the earlier answer in the card's revisions.
+The decision log SHALL record the evidence of an answer as a list with one entry per operator message, each with its own verbatim quote, place, and time, SHALL read an older single-quote answer as a one-entry list, and SHALL show, search, and export every entry.
+
+Rationale: An operator often adds context after an answer; the record keeps each message in the operator's words without a longer command than a direct file edit.

@@ -81,7 +81,7 @@ A card is a mapping with these keys, written in this order:
 - `follows`: optional; the letter of the card this one follows up.
 - `question`: what needs deciding or answering, with enough context to answer without reading anything else; a ruling card has none.
 - `statement`: ruling cards only; the standing ruling, in one or more sentences.
-- `evidence`: ruling cards only; a mapping with `quote`, `where`, and `when`, as an answer's evidence; see [Evidence](#evidence).
+- `evidence`: ruling cards only; a mapping with `quote`, `where`, and `when`, as each entry of an answer's evidence; see [Evidence](#evidence).
 - `scope`: optional, ruling cards only; what the ruling covers.
 - `tags`: optional, ruling cards only; a list of unique, non-empty strings.
 - `ruling`: ruling cards only; the card's ruling number; see [Rulings](#rulings).
@@ -132,6 +132,7 @@ A ruling card records an operator ruling that was given outside any card, so the
 - Its one state change is from `answered` to `superseded`, when a later card is added with `--supersedes`; `answer`, `promote`, `interim`, and `close` refuse it as they refuse any card that is not open.
 - `list --ruling N`, `show <log-id>:<number>`, `show --ruling N`, `list --status answered`, and `list --search` find it as they find an answered card.
   The search reads its statement, scope, tags, and evidence quote.
+  For an answered card it also reads every quote in its current answer's evidence list.
 - `export --rulings` lists it with the answered cards' rulings.
 
 ### Interim Rulings
@@ -184,8 +185,8 @@ An operator ruling is an answer given by the operator, and its `answer` mapping 
 - Numbers are assigned in the order answers are recorded, are never reused, and never change, including when the card is archived.
 - A ruling card takes the next number when it is added, and keeps it when a later card supersedes it.
 - Only operator rulings hold a ruling number; withdrawn and superseded cards and answers that are not the operator's do not consume one.
-- A revised answer keeps its ruling number in the card's `revisions`, and the revision that replaces it takes a new number when it is an operator ruling.
-- Ruling numbers are unique across the file, current answers and revisions together, and none exceeds `meta.last_ruling`.
+- A revised answer keeps its ruling number in the card's `revisions`, and the revision that replaces it takes a new number when it is an operator ruling, except an [appended](#answer-revisions) revision, which keeps the number of the answer it extends.
+- Ruling numbers are unique across the file, except that one card's current answer and revisions may hold the same number after an append, and none exceeds `meta.last_ruling`.
 
 When a project keeps a separate record repository, the ruling is also committed there, and the answer's optional `record` field cites that record, such as a commit or a file path and entry number.
 
@@ -193,10 +194,11 @@ When a project keeps a separate record repository, the ruling is also committed 
 
 A ruling stands on the operator's own words, and the tool relies on the agent recording it to quote them properly, not on any technical gate.
 
-- `answer` requires `--evidence QUOTE`, the source's words quoted verbatim (the operator's, for a ruling), and records `--evidence-where TEXT`, where they were given, such as a session or a channel, and `--evidence-when TIMESTAMP`, when they were given.
+- `answer` requires `--evidence QUOTE`, the source's words quoted verbatim (the operator's, for a ruling), except with `--append`, whose text is the quote, and records `--evidence-where TEXT`, where they were given, such as a session or a channel, and `--evidence-when TIMESTAMP`, when they were given.
   `--evidence-when` is normalised to the UTC timestamp form, and a `--evidence-when` more than 5 minutes after the current time is refused, since evidence cannot postdate its recording.
   `--evidence-where` and `--evidence-when` are defaulted when omitted, and the accepted timestamp forms are those of [Tolerant CLI](cli-tolerance.md#tool-sections).
-- A ruling card's `evidence` holds the same three fields, and its `--evidence` is required.
+- An answer's `evidence` is a list with one entry per operator message, oldest first, and each entry holds its own `quote`, `where`, and `when`; `answer` writes a one-entry list and `--append` adds an entry.
+- A ruling card's `evidence` is one mapping with the same three fields, and its `--evidence` is required.
 - The agent recording a ruling is responsible for exact quoting and accurate evidence.
 - A ruling without a verbatim quote of the operator is not an operator ruling, whatever the card says.
 
@@ -263,7 +265,7 @@ An `answer` mapping holds:
 - `ruling`: the ruling number, present only on an operator ruling; see [Rulings](#rulings).
 - `interim_result`: present only on the first answer of a card that was interim; `confirmed` or `overturned`; see [Interim Rulings](#interim-rulings).
 - `record`: optional; a reference to the ruling in an external record repository.
-- `evidence`: a mapping with `quote`, `where`, and `when`; see [Evidence](#evidence).
+- `evidence`: a non-empty list of mappings, each with `quote`, `where`, and `when`; see [Evidence](#evidence).
 - `recorded_by`: a mapping with `pane` and an optional `agent`; see [Evidence](#evidence).
 - `at`: the timestamp the answer was recorded.
 
@@ -276,7 +278,16 @@ An answer can be revised without losing what it replaced.
 - `answer` on an answered card fails unless it passes `--revise`, and `--revise` on a card that is not answered fails.
 - A revision appends the current answer to the end of the card's `revisions` list and records the new answer in its place, with the same evidence rules as any answer.
 - Revisions are never edited or removed, so the card holds its full answer history, previous answers and their evidence included.
-- `show` prints the card with its `revisions`, and `list --ruling N` and `show --ruling N` find a card by a revised ruling as well as its current one.
+- `answer ID --append TEXT` is a revision that adds to the answer, for an operator message that gives more context after the answer was recorded.
+  It implies `--revise`, which it accepts, and TEXT is the operator's follow-on message, verbatim.
+  In one locked write it appends the current answer to `revisions`, adds TEXT to the end of the new answer's `note` on a new line, or sets the `note` when there was none, and adds one `evidence` entry whose `quote` is TEXT.
+  The new entry's `where` and `when` default, and a future `when` is refused, as for any answer.
+  The new answer keeps the ruling number, `by`, and `record` of the answer it extends, and `--by` and `--record` replace those two; `--option` sets the option, which must be one the card already has, and otherwise the option is kept.
+  With an option change on a card whose first answer had an `interim_result`, the result is recomputed against the interim option.
+  `--append` with `--evidence`, `--note`, `--option-text`, or `--operator` is a usage error that writes nothing, and so is an empty TEXT.
+- `show` prints the card with its `revisions` and every `evidence` entry in order, and `list --ruling N` and `show --ruling N` find a card by a revised ruling as well as its current one.
+
+Traces To: R-FLEET-258
 
 ### Closing a Card
 
@@ -384,7 +395,7 @@ The result must hold everything a decision needs, or nothing is written.
   `changed_at` is the current answer's `at` time, a revision's included, for an answered card, the closing `at` time for a withdrawn or superseded card, the `interim` time for an interim card, and `created` otherwise, a ruling card's included; archiving does not change it, so archived cards still match.
   WHEN is a timestamp in any form the shared timestamp parser accepts, a UTC date `YYYY-MM-DD` (the start of the day for `--since` and its end for `--until`), or a duration such as `24h`, read as that long ago; an invalid or out-of-range value is a usage error that lists these forms.
 
-An answered card's summary also carries, as `quote`, its evidence quote, and its `ruling` number when it has one; a ruling card's summary holds `statement`, `scope`, `tags`, `quote`, and `ruling` in place of `question`.
+An answered card's summary also carries, as `quote`, the quote of the first entry of its answer's evidence, and its `ruling` number when it has one; a ruling card's summary holds `statement`, `scope`, `tags`, `quote`, and `ruling` in place of `question`.
 
 Without `--session`, cards from `open` come before cards from `answered`, each section in file order.
 A sub-question whose parent is also listed appears in the parent's `subquestions` list instead of at the top level.
@@ -396,9 +407,9 @@ The citation is a letter, `<log-id>:<letter>`, or a ruling citation `<log-id>:<n
 
 ### `answer`
 
-`answer LETTER --evidence QUOTE [--evidence-where TEXT] [--evidence-when TIMESTAMP] [--option OPTION] [--option-text TEXT] [--note TEXT] [--by NAME] [--record REF] [--operator] [--revise]` records the answer with its evidence and recorder, assigns a ruling number to an operator ruling, and sets the status to `answered`.
+`answer LETTER --evidence QUOTE [--evidence-where TEXT] [--evidence-when TIMESTAMP] [--option OPTION] [--option-text TEXT] [--note TEXT] [--by NAME] [--record REF] [--operator] [--revise]`, or `answer LETTER --append TEXT [--option OPTION] [--evidence-where TEXT] [--evidence-when TIMESTAMP] [--by NAME] [--record REF]`, records the answer with its evidence and recorder, assigns a ruling number to an operator ruling, and sets the status to `answered`.
 `--operator` states that the evidence quotes the operator; it makes a question's answer a ruling, and a decision's answer is a ruling with or without it.
-`--revise` replaces the answer of an answered card; see [Answer Revisions](#answer-revisions).
+`--revise` replaces the answer of an answered card; `--append` adds the operator's follow-on message to it; see [Answer Revisions](#answer-revisions).
 `answer` declares `--option` as its `stray_switch`, so the example of `answer A B` is `answer A --option B`, as [Usage Errors](cli-tolerance.md#usage-errors) orders.
 The output names the letter, the status, the ruling number when one was assigned, and, after a revision, the number of `revisions`.
 It needs `--option` or `--note`, resolves `--option` as an [option reference](#option-references) and adds the option when none matches, adds an option with the next letter, with a `Note:` line, when `--option-text` comes without `--option`, refuses an answered card without `--revise`, and refuses a withdrawn or superseded card and any ruling card.
@@ -426,7 +437,7 @@ A log with no ruling is an error.
 
 - An intro sentence follows the title: ``The questions of session `<name>` in decision log `<log id>`, in the order they were asked.``
 - Each card gets a heading with its ask label, `###` for a top-level card and `####` for a sub-question, in ask order.
-- Under each heading, a list gives the card's citation, type, and status, the card it follows up, the question, context, owner, options with the recommended one marked, the recommendation's reason, the silent default, the decision or answer with its note, ruling citation, who answered, and the quoted evidence with where and when it was given, then every revision, oldest first, in the same form, and the reason a closed card closed.
+- Under each heading, a list gives the card's citation, type, and status, the card it follows up, the question, context, owner, options with the recommended one marked, the recommendation's reason, the silent default, the decision or answer with its note, ruling citation, who answered, and the quoted evidence, every entry in order, with where and when it was given, then every revision, oldest first, in the same form, and the reason a closed card closed.
 - The output uses lists, never tables, and puts each sentence of a text on its own line, so it passes the repository's Markdown lint when written to a `.md` file.
 - A session with no cards is an error.
 
@@ -458,6 +469,7 @@ Every command except `export` prints YAML on standard output, because the output
 The output is a mapping that starts with `file`, the resolved path of the log, and `log`, its identifier.
 Errors go to standard error as one line starting with `Error:`.
 A repair of a hand-edited log is reported on standard error as [Tool-Maintained File Repair](file-repair.md) defines.
+A log whose answer holds `evidence` as one mapping, the form older versions wrote, is read as a one-entry list, reported as a repair, and written back as a list by the next mutating command.
 
 ## Concurrency
 
@@ -481,7 +493,8 @@ The tool checks what the schema subset cannot express:
 
 - Letters are unique across both sections.
 - A card holds both `historical` and `recorded_at`, or neither.
-- Ruling numbers are unique, and none exceeds `meta.last_ruling`.
+- Ruling numbers are unique, except that one card's answers may repeat a number after an append, and none exceeds `meta.last_ruling`.
+- An answer's evidence list is non-empty, since the schema subset has no `minItems`.
 - At most one open or interim card, or answered ruling card, holds each key.
 - A card's `answer` appears only when it is answered and not a ruling card, `revisions` only beside an `answer`, and `closed` only when it is withdrawn or superseded.
 - A ruling card holds a statement, a non-empty evidence quote, and a ruling number, has status `answered` or `superseded`, and holds none of `question`, `options`, `recommendation`, and `answer`; no other card holds a ruling-card field.
@@ -514,5 +527,6 @@ The skill implements these parts of the agent fleet specification and requiremen
 - [R-FLEET-240: Backdated Decision Cards](agent-fleet-requirements.md#r-fleet-240-backdated-decision-cards)
 - [R-FLEET-250: Decision Log Ruling Cards](decision-log-requirements.md#r-fleet-250-decision-log-ruling-cards)
 - [R-FLEET-251: Decision Log Interim Rulings](decision-log-requirements.md#r-fleet-251-decision-log-interim-rulings)
+- [R-FLEET-258: Decision Log Answers Take Follow-On Context](decision-log-requirements.md#r-fleet-258-decision-log-answers-take-follow-on-context)
 - [R-FLEET-011: Operator Decision Queue](agent-fleet-requirements.md#r-fleet-011-operator-decision-queue)
 - [R-FLEET-035: Peer Messages Are Not Approval](agent-fleet-requirements.md#r-fleet-035-peer-messages-are-not-approval)
