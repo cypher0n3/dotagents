@@ -67,7 +67,7 @@ class AddHistoryTests(WorkLogTestCase):
         self.assertIn("future", err)
 
     def test_a_malformed_date_is_a_usage_error_naming_the_form(self) -> None:
-        for date in ("2026-13-01", "11/03/2026", "yesterday", "2026-11-03@usnyc"):
+        for date in ("2026-13-01", "11/03/2026"):
             with self.subTest(date=date):
                 err = self.fails("add-history", date, "Old", "--kind", "done", "--agent", "coder",
                                  message="YYYY-MM-DD")

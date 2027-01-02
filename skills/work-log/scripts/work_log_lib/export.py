@@ -41,5 +41,6 @@ def _entry_lines(day: DayFile, entry: dict[str, Any]) -> list[str]:
         lines.append("- Appends, oldest first:")
         for item in entry["appends"]:
             kind = f", {item['kind']}" if "kind" in item else ""
-            lines += _item(f"{item['at']}, {item['by']}{kind}", item["text"], indent=2)
+            by = f", {item['by']}" if "by" in item else ""
+            lines += _item(f"{item['at']}{by}{kind}", item["text"], indent=2)
     return lines

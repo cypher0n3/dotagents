@@ -6,7 +6,9 @@ import argparse
 import os
 import shlex
 import sys
-from dataclasses import dataclass
+from collections.abc import Callable
+from dataclasses import dataclass, field
+from functools import partial
 from datetime import datetime
 from pathlib import Path
 from typing import Any
@@ -32,6 +34,17 @@ class Run:
     codes: zones.Codes
     root_path: Path
     vector: list[str]
+    notes: list[Callable[[], object]] = field(default_factory=list)
+
+    def note(self, fix: Callable[..., object], *words: str) -> None:
+        """Hold the Note that fix(stream, *words) prints until the command has succeeded."""
+        self.notes.append(partial(fix, sys.stderr, *words))
+
+    def print_notes(self) -> None:
+        """Print the held Notes, once the command has written or validated what it was asked to."""
+        for note in self.notes:
+            note()
+        self.notes.clear()
 
     @property
     def root(self) -> Root:
@@ -115,12 +128,17 @@ def _add(run: Run) -> int:
 
 
 def _add_history(run: Run) -> int:
-    date = entries.parse_history_date(run.args.date)
     today = run.today(run.read_zone())
+    named = entries.parse_day(run.args.date, today)
+    date = named.date
+    if named.code is not None:
+        run.note(cli_tolerance.note_fix, f"ignored @{named.code} in the date; the entry goes to the root's zone")
     if date > today:
         raise WorkLogError(f"{date} is in the future, after today, {today}; add-history only backfills past days, "
-                           "and nothing was written")
+                           "so use add for something happening now, or give a day up to today; nothing was written")
     clock = "00:00" if run.args.time is None else entries.parse_history_time(run.args.time)
+    if run.args.time is not None and clock != run.args.time.strip():
+        run.note(cli_tolerance.note_fix, f"read --time {run.args.time.strip()} as {clock}")
     zone = run.write_zone()
     return _add_entry(run, zone, date, zones.utc_timestamp(run.now), zones.at_time(date, clock, zone))
 
@@ -151,9 +169,6 @@ def _locate(run: Run, text: str, default: Day) -> tuple[Citation, DayFile, bool]
 
 def _append(run: Run) -> int:
     args = run.args
-    by = args.agent or run.context.agent()
-    if by is None:
-        raise ArgumentError("the following arguments are required: --agent")
     zone = run.existing_zone()
     citation, found, full = _locate(run, args.citation, Day(run.today(zone)))
     with store.locked(found.path):
@@ -161,10 +176,25 @@ def _append(run: Run) -> int:
         entry = day.entry(citation.number)
         if entry is None:
             raise WorkLogError(f"no entry {args.citation}")
-        item = entries.append(entry, by, args.text, args.kind, zones.timestamp(run.now, zone))
+        given = args.agent or run.context.agent()
+        by = given or entry.get("agent")
+        stamp = zones.timestamp(run.now, zone)
+        item = entries.append(entry, by, args.text, args.kind, stamp)
+        _note_append(run, given, by, item, stamp)
         store.write(day.data, day.path, run.codes)
     run.emit([day], {"citation": day.cite(citation.number, full), "at": item["at"]})
     return 0
+
+
+def _note_append(run: Run, given: str | None, by: str | None, item: dict[str, Any], stamp: str) -> None:
+    """Hold the Notes for what append repaired: an agent taken from the entry or missing, and a clock behind."""
+    if by is None:
+        run.note(cli_tolerance.note_fix, "no agent found, so the append has no by; give --agent to name one")
+    elif given is None:
+        run.note(cli_tolerance.note_default, "--agent", by)
+    if item["at"] != stamp:
+        run.note(cli_tolerance.note_fix, f"the clock is behind the entry's last time; used {item['at']} "
+                                         f"instead of {stamp}")
 
 
 def _selected_days(run: Run) -> list[DayFile]:
@@ -177,9 +207,11 @@ def _selected_days(run: Run) -> list[DayFile]:
     first = run.day(args.first, zone).date
     if args.last is None:
         args.last = run.today(zone)
-        cli_tolerance.note_default(sys.stderr, "--to", args.last)
+        run.note(cli_tolerance.note_default, "--to", args.last)
     last = run.day(args.last, zone).date
-    entries.check_range(first, last)
+    if last < first:
+        run.note(cli_tolerance.note_fix, f"swapped --from and --to: read {last} to {first}")
+        first, last = last, first
     return run.days(first, last)
 
 
