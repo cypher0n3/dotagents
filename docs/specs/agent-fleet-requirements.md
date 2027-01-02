@@ -1196,7 +1196,7 @@ Rules that need another file, or a comparison between keys, SHALL be checked in 
 `entry add` of a name that exists with the same values and `entry unset` of an absent key SHALL change nothing, print a Note, and exit 0; an `entry add` with other values SHALL be an error that names the differing keys and `entry set`.
 `entry set`, `entry unset`, `entry remove`, and `entry show` SHALL refuse an unknown name and SHALL list the known names.
 `entry remove` SHALL delete the entry only, and SHALL leave the agent, its home, and its inbox in place.
-`entry set NAME KEY VALUE` SHALL set one string-valued key; an unknown key on `entry set` or `entry unset` SHALL be corrected when one key is close, with a Note, and otherwise SHALL be an error that lists the valid keys.
+`entry set NAME KEY VALUE` SHALL set one string-valued key; an unknown key on `entry set` or `entry unset` SHALL be refused without writing, naming the nearest valid key and listing the valid keys.
 `entry add` and `entry set NAME args` SHALL accept repeatable `--arg VALUE`, and `entry set` SHALL replace the whole `args` list in the order given.
 The word after `--arg` SHALL be that flag's value, including a word that starts with a dash, and `--arg=VALUE` SHALL mean the same value.
 `entry set NAME args` with no `--arg` SHALL be a usage error that names `--arg` and `entry unset NAME args`.

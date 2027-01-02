@@ -8,7 +8,36 @@ import unittest
 from test_fleet_agents import EntryCase, yaml_lite
 
 
+MAP_WITH_ROLE_AND_LANE = """\
+agents:
+  Implementer:
+    purpose: Writes code.
+    kind: pi
+    role: captain
+    lane: builders
+"""
+
+
 class PositionalArgsTests(EntryCase):
+    def test_positional_values_keep_their_command_line_order_among_arg_flags(self) -> None:
+        self.write_config()
+        code, _out, err = self.command("entry", "set", "Implementer", "args", "a", "--arg", "b", "c")
+        self.assertEqual(code, 0, err)
+        self.assertEqual(list(yaml_lite.load(self.path)["agents"]["Implementer"]["args"]), ["a", "b", "c"])
+
+    def test_a_key_in_any_case_takes_positional_dash_values(self) -> None:
+        self.write_config()
+        code, _out, err = self.command("entry", "set", "Implementer", "ARGS", "--one", "--two", "three")
+        self.assertEqual(code, 0, err)
+        self.assertEqual(list(yaml_lite.load(self.path)["agents"]["Implementer"]["args"]),
+                         ["--one", "--two", "three"])
+
+    def test_the_singular_key_is_refused_by_the_key_check_not_by_argparse(self) -> None:
+        self.write_config()
+        code, _out, err = self.command("entry", "set", "Implementer", "arg", "--one", "--two")
+        self.assertEqual(code, 1)
+        self.assertIn("did you mean 'args'", err)
+
     def test_positional_values_after_args_read_as_arg_flags(self) -> None:
         self.write_config()
         code, _out, err = self.command("entry", "set", "Implementer", "args", "--example-flag", "two words")
@@ -81,30 +110,38 @@ class IdempotentEntryTests(EntryCase):
 
 
 class UnknownKeyTests(EntryCase):
-    def test_a_slip_of_a_key_is_corrected_with_a_note(self) -> None:
+    def test_a_key_in_another_case_is_read_with_a_note(self) -> None:
         self.write_config()
-        code, _out, err = self.command("entry", "set", "Implementer", "purpse", "Writes more.")
+        code, _out, err = self.command("entry", "set", "Implementer", "PURPOSE", "Writes more.")
         self.assertEqual(code, 0, err)
-        self.assertIn("Note: read purpse as purpose", err)
+        self.assertIn("Note: read PURPOSE as purpose", err)
         self.assertEqual(yaml_lite.load(self.path)["agents"]["Implementer"]["purpose"], "Writes more.")
 
-    def test_a_slip_of_a_key_on_unset(self) -> None:
-        self.write_config("agents:\n  FleetCaptain:\n    purpose: P.\n    kind: pi\n    role: captain\n")
-        code, _out, err = self.command("entry", "unset", "FleetCaptain", "rol")
-        self.assertEqual(code, 0, err)
-        self.assertIn("Note: read rol as role", err)
-
-    def test_an_unknown_key_lists_the_valid_keys(self) -> None:
-        self.write_config()
+    def test_a_guessed_key_is_never_written_or_deleted(self) -> None:
+        self.write_config(MAP_WITH_ROLE_AND_LANE)
         before = self.path.read_bytes()
-        for verb in ("set", "unset"):
-            with self.subTest(verb=verb):
-                argv = ("entry", verb, "Implementer", "home") + (("x",) if verb == "set" else ())
+        cases = (("set", "purpse", "purpose"), ("set", "mode", "model"), ("unset", "rol", "role"),
+                 ("unset", "lanes", "lane"), ("set", "arg", "args"))
+        for verb, given, nearest in cases:
+            with self.subTest(verb=verb, given=given):
+                argv = ("entry", verb, "Implementer", given) + (("x",) if verb == "set" else ())
                 code, _out, err = self.command(*argv)
                 self.assertEqual(code, 1)
-                self.assertIn("unknown key 'home'", err)
+                self.assertIn(f"unknown key {given!r}", err)
+                self.assertIn(f"did you mean {nearest!r}", err)
                 self.assertIn("valid keys: purpose, kind, model", err)
+                self.assertNotIn("Note:", err)
                 self.assertEqual(self.path.read_bytes(), before)
+                self.assertEqual(self.log_lines(), [])
+
+    def test_an_unknown_key_with_no_near_key_lists_the_valid_keys(self) -> None:
+        self.write_config()
+        before = self.path.read_bytes()
+        code, _out, err = self.command("entry", "set", "Implementer", "home", "x")
+        self.assertEqual(code, 1)
+        self.assertIn("unknown key 'home'; valid keys: purpose, kind, model", err)
+        self.assertNotIn("did you mean", err)
+        self.assertEqual(self.path.read_bytes(), before)
 
 
 if __name__ == "__main__":

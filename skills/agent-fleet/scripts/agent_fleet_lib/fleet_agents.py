@@ -6,6 +6,7 @@ Spec: docs/specs/fleet-config.md, Agent Tool.
 from __future__ import annotations
 
 import argparse
+import difflib
 import json
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass, replace
@@ -76,7 +77,7 @@ def main(argv: list[str], io: Io) -> int:
             if args.entry_command == "set" and args.key == "role":
                 args.value = fleet_terms.role(args.value)
             if args.entry_command == "set":
-                _positional_args_as_flags(io, args, rejected)
+                _positional_args_as_flags(io, rejected)
         _check_arguments(io, args)
         cli_tolerance.arguments_checked()
         if args.group == "fleet":
@@ -94,25 +95,22 @@ def main(argv: list[str], io: Io) -> int:
 
 
 def _known_key(io: Io, key: str) -> str:
-    """Return the entry key that key names, noting a slip; an unknown key lists the valid keys."""
+    """Return the entry key that key names in any case; an unknown key is refused, never guessed at."""
     keys = (*VALUE_KEYS, LIST_KEY)
-    try:
-        found = cli_tolerance.correct_choice(key, keys, io.err, "key")
-    except ValueError as error:
-        raise FleetError(str(error)) from error
+    found = next((known for known in keys if known == key.casefold()), None)
     if found is None:
-        raise FleetError(f"unknown key {key!r}; valid keys: {', '.join(keys)}")
+        near = difflib.get_close_matches(key.casefold(), keys, n=1, cutoff=0.6)
+        hint = f"did you mean {near[0]!r}? " if near else ""
+        raise FleetError(f"unknown key {key!r}; {hint}valid keys: {', '.join(keys)}")
+    if found != key:
+        cli_tolerance.note_fix(io.err, f"read {key} as {found}")
     return found
 
 
-def _positional_args_as_flags(io: Io, args, rejected: list[str]) -> None:
-    """Read the values given after `set NAME args` as --arg values, noting the change."""
-    values = [*rejected, *([args.value] if args.key == LIST_KEY and args.value is not None else [])]
-    if not values:
-        return
-    args.arg = [*(args.arg or []), *values]
-    args.value = None
-    cli_tolerance.note_fix(io.err, f"read the values after args as --arg {' --arg '.join(map(repr, values))}")
+def _positional_args_as_flags(io: Io, rejected: list[str]) -> None:
+    """Note that the values given after `set NAME args` were read as --arg values."""
+    if rejected:
+        cli_tolerance.note_fix(io.err, f"read the values after args as --arg {' --arg '.join(map(repr, rejected))}")
 
 
 def _check_arguments(io: Io, args) -> None:
@@ -185,31 +183,38 @@ def _command_index(argv: list[str], command: str) -> int | None:
 
 
 def _reject_positional_args(argv: list[str]) -> tuple[list[str], list[str]]:
-    """Return argv without a positional args value, and that value, so argparse does not treat it as a flag."""
+    """Return argv with each positional args value turned into --arg=VALUE where it stood, and those values.
+
+    The key is matched in any case, and as the singular, so the key check reports it instead of argparse.
+    """
     set_at = _command_index(argv, "set")
     if set_at is None:
         return argv, []
-    kept: list[str] = []
+    ordered: list[str] = []
     positionals: list[str] = []
+    values: list[str] = []
     index = set_at + 1
     while index < len(argv):
         word = argv[index]
         if word in _OPTIONS_WITH_VALUE and index + 1 < len(argv):
-            kept.extend((word, argv[index + 1]))
+            ordered.extend((word, argv[index + 1]))
             index += 2
-            continue
-        if _is_bound_option(word):
-            kept.append(word)
+        elif _is_bound_option(word):
+            ordered.append(word)
             index += 1
-            continue
-        if word == "--":
-            kept.extend(argv[index:])
+        elif word == "--":
+            ordered.extend(argv[index:])
             break
-        positionals.append(word)
-        index += 1
-    if len(positionals) < 2 or positionals[1] != LIST_KEY or len(positionals) == 2:
+        else:
+            positionals.append(word)
+            if len(positionals) > 2:
+                values.append(word)
+                word = "--arg=" + word
+            ordered.append(word)
+            index += 1
+    if len(positionals) < 3 or positionals[1].casefold() not in (LIST_KEY, "arg"):
         return argv, []
-    return argv[:set_at + 1] + positionals[:2] + kept, positionals[2:]
+    return argv[:set_at + 1] + ordered, values
 
 
 def _is_bound_option(word: str) -> bool:
