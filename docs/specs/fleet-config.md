@@ -490,7 +490,7 @@ A kind with `verified: false` gets that dry-run output only.
 
 `agent launch` proceeds in this order:
 
-1. Refuse when the agent is already running, when a budget rule of [Seat Start](fleet-budget.md#seat-start) refuses it, or when no backend it can use has room in the fleet's allocation ([Allocation at Seat Start](backend-capacity.md#allocation-at-seat-start)).
+1. Refuse when the agent is already running, naming its pane and `agent relaunch NAME` and `agent stop NAME` as the remedies, when a budget rule of [Seat Start](fleet-budget.md#seat-start) refuses it, or when no backend it can use has room in the fleet's allocation ([Allocation at Seat Start](backend-capacity.md#allocation-at-seat-start)).
 2. Use PANE when it is given, and that pane must be at a shell prompt.
    Otherwise use the agent's existing tab, or else a new tab named after the agent.
 3. Read the kind's trust step before starting.

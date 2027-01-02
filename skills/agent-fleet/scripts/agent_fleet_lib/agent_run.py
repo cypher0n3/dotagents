@@ -79,8 +79,10 @@ def _launch(io, args, fleet: str, api: Api) -> int:
     _require_startable(io, target)
     found = agent_live.seats(io, target.kinds)
     caller = agent_permit.caller(io, target, found, fleet, action="launch")
-    if unique_named_seat(found, target.name):
-        raise FleetError(f"{target.name} is already running")
+    running = unique_named_seat(found, target.name)
+    if running:
+        raise FleetError(f"{target.name} is already running in pane {running.pane}; "
+                         f"use agent relaunch {target.name} or agent stop {target.name}")
     grant = trust_grant.plan(io, args, target)
     grant.require_listed(io, target, "launch")
     agent_live.prepare_home(target)

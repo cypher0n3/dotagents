@@ -1193,12 +1193,10 @@ Rules that need another file, or a comparison between keys, SHALL be checked in 
 `skills/agent-fleet/scripts/fleet_agents.py` SHALL create, read, update, and delete `agents` entries, SHALL print YAML, and SHALL accept agent names in any case.
 `entry list` SHALL accept `--captain NAME`, and `entry list` and `entry show` SHALL include each entry's resolved home and inbox paths.
 `entry add` SHALL take the name, `--purpose`, and `--kind`, and MAY take `--model`, `--effort`, `--backend`, `--captain`, `--seat-dir`, `--lane`, and repeatable `--arg VALUE`.
-`entry add` of a name that already exists with the same values SHALL change nothing, print a Note, and exit 0; with other values it SHALL be an error that names the differing keys and `entry set`.
-`entry unset` of a key the entry does not have SHALL change nothing, print a Note, and exit 0.
-An unknown key on `entry set` or `entry unset` SHALL be corrected when one key is close, with a Note, and otherwise SHALL be an error that lists the valid keys.
+`entry add` of a name that exists with the same values and `entry unset` of an absent key SHALL change nothing, print a Note, and exit 0; an `entry add` with other values SHALL be an error that names the differing keys and `entry set`.
 `entry set`, `entry unset`, `entry remove`, and `entry show` SHALL refuse an unknown name and SHALL list the known names.
 `entry remove` SHALL delete the entry only, and SHALL leave the agent, its home, and its inbox in place.
-`entry set NAME KEY VALUE` SHALL set one string-valued key.
+`entry set NAME KEY VALUE` SHALL set one string-valued key; an unknown key on `entry set` or `entry unset` SHALL be corrected when one key is close, with a Note, and otherwise SHALL be an error that lists the valid keys.
 `entry add` and `entry set NAME args` SHALL accept repeatable `--arg VALUE`, and `entry set` SHALL replace the whole `args` list in the order given.
 The word after `--arg` SHALL be that flag's value, including a word that starts with a dash, and `--arg=VALUE` SHALL mean the same value.
 `entry set NAME args` with no `--arg` SHALL be a usage error that names `--arg` and `entry unset NAME args`.
@@ -1243,7 +1241,7 @@ The check SHALL exit 3 when it finds `unlisted`, `wrong_kind`, `wrong_home`, or 
 ### R-FLEET-133: Launch, Relaunch, Stop, and Dry Run
 
 The tool SHALL launch a listed agent that is not running, SHALL relaunch a listed agent in the same pane, and SHALL stop a listed agent while leaving its tab open.
-`agent launch` SHALL refuse an agent that is already running.
+`agent launch` SHALL refuse an agent that is already running, and the error SHALL name its pane, `agent relaunch NAME`, and `agent stop NAME`.
 The pane SHALL be the PANE argument when it is given, and that pane SHALL be at a shell prompt; otherwise the agent's existing tab; otherwise a new tab named after the agent.
 The tool SHALL start the agent in its home, SHALL wait a bounded time until herdr reports it ready, and SHALL set its thread name.
 A `trusted_workspaces` kind SHALL be refused before start when its home is not listed in the kind's record, and the tool SHALL NOT write that record, except as R-FLEET-241 and R-FLEET-242 allow.

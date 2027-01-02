@@ -95,7 +95,9 @@ def _url(link: str) -> str:
     path = Path(link).expanduser()
     if link.strip() and path.exists():
         return path.resolve().as_uri()
-    raise NoteError(f"argument --link: {one_line(link)!r} is neither an existing local path nor an https:// URL")
+    remedy = " (http:// is not accepted; use https://)" if link.startswith("http://") else ""
+    raise NoteError(f"argument --link: {one_line(link)!r} is neither an existing local path nor an https:// URL"
+                    + remedy)
 
 
 def shown_body(body: str, captain_line: str, held: str, link: str) -> str:

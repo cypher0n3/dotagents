@@ -122,8 +122,13 @@ class ContentTests(unittest.TestCase):
         url = "https://ci.example.com/run/42"
         self.assertEqual(notes.content("t", "b", url, self.limits).link, url)
 
+    def test_an_http_link_is_refused_with_the_https_remedy(self) -> None:
+        with self.assertRaises(notes.NoteError) as caught:
+            notes.content("t", "b", "http://ci.example.com/run/42", self.limits)
+        self.assertIn("(http:// is not accepted; use https://)", str(caught.exception))
+
     def test_other_links_are_refused(self) -> None:
-        for link in ("http://ci.example.com/run/42", "https://", "/no/such/file/anywhere", "ftp://x", " "):
+        for link in ("https://", "/no/such/file/anywhere", "ftp://x", " "):
             with self.subTest(link=link), self.assertRaises(notes.NoteError) as caught:
                 notes.content("t", "b", link, self.limits)
             self.assertIn("is neither an existing local path nor an https:// URL", str(caught.exception))

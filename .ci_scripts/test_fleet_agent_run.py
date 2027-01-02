@@ -73,7 +73,8 @@ class LaunchTests(RealRunCase):
         self.assertEqual(len([call for call in self.calls() if call[:2] == ["tab", "create"]]), created)
         code, _out, err = self.command("agent", "launch", "Implementer")
         self.assertEqual(code, 1)
-        self.assertIn("already running", err)
+        self.assertRegex(err, r"Implementer is already running in pane \S+; use agent relaunch Implementer or "
+                              r"agent stop Implementer")
 
     def test_verified_false_is_a_dry_run_without_the_flag(self) -> None:
         self.write_config("root: agents\nagents:\n  GrokSeat:\n    purpose: Tries grok.\n    kind: grok\n"
