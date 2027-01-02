@@ -62,10 +62,29 @@ class AppendTests(LogTestCase):
                        message="--append cannot add an option")
 
     def test_append_is_refused_with_evidence_note_or_option_text(self) -> None:
-        for flags in (("--evidence", "q"), ("--note", "n"), ("--option-text", "New"), ("--operator",)):
+        for flags in (("--evidence", "q"), ("--note", "n"), ("--option-text", "New"), ("--operator",),
+                      ("--evidence", ""), ("--note", ""), ("--option-text", "")):
             with self.subTest(flags=flags):
                 self.arg_fails("answer", "A", "--append", "More.", *flags, *FOLLOW_ON,
                                message=f"{flags[0]} is not allowed with --append")
+
+    def test_append_on_an_interim_answered_card_keeps_or_recomputes_the_interim_result(self) -> None:
+        self.add()
+        self.ok("interim", "B", "--option", "B", "--reason", "Right is safer.")
+        self.ok("answer", "B", "--option", "B")
+        self.assertEqual(self.ok("show", "B")["card"]["answer"]["interim_result"], "confirmed")
+        self.ok("answer", "B", "--append", "Still B.", *FOLLOW_ON)
+        self.assertEqual(self.ok("show", "B")["card"]["answer"]["interim_result"], "confirmed")
+        self.ok("answer", "B", "--append", "Make it A.", "--option", "A", *FOLLOW_ON)
+        answer = self.ok("show", "B")["card"]["answer"]
+        self.assertEqual((answer["option"], answer["interim_result"]), ("A", "overturned"))
+        self.ok("answer", "B", "--append", "Back to B.", "--option", "B", *FOLLOW_ON)
+        self.assertEqual(self.ok("show", "B")["card"]["answer"]["interim_result"], "confirmed")
+
+    def test_tool_header_stays_the_first_line_after_an_append(self) -> None:
+        self.ok("answer", "A", "--append", "More.", *FOLLOW_ON)
+        first = self.path.read_text(encoding="utf-8").splitlines()[0]
+        self.assertEqual(first, yaml_lite.Tool("decision-log", "decision_log.py").comment())
 
     def test_append_needs_an_answered_card_and_text(self) -> None:
         self.add()

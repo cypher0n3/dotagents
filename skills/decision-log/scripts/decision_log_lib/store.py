@@ -116,11 +116,23 @@ def _check_card(card: dict[str, Any], section: str) -> None:
         raise DecisionLogError(f"Card {letter} must hold closed exactly when it is withdrawn or superseded")
     if ("superseded_by" in card.get("closed", {})) != (status == "superseded"):
         raise DecisionLogError(f"Card {letter} must name superseded_by exactly when it is superseded")
-    if "revisions" in card and "answer" not in card:
+    if "revisions" in card and "answer" not in card and card["type"] != "ruling":
         raise DecisionLogError(f"Card {letter} holds revisions but no answer")
     _check_type(card)
+    _check_repeated_rulings(card)
     _check_options(card)
     _check_interim(card)
+
+
+def _check_repeated_rulings(card: dict[str, Any]) -> None:
+    """A ruling number may repeat within a card only across the consecutive answers of an append chain that ends
+    at the current answer."""
+    numbers = [answer.get("ruling") for answer in card_answers(card)]
+    for number in {number for number in numbers if number is not None and numbers.count(number) > 1}:
+        positions = [index for index, value in enumerate(numbers) if value == number]
+        if positions != list(range(positions[0], len(numbers))):
+            raise DecisionLogError(f"Card {card['letter']} repeats ruling {number} outside a run of appended "
+                                   "answers ending at the current answer")
 
 
 def _check_type(card: dict[str, Any]) -> None:
@@ -156,6 +168,8 @@ def _check_ruling_card(card: dict[str, Any]) -> None:
     missing = [name for name in ("statement", "evidence", "ruling") if name not in card]
     if missing:
         raise DecisionLogError(f"Ruling {letter} lacks {', '.join(missing)}")
+    if not card["evidence"]:
+        raise DecisionLogError(f"Ruling {letter} has no evidence")
     if card["status"] not in ("answered", "superseded"):
         raise DecisionLogError(f"Ruling {letter} is {card['status']}; it can only be answered or superseded")
     stray = [name for name in NOT_RULING_FIELDS if name in card]

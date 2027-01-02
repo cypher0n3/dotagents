@@ -488,6 +488,7 @@ Argument errors are usage errors that keep exit code `1`:
 - a timestamp outside the accepted forms or more than 5 minutes in the future.
 - the option rules of a card: at least two `--option` for a decision, between 2 and 26 options, `--recommend` with `--reason`, a recommendation naming one of the options, `--deadline` with `--default`, and no silent default on a question.
 - an answer without `--option` or `--note`, an answer that would add an option to a card holding 26, and an `--option` or `--recommend` that is a letter, or a letter prefix with no text, that the card lacks, which lists the card's options.
+- `answer --append` with `--evidence`, `--note`, `--option-text`, or `--operator`, even when empty, and `answer --append` with an empty TEXT; an `answer` without `--evidence` or `--append` is a missing-argument error with exit code `2`.
 - an invalid citation, a citation of another log, a ruling where a letter is needed, a letter where a ruling is needed, and an invalid `--log-id`.
 
 An error about the log's state, such as an unknown letter or a card that is not open, is not a usage error.

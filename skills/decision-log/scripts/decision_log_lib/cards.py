@@ -157,7 +157,12 @@ def next_letter(data: dict[str, Any]) -> str:
 
 
 def card_answers(card: dict[str, Any]) -> list[dict[str, Any]]:
-    """Return every answer a card holds, oldest first: its revisions, then its current answer."""
+    """Return every answer a card holds, oldest first: its revisions, then its current answer.
+
+    A ruling card holds none; its revisions are earlier statements, not answers.
+    """
+    if card["type"] == "ruling":
+        return []
     return [*card.get("revisions", []), *([card["answer"]] if "answer" in card else [])]
 
 
@@ -471,7 +476,7 @@ def _search_text(card: dict[str, Any]) -> str:
              card.get("answer", {}).get("note", ""), card.get("statement", ""), card.get("scope", "")]
     parts.extend(option["text"] for option in card.get("options", []))
     parts.extend(card.get("tags", []))
-    parts.append(card.get("evidence", {}).get("quote", ""))
+    parts.extend(entry["quote"] for entry in card.get("evidence", []))
     parts.extend(entry["quote"] for entry in card.get("answer", {}).get("evidence", []))
     return "\n".join(parts)
 
@@ -502,7 +507,7 @@ def _summary(section: str, card: dict[str, Any], now: datetime) -> dict[str, Any
         summary["deadline"] = deadline
     answer = card.get("answer", {})
     if card["type"] == "ruling":
-        summary.update(quote=card["evidence"]["quote"], ruling=card["ruling"])
+        summary.update(quote=card["evidence"][0]["quote"], ruling=card["ruling"])
     else:
         if "ruling" in answer:
             summary["ruling"] = answer["ruling"]

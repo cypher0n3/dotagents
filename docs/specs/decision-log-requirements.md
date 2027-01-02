@@ -27,7 +27,7 @@ Rationale: The operator reads what an agent did in the meantime, and whether the
 
 ### R-FLEET-258: Decision Log Answers Take Follow-On Context
 
-The decision log SHALL let a user add an operator's follow-on message to a recorded answer with one command that takes only the message, without replacing the answer's ruling number, and SHALL keep the earlier answer in the card's revisions.
-The decision log SHALL record the evidence of an answer as a list with one entry per operator message, each with its own verbatim quote, place, and time, SHALL read an older single-quote answer as a one-entry list, and SHALL show, search, and export every entry.
+The decision log SHALL let a user add an operator's follow-on message to a recorded answer or ruling card with one command that takes the message, without replacing the ruling number, and SHALL keep the earlier answer or ruling in the card's revisions.
+The decision log SHALL record the evidence of an answer and of a ruling card as a list with one entry per operator message, each with its own verbatim quote, place, and time, SHALL read a single-quote answer or ruling card as a one-entry list, SHALL show, search, and export every entry, and SHALL refuse any other answer on a ruling card with a message that names the follow-up command.
 
 Rationale: An operator often adds context after an answer; the record keeps each message in the operator's words without a longer command than a direct file edit.

@@ -349,8 +349,9 @@ def _answer(run: Run) -> int:
     def change(data: dict[str, Any]) -> dict[str, Any]:
         card = answers.answer_card(data, cards.cited_letter(data, args.letter), answer, run.now, run.notes)
         result = {"letter": card["letter"], "status": card["status"]}
-        if "ruling" in card["answer"]:
-            result["ruling"] = card["answer"]["ruling"]
+        ruled = card.get("answer", card)
+        if "ruling" in ruled:
+            result["ruling"] = ruled["ruling"]
         if args.revise:
             result["revisions"] = len(card["revisions"])
         return result
@@ -465,7 +466,7 @@ def _check_answer_arguments(parser: TolerantParser, args: argparse.Namespace) ->
     given = {"--evidence": args.evidence, "--note": args.note, "--option-text": args.option_text,
              "--operator": args.operator}
     for switch, value in given.items():
-        if value:
+        if value is not None and value is not False:
             parser.error(f"{switch} is not allowed with --append", 1)
     args.evidence, args.note, args.revise = args.append, args.append, True
 

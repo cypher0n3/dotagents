@@ -29,6 +29,9 @@ def _extra(data: Any, _text: str) -> list[str]:
     cards = [card for section in store.SECTIONS for card in data.get(section) or [] if isinstance(card, dict)]
     highest = max((ruling for card in cards for ruling in card_rulings(card)), default=0)
     for card in cards:
+        if isinstance(card.get("evidence"), dict):
+            card["evidence"] = [card["evidence"]]
+            repairs.append(f"read the evidence of ruling card {card.get('letter')} as a one-entry list")
         for answer in [*(card.get("revisions") or []), card.get("answer")]:
             if isinstance(answer, dict) and isinstance(answer.get("evidence"), dict):
                 answer["evidence"] = [answer["evidence"]]

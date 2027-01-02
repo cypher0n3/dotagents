@@ -25,8 +25,8 @@ class RulingAddTests(LogTestCase):
         self.assertEqual(list(card), ["letter", "type", "statement", "evidence", "scope", "tags", "ruling", "status",
                                       "created"])
         self.assertEqual((card["type"], card["status"], card["ruling"]), ("ruling", "answered", 1))
-        self.assertEqual(card["evidence"], {"quote": "YAML it is.", "where": "operator session",
-                                            "when": "2026-12-11T09:59:00Z"})
+        self.assertEqual(card["evidence"], [{"quote": "YAML it is.", "where": "operator session",
+                                             "when": "2026-12-11T09:59:00Z"}])
         self.assertEqual((card["scope"], card["tags"]), ("all logs", ["format", "yaml"]))
         self.assertEqual(data["meta"]["last_ruling"], 1)
 
@@ -45,7 +45,7 @@ class RulingAddTests(LogTestCase):
 
     def test_evidence_where_and_when_default(self) -> None:
         self.ok("add", "S.", "--type", "ruling", "--evidence", "Q.", "--evidence-where", "x")
-        self.assertEqual(self.data()["open"][0]["evidence"]["when"], "2026-12-11T10:00:00Z")
+        self.assertEqual(self.data()["open"][0]["evidence"][0]["when"], "2026-12-11T10:00:00Z")
 
     def test_evidence_is_required_and_non_empty(self) -> None:
         for argv in (("add", "S.", "--type", "ruling"), ("add", "S.", "--type", "ruling", "--evidence", "")):
@@ -100,9 +100,16 @@ class RulingStateTests(LogTestCase):
         self.ok("init", "--log-id", "ops")
         self.ok(*RULING)
 
-    def test_answer_promote_close_and_interim_are_refused_without_writing(self) -> None:
-        for argv in (("answer", "A", "--note", "x"), ("answer", "A", "--note", "x", "--revise"),
-                     ("promote", "A", "--option", "x", "--option", "y", "--recommend", "A", "--reason", "r",
+    def test_answer_is_refused_with_the_append_hint_without_writing(self) -> None:
+        before = self.path.read_text(encoding="utf-8")
+        for argv in (("answer", "A", "--note", "x"), ("answer", "A", "--note", "x", "--revise")):
+            with self.subTest(argv=argv):
+                self.fails(*argv, message="Card A is a ruling; use answer A --append TEXT to add the operator's "
+                                          "follow-up.")
+        self.assertEqual(self.path.read_text(encoding="utf-8"), before)
+
+    def test_promote_close_and_interim_are_refused_without_writing(self) -> None:
+        for argv in (("promote", "A", "--option", "x", "--option", "y", "--recommend", "A", "--reason", "r",
                       "--default", "d"),
                      ("close", "A", "--reason", "gone"), ("interim", "A", "--option", "A", "--reason", "r")):
             with self.subTest(argv=argv):
@@ -202,6 +209,105 @@ class RulingExportTests(LogTestCase):
         self.usage_fails("export", "--rulings", "--session", "s", code=2, message="not allowed")
 
 
+class RepeatedRulingTests(LogTestCase):
+    def setUp(self) -> None:
+        super().setUp()
+        self.ok("init", "--log-id", "ops")
+        self.add()
+        self.ok("answer", "A", "--option", "A")
+
+    def test_an_unrelated_repeat_in_one_card_is_caught_but_an_append_chain_is_not(self) -> None:
+        follow = ("--evidence-where", "w", "--evidence-when", "2026-12-11T09:59:30Z")
+        self.ok("answer", "A", "--append", "One.", *follow)
+        self.ok("answer", "A", "--append", "Two.", *follow)
+        store.validate(self.data())
+        data = self.data()
+        data["meta"]["last_ruling"] = 2
+        data["open"][0]["revisions"][1]["ruling"] = 2
+        with self.assertRaisesRegex(Exception, "repeats ruling 1"):
+            store.validate(data)
+
+
+class RulingAppendTests(LogTestCase):
+    def setUp(self) -> None:
+        super().setUp()
+        self.ok("init", "--log-id", "ops")
+        self.ok(*RULING)
+
+    def append(self, text: str = "Also for exports.", *extra: str) -> object:
+        return self.ok("answer", "A", "--append", text, "--evidence-where", "chat", "--evidence-when",
+                       "2026-12-11T09:59:30Z", *extra)
+
+    def test_append_extends_the_statement_and_keeps_the_ruling_id(self) -> None:
+        self.assertEqual(self.append(), {"letter": "A", "status": "answered", "ruling": 1, "revisions": 1})
+        card = self.data()["open"][0]
+        self.assertEqual(card["statement"], "Use YAML for logs.\nAlso for exports.")
+        self.assertEqual(card["ruling"], 1)
+        self.assertEqual([entry["quote"] for entry in card["evidence"]], ["YAML it is.", "Also for exports."])
+        self.assertEqual(card["evidence"][1]["where"], "chat")
+        self.assertEqual(self.data()["meta"]["last_ruling"], 1)
+
+    def test_old_values_are_kept_in_revisions_in_order(self) -> None:
+        self.append("One.")
+        self.append("Two.")
+        card = self.data()["open"][0]
+        self.assertEqual([entry["statement"] for entry in card["revisions"]],
+                         ["Use YAML for logs.", "Use YAML for logs.\nOne."])
+        self.assertEqual([len(entry["evidence"]) for entry in card["revisions"]], [1, 2])
+        self.assertEqual({entry["ruling"] for entry in card["revisions"]}, {1})
+        self.assertEqual(self.ok("show", "--ruling", "1")["card"]["letter"], "A")
+
+    def test_option_by_and_record_are_refused_without_writing(self) -> None:
+        before = self.path.read_text(encoding="utf-8")
+        for flag, value in (("--option", "A"), ("--by", "me"), ("--record", "r")):
+            with self.subTest(flag=flag):
+                self.arg_fails("answer", "A", "--append", "x", flag, value, "--evidence-where", "w", message=flag)
+        self.assertEqual(self.path.read_text(encoding="utf-8"), before)
+
+    def test_a_future_evidence_time_is_refused(self) -> None:
+        self.arg_fails("answer", "A", "--append", "x", "--evidence-when", "2027-01-01T00:00:00Z",
+                       "--evidence-where", "w", message="future")
+
+    def test_a_superseded_ruling_card_is_refused(self) -> None:
+        self.ok("add", "New.", "--type", "ruling", "--evidence", "e", "--evidence-where", "w", "--supersedes", "A")
+        self.fails("answer", "A", "--append", "x", "--evidence-where", "w",
+                   "--evidence-when", "2026-12-11T09:59:30Z", message="Card A is superseded, not answered")
+
+    def test_search_finds_every_evidence_quote_and_list_shows_the_first(self) -> None:
+        self.append("Findable words.")
+        found = self.cards("list", "--status", "answered", "--search", "Findable")
+        self.assertEqual([card["letter"] for card in found], ["A"])
+        self.assertEqual(self.cards("list", "--ruling", "1")[0]["quote"], "YAML it is.")
+
+    def test_export_lists_every_evidence_entry(self) -> None:
+        self.append()
+        out = self.run_cli("export", "--rulings")[1]
+        self.assertIn('"YAML it is."', out)
+        self.assertIn('"Also for exports."', out)
+        self.assertEqual(out.count("- Evidence, given in"), 2)
+
+    def test_an_old_single_mapping_evidence_is_repaired_to_a_list(self) -> None:
+        data = yaml_lite.load(self.path)
+        data["open"][0]["evidence"] = dict(data["open"][0]["evidence"][0])
+        self.path.write_text(yaml_lite.dumps(data), encoding="utf-8")
+        code, _, err = self.run_cli("answer", "A", "--append", "More.", "--evidence-where", "w",
+                                    "--evidence-when", "2026-12-11T09:59:30Z")
+        self.assertEqual(code, 0, err)
+        self.assertIn("read the evidence of ruling card A as a one-entry list", err)
+        card = self.data()["open"][0]
+        self.assertEqual([entry["quote"] for entry in card["evidence"]], ["YAML it is.", "More."])
+
+    def test_an_old_mapping_in_a_ruling_revision_is_repaired_to_a_list(self) -> None:
+        self.append()
+        data = yaml_lite.load(self.path)
+        revision = data["open"][0]["revisions"][0]
+        revision["evidence"] = dict(revision["evidence"][0])
+        self.path.write_text(yaml_lite.dumps(data), encoding="utf-8")
+        code, _, err = self.run_cli("show", "A")
+        self.assertEqual(code, 0, err)
+        self.assertIn("read the evidence of an answer in card A as a one-entry list", err)
+
+
 class RulingCheckTests(LogTestCase):
     def setUp(self) -> None:
         super().setUp()
@@ -226,14 +332,16 @@ class RulingCheckTests(LogTestCase):
         cases = {
             "no statement": {"statement": None},
             "no ruling number": {"ruling": None},
-            "empty quote": {"evidence": {"quote": "", "where": "w", "when": "2026-12-11T09:59:00Z"}},
+            "empty quote": {"evidence": [{"quote": "", "where": "w", "when": "2026-12-11T09:59:00Z"}]},
+            "empty evidence list": {"evidence": []},
+            "evidence mapping": {"evidence": EVIDENCE_BLOCK},
             "no evidence": {"evidence": None},
             "open status": {"status": "open"},
             "withdrawn status": {"status": "withdrawn", "closed": {"reason": "r", "at": "2026-12-11T10:00:00Z"}},
             "question": {"question": "Q?"},
             "options": {"options": extra_options},
             "recommendation": {"recommendation": {"option": "A", "reason": "r"}},
-            "answer": {"answer": {"note": "n", "evidence": EVIDENCE_BLOCK, "recorded_by": {"pane": "p"},
+            "answer": {"answer": {"note": "n", "evidence": [EVIDENCE_BLOCK], "recorded_by": {"pane": "p"},
                                   "at": "2026-12-11T10:00:00Z"}},
             "duplicate tags": {"tags": ["a", "a"]},
         }

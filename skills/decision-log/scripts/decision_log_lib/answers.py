@@ -41,7 +41,7 @@ def answer_card(data: dict[str, Any], letter: str, answer: Answer, now: datetime
     """
     _, card = require(data, letter)
     if card["type"] == "ruling":
-        raise DecisionLogError(f"Card {letter} is {card['status']}, not open")
+        return _answer_ruling_card(card, letter, answer, now)
     _check_state(card, letter, answer.revise)
     check_evidence_time(answer.evidence["when"], now)
     if answer.append:
@@ -66,6 +66,27 @@ def answer_card(data: dict[str, Any], letter: str, answer: Answer, now: datetime
         card["revisions"] = [*card.get("revisions", []), card["answer"]]
     card["status"] = "answered"
     card["answer"] = recorded
+    reorder(card)
+    return card
+
+
+def _answer_ruling_card(card: dict[str, Any], letter: str, answer: Answer, now: datetime) -> dict[str, Any]:
+    """Add the operator's follow-up to a ruling card, the only answer a ruling card takes; refuse any other."""
+    if not answer.append:
+        raise DecisionLogError(f"Card {letter} is a ruling; use answer {letter} --append TEXT to add the "
+                               "operator's follow-up.")
+    if card["status"] != "answered":
+        raise DecisionLogError(f"Card {letter} is {card['status']}, not answered")
+    given = [flag for flag, value in (("--option", answer.option), ("--by", answer.by),
+                                      ("--record", answer.record)) if value is not None]
+    if given:
+        raise ArgumentError(f"argument {given[0]}: a ruling card takes only --append TEXT, "
+                            "--evidence-where, and --evidence-when")
+    check_evidence_time(answer.evidence["when"], now)
+    card["revisions"] = [*card.get("revisions", []),
+                         {"statement": card["statement"], "evidence": card["evidence"], "ruling": card["ruling"]}]
+    card["statement"] = f"{card['statement']}\n{answer.note}"
+    card["evidence"] = [*card["evidence"], dict(answer.evidence)]
     reorder(card)
     return card
 

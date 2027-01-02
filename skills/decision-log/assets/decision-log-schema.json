@@ -44,7 +44,7 @@
         "follows": {"$ref": "#/$defs/letter"},
         "question": {"$ref": "#/$defs/text"},
         "statement": {"$ref": "#/$defs/text"},
-        "evidence": {"$ref": "#/$defs/evidence"},
+        "evidence": {"type": "array", "items": {"$ref": "#/$defs/evidence"}},
         "scope": {"$ref": "#/$defs/text"},
         "tags": {"type": "array", "items": {"$ref": "#/$defs/text"}, "uniqueItems": true},
         "ruling": {"type": "integer", "minimum": 1},
@@ -94,7 +94,10 @@
         "historical": {"const": true},
         "recorded_at": {"$ref": "#/$defs/timestamp"},
         "answer": {"$ref": "#/$defs/answer"},
-        "revisions": {"type": "array", "items": {"$ref": "#/$defs/answer"}},
+        "revisions": {
+          "type": "array",
+          "items": {"oneOf": [{"$ref": "#/$defs/answer"}, {"$ref": "#/$defs/ruling_revision"}]}
+        },
         "closed": {
           "type": "object",
           "required": ["reason", "at"],
@@ -115,6 +118,16 @@
         "quote": {"$ref": "#/$defs/text"},
         "where": {"$ref": "#/$defs/text"},
         "when": {"$ref": "#/$defs/timestamp"}
+      }
+    },
+    "ruling_revision": {
+      "type": "object",
+      "required": ["statement", "evidence", "ruling"],
+      "additionalProperties": false,
+      "properties": {
+        "statement": {"$ref": "#/$defs/text"},
+        "evidence": {"type": "array", "items": {"$ref": "#/$defs/evidence"}},
+        "ruling": {"type": "integer", "minimum": 1}
       }
     },
     "answer": {

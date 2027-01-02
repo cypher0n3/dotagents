@@ -59,6 +59,7 @@ The tool assigns the card's letter, and letters are never reused.
 - Quote the operator's words exactly in `--evidence`, with where and when they were given; you answer for the quote, and a ruling without a verbatim quote is not an operator ruling.
 - A decision's answer always takes a ruling number; a question's answer takes one only with `--operator`, which states that the evidence quotes the operator.
 - To change a recorded answer, run `answer LETTER --revise ...`; the old answer and its evidence stay in the card's `revisions`, which `show` prints.
+- When the operator adds context to a recorded answer or ruling in a later message, run `answer ID --append TEXT` with the message verbatim; it adds the text and a new evidence entry and keeps the ruling id.
 - Withdraw a card with `close LETTER --reason TEXT`, or replace it with `--superseded-by LETTER`.
 - After an answer lands, re-check everything the card blocks, then run `archive` to move resolved cards to the answered section.
 - Run `show LETTER`, `show <log-id>:<number>`, or `show --ruling N` for a whole card, and `COMMAND --help` for every option.
