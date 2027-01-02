@@ -90,12 +90,13 @@ def link_url(link: str) -> str:
 
 
 def _url(link: str) -> str:
-    if link.startswith(HTTPS) and len(link) > len(HTTPS):
-        return one_line(link)
+    scheme = link.strip().casefold()
+    if scheme.startswith(HTTPS) and len(scheme) > len(HTTPS):
+        return one_line(link.strip())
     path = Path(link).expanduser()
     if link.strip() and path.exists():
         return path.resolve().as_uri()
-    remedy = " (http:// is not accepted; use https://)" if link.startswith("http://") else ""
+    remedy = " (http:// is not accepted; use https://)" if scheme.startswith("http://") else ""
     raise NoteError(f"argument --link: {one_line(link)!r} is neither an existing local path nor an https:// URL"
                     + remedy)
 

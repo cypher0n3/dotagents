@@ -127,6 +127,17 @@ class ContentTests(unittest.TestCase):
             notes.content("t", "b", "http://ci.example.com/run/42", self.limits)
         self.assertIn("(http:// is not accepted; use https://)", str(caught.exception))
 
+    def test_the_https_scheme_is_read_in_any_case_and_after_spaces(self) -> None:
+        for link in ("HTTPS://ci.example.com/run/42", " https://ci.example.com/run/42 "):
+            with self.subTest(link=link):
+                self.assertEqual(notes.content("t", "b", link, self.limits).link, link.strip())
+
+    def test_an_http_link_in_any_case_or_after_spaces_gets_the_remedy(self) -> None:
+        for link in ("HTTP://ci.example.com", "  http://ci.example.com"):
+            with self.subTest(link=link), self.assertRaises(notes.NoteError) as caught:
+                notes.content("t", "b", link, self.limits)
+            self.assertIn("(http:// is not accepted; use https://)", str(caught.exception))
+
     def test_other_links_are_refused(self) -> None:
         for link in ("https://", "/no/such/file/anywhere", "ftp://x", " "):
             with self.subTest(link=link), self.assertRaises(notes.NoteError) as caught:

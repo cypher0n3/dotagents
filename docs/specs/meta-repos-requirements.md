@@ -42,6 +42,7 @@ If a child still fails while landing, after all were green, the unit SHALL stay 
 
 The worktree layout of a meta fleet SHALL be a setting in the fleet configuration with two values, `child-worktrees-in-meta` (the default) and `siblings`.
 No layout SHALL put a worktree inside a child submodule.
+`wt-add` SHALL lower-case the name with a Note and SHALL succeed with no change when the path already is a worktree of the child on the given branch.
 
 ### R-META-007: Layout-Aware Hygiene
 

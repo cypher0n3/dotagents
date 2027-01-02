@@ -129,7 +129,7 @@ def _wt_add(ctx: Context, args: argparse.Namespace, io: Io) -> tuple[dict, int]:
     if name != args.name:
         cli_tolerance.note_fix(io.err, f"read {args.name} as {name}")
     if not WORKTREE_NAME.fullmatch(name) or len(name) > 64:
-        raise MetaRefusal(f"worktree name {args.name!r} must be <agent>-<unit> in lower case, such as builder2-u12")
+        raise MetaRefusal(f"worktree name {args.name!r} must be <agent>-<unit>, such as builder2-u12")
     path = allowed_path(ctx.meta, child, ctx.settings.worktree_layout, name)
     if path.exists():
         return _existing_worktree(ctx, child, path, args.branch, io)
