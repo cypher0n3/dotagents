@@ -4,8 +4,9 @@
 from __future__ import annotations
 
 import unittest
+from datetime import timedelta
 
-from decision_log_test_support import LogTestCase, store, yaml_lite
+from decision_log_test_support import NOW, LogTestCase, store, yaml_lite
 
 EVIDENCE_BLOCK = {"quote": "q", "where": "w", "when": "2026-12-11T09:59:00Z"}
 RULING = ("add", "Use YAML for logs.", "--type", "ruling", "--evidence", "YAML it is.", "--evidence-where",
@@ -257,6 +258,23 @@ class RulingAppendTests(LogTestCase):
         self.assertEqual({entry["ruling"] for entry in card["revisions"]}, {1})
         self.assertEqual(self.ok("show", "--ruling", "1")["card"]["letter"], "A")
 
+    def test_each_revision_records_when_and_by_whom_it_was_replaced(self) -> None:
+        self.ok("answer", "A", "--append", "One.", "--evidence-where", "w", "--evidence-when",
+                "2026-12-11T09:59:30Z", now=NOW + timedelta(hours=1))
+        self.append("Two.")
+        first, second = self.data()["open"][0]["revisions"]
+        self.assertEqual((first["at"], second["at"]), ("2026-12-11T11:00:00Z", "2026-12-11T10:00:00Z"))
+        for entry in (first, second):
+            self.assertIn("pane", entry["recorded_by"])
+
+    def test_changed_at_follows_the_latest_append_so_since_finds_it(self) -> None:
+        later = NOW + timedelta(hours=1)
+        self.assertEqual(self.cards("list", "--status", "answered")[0]["changed_at"], "2026-12-11T10:00:00Z")
+        self.ok("answer", "A", "--append", "One.", "--evidence-where", "w", "--evidence-when",
+                "2026-12-11T09:59:30Z", now=later)
+        summary = self.cards("list", "--status", "answered", "--since", "2026-12-11T10:30:00Z", now=later)
+        self.assertEqual([(card["letter"], card["changed_at"]) for card in summary], [("A", "2026-12-11T11:00:00Z")])
+
     def test_option_by_and_record_are_refused_without_writing(self) -> None:
         before = self.path.read_text(encoding="utf-8")
         for flag, value in (("--option", "A"), ("--by", "me"), ("--record", "r")):
@@ -305,7 +323,7 @@ class RulingAppendTests(LogTestCase):
         self.path.write_text(yaml_lite.dumps(data), encoding="utf-8")
         code, _, err = self.run_cli("show", "A")
         self.assertEqual(code, 0, err)
-        self.assertIn("read the evidence of an answer in card A as a one-entry list", err)
+        self.assertIn("read the evidence of a revision in ruling card A as a one-entry list", err)
 
 
 class RulingCheckTests(LogTestCase):

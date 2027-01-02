@@ -84,7 +84,8 @@ def _answer_ruling_card(card: dict[str, Any], letter: str, answer: Answer, now: 
                             "--evidence-where, and --evidence-when")
     check_evidence_time(answer.evidence["when"], now)
     card["revisions"] = [*card.get("revisions", []),
-                         {"statement": card["statement"], "evidence": card["evidence"], "ruling": card["ruling"]}]
+                         {"statement": card["statement"], "evidence": card["evidence"], "ruling": card["ruling"],
+                          "recorded_by": dict(answer.recorded_by), "at": timestamp(now)}]
     card["statement"] = f"{card['statement']}\n{answer.note}"
     card["evidence"] = [*card["evidence"], dict(answer.evidence)]
     reorder(card)

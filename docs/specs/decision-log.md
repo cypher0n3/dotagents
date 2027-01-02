@@ -99,7 +99,7 @@ A card is a mapping with these keys, written in this order:
 - `historical`: optional, `true` only on a card added with `--at`.
 - `recorded_at`: present exactly when `historical` is, the timestamp the card was really added.
 - `answer`: present only when `status` is `answered` and the card is not a ruling card; see [Answers](#answers).
-- `revisions`: optional; the card's earlier answers, oldest first, or for a ruling card its earlier states, each a mapping with `statement`, `evidence`, and `ruling`; see [Answer Revisions](#answer-revisions) and [Ruling Card Follow-Ups](#ruling-card-follow-ups).
+- `revisions`: optional; the card's earlier answers, oldest first, or for a ruling card its earlier states, each a mapping with `statement`, `evidence`, and `ruling` as they were, and `recorded_by` and `at`, who replaced that state and when, as for an answer; see [Answer Revisions](#answer-revisions) and [Ruling Card Follow-Ups](#ruling-card-follow-ups).
 - `closed`: present only when `status` is `withdrawn` or `superseded`; see [Closing a Card](#closing-a-card).
 
 Every timestamp is UTC in the form `2026-12-11T10:00:00Z`.
@@ -333,7 +333,7 @@ Traces To: R-FLEET-258
 
 `answer ID --append TEXT` on an answered ruling card records the operator's follow-up message, and it is the only answer a ruling card takes.
 
-- In one locked write it appends `{statement, evidence, ruling}` as the card has them to `revisions`, adds TEXT to the end of `statement` on a new line, and adds one `evidence` entry whose `quote` is TEXT.
+- In one locked write it appends `{statement, evidence, ruling}` as the card has them to `revisions`, with the appender as `recorded_by` and the time of the write as `at`, adds TEXT to the end of `statement` on a new line, and adds one `evidence` entry whose `quote` is TEXT.
   The entry's `where` and `when` default, and a future `when` is refused, as for any answer.
 - The card keeps its `ruling` number and `meta.last_ruling` does not change.
 - `--option`, `--by`, and `--record` are usage errors, since a ruling card holds no option, answerer, or record reference, and so are `--evidence`, `--note`, `--option-text`, `--operator`, and an empty TEXT, as for any `--append`.
@@ -405,7 +405,7 @@ The result must hold everything a decision needs, or nothing is written.
 - `--type TYPE` keeps only decisions, only questions, or only ruling cards.
 - `--session NAME` keeps only the session's cards and lists them in ask order.
 - `--since WHEN` and `--until WHEN` keep only cards whose `changed_at` falls within the bounds, inclusive; they combine with every other filter and leave the default statuses unchanged (R-FLEET-121 in [Agent Fleet Coordination Requirements](agent-fleet-requirements.md#r-fleet-121-decision-log-change-date-filters)).
-  `changed_at` is the current answer's `at` time, a revision's included, for an answered card, the closing `at` time for a withdrawn or superseded card, the `interim` time for an interim card, and `created` otherwise, a ruling card's included; archiving does not change it, so archived cards still match.
+  `changed_at` is the current answer's `at` time, a revision's included, for an answered card, the `at` of the latest revision for a ruling card that has been appended to, the closing `at` time for a withdrawn or superseded card, the `interim` time for an interim card, and `created` otherwise, a ruling card never appended to included; archiving does not change it, so archived cards still match.
   WHEN is a timestamp in any form the shared timestamp parser accepts, a UTC date `YYYY-MM-DD` (the start of the day for `--since` and its end for `--until`), or a duration such as `24h`, read as that long ago; an invalid or out-of-range value is a usage error that lists these forms.
 
 An answered card's summary also carries, as `quote`, the quote of the first entry of its answer's evidence, and its `ruling` number when it has one; a ruling card's summary holds `statement`, `scope`, `tags`, `quote`, and `ruling` in place of `question`, its `quote` being that of its first evidence entry.

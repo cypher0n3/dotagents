@@ -482,7 +482,12 @@ def _search_text(card: dict[str, Any]) -> str:
 
 
 def changed_at(card: dict[str, Any]) -> str:
-    """Return the current answer/closing recording time, or creation time for an open card."""
+    """Return the current answer/closing recording time, or creation time for an open card.
+
+    A ruling card's time is that of its latest append, which is when its last revision was replaced.
+    """
+    if card["type"] == "ruling" and card["status"] == "answered" and card.get("revisions"):
+        return card["revisions"][-1]["at"]
     if card["status"] == "answered" and "answer" in card:
         return card["answer"]["at"]
     if card["status"] in ("withdrawn", "superseded"):
