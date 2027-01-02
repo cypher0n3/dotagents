@@ -186,14 +186,24 @@ class PolicyCliTests(CliCase):
         self.seed()
         code, _, err = self.cli("set", "tick_seconds=120")
         self.assertEqual(code, 0, err)
-        self.assertIn("Note: read tick_seconds=120 as tick_seconds 120", err)
-        self.assertEqual(self.cli("get", "tick_seconds")[1], "120\n")
+        self.assertIn("Note: read tick_seconds=120 as tick_seconds 120\n", err)
+        self.assertEqual(self.cli("get", "tick_seconds"), (0, "120\n", ""))
 
     def test_key_equals_value_splits_at_the_first_equals_and_mixes_with_pairs(self) -> None:
         self.seed()
-        code, _, err = self.cli("set", "tick_seconds=a=b", "captains.0.name", "x=y")
-        self.assertNotIn("set takes KEY VALUE pairs", err)
-        self.assertIn("Note: read tick_seconds=a=b as tick_seconds a=b", err)
+        code, _, err = self.cli("set", "prompt.verify_line=a=b", "tick_seconds", "90", "captains.0.name=boss")
+        self.assertEqual(code, 0, err)
+        self.assertIn("Note: read prompt.verify_line=a=b as prompt.verify_line a=b\n", err)
+        self.assertEqual(self.cli("get", "prompt.verify_line")[1], "a=b\n")
+        self.assertEqual(self.cli("get", "tick_seconds")[1], "90\n")
+        self.assertEqual(self.cli("get", "captains.0.name")[1], "boss\n")
+
+    def test_key_equals_with_nothing_after_is_a_key_with_an_empty_value(self) -> None:
+        self.seed()
+        code, _, err = self.cli("set", "prompt.verify_line=")
+        self.assertEqual(code, 0, err)
+        self.assertIn("Note: read prompt.verify_line= as prompt.verify_line\n", err)
+        self.assertEqual(self.cli("get", "prompt.verify_line"), (0, "\n", ""))
 
     def test_a_trailing_key_with_no_value_is_still_a_usage_error(self) -> None:
         self.seed()

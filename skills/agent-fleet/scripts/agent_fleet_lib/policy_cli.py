@@ -310,7 +310,7 @@ def _split_assignments(args: argparse.Namespace, err: TextIO) -> None:
     while index < len(tokens):
         key, equals, value = tokens[index].partition("=")
         if equals and key:
-            cli_tolerance.note_fix(err, f"read {tokens[index]} as {key} {value}")
+            cli_tolerance.note_fix(err, f"read {tokens[index]} as {key}" + (f" {value}" if value else ""))
             split.extend((key, value))
             index += 1
         else:

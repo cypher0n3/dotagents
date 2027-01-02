@@ -16,3 +16,7 @@ It SHALL refuse, without writing, a key the schema requires and a removal whose 
 Removing a key the policy does not hold SHALL change nothing and succeed.
 
 Rationale: The policy may be changed only through this tool, so a setting that can be added must also be removable.
+
+### R-FLEET-258: Policy Set Accepts KEY=VALUE
+
+`fleet-monitor-policy set` SHALL read a `KEY=VALUE` word in a key position as the pair `KEY VALUE`, split at the first `=`, with a Note, and SHALL read `KEY=` as `KEY` with an empty value.

@@ -585,7 +585,7 @@ Command synonyms:
 Letter arguments: none.
 Derived defaults: `--fleet` from `FLEET_MONITOR_FLEET`, else the work root's `fleet` key ([Fleet Name](fleet-config.md#fleet-name)), reported with `note_default` when used.
 Argument errors, each a usage error that keeps exit code `1`: a `notional-gate` seat name, `--kind`, `--model`, or `--effort` that is not one word of printable characters.
-A `set` word `KEY=VALUE` in a key position reads as `KEY VALUE`, split at the first `=`, with a Note.
+A `set` word `KEY=VALUE` in a key position reads as `KEY VALUE`, split at the first `=`, and `KEY=` as `KEY` with an empty value, each with a Note.
 A `set` that leaves a key with no value, or with `--file` and anything but one key, is a usage error that keeps exit code `1`.
 The tool declares `--fleet` on the root parser only, so `show --fleet NAME` is made valid by relocation.
 Argument errors, each a usage error that keeps exit code `1`: a `grant add` amount outside 1 to 100, an unknown pool, and an `--until` that is not in the future; the guard's refusal is a refused state change and not a usage error.
