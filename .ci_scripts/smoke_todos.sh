@@ -95,8 +95,9 @@ step 0 'Dry run: would update' update build-cli --title "Not applied" --dry-run
 step 0 'assignee=human' update design --assignee-name Bob
 step 0 'assignee=agent' update build-cli --no-requires-human-review
 step 0 'assignee=agent' update build-cli --agent-type reviewer
-step 1 'only to human' update build-cli --assignee-name Bob
-step 1 'no assignee' update wait --assignee-name Bob
+step 1 'give one of them' update build-cli --assignee-name Bob --agent-type coder
+step 0 'read --assignee-name as --assignee-kind human' update wait --assignee-name Bob
+step 0 'assignee cleared' update wait --clear-assignee
 step 0 'No updates specified' update wait --clear-assignee
 step 0 'assignee cleared' update design --clear-assignee
 

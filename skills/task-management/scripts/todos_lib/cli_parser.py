@@ -165,7 +165,7 @@ def _add_field_args(cmd: argparse.ArgumentParser, update: bool) -> None:
     cmd.add_argument("--due", help=f"Due date, YYYY-MM-DD{clear}")
     cmd.add_argument("--assignee", help="Fleet agent or lane name")
     cmd.add_argument("--assignee-kind", choices=ASSIGNEE_KINDS,
-                     help="Assignee kind" + ("; omit to edit the current assignee" if update else ""))
+                     help="Assignee kind" + ("; omit to read it from the other assignee flags" if update else ""))
     cmd.add_argument("--assignee-name", help=f"Human assignee name{clear}")
     cmd.add_argument("--agent-type", help="Agent type (required for an agent assignee)")
     cmd.add_argument("--requires-human-review", action=argparse.BooleanOptionalAction,

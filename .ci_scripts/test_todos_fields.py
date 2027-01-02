@@ -268,12 +268,11 @@ class ValidationTest(TodosCase):
         self.assertEqual(update_command.update_todo(self.path, "task-1", args), 0)
         self.assertEqual(io_ops.load_yaml(self.path)["todos"][1]["assignee"], {"kind": "human", "name": "Bob"})
 
-    def test_rejects_assignee_name_without_assignee(self) -> None:
-        before = self.path.read_text(encoding="utf-8")
+    def test_assignee_name_without_assignee_makes_a_human_one(self) -> None:
         args = argparse.Namespace(assignee_name="Bob")
-        with self.assertRaises(cli_tolerance.ToolError):
-            update_command.update_todo(self.path, "task-2", args)
-        self.assertEqual(self.path.read_text(encoding="utf-8"), before)
+        with contextlib.redirect_stderr(io.StringIO()):
+            self.assertEqual(update_command.update_todo(self.path, "task-2", args), 0)
+        self.assertEqual(io_ops.load_yaml(self.path)["todos"][0]["assignee"], {"kind": "human", "name": "Bob"})
 
     def test_rejects_agent_type_on_human(self) -> None:
         self.assert_rejected(argparse.Namespace(assignee_kind="human", agent_type="coder"))
