@@ -18,7 +18,8 @@ from .errors import EXIT_ERROR, FleetError
 from .herdr import Herdr, Runner
 from .meta_hygiene import IN_META, allowed_path, scan_hygiene
 from .meta_pin import check_caller, pin, pin_owner
-from .meta_repo import EXIT_REFUSED, Git, MetaRefusal, Run, inventory, require_initialized, resolve, target_tip
+from .meta_repo import (EXIT_REFUSED, Git, MetaRefusal, Run, inventory, require_initialized, resolve, target_tip,
+                        worktrees)
 from .names import FLEET_SYNONYMS
 from .yamlio import dump_yaml
 
@@ -122,13 +123,16 @@ def _hygiene(ctx: Context, _args: argparse.Namespace, _io: Io) -> tuple[dict, in
     return document, EXIT_REFUSED if scan.findings else 0
 
 
-def _wt_add(ctx: Context, args: argparse.Namespace, _io: Io) -> tuple[dict, int]:
+def _wt_add(ctx: Context, args: argparse.Namespace, io: Io) -> tuple[dict, int]:
     child = ctx.child(args.child)
-    if not WORKTREE_NAME.fullmatch(args.name) or len(args.name) > 64:
+    name = args.name.strip().lower()
+    if name != args.name:
+        cli_tolerance.note_fix(io.err, f"read {args.name} as {name}")
+    if not WORKTREE_NAME.fullmatch(name) or len(name) > 64:
         raise MetaRefusal(f"worktree name {args.name!r} must be <agent>-<unit> in lower case, such as builder2-u12")
-    path = allowed_path(ctx.meta, child, ctx.settings.worktree_layout, args.name)
+    path = allowed_path(ctx.meta, child, ctx.settings.worktree_layout, name)
     if path.exists():
-        raise MetaRefusal(f"{path} already exists")
+        return _existing_worktree(ctx, child, path, args.branch, io)
     if ctx.settings.worktree_layout == IN_META and not ctx.git.ok(
             ctx.meta, "check-ignore", "-q", "--no-index", f"{child.name}_worktrees/probe"):
         raise MetaRefusal(f".gitignore of {ctx.meta} does not list {child.name}_worktrees/")
@@ -137,6 +141,19 @@ def _wt_add(ctx: Context, args: argparse.Namespace, _io: Io) -> tuple[dict, int]
     argv = [str(path), args.branch] if exists else ["-b", args.branch, str(path)]
     ctx.git.out(child.checkout, "worktree", "add", "--quiet", *argv)
     return {"child": child.name, "path": str(path), "branch": args.branch, "result": "created"}, 0
+
+
+def _existing_worktree(ctx: Context, child, path: Path, branch: str, io: Io) -> tuple[dict, int]:
+    """Return the no-op result for a worktree of the child already on branch; refuse any other existing path."""
+    found = next((tree for tree in worktrees(ctx.git, child.checkout) if tree.path.resolve() == path.resolve()), None)
+    if found is None:
+        raise MetaRefusal(f"{path} already exists and is not a worktree of {child.name}; "
+                          "remove it or pick another name")
+    if found.branch != branch:
+        raise MetaRefusal(f"{path} already exists on branch {found.branch}; "
+                          f"use that branch, or pick another name for {branch}")
+    cli_tolerance.note_fix(io.err, f"{path} already is a worktree of {child.name} on {branch}; nothing to do")
+    return {"child": child.name, "path": str(path), "branch": branch, "result": "exists"}, 0
 
 
 def _evidence(ctx: Context, args: argparse.Namespace, io: Io) -> tuple[dict, int]:
