@@ -201,7 +201,7 @@ class AnswerTests(QuestionCase):
         self.ok("answer", "A", "--note", "Back to A.", "--revise", now=later + timedelta(hours=1))
         card = self.card("A")
         self.assertEqual([r["ruling"] for r in card["revisions"]], [1, 2])
-        self.assertEqual(card["revisions"][1]["evidence"]["quote"], "Use B. It is simpler.")
+        self.assertEqual(card["revisions"][1]["evidence"][0]["quote"], "Use B. It is simpler.")
         self.assertEqual(card["answer"]["ruling"], 3)
         self.assertEqual(list(card)[-2:], ["answer", "revisions"])
         self.assertEqual(self.ok("show", "--ruling", "1")["card"]["letter"], "A")

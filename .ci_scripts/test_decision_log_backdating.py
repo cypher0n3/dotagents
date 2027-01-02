@@ -75,7 +75,7 @@ class BackdatedCardTests(LogTestCase):
         self.ok("answer", "A", "--option", "A", "--evidence", "Left.", "--evidence-where", "chat",
                 "--evidence-when", "2026-11-04T08:00:00Z")
         card = self.data()["open"][0]
-        self.assertEqual((card["created"], card["answer"]["evidence"]["when"], card["answer"]["at"]),
+        self.assertEqual((card["created"], card["answer"]["evidence"][0]["when"], card["answer"]["at"]),
                          (PAST, "2026-11-04T08:00:00Z", RECORDED))
 
     def test_a_hand_edit_that_drops_half_the_mark_is_refused(self) -> None:

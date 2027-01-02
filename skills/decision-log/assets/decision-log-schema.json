@@ -128,7 +128,7 @@
         "ruling": {"type": "integer", "minimum": 1},
         "interim_result": {"type": "string", "enum": ["confirmed", "overturned"]},
         "record": {"$ref": "#/$defs/text"},
-        "evidence": {"$ref": "#/$defs/evidence"},
+        "evidence": {"type": "array", "items": {"$ref": "#/$defs/evidence"}},
         "recorded_by": {
           "type": "object",
           "required": ["pane"],

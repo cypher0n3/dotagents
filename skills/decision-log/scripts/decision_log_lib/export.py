@@ -94,8 +94,8 @@ def _answer_lines(label: str, answer: dict[str, Any], card: dict[str, Any], log_
         lines.append(f"{pad}  - Ruling: `{log_id}:{answer['ruling']}`")
     if "by" in answer:
         lines.append(f"{pad}  - By: {answer['by']}")
-    evidence = answer["evidence"]
-    lines.append(f"{pad}  - Evidence, given in {evidence['where']} at {evidence['when']}:")
-    quote = sentences(f'"{evidence["quote"]}"')
-    lines += [f"{pad}    - {quote[0]}", *(f"{pad}      {sentence}" for sentence in quote[1:])]
+    for evidence in answer["evidence"]:
+        lines.append(f"{pad}  - Evidence, given in {evidence['where']} at {evidence['when']}:")
+        quote = sentences(f'"{evidence["quote"]}"')
+        lines += [f"{pad}    - {quote[0]}", *(f"{pad}      {sentence}" for sentence in quote[1:])]
     return lines

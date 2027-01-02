@@ -115,8 +115,8 @@ def build_parser() -> TolerantParser:
     answer = sub.add_parser("answer", parents=[common], help="Record the operator's answer",
                             synonyms=_ANSWER_SYNONYMS, stray_switch="--option")
     answer.add_argument("letter", type=fold_letter)
-    answer.add_argument("--evidence", required=True, type=_free_text("--evidence"),
-                        help="The operator's words, quoted verbatim")
+    answer.add_argument("--evidence", type=_free_text("--evidence"),
+                        help="The operator's words, quoted verbatim; required unless --append")
     answer.add_argument("--evidence-where", help="Where the words were given, such as a session "
                         "(default: herdr pane $HERDR_PANE_ID)")
     answer.add_argument("--evidence-when", metavar="TIMESTAMP",
@@ -130,6 +130,9 @@ def build_parser() -> TolerantParser:
     answer.add_argument("--operator", action="store_true",
                         help="The evidence quotes the operator, so a question's answer is a numbered ruling")
     answer.add_argument("--revise", action="store_true", help="Replace an answer, keeping the old one in history")
+    answer.add_argument("--append", type=_free_text("--append"), metavar="TEXT",
+                        help="The operator's follow-on message, verbatim: adds it to the answer's note and as "
+                        "evidence, and revises the answer (implies --revise)")
 
     interim = sub.add_parser("interim", parents=[common], help="Act on an option before the operator answers",
                              synonyms={"--choice": "--option", "--why": "--reason"})
@@ -341,7 +344,7 @@ def _answer(run: Run) -> int:
     answer = answers.Answer(
         evidence={"quote": args.evidence, "where": args.evidence_where, "when": args.evidence_when},
         recorded_by=run.context.recorded_by(), option=args.option, option_text=args.option_text, note=args.note,
-        by=args.by, record=args.record, operator=args.operator, revise=args.revise)
+        by=args.by, record=args.record, operator=args.operator, revise=args.revise, append=args.append is not None)
 
     def change(data: dict[str, Any]) -> dict[str, Any]:
         card = answers.answer_card(data, cards.cited_letter(data, args.letter), answer, run.now, run.notes)
@@ -451,11 +454,28 @@ def _check_ruling_arguments(parser: TolerantParser, args: argparse.Namespace, no
     _default_evidence(parser, args, now)
 
 
+def _check_answer_arguments(parser: TolerantParser, args: argparse.Namespace) -> None:
+    """Require --evidence unless --append, which supplies the quote and the note and implies --revise."""
+    if args.append is None:
+        if args.evidence is None:
+            parser.error("the following arguments are required: --evidence")
+        return
+    if not args.append.strip():
+        parser.error("argument --append: the follow-on message is empty", 1)
+    given = {"--evidence": args.evidence, "--note": args.note, "--option-text": args.option_text,
+             "--operator": args.operator}
+    for switch, value in given.items():
+        if value:
+            parser.error(f"{switch} is not allowed with --append", 1)
+    args.evidence, args.note, args.revise = args.append, args.append, True
+
+
 def _check_arguments(parser: TolerantParser, args: argparse.Namespace, now: datetime) -> None:
     """Report the argument errors the parser cannot express, keeping their exit code 1, and fill defaults."""
     if args.command == "list":
         _list_bounds(parser, args, now)
     if args.command == "answer":
+        _check_answer_arguments(parser, args)
         _default_evidence(parser, args, now)
     if args.command == "add":
         _check_ruling_arguments(parser, args, now)

@@ -194,6 +194,8 @@ def _check_options(card: dict[str, Any]) -> None:
     if "recommendation" in card and card["recommendation"]["option"] not in option_ids:
         raise DecisionLogError(f"Card {letter} recommends an unknown option")
     for answer in card_answers(card):
+        if not answer["evidence"]:
+            raise DecisionLogError(f"Card {letter} has an answer without evidence")
         if "option" not in answer and "note" not in answer:
             raise DecisionLogError(f"Card {letter} has an answer with neither option nor note")
         if "option" in answer and answer["option"] not in option_ids:

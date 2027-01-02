@@ -50,7 +50,7 @@ class LogTestCase(unittest.TestCase):
 
     def run_cli(self, *argv: str, now: datetime = NOW) -> tuple[int, str, str]:
         """Run the CLI in process against self.path; return the exit code, stdout, and stderr."""
-        if argv[:1] == ("answer",) and "--evidence" not in argv:
+        if argv[:1] == ("answer",) and "--evidence" not in argv and "--append" not in argv:
             argv = (*argv, *EVIDENCE)
         out, err = io.StringIO(), io.StringIO()
         with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
@@ -78,7 +78,7 @@ class LogTestCase(unittest.TestCase):
 
     def usage_fails(self, *argv: str, code: int, message: str) -> str:
         """Run a command that must stop with a usage error: code, message, and an example; return stderr."""
-        if argv[:1] == ("answer",) and "--evidence" not in argv:
+        if argv[:1] == ("answer",) and "--evidence" not in argv and "--append" not in argv:
             argv = (*argv, *EVIDENCE)
         before = self.path.read_text(encoding="utf-8") if self.path.exists() else None
         err = io.StringIO()

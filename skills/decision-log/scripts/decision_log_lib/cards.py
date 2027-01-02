@@ -162,10 +162,10 @@ def card_answers(card: dict[str, Any]) -> list[dict[str, Any]]:
 
 
 def card_rulings(card: dict[str, Any]) -> list[int]:
-    """Return every ruling number a card holds: a ruling card's own, or those of its answers."""
+    """Return every ruling number a card holds once: a ruling card's own, or those of its answers."""
     if card["type"] == "ruling":
         return [card["ruling"]] if "ruling" in card else []
-    return [answer["ruling"] for answer in card_answers(card) if "ruling" in answer]
+    return list(dict.fromkeys(answer["ruling"] for answer in card_answers(card) if "ruling" in answer))
 
 
 def find_ruling(data: dict[str, Any], ruling: int) -> tuple[str, dict[str, Any]]:
@@ -472,6 +472,7 @@ def _search_text(card: dict[str, Any]) -> str:
     parts.extend(option["text"] for option in card.get("options", []))
     parts.extend(card.get("tags", []))
     parts.append(card.get("evidence", {}).get("quote", ""))
+    parts.extend(entry["quote"] for entry in card.get("answer", {}).get("evidence", []))
     return "\n".join(parts)
 
 
@@ -506,7 +507,7 @@ def _summary(section: str, card: dict[str, Any], now: datetime) -> dict[str, Any
         if "ruling" in answer:
             summary["ruling"] = answer["ruling"]
         if answer:
-            summary["quote"] = answer["evidence"]["quote"]
+            summary["quote"] = answer["evidence"][0]["quote"]
     if is_overdue(card, now):
         summary["overdue"] = True
     return summary

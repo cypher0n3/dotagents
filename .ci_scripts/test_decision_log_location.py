@@ -203,8 +203,8 @@ class EvidenceTests(LogTestCase):
             self.ok("answer", "A", "--option", "B", "--evidence", "Use B, not A.", "--evidence-where", "chat #ops",
                     "--evidence-when", "2026-12-11T09:00:00Z")
         answer = self.ok("show", "A")["card"]["answer"]
-        self.assertEqual(answer["evidence"], {"quote": "Use B, not A.", "where": "chat #ops",
-                                              "when": "2026-12-11T09:00:00Z"})
+        self.assertEqual(answer["evidence"], [{"quote": "Use B, not A.", "where": "chat #ops",
+                                               "when": "2026-12-11T09:00:00Z"}])
         self.assertEqual(answer["recorded_by"], {"pane": "p_3"})
         self.assertEqual(self.cards("list", "--status", "answered")[0]["quote"], "Use B, not A.")
 

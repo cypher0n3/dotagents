@@ -28,6 +28,11 @@ def _extra(data: Any, _text: str) -> list[str]:
     repairs = []
     cards = [card for section in store.SECTIONS for card in data.get(section) or [] if isinstance(card, dict)]
     highest = max((ruling for card in cards for ruling in card_rulings(card)), default=0)
+    for card in cards:
+        for answer in [*(card.get("revisions") or []), card.get("answer")]:
+            if isinstance(answer, dict) and isinstance(answer.get("evidence"), dict):
+                answer["evidence"] = [answer["evidence"]]
+                repairs.append(f"read the evidence of an answer in card {card.get('letter')} as a one-entry list")
     meta = data.get("meta")
     if isinstance(meta, dict) and (not isinstance(meta.get("last_ruling"), int) or meta["last_ruling"] < highest):
         meta["last_ruling"] = highest
