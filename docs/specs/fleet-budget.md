@@ -148,7 +148,7 @@ The guard is a protection against mistakes and not a security boundary, as it is
 
 `add` takes:
 
-- `--source TEXT` and `--source-date DATE`: the operator's words, folded to one line with a `Note:` as [Single-Line Text](cli-tolerance.md#single-line-text) defines, and the local date, defaulting to today with a `Note:`.
+- `--source TEXT` and `--source-date DATE`: the operator's words, folded to one line with a `Note:` as [Single-Line Text](cli-tolerance.md#single-line-text) defines, and the local date, defaulting to today with a `Note:`; `today` and `yesterday` read as those dates, and a timestamp is cut to its date, each with a `Note:`.
 - `--quartermaster-call`: records the source `quartermaster call`; the command refuses it, and names the operator's words as the remedy, for anything but:
   - a `hold`, a `cost-hint`, a `warn`, or a `grant` on a pool that is not a money pool;
   - a `target` or `ceiling` within `budget.small_adjustment_max_percent` points (default 2) of the pool's current effective target, with the due time unchanged;

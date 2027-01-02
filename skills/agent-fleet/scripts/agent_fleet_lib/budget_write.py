@@ -14,6 +14,7 @@ from .errors import FleetError
 from .grant_cli import parse_until
 
 _DURATION = re.compile(r"(\d+)([mhd])")
+_TIMESTAMP_DAY = re.compile(r"(\d{4}-\d{2}-\d{2})[Tt ]\d")
 
 
 def _time(text: str, now: datetime, label: str, notes: TextIO) -> str:
@@ -71,12 +72,26 @@ def _source(args: argparse.Namespace, caller: dict, now: datetime, notes: TextIO
         cli_tolerance.note_fix(notes, "folded --source line breaks to one line")
     if not folded or not folded.isprintable():
         raise cli_tolerance.UsageError("argument --source: invalid text; use nonempty printable text")
-    day = args.source_date or now.date().isoformat()
+    day = _source_day(args.source_date, now, notes) if args.source_date else now.date().isoformat()
     if not args.source_date:
         cli_tolerance.note_default(notes, "--source-date", day)
     if not valid_date(day):
         raise cli_tolerance.UsageError("argument --source-date: invalid date; use a local date YYYY-MM-DD")
     return {"text": folded, "date": day}
+
+
+def _source_day(text: str, now: datetime, notes: TextIO) -> str:
+    """Read today, yesterday, or a timestamp as a local date, noting the change; any other text passes on."""
+    offset = {"today": 0, "yesterday": 1}.get(text.strip().casefold())
+    stamp = _TIMESTAMP_DAY.match(text.strip())
+    if offset is not None:
+        day = (now.date() - timedelta(days=offset)).isoformat()
+    elif stamp:
+        day = stamp[1]
+    else:
+        return text
+    cli_tolerance.note_fix(notes, f"read --source-date {text} as {day}")
+    return day
 
 
 def _reset_pool(text: str, pool: dict, policy: dict) -> str:
