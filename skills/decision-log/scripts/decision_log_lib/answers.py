@@ -29,6 +29,7 @@ class Answer:
     record: str | None = None
     operator: bool = False
     revise: bool = False
+    append: bool = False
 
 
 def answer_card(data: dict[str, Any], letter: str, answer: Answer, now: datetime,
@@ -40,11 +41,13 @@ def answer_card(data: dict[str, Any], letter: str, answer: Answer, now: datetime
     """
     _, card = require(data, letter)
     if card["type"] == "ruling":
-        raise DecisionLogError(f"Card {letter} is {card['status']}, not open")
+        return _answer_ruling_card(card, letter, answer, now)
     _check_state(card, letter, answer.revise)
+    check_evidence_time(answer.evidence["when"], now)
+    if answer.append:
+        return _append_to_answer(card, answer, now)
     if answer.option is None and answer.note is None and answer.option_text is None:
         raise ArgumentError("An answer needs --option or --note")
-    check_evidence_time(answer.evidence["when"], now)
     option = _answer_option(card, answer, now, notes)
     recorded: dict[str, Any] = {name: value for name, value in
                                 (("option", option), ("note", answer.note), ("by", answer.by))
@@ -54,7 +57,7 @@ def answer_card(data: dict[str, Any], letter: str, answer: Answer, now: datetime
         recorded["ruling"] = data["meta"]["last_ruling"]
     if answer.record is not None:
         recorded["record"] = answer.record
-    recorded["evidence"] = dict(answer.evidence)
+    recorded["evidence"] = [dict(answer.evidence)]
     recorded["recorded_by"] = dict(answer.recorded_by)
     recorded["at"] = timestamp(now)
     if card["status"] == "interim":
@@ -62,6 +65,54 @@ def answer_card(data: dict[str, Any], letter: str, answer: Answer, now: datetime
     if answer.revise:
         card["revisions"] = [*card.get("revisions", []), card["answer"]]
     card["status"] = "answered"
+    card["answer"] = recorded
+    reorder(card)
+    return card
+
+
+def _answer_ruling_card(card: dict[str, Any], letter: str, answer: Answer, now: datetime) -> dict[str, Any]:
+    """Add the operator's follow-up to a ruling card, the only answer a ruling card takes; refuse any other."""
+    if not answer.append:
+        raise DecisionLogError(f"Card {letter} is a ruling; use answer {letter} --append TEXT to add the "
+                               "operator's follow-up.")
+    if card["status"] != "answered":
+        raise DecisionLogError(f"Card {letter} is {card['status']}, not answered")
+    given = [flag for flag, value in (("--option", answer.option), ("--by", answer.by),
+                                      ("--record", answer.record)) if value is not None]
+    if given:
+        raise ArgumentError(f"argument {given[0]}: a ruling card takes only --append TEXT, "
+                            "--evidence-where, and --evidence-when")
+    check_evidence_time(answer.evidence["when"], now)
+    card["revisions"] = [*card.get("revisions", []),
+                         {"statement": card["statement"], "evidence": card["evidence"], "ruling": card["ruling"],
+                          "recorded_by": dict(answer.recorded_by), "at": timestamp(now)}]
+    card["statement"] = f"{card['statement']}\n{answer.note}"
+    card["evidence"] = [*card["evidence"], dict(answer.evidence)]
+    reorder(card)
+    return card
+
+
+def _append_to_answer(card: dict[str, Any], answer: Answer, now: datetime) -> dict[str, Any]:
+    """Revise the answer by adding the follow-on message to its note and evidence; keep its ruling number."""
+    current = card["answer"]
+    recorded = dict(current)
+    if answer.option is not None:
+        found = option_refs.resolve(card.get("options", []), answer.option, "--option", [])
+        if found is None:
+            raise ArgumentError(f"argument --option: invalid {answer.option!r}: --append cannot add an option; "
+                                "name one of the card's options")
+        recorded["option"] = found
+    recorded["note"] = f"{current['note']}\n{answer.note}" if "note" in current else answer.note
+    for name, value in (("by", answer.by), ("record", answer.record)):
+        if value is not None:
+            recorded[name] = value
+    recorded["evidence"] = [*current["evidence"], dict(answer.evidence)]
+    recorded["recorded_by"] = dict(answer.recorded_by)
+    recorded["at"] = timestamp(now)
+    if "interim_result" in recorded:
+        recorded["interim_result"] = "confirmed" if recorded.get("option") == card["interim"]["option"] \
+            else "overturned"
+    card["revisions"] = [*card.get("revisions", []), current]
     card["answer"] = recorded
     reorder(card)
     return card

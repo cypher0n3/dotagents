@@ -44,7 +44,7 @@
         "follows": {"$ref": "#/$defs/letter"},
         "question": {"$ref": "#/$defs/text"},
         "statement": {"$ref": "#/$defs/text"},
-        "evidence": {"$ref": "#/$defs/evidence"},
+        "evidence": {"type": "array", "items": {"$ref": "#/$defs/evidence"}},
         "scope": {"$ref": "#/$defs/text"},
         "tags": {"type": "array", "items": {"$ref": "#/$defs/text"}, "uniqueItems": true},
         "ruling": {"type": "integer", "minimum": 1},
@@ -94,7 +94,10 @@
         "historical": {"const": true},
         "recorded_at": {"$ref": "#/$defs/timestamp"},
         "answer": {"$ref": "#/$defs/answer"},
-        "revisions": {"type": "array", "items": {"$ref": "#/$defs/answer"}},
+        "revisions": {
+          "type": "array",
+          "items": {"oneOf": [{"$ref": "#/$defs/answer"}, {"$ref": "#/$defs/ruling_revision"}]}
+        },
         "closed": {
           "type": "object",
           "required": ["reason", "at"],
@@ -117,6 +120,24 @@
         "when": {"$ref": "#/$defs/timestamp"}
       }
     },
+    "ruling_revision": {
+      "type": "object",
+      "required": ["statement", "evidence", "ruling", "recorded_by", "at"],
+      "additionalProperties": false,
+      "properties": {
+        "statement": {"$ref": "#/$defs/text"},
+        "evidence": {"type": "array", "items": {"$ref": "#/$defs/evidence"}},
+        "ruling": {"type": "integer", "minimum": 1},
+        "recorded_by": {"$ref": "#/$defs/recorded_by"},
+        "at": {"$ref": "#/$defs/timestamp"}
+      }
+    },
+    "recorded_by": {
+      "type": "object",
+      "required": ["pane"],
+      "additionalProperties": false,
+      "properties": {"pane": {"$ref": "#/$defs/text"}, "agent": {"$ref": "#/$defs/text"}}
+    },
     "answer": {
       "type": "object",
       "required": ["evidence", "recorded_by", "at"],
@@ -128,13 +149,8 @@
         "ruling": {"type": "integer", "minimum": 1},
         "interim_result": {"type": "string", "enum": ["confirmed", "overturned"]},
         "record": {"$ref": "#/$defs/text"},
-        "evidence": {"$ref": "#/$defs/evidence"},
-        "recorded_by": {
-          "type": "object",
-          "required": ["pane"],
-          "additionalProperties": false,
-          "properties": {"pane": {"$ref": "#/$defs/text"}, "agent": {"$ref": "#/$defs/text"}}
-        },
+        "evidence": {"type": "array", "items": {"$ref": "#/$defs/evidence"}},
+        "recorded_by": {"$ref": "#/$defs/recorded_by"},
         "at": {"$ref": "#/$defs/timestamp"}
       }
     }

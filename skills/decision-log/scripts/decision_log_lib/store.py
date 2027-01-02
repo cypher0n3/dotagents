@@ -116,11 +116,22 @@ def _check_card(card: dict[str, Any], section: str) -> None:
         raise DecisionLogError(f"Card {letter} must hold closed exactly when it is withdrawn or superseded")
     if ("superseded_by" in card.get("closed", {})) != (status == "superseded"):
         raise DecisionLogError(f"Card {letter} must name superseded_by exactly when it is superseded")
-    if "revisions" in card and "answer" not in card:
+    if "revisions" in card and "answer" not in card and card["type"] != "ruling":
         raise DecisionLogError(f"Card {letter} holds revisions but no answer")
     _check_type(card)
+    _check_repeated_rulings(card)
     _check_options(card)
     _check_interim(card)
+
+
+def _check_repeated_rulings(card: dict[str, Any]) -> None:
+    """A ruling number may repeat within a card only as one run of consecutive answers, the appended ones."""
+    numbers = [answer.get("ruling") for answer in card_answers(card)]
+    for number in {number for number in numbers if number is not None and numbers.count(number) > 1}:
+        positions = [index for index, value in enumerate(numbers) if value == number]
+        if positions != list(range(positions[0], positions[-1] + 1)):
+            raise DecisionLogError(f"Card {card['letter']} repeats ruling {number} outside one run of "
+                                   "consecutive appended answers")
 
 
 def _check_type(card: dict[str, Any]) -> None:
@@ -156,6 +167,8 @@ def _check_ruling_card(card: dict[str, Any]) -> None:
     missing = [name for name in ("statement", "evidence", "ruling") if name not in card]
     if missing:
         raise DecisionLogError(f"Ruling {letter} lacks {', '.join(missing)}")
+    if not card["evidence"]:
+        raise DecisionLogError(f"Ruling {letter} has no evidence")
     if card["status"] not in ("answered", "superseded"):
         raise DecisionLogError(f"Ruling {letter} is {card['status']}; it can only be answered or superseded")
     stray = [name for name in NOT_RULING_FIELDS if name in card]
@@ -194,6 +207,8 @@ def _check_options(card: dict[str, Any]) -> None:
     if "recommendation" in card and card["recommendation"]["option"] not in option_ids:
         raise DecisionLogError(f"Card {letter} recommends an unknown option")
     for answer in card_answers(card):
+        if not answer["evidence"]:
+            raise DecisionLogError(f"Card {letter} has an answer without evidence")
         if "option" not in answer and "note" not in answer:
             raise DecisionLogError(f"Card {letter} has an answer with neither option nor note")
         if "option" in answer and answer["option"] not in option_ids:
