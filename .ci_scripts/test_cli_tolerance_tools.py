@@ -97,7 +97,7 @@ class DecisionLogDefaultTests(LogTestCase):
                               "Note: read a as option A\n")
         answer = self.ok("show", "A")["card"]["answer"]
         self.assertEqual(answer["evidence"],
-                         {"quote": "Go.", "where": "herdr pane p_9", "when": "2026-12-11T10:00:00Z"})
+                         [{"quote": "Go.", "where": "herdr pane p_9", "when": "2026-12-11T10:00:00Z"}])
         self.assertEqual(answer["option"], "A")
 
     def test_evidence_where_without_a_pane_is_a_usage_error(self) -> None:
@@ -115,7 +115,7 @@ class DecisionLogDefaultTests(LogTestCase):
         self.assertEqual(code, 0, err)
         self.assertEqual(err, "Note: read --where as --evidence-where\nNote: read --when as --evidence-when\n"
                               "Note: defaulted --evidence-when to 2026-12-11T09:59:00Z\n")
-        self.assertEqual(self.ok("show", "A")["card"]["answer"]["evidence"]["when"], "2026-12-11T09:59:00Z")
+        self.assertEqual(self.ok("show", "A")["card"]["answer"]["evidence"][0]["when"], "2026-12-11T09:59:00Z")
 
     def test_canonical_timestamp_has_no_note(self) -> None:
         code, _, err = self.run_cli("answer", "A", "--option", "A", "--evidence", "Go.", "--evidence-where", "chat",
@@ -159,7 +159,7 @@ class DecisionLogScriptTests(unittest.TestCase):
             self.assertRegex(result.stderr, r"Note: defaulted --evidence-when to \d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ\n")
             card = yaml_lite.loads(run("show", "a", "--file", log).stdout)["card"]
             self.assertEqual((card["status"], card["answer"]["option"]), ("answered", "A"))
-            self.assertEqual(card["answer"]["evidence"]["where"], "herdr pane w1:p4")
+            self.assertEqual(card["answer"]["evidence"][0]["where"], "herdr pane w1:p4")
             self.assertEqual(card["answer"]["recorded_by"]["pane"], "w1:p4")
 
 

@@ -25,7 +25,7 @@ class Identity:
 
 def _parts(sender: str) -> tuple[str, str | None]:
     """Parse a bare name or a full name@fleet; refuse ambiguous separators."""
-    parts = sender.split("@")
+    parts = [names.tidy_name(part) for part in sender.split("@")]
     if len(parts) > 2:
         raise FleetConfigError(f"invalid sender {sender!r}; use --from NAME or NAME@FLEET")
     names.require_name(parts[0])

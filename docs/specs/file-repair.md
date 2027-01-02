@@ -84,6 +84,7 @@ Drift is repairable only when exactly one meaning is plausible, and the helper r
 - Duplicate keys: a key given twice in a mapping with equal values becomes one key, at the first position.
 - A derivable missing field: the decision log's `meta.last_ruling`, when it is absent or lower than the highest ruling number any card holds, becomes that number.
   The other kinds list none.
+- The decision log's answer `evidence`, when it is one mapping in an answer or a revision, becomes a one-entry list.
 - A hang watch list entry given twice in one captain's list becomes one entry.
 
 ## Ambiguous Content
