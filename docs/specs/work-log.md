@@ -164,10 +164,10 @@ An entry is a mapping with these keys, in this order:
 - `created`: the timestamp the entry was added; for a historical entry, the start of its day in the root's zone; see [Historical Entries](#historical-entries).
 - `historical`: optional, `true` only on an entry `add-history` wrote.
 - `recorded_at`: present exactly when `historical` is, the UTC instant the entry was added, in the form `2026-12-18T14:30:00Z`.
-- `appends`: optional, a list, oldest first, of mappings that each hold `at`, the append's timestamp, `by`, the agent that appended, an optional `kind`, one of `result`, `landed`, or `note`, and `text`.
+- `appends`: optional, a list, oldest first, of mappings that each hold `at`, the append's timestamp, an optional `by`, the agent that appended, an optional `kind`, one of `result`, `landed`, or `note`, and `text`.
 
 Every timestamp carries the offset of the root's zone at that moment, in the form `2026-12-17T09:30:00-05:00`, so it names one instant and shows the local time.
-`created` and every `at` are set by the tool from its clock, never by the caller, and the `at` values of one entry never decrease.
+`created` and every `at` are set by the tool from its clock, never by the caller, and the `at` values of one entry never decrease: a clock behind the entry's last time is handled as [Commands](#commands) says for `append`.
 The tool changes no other key of an existing entry, so the entry's `title`, `body`, `created`, and earlier appends read the same for the life of the log.
 The file validation checks this shape, a unique `id`, `last_entry` at least the highest `id`, that `meta.id` matches the file's name, that the folder's suffix is the code of `meta.timezone`, and the order of the timestamps.
 
@@ -178,6 +178,7 @@ Traces To: R-WORKLOG-001, R-WORKLOG-003, R-WORKLOG-005, R-WORKLOG-006, R-WORKLOG
 Every command accepts `--root PATH`, `--config PATH`, and `--fleet`, before or after the command name.
 The switch synonyms, case-insensitive enumerated values, and derived defaults are those of [Tolerant CLI](cli-tolerance.md).
 A command that changes a file validates the result and writes nothing when validation fails.
+A `Note:` line for a repaired input is printed only once the command has succeeded, so a failed command prints none.
 There is no `init`: `add` creates today's folder and file.
 
 - `add TITLE --kind KIND [--body TEXT] [--task ID] [--repo NAME ...] [--ref TEXT ...] [--key KEY] [--agent NAME]` adds an entry to today's file and prints its citation, and `created: true` or, for a repeated key or request, `created: false` with the existing citation.
@@ -189,14 +190,17 @@ There is no `init`: `add` creates today's folder and file.
   The append goes into that entry's own day file, wherever it lives, never into today's file, and the entry stays where it is.
   It is the only command that changes an existing entry.
   It prints the citation and the append's `at`.
-  `by` is `--agent`, else the agent found as for `add`; with neither, `append` is a usage error that names `--agent`, with exit `1`.
-  An append whose time is earlier than the entry's last time, as when the clock moved back, is an error and writes nothing, so the `at` values never decrease.
+  `by` is `--agent`, else the agent found as for `add`, else the entry's own `agent` with a `Note: defaulted --agent to <agent>` line; with none of these, `by` is left out, as `agent` is for `add`, with a `Note:` line.
+  An append whose time is earlier than the entry's last time, as when the clock moved back, takes that last time as its `at`, with a `Note:` line, so the `at` values never decrease.
+  A clock more than 24 hours behind the entry's last time is an error that writes nothing and names the remedy: set the clock right, then append again.
 - `list` prints a summary of each matching entry: its citation, `kind`, `title`, `agent`, `task`, `created`, `changed_at` (the last append's time, else `created`), and `appends` as a count.
   It reads today's file by default; `--date DATE` reads one day, and `--from DATE --to DATE` reads every day file from the first date to the last, inclusive, in date order.
   A date is `YYYY-MM-DD`, and `today` and `yesterday` are accepted.
   It filters with `--agent`, `--task`, `--repo`, `--kind` (the entry's kind), `--append-kind KIND` (entries with at least one append of that kind), and `--search PATTERN` over title, body, and appends, read as [The Matcher](fleet-search.md#the-matcher) reads patterns, with `-e`, `-F`, `-i`, `-s`, `-S`, `-w`, `-x`, `-v`, and `-U`, where a pattern with no capital letter ignores case, and it takes `--limit N` for the newest `N`.
   A day with no file adds nothing and is not an error.
-  `--from` without `--to` ends today, with a `Note:` line; `--to` without `--from`, and `--date` with either, are usage errors with exit `1`.
+  `--from` without `--to` ends today, and `--to` without `--from` reads that one day, each with a `Note:` line.
+  `--date` with only `--from` ends the range at the date, and with only `--to` starts it there, with a `Note:` line; with both, `--date` is ignored, with a `Note:` line.
+  A range whose `--from` is after its `--to` is read with the two swapped, with a `Note:` line.
   Each summary also holds the file's zone as `timezone`, and a historical entry's summary holds `historical: true` and its `recorded_at`.
 - `show ID` prints the whole entry with its appends, and takes `--date DATE` to place a bare number.
 - `export [--format markdown] [--date DATE | --from DATE --to DATE] [filters]` prints the matching entries as a Markdown section, one heading per entry in order, as lists and with each sentence on its own line, like the decision log's `export`; a historical entry's list holds a `Historical: recorded <recorded_at>` line.
@@ -221,15 +225,16 @@ Traces To: R-WORKLOG-001, R-WORKLOG-008
 `add-history` moves history kept elsewhere, such as an older tracker, into the log, onto the day it happened.
 It is for backfill only; a record of something happening now uses `add`, and the command's help says so.
 
-- `DATE` is `YYYY-MM-DD`, read after stripping surrounding whitespace.
+- `DATE` is a day as `--date` reads it: `YYYY-MM-DD`, `today`, or `yesterday`, in any case and after stripping surrounding whitespace.
+  A zone code suffix such as `@usnyc` is dropped with a `Note:` line, since the entry goes to the root's zone.
   Any other text, or an impossible date, is a usage error that names the form, with exit `1`.
-- A `DATE` after today in the root's zone is an error, with an `Error:` line, and writes nothing.
+- A `DATE` after today in the root's zone is an error that says to use `add` for something happening now, with an `Error:` line, and writes nothing.
   Today is accepted, and the entry is still marked historical.
 - The entry goes into the file of `DATE` in the month folder of the root's current zone, created when absent with `meta.created` set to the current time, as `add` creates today's file.
   It is appended after the file's existing entries with the next number, and no existing entry changes.
 - The entry holds `historical: true` and `recorded_at`, the current UTC instant.
   Its `created` is `DATE` at `--time HH:MM`, 24-hour, in the root's zone, or midnight of `DATE` without `--time`, since a source may give the day and not the time; `recorded_at` holds when it was really written.
-- `--time` is read after stripping surrounding whitespace; any other text is a usage error that names the form, with exit `1`.
+- `--time` is read after stripping surrounding whitespace; `H:MM`, `HMM`, and `HHMM` are read as `HH:MM`, with a `Note:` line, and any other text is a usage error that names the form, with exit `1`.
 - `--key` and the repeated-request check work as for `add`, within the file of `DATE`; a repeated request matches only another historical entry.
 - `append`, `show`, `list`, `export`, and `delete` treat a historical entry like any other; `show` prints its `historical` and `recorded_at` as stored.
 
