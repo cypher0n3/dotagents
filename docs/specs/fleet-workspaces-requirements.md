@@ -18,11 +18,11 @@ A fleet that lists none SHALL use the one workspace labeled with its name, so a 
 
 Setup, the agent check, and sends, including seat slash commands sent with `herdr_send.py`, SHALL find a seat by its herdr agent name across every workspace the fleet lists.
 Detected agents SHALL be registered from every listed workspace.
-When a bare send target has exactly one match in the listed workspaces and namesakes in unlisted ones, the send SHALL go to the listed seat and name each namesake passed over.
+A send SHALL rely on herdr keeping live agent names unique, and SHALL NOT check for duplicate names itself.
 
 ### R-FLEET-255: Duplicate Names and Unresolved Labels
 
-An agent name found in two listed workspaces, ephemeral names included, SHALL be a usage error, exit code 2, that names both workspaces, whichever way the name is addressed; two seats with the name in one listed workspace SHALL be the same usage error naming it.
+Registering detected agents SHALL refuse an agent name found in two listed workspaces, ephemeral names included, as a usage error, exit code 2, that names both workspaces.
 A listed label that no herdr workspace carries SHALL cause no registration from it, with a note naming the label for a label in the `workspaces` list, and SHALL NOT be replaced by a guess from unrelated live agents.
 
 Rationale: One name must reach one seat, and an unresolved workspace is never inferred from live agents.
