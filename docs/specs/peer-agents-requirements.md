@@ -33,6 +33,7 @@ A todo SHALL accept a lane name or an individual agent name as its assignee.
 ### R-PEER-006: Claiming a Todo
 
 A peer SHALL claim a todo under the task lock before work, with a competing claim refused while another peer holds it.
+A caller with no agent identity and no herdr pane SHALL act as the operator, who may start a todo without a claim and release any claim, and a fleet configuration problem outside the caller's lane SHALL be reported without stopping the claim.
 
 ### R-PEER-007: Messages Address Agents
 

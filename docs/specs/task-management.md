@@ -502,6 +502,10 @@ A fleet `start` uses the shared reader's cwd identity and the existing file lock
 4. Set `status: in_progress` and `claimed_by` to the caller's own agent name in the same locked write.
 5. Permit the same claimant to start again, including after compaction.
 
+A caller that no source identifies, with no `HERDR_PANE_ID` set, is the operator and writes `Note: no agent identity found; acting as the operator`: the operator's `start` sets the status with no `claimed_by`, and its release clears any claim.
+A caller whose pane herdr cannot name is refused with `cannot tell which agent you are, since herdr could not name your pane; set AGENT_FLEET_AGENT, run in your herdr pane, or run from your agent folder`.
+A fleet configuration problem that names the caller, its lane, or the assigned name refuses the claim; any other is written as `Note: fleet configuration problem outside your lane: PROBLEM`.
+A claimed task with no assignee is refused with `task has no assignee; set one with update --assignee NAME`, naming the claimant.
 An individually assigned task is claimed the same way; only its assigned agent can start it, so the competing-peer case cannot occur.
 The same checks apply when `update --status in_progress` starts the task.
 The captain dispatching the lane releases a claim by setting the task to `pending`, which clears `claimed_by` in the same locked write.

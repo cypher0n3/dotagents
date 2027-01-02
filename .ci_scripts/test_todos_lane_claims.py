@@ -15,6 +15,7 @@ TODOS = Path(__file__).resolve().parents[1] / "skills" / "task-management" / "sc
 class LaneClaimTests(ReaderCase):
     def setUp(self):
         super().setUp()
+        self.env.update(AGENT_FLEET_AGENT="", HERDR_PANE_ID="")
         self.homes = {name: self.work / "agents" / "+builders" / name for name in ("juniper", "oak")}
         self.homes["captain"] = self.work / "agents" / "captain"
         for home in self.homes.values():
@@ -201,20 +202,59 @@ class LaneClaimTests(ReaderCase):
         self.assertEqual(code, 0, output)
         self.assertEqual(self.path.read_bytes(), before)
 
-    def test_outside_agent_folder_cannot_claim(self):
+    def test_outside_an_agent_folder_and_pane_the_caller_is_the_operator(self):
         self.homes["outside"] = self.work
         code, output = self.command("outside", "start", "task")
-        self.assertNotEqual(code, 0)
-        self.assertIn("agent folder", output)
+        self.assertEqual(code, 0, output)
+        self.assertIn("Note: no agent identity found; acting as the operator", output)
+        self.assertEqual(self.task()["status"], "in_progress")
         self.assertNotIn("claimed_by", self.task())
 
-    def test_explicit_board_path_cannot_bypass_folder_identity(self):
+    def test_explicit_board_path_outside_the_work_root_is_the_operator_too(self):
         self.homes["outside"] = self.base
+        code, output = self.command("outside", "start", "task")
+        self.assertEqual(code, 0, output)
+        self.assertIn("acting as the operator", output)
+        self.assertNotIn("claimed_by", self.task())
+
+    def test_the_operator_releases_a_claim(self):
+        self.assertEqual(self.command("juniper", "start", "task")[0], 0)
+        self.homes["outside"] = self.work
+        code, output = self.command("outside", "update", "task", "--status", "pending")
+        self.assertEqual(code, 0, output)
+        self.assertIn("acting as the operator", output)
+        self.assertNotIn("claimed_by", self.task())
+
+    def test_a_pane_caller_herdr_cannot_name_is_still_refused(self):
+        self.homes["outside"] = self.work
+        self.env["HERDR_PANE_ID"] = "no-such-pane"
         before = self.path.read_bytes()
         code, output = self.command("outside", "start", "task")
-        self.assertNotEqual(code, 0, output)
-        self.assertIn("agent folder", output)
+        self.assertEqual(code, 1, output)
+        self.assertIn("herdr pane", output)
+        self.assertIn("set AGENT_FLEET_AGENT", output)
         self.assertEqual(self.path.read_bytes(), before)
+
+    def test_a_lane_problem_elsewhere_is_a_note_and_one_in_the_callers_lane_is_refused(self):
+        (self.work / "agents" / "+reviewers" / "pine").mkdir(parents=True)
+        code, output = self.command("juniper", "start", "task")
+        self.assertEqual(code, 0, output)
+        self.assertIn("Note: fleet configuration problem outside your lane", output)
+        self.assertIn("'pine'", output)
+        self.assertEqual(self.task()["claimed_by"], "juniper")
+        (self.work / "agents" / "+builders" / "elm").mkdir()
+        before = self.path.read_bytes()
+        code, output = self.command("oak", "start", "task")
+        self.assertEqual(code, 1, output)
+        self.assertIn("'elm'", output)
+        self.assertEqual(self.path.read_bytes(), before)
+
+    def test_a_task_claimed_with_no_assignee_names_the_remedy(self):
+        self.path.write_text("todos:\n  - id: task\n    title: Build\n    claimed_by: juniper\n")
+        code, output = self.command("juniper", "start", "task")
+        self.assertEqual(code, 1, output)
+        self.assertIn("task has no assignee; set one with update --assignee", output)
+        self.assertNotIn("None", output)
 
     def test_captain_release_and_clear_assignee_still_clear_the_claim(self):
         self.assertEqual(self.command("juniper", "start", "task")[0], 0)

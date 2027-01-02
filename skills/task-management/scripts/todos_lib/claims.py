@@ -1,10 +1,11 @@
 """Fleet task claims; callers hold the task file lock through this check and write."""
 
 import os
+import re
 import sys
 from pathlib import Path
 
-from . import fleet_config
+from . import cli_tolerance, fleet_config
 from .mutations import wanted_status
 
 
@@ -30,13 +31,20 @@ def update_claim(task: dict, args, file_path: Path) -> list[str]:
     if config.work_root is None:
         config = fleet_config.load(os.environ, file_path.resolve().parent)
     if config.work_root is None or not config.entries:
-        if task.get("claimed_by"):
-            raise ValueError(f"task is claimed by {task['claimed_by']!r}, and no fleet configuration was found "
-                             "to check who may release it")
-        return []
-    problems = config.lane_problems()
-    if problems:
-        raise ValueError("; ".join(problems))
+        return _unconfigured(task)
+    return _claim_as_caller(task, status, assigned, config)
+
+
+def _unconfigured(task: dict) -> list[str]:
+    """Without a fleet configuration there is nothing to check, unless a claim needs it to release."""
+    if task.get("claimed_by"):
+        raise ValueError(f"task is claimed by {task['claimed_by']!r}, and no fleet configuration was found "
+                         "to check who may release it")
+    return []
+
+
+def _claim_as_caller(task: dict, status: str, assigned: str | None, config) -> list[str]:
+    """Claim or release the task as the caller the fleet configuration identifies, or as the operator."""
     try:
         caller = fleet_config.resolve_caller(config, os.environ, Path.cwd())
     except fleet_config.FleetConfigError as error:
@@ -44,20 +52,50 @@ def update_claim(task: dict, args, file_path: Path) -> list[str]:
     for note in caller.notes:
         print(note, file=sys.stderr)
     if caller.name is None:
-        raise ValueError("cannot tell which agent you are; set AGENT_FLEET_AGENT, run in your herdr pane, "
-                         "or run from your agent folder")
+        return _operator(task, status, os.environ, config)
     actor = config.message_agent(caller.name)
+    lane = config.entries[actor].get("lane")
+    _check_lanes(config, {actor, str(lane or ""), str(assigned or "")})
     if status != "in_progress":
         return _release(task, config, actor)
-    lane = config.entries[actor].get("lane")
     allowed = {actor.casefold(), str(lane or "").casefold()}
-    if not assigned or assigned.casefold() not in allowed:
+    if not assigned:
+        raise ValueError(f"task has no assignee; set one with update --assignee NAME, since it is claimed by "
+                         f"{task.get('claimed_by')!r}")
+    if assigned.casefold() not in allowed:
         raise ValueError(f"task is assigned to {assigned!r}, not {actor!r} or its lane")
     claimant = task.get("claimed_by")
     if claimant and claimant.casefold() != actor.casefold():
         raise ValueError(f"task is claimed by {claimant!r}; the captain must release it")
     task["claimed_by"] = actor
     return [f"claimed_by={actor}"]
+
+
+def _check_lanes(config, mine: set[str]) -> None:
+    """Refuse a fleet configuration problem that names the caller, its lane, or the assigned name; note the rest."""
+    names = [re.escape(name.casefold()) for name in mine if name]
+    own = re.compile(r"(?<![\w-])(?:" + "|".join(names) + r")(?![\w-])") if names else None
+    others = []
+    for problem in config.lane_problems():
+        if own is not None and own.search(problem.casefold()):
+            raise ValueError(problem)
+        others.append(problem)
+    for problem in others:
+        cli_tolerance.note_fix(sys.stderr, f"fleet configuration problem outside your lane: {problem}")
+
+
+def _operator(task: dict, status: str, env, config) -> list[str]:
+    """Let a caller with no agent identity and no herdr pane act as the operator: start without a claim, or release."""
+    if env.get("HERDR_PANE_ID", "").strip():
+        raise ValueError("cannot tell which agent you are, since herdr could not name your pane; set "
+                         "AGENT_FLEET_AGENT, run in your herdr pane, or run from your agent folder")
+    cli_tolerance.note_fix(sys.stderr, "no agent identity found; acting as the operator")
+    for problem in config.lane_problems():
+        cli_tolerance.note_fix(sys.stderr, f"fleet configuration problem: {problem}")
+    if status == "in_progress" or "claimed_by" not in task:
+        return []
+    del task["claimed_by"]
+    return ["claimed_by removed"]
 
 
 def _release(task: dict, config, actor: str) -> list[str]:
