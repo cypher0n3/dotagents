@@ -319,6 +319,14 @@ class CommandTest(SyncCase):
         self.run_cli("install", "--at", "06:05")
         self.assertEqual(self.scheduler.calls[2], f"launchctl bootout gui/501/{plist.stem}")
 
+    def test_install_repairs_a_time_without_its_leading_zero_or_colon_with_a_note(self) -> None:
+        for given in ("9:30", "0930"):
+            with self.subTest(given=given):
+                code, out, err = self.run_cli("install", "--at", given, "--dry-run", system="Linux")
+                self.assertEqual(code, 0, err)
+                self.assertIn(f"Note: read {given} as 09:30", err)
+                self.assertIn("daily at 09:30", out)
+
     def test_install_on_linux_writes_a_service_and_a_persistent_timer(self) -> None:
         self.assertEqual(self.run_cli("install", "--at", "23:59", system="Linux")[0], 0)
         units = self.base / "cfg" / "systemd" / "user"
