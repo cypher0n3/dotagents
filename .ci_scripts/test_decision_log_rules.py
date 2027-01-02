@@ -59,9 +59,9 @@ answered:
       option: B
       ruling: 1
       evidence:
-        quote: q
-        where: w
-        when: '2026-12-11T10:00:00Z'
+        - quote: q
+          where: w
+          when: '2026-12-11T10:00:00Z'
       recorded_by:
         pane: outside herdr
       at: '2026-12-11T10:00:00Z'
@@ -71,9 +71,9 @@ ANSWER_BLOCK = """    answer:
       option: B
       ruling: 1
       evidence:
-        quote: q
-        where: w
-        when: '2026-12-11T10:00:00Z'
+        - quote: q
+          where: w
+          when: '2026-12-11T10:00:00Z'
       recorded_by:
         pane: outside herdr
       at: '2026-12-11T10:00:00Z'
