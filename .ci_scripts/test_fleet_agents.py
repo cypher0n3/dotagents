@@ -100,17 +100,21 @@ class ReadTests(EntryCase):
         self.assertIn("entry list", err)
         self.assertEqual(self.path.read_bytes(), before)
 
-    def test_a_slip_of_one_name_is_read_with_a_note_and_a_near_miss_is_named(self) -> None:
+    def test_a_near_name_is_refused_and_named_never_acted_on(self) -> None:
         self.write_config()
-        code, out, err = self.command("entry", "show", "Implmenter")
-        self.assertEqual(code, 0, err)
-        self.assertIn("Note: read Implmenter as Implementer", err)
+        before = self.path.read_bytes()
+        for args in (("show", "Implmenter"), ("remove", "Implementer1"), ("set", "Implementer1", "purpose", "x")):
+            with self.subTest(args=args):
+                code, _out, err = self.command("entry", *args)
+                self.assertEqual(code, 1, err)
+                self.assertIn("did you mean Implementer?", err)
+                self.assertEqual(self.path.read_bytes(), before)
         code, _out, err = self.command("entry", "show", " Implementer ")
         self.assertEqual(code, 0, err)
         self.assertIn("Note: read name ' Implementer ' as 'Implementer'", err)
         code, _out, err = self.command("entry", "show", "Captain")
         self.assertEqual(code, 1)
-        self.assertIn("nearest: FleetCaptain", err)
+        self.assertIn("did you mean FleetCaptain?", err)
         self.assertNotIn("Implementer", err)
         self.assertEqual(self.log_lines(), [])
 

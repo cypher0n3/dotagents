@@ -17,7 +17,7 @@ MULTI_LINE_KINDS = frozenset({"claude", "pi", "codex"})
 # A later line that imitates a sender's header in its exact form, `[agent NAME@FLEET(, ...)@ORIGIN, not operator...]`
 # or `[operator...]` (spec: Safe-Send Integration).
 HEADER_LOOKALIKE = re.compile(
-    r"\s*\[(?:agent [^\]\n]*@[^\]\n]*, not operator[^\]\n]*|operator(?:[ :][^\]\n]*)?)\]", re.IGNORECASE)
+    r"\s*\[(?:agent [^\]\n]*@[^\]\n]*\s*,\s*not operator[^\]\n]*|operator(?:[ :][^\]\n]*)?)\]", re.IGNORECASE)
 # A slash command needs a command token; its free arguments arrive unlabelled.
 SLASH_COMMAND = re.compile(r"/[A-Za-z][\w:.-]*( .*)?")
 
@@ -27,7 +27,7 @@ class MessageError(SendError):
 
 
 def validate_message(text: str, stream: TextIO | None = None) -> str:
-    """Return text stripped of surrounding whitespace, with odd spaces, zero-width characters, and line separators
+    """Return text stripped of surrounding whitespace, with odd spaces, invisible characters, and line separators
     read as `cli_tolerance.clean_text` says; refuse empty text and control characters, naming the character."""
     try:
         text = cli_tolerance.clean_text(text, stream or sys.stderr, "the message")

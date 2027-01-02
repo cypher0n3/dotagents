@@ -46,11 +46,18 @@ class MessageAgentTests(ReaderCase):
         super().setUp()
         self.write(self.work / "agents" / "fleet-config.yaml", CONFIG)
 
-    def test_one_close_match_is_read_with_a_note(self) -> None:
-        err = io.StringIO()
-        with unittest.mock.patch("sys.stderr", err):
-            self.assertEqual(lanes.message_agent(self.load(), "reviwer"), "reviewer")
-        self.assertEqual(err.getvalue(), "Note: read reviwer as reviewer\n")
+    def test_a_close_name_is_never_corrected(self) -> None:
+        with self.assertRaises(fleet_config.FleetConfigError) as caught:
+            lanes.message_agent(self.load(), "reviwer")
+        self.assertIn("unknown agent 'reviwer'; did you mean reviewer?", str(caught.exception))
+
+    def test_a_longer_name_is_not_the_shorter_agent(self) -> None:
+        extra = "  worker-1:\n    purpose: W.\n    kind: codex\n"
+        self.write(self.work / "agents" / "fleet-config.yaml", CONFIG + extra)
+        with self.assertRaises(fleet_config.FleetConfigError) as caught:
+            lanes.message_agent(self.load(), "worker-11")
+        self.assertIn("worker-1", str(caught.exception))
+        self.assertEqual(lanes.message_agent(self.load(), "WORKER-1"), "worker-1")
 
     def test_no_close_match_names_no_roster(self) -> None:
         with self.assertRaises(fleet_config.FleetConfigError) as caught:
@@ -62,7 +69,7 @@ class MessageAgentTests(ReaderCase):
     def test_a_poor_match_names_the_nearest_candidates_only(self) -> None:
         with self.assertRaises(fleet_config.FleetConfigError) as caught:
             lanes.message_agent(self.load(), "revi")
-        self.assertIn("nearest: reviewer", str(caught.exception))
+        self.assertIn("did you mean reviewer?", str(caught.exception))
         self.assertNotIn("coder", str(caught.exception))
 
 

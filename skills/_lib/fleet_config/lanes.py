@@ -103,4 +103,6 @@ def message_agent(config, name: str) -> str:
     if members:
         raise FleetConfigError(f"lane {name!r} is not a message address; agents: {', '.join(members)}")
     key = names.unique_named(config.entries, name)
-    return key if key is not None else names.resolve_agent(name, list(config.entries))
+    if key is None:
+        names.refuse_unknown_agent(name, list(config.entries))
+    return key

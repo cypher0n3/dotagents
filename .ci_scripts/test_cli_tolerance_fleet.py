@@ -73,7 +73,7 @@ class TableTests(unittest.TestCase):
 
 
 class EventTextRepairTests(unittest.TestCase):
-    """The event text reads odd spaces, zero-width characters, and line separators; a control character is refused."""
+    """The event text reads odd spaces, invisible characters, and line separators; a control character is refused."""
 
     def append(self, text: str) -> tuple[int, str]:
         home = make_temp_dir(self)
@@ -86,7 +86,7 @@ class EventTextRepairTests(unittest.TestCase):
         code, err = self.append("a\u00a0b\u200bc\u2028d")
         self.assertEqual(code, 0, err)
         self.assertIn("Note: read non-breaking and other space characters in TEXT as spaces", err)
-        self.assertIn("Note: dropped zero-width characters from TEXT", err)
+        self.assertIn("Note: dropped invisible characters from TEXT", err)
         self.assertIn('Note: folded line breaks in TEXT into " / "', err)
 
     def test_escape_is_refused_naming_the_character(self) -> None:

@@ -115,7 +115,7 @@ A value from an open-ended list that a tool checks itself, such as a configurabl
 
 A fix in step 2 or 3 is reported with `note_fix` as `read VALUE as CHOICE`.
 A tool that refuses an unknown name names at most the three nearest choices, not the whole list, and says how to list them when none is near.
-The fleet tools read an agent name this way through `resolve_agent`, and strip surrounding whitespace from a name with `tidy_name`, reported as `Note: read name 'X' as 'Y'`.
+An agent name is never corrected, since a near name is another agent: the fleet tools match it ignoring case only, strip surrounding whitespace with `tidy_name`, reported as `Note: read name 'X' as 'Y'`, and refuse any other unknown name through `refuse_unknown_agent`, which suggests the nearest names as `did you mean A or B?` and acts on none.
 A fixed `choices` list uses `fold_choice` and the parser instead, as [Case Folding](#case-folding) describes.
 
 ## Escaped Line Breaks
@@ -140,10 +140,10 @@ The text is one line afterwards, so the event log's own timestamp prefix and the
 It applies to the text a tool sends or logs: the event log's `TEXT`, the budget `--source`, and the `--text` of `herdr_send.py`.
 
 - A space separator other than the ASCII space, such as U+00A0 or U+3000, is read as a space.
-- U+200B to U+200D and U+FEFF are dropped.
+- U+200B to U+200F, U+2060, U+00AD, U+034F, U+115F, U+3164, and U+FEFF are dropped, since they have no visible effect or render blank.
 - U+2028 and U+2029 are read as line feeds, which the tool's own line-break rule then handles.
-- Each kind of fix is reported once with `note_fix`, as `Note: read non-breaking and other space characters in <what> as spaces`, `Note: dropped zero-width characters from <what>`, or `Note: read line and paragraph separators in <what> as line breaks`.
-- A C0 or C1 control character, ESC, or any other character that is not printable is refused with a `ValueError`, whose message names the character and its offset and says to remove it and send again.
+- Each kind of fix is reported once with `note_fix`, as `Note: read non-breaking and other space characters in <what> as spaces`, `Note: dropped invisible characters from <what>`, or `Note: read line and paragraph separators in <what> as line breaks`.
+- A C0 or C1 control character, ESC, a bidi override (U+202A to U+202E, U+2066 to U+2069), or any other character that is not printable is refused with a `ValueError`, whose message names the character and its offset and says to remove it and send again.
   Tab, line feed, and carriage return are not refused.
 
 ## Retried Commands
@@ -545,7 +545,7 @@ Command synonyms:
 Letter arguments: none.
 Free-text switches: `--text`.
 A line break in the text follows the delivery path, as [Safe-Send Integration](agent-fleet.md#safe-send-integration) defines: tier 1 accepts it for claude, pi, and codex, every other kind and every raw path folds it as [Single-Line Text](#single-line-text) orders, a carriage return becomes a line feed, and a later line that imitates a header in its exact form is prefixed with a pipe and a space (`|` then space) and reported with a `Note:` line.
-Odd spaces, zero-width characters, and line separators in the text are repaired as [Free-Text Characters](#free-text-characters) orders; a control character is an invalid-input error that names it.
+Odd spaces, invisible characters, and line separators in the text are repaired as [Free-Text Characters](#free-text-characters) orders; a control character is an invalid-input error that names it.
 Derived default: `--from` uses the caller pane's unique configured agent name and workspace fleet identity; an external caller still supplies it.
 The removed `--from-role` and `--role` flags are usage errors.
 The `-` token that reads standard input is a positional and is never treated as a switch.

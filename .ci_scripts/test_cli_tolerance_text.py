@@ -48,9 +48,20 @@ class CleanTextTests(unittest.TestCase):
                 self.assertEqual(self.clean(f"a{char}b"),
                                  ("a b", "Note: read non-breaking and other space characters in TEXT as spaces\n"))
 
+    def test_invisible_marks_and_fillers_are_dropped(self) -> None:
+        for char in ("\u200e", "\u200f", "\u00ad", "\u2060", "\u034f", "\u115f", "\u3164"):
+            with self.subTest(char=hex(ord(char))):
+                self.assertEqual(self.clean(f"a{char}b"), ("ab", "Note: dropped invisible characters from TEXT\n"))
+
+    def test_bidi_overrides_are_refused(self) -> None:
+        for char in ("\u202a", "\u202e", "\u2066", "\u2069"):
+            with self.subTest(char=hex(ord(char))), self.assertRaises(ValueError) as ctx:
+                self.clean(f"ab{char}")
+            self.assertIn(f"U+{ord(char):04X}", str(ctx.exception))
+
     def test_zero_width_characters_are_dropped(self) -> None:
         self.assertEqual(self.clean("\ufeffa\u200bb\u200cc\u200dd"),
-                         ("abcd", "Note: dropped zero-width characters from TEXT\n"))
+                         ("abcd", "Note: dropped invisible characters from TEXT\n"))
 
     def test_line_and_paragraph_separators_become_line_feeds(self) -> None:
         self.assertEqual(self.clean("a\u2028b\u2029c"),

@@ -471,7 +471,7 @@ def _find(entries: dict, name: str) -> str:
         peers = [key for key, entry in entries.items() if str(entry.get("lane", "")).casefold() == name.casefold()]
         if peers:
             raise FleetError(f"lane {name!r} is not an agent address; agents: {', '.join(peers)}")
-        return fleet_config.names.resolve_agent(name, list(entries), FleetError)
+        fleet_config.names.refuse_unknown_agent(name, list(entries), FleetError)
     return key
 
 

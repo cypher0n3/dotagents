@@ -4,9 +4,9 @@ import difflib
 import re
 import sys
 from collections.abc import Callable, Iterable, Sequence
-from typing import TextIO, TypeVar
+from typing import NoReturn, TextIO, TypeVar
 
-from cli_tolerance import correct_choice, note_fix
+from cli_tolerance import note_fix
 
 from .layout import FleetConfigError
 
@@ -35,21 +35,16 @@ def tidy_name(name: str, stream: TextIO | None = None) -> str:
     return stripped
 
 
-def resolve_agent(name: str, candidates: Sequence[str], error: type[Exception] = FleetConfigError,
-                  stream: TextIO | None = None) -> str:
-    """Return the one candidate name is a slip of, reporting the fix; else raise error naming the nearest candidates.
+def refuse_unknown_agent(name: str, candidates: Sequence[str], error: type[Exception] = FleetConfigError) -> NoReturn:
+    """Raise error for an agent name no candidate equals ignoring case, naming the nearest candidates as a suggestion.
 
-    The refusal never lists the whole roster (spec: cli-tolerance.md, Choice Slips).
+    An agent name is never corrected, since a near name is another agent; the refusal never lists the whole roster
+    (spec: cli-tolerance.md, Choice Slips).
     """
-    try:
-        found = correct_choice(name, candidates, stream or sys.stderr, "agent")
-    except ValueError as tie:
-        raise error(str(tie)) from tie
-    if found is not None:
-        return found
     near = difflib.get_close_matches(name.casefold(), [c.casefold() for c in candidates], n=3, cutoff=0.5)
     shown = [c for c in candidates if c.casefold() in near]
-    hint = f"nearest: {', '.join(shown)}" if shown else "no agent is close; list agents with fleet_agents.py entry list"
+    hint = (f"did you mean {' or '.join(shown)}?" if shown
+            else "no agent is close; list agents with fleet_agents.py entry list")
     raise error(f"unknown agent {name!r}; {hint}")
 
 

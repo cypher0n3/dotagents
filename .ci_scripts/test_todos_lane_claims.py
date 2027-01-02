@@ -49,6 +49,21 @@ class LaneClaimTests(ReaderCase):
         self.assertIn("juniper", output)
         self.assertEqual(self.path.read_bytes(), before)
 
+    def test_a_near_name_is_neither_the_caller_nor_the_claimant(self):
+        self.assertEqual(self.command("juniper", "start", "task")[0], 0)
+        before = self.path.read_bytes()
+        self.env["AGENT_FLEET_AGENT"] = "oak1"
+        code, output = self.command("oak", "update", "task", "--status", "pending")
+        self.assertNotEqual(code, 0, output)
+        self.assertEqual(self.path.read_bytes(), before)
+        del self.env["AGENT_FLEET_AGENT"]
+        self.path.write_text(self.path.read_text().replace("claimed_by: juniper", "claimed_by: juniper-11"))
+        before = self.path.read_bytes()
+        code, output = self.command("juniper", "update", "task", "--status", "pending")
+        self.assertNotEqual(code, 0, output)
+        self.assertIn("did you mean juniper?", output)
+        self.assertEqual(self.path.read_bytes(), before)
+
     def test_refused_claim_does_not_commit_repairs_or_make_a_copy(self):
         self.assertEqual(self.command("juniper", "start", "task")[0], 0)
         self.path.write_text(self.path.read_text().replace("in_progress", "IN_PROGRESS"))
